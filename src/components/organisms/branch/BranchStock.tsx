@@ -188,7 +188,7 @@ export function StatusCells({
  *  that steams its own, V2-BR-08) and its chili. */
 export function BranchMeatStock({ ws }: { ws: Workspace }) {
   const pending = pendingTransfers(ws.db, ws.account.branch ?? "").filter(
-    (e) => e.lotId,
+    (e) => e.lotId || e.values.meatType,
   );
   return (
     <div className="flex flex-col gap-4">
@@ -249,7 +249,7 @@ function PendingTransfers({ ws, rows }: { ws: Workspace; rows: Entry[] }) {
             </Cell>
             <Cell right>
               {fmt(Number(e.values.qty))}
-              {e.lotId && " กก."}
+              {(e.lotId || e.values.meatType) && " กก."}
             </Cell>
             <Cell className="whitespace-nowrap max-md:hidden">
               {placeLabel(e.values.from)}
@@ -281,7 +281,9 @@ export function BranchStock({ ws }: { ws: Workspace }) {
   const branch = ws.account.branch ?? "";
   const [search, setSearch] = useState("");
   // Smoked meat waits on the Stock page.
-  const pending = pendingTransfers(db, branch).filter((e) => !e.lotId);
+  const pending = pendingTransfers(db, branch).filter(
+    (e) => !e.lotId && !e.values.meatType,
+  );
   const word = search.trim().toLowerCase();
   const others = stockLines(db, today).filter(
     (line) =>

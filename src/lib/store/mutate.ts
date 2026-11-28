@@ -172,7 +172,11 @@ function noteValues(
     if (f.when && !f.when(input)) continue;
     let value = (input[f.key] ?? "").trim();
     if (value && f.type === "number") {
-      assert(Number.isFinite(decimal(value)), `${f.label}: ${badNumber}`);
+      assert(
+        Number.isFinite(decimal(f.signed ? value.replace(/^-/, "") : value)) &&
+          Number.isFinite(Number(value)),
+        `${f.label}: ${f.signed ? "ใส่เป็นตัวเลข" : badNumber}`,
+      );
       value = String(Number(value));
     }
     if (value && f.type === "date") assert(isDay(value), `เลือก${f.label}`);
@@ -260,7 +264,23 @@ function noteValues(
   // an ingredient (วัตถุดิบ, added to its list by `mutate` first) its code.
   if (kind === "expense")
     v.sku = skuFor(db, v.item, kept, v.itemType === ingredientType).sku;
-  if (kind === "transfer" && lotId) {
+  if (kind === "meatStock") {
+    assert(v.meatType, "เลือกชนิดเนื้อ");
+    assert(
+      v.qty && Number(v.qty) !== 0,
+      "ใส่น้ำหนักที่เปลี่ยนแปลงมากกว่าหรือน้อยกว่า 0",
+    );
+    assert(v.note, "ใส่เหตุผลการเพิ่มหรือปรับยอดเนื้อ");
+  }
+  if (kind === "transfer" && !lotId && v.meatType) {
+    assert(branches.includes(v.to), "เลือกสาขาปลายทาง");
+    assert(v.qty && Number(v.qty) > 0, "ใส่น้ำหนักมากกว่า 0");
+    v.from = foodivaPlace;
+    v.item = v.itemName = meatTypes(db.config).find(
+      (type) => type.id === v.meatType,
+    )!.name;
+    v.sku = "";
+  } else if (kind === "transfer" && lotId) {
     // Smoked meat, kg of its PO รมควัน, from Foodiva: no SKU, so no warehouse moves it.
     v.from = foodivaPlace;
     v.item =

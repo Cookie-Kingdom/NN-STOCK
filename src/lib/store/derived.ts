@@ -798,6 +798,27 @@ export function meatStock(db: Database) {
       ),
   };
 }
+/** Manual central stock, kept apart from PO quantities and costs; a transfer leaves on its date. */
+export function directMeatStock(
+  db: Database,
+  meatType: string,
+  date = "9999-12-31",
+) {
+  return (
+    sum(
+      entries(db, "meatStock").filter(
+        (e) => e.values.meatType === meatType && e.date <= date,
+      ),
+      "qty",
+    ) -
+    sum(
+      entries(db, "transfer").filter(
+        (e) => !e.lotId && e.values.meatType === meatType && e.date <= date,
+      ),
+      "qty",
+    )
+  );
+}
 /** The kg a dispatch form prefills for a PO เนื้อ just added to its lines: what that PO still
  *  holds (without the dispatch being edited, `exceptId`), capped by what the other lines still
  *  leave of `targetKg` (the typed dispatchKg). With no target: all it holds. Never below 0.
@@ -1034,7 +1055,12 @@ export function branchItem(
       if (!old(e.lotId) && ofKind(e)) add(e.date, num(e.values, "kg"));
     // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the day it arrived.
     for (const e of entries(db, "transfer"))
-      if (e.lotId && e.values.to === branch && !old(e.lotId) && ofKind(e)) {
+      if (
+        (e.lotId || e.values.meatType) &&
+        e.values.to === branch &&
+        !old(e.lotId) &&
+        ofKind(e)
+      ) {
         const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
         if (arrived) add(arrived.date, num(e.values, "qty"));
       }

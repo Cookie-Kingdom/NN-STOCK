@@ -6,6 +6,7 @@ export type Values = Record<string, string>;
 /** Every entry kind in the log, the retired ones included (old entries keep them). A kind
  *  outside this list is a compile error. */
 const entryKinds = [
+  "meatStock",
   "purchase",
   "meatPayment",
   "smokeOrder",
@@ -75,6 +76,7 @@ export type EntryKind = (typeof entryKinds)[number];
  *  receipt into Foodiva's freezer (`packingList`, `foodivaReturnReceive`, retired 2026-10-20):
  *  a PO รมควัน that has a Packing List keeps its document. */
 export const noteKinds = [
+  "meatStock",
   "purchase",
   "meatInvoice",
   "ownerWasteReceive",
@@ -127,6 +129,7 @@ export const kindInfo: Record<
     lot?: "batch" | "po" | "optional";
   }
 > = {
+  meatStock: { group: "ledger" },
   purchase: { group: "lot" },
   meatInvoice: { group: "lot", lot: "po" },
   ownerWasteReceive: { group: "lot", lot: "po" },
@@ -267,6 +270,7 @@ export const batchKinds: EntryKind[] = noteKinds.filter(
 /** Title per entry kind: the picker button, the form heading and the row. A retired kind
  *  keeps the title it had. */
 export const titles: Record<EntryKind, string> = {
+  meatStock: "เพิ่ม / ปรับยอดเนื้อ",
   purchase: "PO เนื้อ",
   meatInvoice: "บันทึก Invoice Foodiva",
   smokeOrder: "PO รมควัน",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
@@ -19,6 +19,8 @@ import {
   branchItem,
   branches,
   centralPlace,
+  directMeatStock,
+  entries,
   isMeatItem,
   meatStock,
   meatTypeOf,
@@ -35,6 +37,9 @@ import {
   type Material,
   type Sheet,
 } from "@/lib/store";
+
+import { MeatStockDialog } from "./MeatStockDialog";
+import { MeatTypesDialog } from "./MeatTypesDialog";
 
 const none = <Muted as="span">—</Muted>;
 const under = "block text-caption font-normal";
@@ -206,6 +211,15 @@ export function WasteWeekCard({
  *  V2-CAL-10), on its way, the total and a status; and the waste of the last 7 days. A branch saves its own sheet on its Stock page. */
 export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   const { db, today } = ws;
+  const [dialog, setDialog] = useState<"add" | "adjust" | "types" | null>(null);
+  const types = meatTypes(db.config);
+  const direct = types
+    .map((type) => ({ ...type, kg: directMeatStock(db, type.id, today) }))
+    .filter(
+      (type) =>
+        type.kg !== 0 ||
+        entries(db, "meatStock").some((e) => e.values.meatType === type.id),
+    );
   const { held, central: smoked, waiting } = meatStock(db);
   const where = [...places.map(placeLabel), "ระหว่างส่ง", "รวม", "สถานะ"];
   const lines = new Map(stockLines(db, today).map((line) => [line.sku, line]));
@@ -226,16 +240,37 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     const ofKind = (lotId: string) => meatTypeOf(lots.get(lotId)) === item.id;
     return {
       code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
-      central: smoked
-        .filter((info) => ofKind(info.lot.id))
-        .reduce((a, info) => a + info.centralKg, 0),
+      central:
+        smoked
+          .filter((info) => ofKind(info.lot.id))
+          .reduce((a, info) => a + info.centralKg, 0) +
+        directMeatStock(db, item.id, today),
       transit: sent
-        .filter((e) => e.lotId && ofKind(e.lotId))
+        .filter((e) =>
+          e.lotId ? ofKind(e.lotId) : e.values.meatType === item.id,
+        )
         .reduce((a, e) => a + Number(e.values.qty || 0), 0),
     };
   };
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => setDialog("add")}>
+          เพิ่มเนื้อ
+        </Button>
+        <Button onClick={() => setDialog("adjust")}>ปรับยอด</Button>
+        <Button onClick={() => setDialog("types")}>จัดการชนิดเนื้อ</Button>
+      </div>
+      {dialog === "types" && (
+        <MeatTypesDialog ws={ws} onClose={() => setDialog(null)} />
+      )}
+      {(dialog === "add" || dialog === "adjust") && (
+        <MeatStockDialog
+          ws={ws}
+          mode={dialog}
+          onClose={() => setDialog(null)}
+        />
+      )}
       <DayCard
         aria-label="เนื้อ (กก.)"
         title="เนื้อ (กก.)"
@@ -250,6 +285,30 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           columns={["ที่เก็บ", "รายการ", "คงเหลือ", "จัดสรร"]}
           right={["คงเหลือ", "จัดสรร"]}
         >
+          {direct.map((type) => (
+            <tr key={type.id}>
+              <Cell>คลังกลาง (เพิ่มโดยตรง)</Cell>
+              <Cell>
+                {type.code} · {type.name}
+              </Cell>
+              <Left n={type.kg} />
+              <Cell right className="py-1.5">
+                <Button
+                  variant="primary"
+                  disabled={type.kg <= 0 || !!type.removed}
+                  aria-label={`จัดสรร ${type.name} ที่เพิ่มโดยตรง`}
+                  onClick={() =>
+                    ws.jot({
+                      kind: "transfer",
+                      values: { meatType: type.id, qty: String(type.kg) },
+                    })
+                  }
+                >
+                  จัดสรร
+                </Button>
+              </Cell>
+            </tr>
+          ))}
           {held.map(({ lot, kg }) => (
             <tr key={lot.id}>
               <Cell>ผู้ขาย (ฝากไว้)</Cell>
@@ -318,7 +377,8 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
               </Cell>
             </tr>
           ))}
-          {held.length + smoked.length + waiting.length === 0 && (
+          {held.length + smoked.length + waiting.length + direct.length ===
+            0 && (
             <tr>
               <Cell
                 colSpan={4}
@@ -396,6 +456,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       <Caption className="flex flex-col gap-1">
         {[
           'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรร" ส่งเนื้อรมควันจาก Foodiva ไปสาขา เข้าสต๊อกสาขาทันทีหรือเมื่อสาขากดยืนยันรับ',
+          "เพิ่มเนื้อและปรับยอดที่คลังกลางได้โดยตรง เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน การเปลี่ยนชื่อชนิดเนื้อใช้ร่วมกับ Settings",
           "PO จากไฟล์เดิมไม่นับเป็นสต๊อก",
           "สต๊อกของสาขา: หนึ่งแถวคือเนื้อหนึ่งชนิดหรือวัตถุดิบหนึ่งรายการ คลังกลางของเนื้อคือเนื้อรมควันที่ Foodiva ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย",
           "คงเหลือ = ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขาย ของใบสต๊อกรายวัน Waste นับรวมอยู่ในยอดใช้ไปแล้ว",
