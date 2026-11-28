@@ -323,3 +323,14 @@ export function directMeatDb(on = day, pending = false): Database {
     );
   return db;
 }
+
+/** A count correction may leave the direct balance negative while its name remains editable. */
+export const negativeDirectMeatDb = (on: string) =>
+  mutate(
+    directMeatDb(on),
+    { role: "owner" },
+    "meatStock",
+    { meatType: "meat", qty: "-120", note: "ปรับยอดตรวจนับ" },
+    "",
+    on,
+  );

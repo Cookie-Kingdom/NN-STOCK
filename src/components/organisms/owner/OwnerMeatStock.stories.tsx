@@ -166,3 +166,9 @@ export const WaitingForSmoked: Story = {
 
 /** Direct stock starts without any PO and can be allocated to a branch. */
 export const DirectStock: Story = { parameters: { db: directMeatDb(today()) } };
+
+/** Edit each meat kind from its final-column pencil; no separate top-level edit actions. */
+export const DirectStockPhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: directMeatDb(today()) },
+};

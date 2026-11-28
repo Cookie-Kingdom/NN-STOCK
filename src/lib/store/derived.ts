@@ -819,6 +819,15 @@ export function directMeatStock(
     )
   );
 }
+/** All meat ready to allocate in the central warehouse, from POs and direct notes. */
+export function centralMeatStock(db: Database, meatType: string) {
+  return (
+    directMeatStock(db, meatType) +
+    meatStock(db)
+      .central.filter((info) => meatTypeOf(info.lot) === meatType)
+      .reduce((total, info) => total + info.centralKg, 0)
+  );
+}
 /** The kg a dispatch form prefills for a PO เนื้อ just added to its lines: what that PO still
  *  holds (without the dispatch being edited, `exceptId`), capped by what the other lines still
  *  leave of `targetKg` (the typed dispatchKg). With no target: all it holds. Never below 0.

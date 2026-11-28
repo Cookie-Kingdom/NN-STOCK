@@ -1,4 +1,7 @@
-import { directMeatDb } from "../../../../.storybook/fixtures";
+import {
+  directMeatDb,
+  negativeDirectMeatDb,
+} from "../../../../.storybook/fixtures";
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { today } from "@/lib/format";
@@ -8,7 +11,7 @@ import {
   phone,
 } from "@/components/organisms/workspace/storyWorkspace";
 import { MeatStockDialog } from "./MeatStockDialog";
-const Opened = ({ mode = "add" }: { mode?: "add" | "adjust" }) => {
+const Opened = ({ mode = "add" }: { mode?: "add" | "edit" }) => {
   const [open, setOpen] = useState(true);
   return (
     <WithWorkspace account="owner">
@@ -19,6 +22,7 @@ const Opened = ({ mode = "add" }: { mode?: "add" | "adjust" }) => {
             <MeatStockDialog
               ws={ws}
               mode={mode}
+              meatType={mode === "edit" ? "meat" : undefined}
               onClose={() => setOpen(false)}
             />
           )}
@@ -36,5 +40,11 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Add: Story = {};
-export const Adjust: Story = { args: { mode: "adjust" } };
+export const Edit: Story = { args: { mode: "edit" } };
+export const EditPhone: Story = { ...phone, args: { mode: "edit" } };
 export const Phone: Story = { ...phone };
+
+export const NegativeBalance: Story = {
+  args: { mode: "edit" },
+  parameters: { db: negativeDirectMeatDb(today()) },
+};

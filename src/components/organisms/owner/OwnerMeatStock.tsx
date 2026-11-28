@@ -1,5 +1,7 @@
 "use client";
 
+import { Pencil } from "lucide-react";
+import { IconButton } from "@/components/atoms/IconButton";
 import { Fragment, useState } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -39,7 +41,6 @@ import {
 } from "@/lib/store";
 
 import { MeatStockDialog } from "./MeatStockDialog";
-import { MeatTypesDialog } from "./MeatTypesDialog";
 
 const none = <Muted as="span">—</Muted>;
 const under = "block text-caption font-normal";
@@ -211,7 +212,11 @@ export function WasteWeekCard({
  *  V2-CAL-10), on its way, the total and a status; and the waste of the last 7 days. A branch saves its own sheet on its Stock page. */
 export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   const { db, today } = ws;
-  const [dialog, setDialog] = useState<"add" | "adjust" | "types" | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<{
+    id: string;
+    scope: "direct" | "central";
+  } | null>(null);
   const types = meatTypes(db.config);
   const direct = types
     .map((type) => ({ ...type, kg: directMeatStock(db, type.id, today) }))
@@ -252,23 +257,37 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         .reduce((a, e) => a + Number(e.values.qty || 0), 0),
     };
   };
+  const editButton = (
+    id: string,
+    name: string,
+    scope: "direct" | "central",
+  ) => (
+    <IconButton
+      size="sm"
+      className="ml-auto"
+      label={`แก้ไข ${name}`}
+      icon={<Pencil size={16} />}
+      disabled={!!types.find((type) => type.id === id)?.removed}
+      onClick={() => setEditing({ id, scope })}
+    />
+  );
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => setDialog("add")}>
+        <Button variant="primary" onClick={() => setAdding(true)}>
           เพิ่มเนื้อ
         </Button>
-        <Button onClick={() => setDialog("adjust")}>ปรับยอด</Button>
-        <Button onClick={() => setDialog("types")}>จัดการชนิดเนื้อ</Button>
       </div>
-      {dialog === "types" && (
-        <MeatTypesDialog ws={ws} onClose={() => setDialog(null)} />
-      )}
-      {(dialog === "add" || dialog === "adjust") && (
+      {(adding || editing) && (
         <MeatStockDialog
           ws={ws}
-          mode={dialog}
-          onClose={() => setDialog(null)}
+          mode={editing ? "edit" : "add"}
+          meatType={editing?.id}
+          scope={editing?.scope}
+          onClose={() => {
+            setAdding(false);
+            setEditing(null);
+          }}
         />
       )}
       <DayCard
@@ -282,7 +301,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         }
       >
         <StockTable
-          columns={["ที่เก็บ", "รายการ", "คงเหลือ", "จัดสรร"]}
+          columns={["ที่เก็บ", "รายการ", "คงเหลือ", "จัดสรร", "แก้ไข"]}
           right={["คงเหลือ", "จัดสรร"]}
         >
           {direct.map((type) => (
@@ -307,6 +326,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   จัดสรร
                 </Button>
               </Cell>
+              <Cell right>{editButton(type.id, type.name, "direct")}</Cell>
             </tr>
           ))}
           {held.map(({ lot, kg }) => (
@@ -318,6 +338,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   .join(" · ")}
               </Cell>
               <Left n={kg} />
+              <Cell />
               <Cell />
             </tr>
           ))}
@@ -349,6 +370,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   จัดสรร
                 </Button>
               </Cell>
+              <Cell />
             </tr>
           ))}
           {waiting.map(({ lot, round }) => (
@@ -375,13 +397,14 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   + จดหลังรมควัน
                 </Button>
               </Cell>
+              <Cell />
             </tr>
           ))}
           {held.length + smoked.length + waiting.length + direct.length ===
             0 && (
             <tr>
               <Cell
-                colSpan={4}
+                colSpan={5}
                 className="py-8 text-center text-text-secondary"
               >
                 ยังไม่มีเนื้อที่ผู้ขายหรือที่ Foodiva
@@ -398,7 +421,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         aside={<SheetStatus db={db} sheet="meat" today={today} />}
       >
         <StockTable
-          columns={["รหัส", "รายการ", ...where]}
+          columns={["รหัส", "รายการ", ...where, "แก้ไข"]}
           right={where.slice(0, -1)}
           wideOnly={["รหัส"]}
         >
@@ -447,6 +470,11 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                 >
                   {unset ? "ยังไม่ตั้งยอด" : total <= 0 ? "หมด" : "พร้อมใช้"}
                 </Cell>
+                <Cell right>
+                  {isMeatItem(item.id)
+                    ? editButton(item.id, item.name, "central")
+                    : null}
+                </Cell>
               </tr>
             );
           })}
@@ -456,7 +484,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       <Caption className="flex flex-col gap-1">
         {[
           'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรร" ส่งเนื้อรมควันจาก Foodiva ไปสาขา เข้าสต๊อกสาขาทันทีหรือเมื่อสาขากดยืนยันรับ',
-          "เพิ่มเนื้อและปรับยอดที่คลังกลางได้โดยตรง เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน การเปลี่ยนชื่อชนิดเนื้อใช้ร่วมกับ Settings",
+          "เพิ่มเนื้อได้โดยตรง กดไอคอนแก้ไขท้ายแถวเพื่อเปลี่ยนชื่อและยอดในฟอร์มเดียว เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน ชื่อชนิดเนื้อใช้ร่วมกับ Settings",
           "PO จากไฟล์เดิมไม่นับเป็นสต๊อก",
           "สต๊อกของสาขา: หนึ่งแถวคือเนื้อหนึ่งชนิดหรือวัตถุดิบหนึ่งรายการ คลังกลางของเนื้อคือเนื้อรมควันที่ Foodiva ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย",
           "คงเหลือ = ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขาย ของใบสต๊อกรายวัน Waste นับรวมอยู่ในยอดใช้ไปแล้ว",
