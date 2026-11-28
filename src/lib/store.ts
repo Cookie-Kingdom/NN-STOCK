@@ -104,6 +104,7 @@ export {
   poInfo,
   meatStock,
   directMeatStock,
+  centralMeatStock,
   type PoLine,
   poLines,
   dispatchLines,
@@ -168,5 +169,5 @@ export {
   stockLines,
   type StockLine,
 } from "./store/ledger";
-export { mutate } from "./store/mutate";
+export { mutate, editMeatStock } from "./store/mutate";
 export { cashOpening } from "./store/cash-opening";

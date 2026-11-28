@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   branchItem,
   directMeatStock,
+  centralMeatStock,
+  editMeatStock,
+  meatTypes,
   entries,
   ledgerRows,
   meatStock,
@@ -11,6 +14,7 @@ import {
   type Actor,
   type Database,
 } from "@/lib/store";
+import { sampleData } from "@/lib/store/demo";
 import { scopeDatabase } from "@/lib/role-scope";
 import { accountById } from "@/lib/accounts";
 import {
@@ -264,5 +268,245 @@ describe("direct meat stock", () => {
         day,
       ),
     ).toThrow();
+  });
+});
+
+const rowInput = (
+  db: Database,
+  changes: Partial<Parameters<typeof editMeatStock>[3]> = {},
+) => ({
+  name: meatTypes(db.config)[0].name,
+  kg: String(centralMeatStock(db, "meat")),
+  note: "",
+  previousName: meatTypes(db.config)[0].name,
+  previousKg: String(centralMeatStock(db, "meat")),
+  ...changes,
+});
+
+describe("edit a meat stock row", () => {
+  it("renames only, preserving stock received while the editor was open", () => {
+    const opened = add(fresh());
+    const input = rowInput(opened, { name: "เนื้อชื่อใหม่" });
+    const latest = add(opened, "20");
+    const changed = editMeatStock(latest, owner, "meat", input, day);
+    expect(meatTypes(changed.config)[0].name).toBe("เนื้อชื่อใหม่");
+    expect(centralMeatStock(changed, "meat")).toBe(120);
+    expect(
+      changed.entries.slice(latest.entries.length).map((entry) => entry.kind),
+    ).toEqual(["config"]);
+  });
+
+  it("adjusts only, computing a delta against the latest stock without writing config", () => {
+    const opened = add(fresh());
+    const latest = add(opened, "20");
+    const changed = editMeatStock(
+      latest,
+      owner,
+      "meat",
+      rowInput(opened, { kg: "80", note: "นับจริง" }),
+      day,
+    );
+    expect(centralMeatStock(changed, "meat")).toBe(80);
+    expect(changed.config).toEqual(latest.config);
+    expect(
+      changed.entries.slice(latest.entries.length).map((entry) => entry.kind),
+    ).toEqual(["meatStock"]);
+    expect(last(changed).values.qty).toBe("-40");
+  });
+
+  it("returns both name and quantity changes in one result without changing the input database", () => {
+    const db = add(fresh());
+    const before = structuredClone(db);
+    const changed = editMeatStock(
+      db,
+      owner,
+      "meat",
+      rowInput(db, { name: "ชื่อใหม่", kg: "0", note: "ปรับตามชั่ง" }),
+      day,
+    );
+    expect(db).toEqual(before);
+    expect(meatTypes(changed.config)[0].name).toBe("ชื่อใหม่");
+    expect(centralMeatStock(changed, "meat")).toBe(0);
+    expect(
+      changed.entries.slice(db.entries.length).map((entry) => entry.kind),
+    ).toEqual(["config", "meatStock"]);
+  });
+
+  it("adjusts the aggregate of PO and direct stock without changing PO quantities or costs", () => {
+    const db = add(sampleData(day), "10");
+    const before = meatStock(db);
+    const changed = editMeatStock(
+      db,
+      owner,
+      "meat",
+      rowInput(db, { kg: "5", note: "ตรวจนับ" }),
+      day,
+    );
+    expect(centralMeatStock(changed, "meat")).toBeCloseTo(5);
+    expect(meatStock(changed)).toEqual(before);
+    expect(ledgerRows(changed)).toEqual(ledgerRows(db));
+  });
+
+  it("adjusts the direct row alone while keeping the separate PO balance intact", () => {
+    const db = add(sampleData(day), "10");
+    const poKg = centralMeatStock(db, "meat") - directMeatStock(db, "meat");
+    const before = meatStock(db);
+    const changed = editMeatStock(
+      db,
+      owner,
+      "meat",
+      rowInput(db, {
+        kg: "5",
+        previousKg: "10",
+        note: "นับเฉพาะที่เพิ่มตรง",
+        scope: "direct",
+      }),
+      day,
+    );
+    expect(directMeatStock(changed, "meat")).toBe(5);
+    expect(centralMeatStock(changed, "meat")).toBeCloseTo(poKg + 5);
+    expect(meatStock(changed)).toEqual(before);
+  });
+
+  it("renames an existing negative direct balance without requiring a quantity correction", () => {
+    const db = add(fresh(), "-10");
+    const changed = editMeatStock(
+      db,
+      owner,
+      "meat",
+      rowInput(db, {
+        name: "ชื่อใหม่",
+        scope: "direct",
+      }),
+      day,
+    );
+    expect(directMeatStock(changed, "meat")).toBe(-10);
+    expect(
+      changed.entries.slice(db.entries.length).map((entry) => entry.kind),
+    ).toEqual(["config"]);
+  });
+
+  it("preserves a different type added concurrently and rejects duplicate names atomically", () => {
+    const opened = add(fresh());
+    const latest = mutate(
+      opened,
+      owner,
+      "config",
+      {
+        meatTypes: JSON.stringify([
+          ...meatTypes(opened.config),
+          { id: "meat-cut", name: "สันคอ" },
+        ]),
+      },
+      "",
+      day,
+    );
+    const changed = editMeatStock(
+      latest,
+      owner,
+      "meat",
+      rowInput(opened, { name: "ชื่อใหม่" }),
+      day,
+    );
+    expect(
+      meatTypes(changed.config).find((type) => type.id === "meat-cut")?.name,
+    ).toBe("สันคอ");
+    const before = structuredClone(latest);
+    expect(() =>
+      editMeatStock(
+        latest,
+        owner,
+        "meat",
+        rowInput(opened, { name: "สันคอ", kg: "80", note: "นับใหม่" }),
+        day,
+      ),
+    ).toThrow("ซ้ำ");
+    expect(latest).toEqual(before);
+  });
+
+  it("rejects a stale selected name instead of overwriting it", () => {
+    const opened = add(fresh());
+    const latest = editMeatStock(
+      opened,
+      owner,
+      "meat",
+      rowInput(opened, { name: "ชื่อจากเครื่องอื่น" }),
+      day,
+    );
+    expect(() =>
+      editMeatStock(
+        latest,
+        owner,
+        "meat",
+        rowInput(opened, { name: "ชื่อของฉัน" }),
+        day,
+      ),
+    ).toThrow("ถูกแก้ไขแล้ว");
+  });
+
+  it.each(["", "-1", "1e3", "0x10", "Infinity", "NaN", "- 1"])(
+    "rejects invalid target %s",
+    (kg) => {
+      const db = add(fresh());
+      expect(() =>
+        editMeatStock(
+          db,
+          owner,
+          "meat",
+          rowInput(db, { kg, note: "นับจริง" }),
+          day,
+        ),
+      ).toThrow();
+    },
+  );
+
+  it("requires a reason for changed stock, rejects unchanged rows and branch accounts", () => {
+    const db = add(fresh());
+    expect(() =>
+      editMeatStock(db, owner, "meat", rowInput(db, { kg: "80" }), day),
+    ).toThrow("เหตุผล");
+    expect(() => editMeatStock(db, owner, "meat", rowInput(db), day)).toThrow(
+      "ไม่มีข้อมูลเปลี่ยนแปลง",
+    );
+    expect(() =>
+      editMeatStock(
+        db,
+        branch,
+        "meat",
+        rowInput(db, { name: "ชื่อใหม่" }),
+        day,
+      ),
+    ).toThrow("สิทธิ์");
+  });
+
+  it("can add a new kind and its first quantity together without creating a PO", () => {
+    const db = fresh();
+    const configured = mutate(
+      db,
+      owner,
+      "config",
+      {
+        meatTypes: JSON.stringify([
+          ...meatTypes(db.config),
+          { id: "meat-new", name: "เนื้อใหม่" },
+        ]),
+      },
+      "",
+      day,
+    );
+    const changed = mutate(
+      configured,
+      owner,
+      "meatStock",
+      { meatType: "meat-new", qty: "30", note: "รับเข้า" },
+      "",
+      day,
+    );
+    expect(centralMeatStock(changed, "meat-new")).toBe(30);
+    expect(
+      meatTypes(changed.config).find((type) => type.id === "meat-new")?.code,
+    ).toBeTruthy();
+    expect(changed.lots).toEqual([]);
+    expect(db.entries).toEqual([]);
   });
 });

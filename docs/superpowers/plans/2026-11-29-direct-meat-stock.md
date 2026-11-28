@@ -23,3 +23,7 @@
 ## Verification results
 
 2026-11-29: 189 Vitest tests passed, lint passed, production build passed with NEXT_PUBLIC_LOCAL_DB=1 (no production credentials), Storybook build passed. Browser checked local receive 100 kg, count adjustment to 80 kg, rename and add type, pending transfer 20 kg (60 central + 20 transit), plus light/dark and 390px views. Code review found no blocking issue. Storybook 10.6 required an isolated mock compatibility patch for Next 16.4 layout cache; production code is unaffected. No automated E2E files added.
+
+## Row editor verification
+
+206 unit tests passed. Production build and lint passed after replacing separate actions with per-row pencils and a combined name/balance dialog. Browser verified combined edits in Storybook and the local SQLite app, rename-only without reason (including a negative original balance), new type creation inside Add meat, and 390px dark-theme editing. No production database writes or E2E files.

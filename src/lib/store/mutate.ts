@@ -51,6 +51,8 @@ import {
 } from "./model";
 import {
   archivedLots,
+  centralMeatStock,
+  directMeatStock,
   decimal,
   defaultRound,
   entries,
@@ -948,6 +950,86 @@ export function mutate(
   if (touched.size)
     next.lots = next.lots.map((lot) =>
       touched.has(lot.id) ? recached(next, lot) : lot,
+    );
+  return next;
+}
+
+/** One save from a Stock row: keep unchanged quantities and unrelated settings on retries. */
+export function editMeatStock(
+  db: Database,
+  by: Actor,
+  meatType: string,
+  input: {
+    name: string;
+    kg: string;
+    note: string;
+    previousName: string;
+    previousKg: string;
+    scope?: "direct" | "central";
+  },
+  date: string,
+): Database {
+  assert(by.role === "owner", forbidden);
+  const types = meatTypes(db.config);
+  const selected = types.find((type) => type.id === meatType && !type.removed);
+  assert(selected, "ไม่พบชนิดเนื้อนี้ กรุณาเปิดรายการใหม่");
+  assert(
+    selected.name === input.previousName,
+    "ชื่อเนื้อถูกแก้ไขแล้ว กรุณาปิดแล้วเปิดรายการใหม่",
+  );
+  const name = input.name.trim();
+  assert(name, "ใส่ชื่อเนื้อ");
+  const target = Number(input.kg);
+  assert(
+    input.kg.trim() &&
+      Number.isFinite(target) &&
+      Number.isFinite(decimal(input.kg.trim().replace(/^-/, ""))),
+    "ใส่ยอดคงเหลือเป็นตัวเลข 0 ขึ้นไป",
+  );
+  const quantityChanged = target !== Number(input.previousKg);
+  const renamed = name !== selected.name;
+  let delta = 0;
+  if (quantityChanged) {
+    assert(target >= 0, "ใส่ยอดคงเหลือเป็นตัวเลข 0 ขึ้นไป");
+    assert(input.note.trim(), "ใส่เหตุผลการปรับยอดเนื้อ");
+    delta =
+      target -
+      (input.scope === "direct"
+        ? directMeatStock(db, meatType)
+        : centralMeatStock(db, meatType));
+  }
+  assert(renamed || delta !== 0, "ไม่มีข้อมูลเปลี่ยนแปลง");
+  let next = db;
+  if (renamed)
+    next = mutate(
+      next,
+      by,
+      "config",
+      {
+        meatTypes: JSON.stringify(
+          types.map((type) =>
+            type.id === meatType ? { ...type, name } : type,
+          ),
+        ),
+      },
+      "",
+      date,
+    );
+  if (delta !== 0)
+    next = mutate(
+      next,
+      by,
+      "meatStock",
+      {
+        meatType,
+        qty: delta.toLocaleString("en-US", {
+          useGrouping: false,
+          maximumFractionDigits: 20,
+        }),
+        note: input.note.trim(),
+      },
+      "",
+      date,
     );
   return next;
 }
