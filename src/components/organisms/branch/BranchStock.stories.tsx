@@ -1,3 +1,4 @@
+import { directMeatDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Composer } from "@/components/organisms/workspace/Composer";
@@ -396,3 +397,9 @@ export const PhonePendingReceipt: Story = { ...phoneSaved };
 
 /** จอ 390px หน้า Stock */
 export const StockPhone: Story = { ...phone, args: stock };
+
+/** A direct meat transfer waits on Stock, away from the materials Inventory. */
+export const DirectMeatPending: Story = {
+  args: { account: "saladaeng", page: "stock" },
+  parameters: { db: dbFor("saladaeng", directMeatDb(today(), true)) },
+};

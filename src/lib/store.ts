@@ -103,6 +103,7 @@ export {
   productCosts,
   poInfo,
   meatStock,
+  directMeatStock,
   type PoLine,
   poLines,
   dispatchLines,

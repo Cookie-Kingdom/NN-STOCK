@@ -76,7 +76,7 @@ export function EntryFieldControl({
     ...control,
     type: f.type === "tel" ? "tel" : "text",
     inputMode:
-      f.type === "number"
+      f.type === "number" && !f.signed
         ? f.integer
           ? ("numeric" as const)
           : ("decimal" as const)

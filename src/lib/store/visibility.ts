@@ -100,6 +100,7 @@ const named = (change: Entry): Entry => ({
 const ledgerGroups: Partial<Record<EntryKind, LogGroup>> = {
   expense: "money",
   transfer: "branch",
+  meatStock: "branch",
   archive: "lot",
 };
 /** The Daily Log of an account: one row per entry it may see (`visibleEntries`; settings are

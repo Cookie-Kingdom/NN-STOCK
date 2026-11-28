@@ -355,6 +355,8 @@ export function noteLine(db: Database, e: Entry): string {
         has("wasteKg") && `เนื้อเสีย ${n("wasteKg")} กก.`,
         has("expense") && `ค่าใช้จ่ายสาขา ${baht(Number(v.expense))}`,
       );
+    case "meatStock":
+      return join(meatTypeName(db.config, v.meatType), v.note);
     case "receive":
       return join(
         e.lotId ? lotMeat(db, e.lotId) : meatLabel(db, v.meatType),
@@ -427,6 +429,7 @@ const kgKey: Partial<Record<EntryKind, string>> = {
   foodivaReturnReceive: "receivedKg",
   ownerWasteReceive: "receivedKg",
   receive: "kg",
+  meatStock: "qty",
   meatCount: "kg",
 };
 
