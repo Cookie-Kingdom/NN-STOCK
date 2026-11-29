@@ -77,7 +77,7 @@ export const pages: Record<
   },
   stock: {
     label: "Inventory",
-    description: "สินทรัพย์ของโปรเจกต์ และวัสดุคงเหลือของแต่ละสาขา",
+    description: "วัสดุบรรจุภัณฑ์ และยอดคงเหลือของแต่ละสาขา",
     icon: Package,
     group: shopGroup,
   },

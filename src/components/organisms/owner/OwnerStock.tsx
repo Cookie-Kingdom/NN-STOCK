@@ -72,8 +72,8 @@ type Row = ProjectAsset & {
 /** Inventory as the Owner sees it: everything the project owns and where it is, in one table with a row per item (its SKU). A row of the material list holds
  *  at a branch what its daily sheet says is left, with today's waste (V2-CAL-10), the day's
  *  status of each branch at the table's head and the waste of the last 7 days under it;
- *  anything else Accounting bought for the project
- *  (`projectAssets`), from a printed box to a fridge, its SKU's balance at every place
+ *  packaging Accounting bought for the project
+ *  (`projectAssets`), its SKU's balance at every place
  *  (`stockLines`); a material that was also bought is one row with both. A search and the
  *  ประเภท, สถานะ and ที่เก็บ filters over it, the totals of the rows shown at its foot. A
  *  purchase is jotted on Accounting, a move between places with 「จัดสรรสินค้า」 (`transfer`)
@@ -195,14 +195,14 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Panel className={figureGrid} aria-label="สรุปสินทรัพย์ของ Project">
+      <Panel className={figureGrid} aria-label="สรุปวัสดุบรรจุภัณฑ์ของ Project">
         <Stat
-          label={`มูลค่าของที่ซื้อเข้า ${shopProject}`}
+          label={`มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า ${shopProject}`}
           value={baht(sum([...bought.values()]))}
-          note="ยอดจ่ายจริงจากหน้า Accounting ไม่รวมรายการที่ยกเลิก"
+          note="ยอดจ่ายจริงเฉพาะวัสดุบรรจุภัณฑ์จาก Accounting ไม่รวมรายการที่ยกเลิก"
         />
         <Stat
-          label="สินทรัพย์"
+          label="วัสดุบรรจุภัณฑ์ที่ซื้อ"
           value={`${qty(bought.size)} รายการ`}
           note={`${qty(new Set([...bought.values()].map((row) => row.type)).size)} ประเภท`}
         />
@@ -398,7 +398,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
               >
                 {rows.length
                   ? "ไม่พบรายการที่ค้นหา"
-                  : `ยังไม่มีของที่ซื้อเข้า${shopProject} ของที่จดในหน้า Accounting โดยเลือกค่าใช้จ่ายของ "${shopProject}" จะอยู่ในตารางนี้`}
+                  : `ยังไม่มีวัสดุบรรจุภัณฑ์ของ ${shopProject} เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting`}
               </Cell>
             </tr>
           )}
@@ -412,7 +412,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       <WasteWeekCard db={db} sheet="materials" today={today} />
       <Caption>
         {
-          "หนึ่งแถวคือหนึ่งรายการ ทั้งวัสดุจาก Settings และของที่ซื้อเข้า Project จากหน้า Accounting โดยรวมทุกครั้งที่ซื้อไว้ในแถวเดียว ยอดคลังกลางคือยอดซื้อเข้าลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย ตัวเลขสีแดงคือยอดติดลบ ยอดวัสดุของสาขาคือคงเหลือตามใบสต๊อกรายวันที่ผู้ดูแลสาขาบันทึก (ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขายตามส่วนประกอบของสินค้าใน Settings) ตามหน่วยของวัสดุนั้น สถานะ ยังไม่ตั้งยอด คือวัสดุที่ยังไม่มีสาขาใดตั้งยอดและยังไม่เคยมีรับเข้าหรือใช้ไป ใต้ตัวเลขคือ Waste ของวันนี้และสาเหตุ วันที่ยังไม่บันทึกจะเป็นยอดล่าสุดที่ยกมา หน้านี้ดูได้อย่างเดียว เนื้อและวัตถุดิบอยู่ที่หน้า Stock"
+          "หนึ่งแถวคือหนึ่งรายการ ทั้งวัสดุจาก Settings และวัสดุบรรจุภัณฑ์ที่ซื้อเข้า Project จากหน้า Accounting โดยรวมทุกครั้งที่ซื้อไว้ในแถวเดียว ค่าใช้จ่ายประเภทอื่นยังอยู่ใน Accounting ยอดคลังกลางคือยอดซื้อเข้าลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย ตัวเลขสีแดงคือยอดติดลบ ยอดวัสดุของสาขาคือคงเหลือตามใบสต๊อกรายวันที่ผู้ดูแลสาขาบันทึก (ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขายตามส่วนประกอบของสินค้าใน Settings) ตามหน่วยของวัสดุนั้น สถานะ ยังไม่ตั้งยอด คือวัสดุที่ยังไม่มีสาขาใดตั้งยอดและยังไม่เคยมีรับเข้าหรือใช้ไป ใต้ตัวเลขคือ Waste ของวันนี้และสาเหตุ วันที่ยังไม่บันทึกจะเป็นยอดล่าสุดที่ยกมา หน้านี้ดูได้อย่างเดียว เนื้อและวัตถุดิบอยู่ที่หน้า Stock"
         }
       </Caption>
     </div>
