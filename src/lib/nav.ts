@@ -45,14 +45,14 @@ export const pages: Record<
 > = {
   overview: {
     label: "Overview",
-    description: "Revenue ของร้าน รวมทุกโปรเจกต์",
+    description: "Financial Overview — ภาพรวมการเงินของบริษัท รวมทุกโปรเจกต์",
     icon: LayoutDashboard,
   },
   // The same name as the shop's, under the project's heading: /owner/nn-x-lm/overview. A
   // phone's bar holds the shop's only; this one is in its menu, under the heading.
   projectOverview: {
     label: "Overview",
-    description: `Revenue ของ ${shopProject}`,
+    description: `Financial Overview — ภาพรวมการเงินของ ${shopProject}`,
     icon: ChartColumn,
     group: shopGroup,
   },

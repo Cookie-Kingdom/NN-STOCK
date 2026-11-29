@@ -30,7 +30,8 @@ import { RevenueChart } from "./RevenueChart";
 import { Bars, Delta, usePeriod } from "./overviewParts";
 import { MoneySummary } from "./MoneySummary";
 
-/** The Owner's home: the shop's real income from its projects, by month or by year. Every
+/** The company's Financial Overview: cash, outstanding balances and operating results
+ *  across projects, by month or year. Every
  *  revenue figure here is after the sales channels' GP (`income − gp`: the sales less the GP,
  *  and the other income of V2-PAY-09), and says so: the total against the like-for-like span
  *  before it, a chart over a span picked on two calendars (the period until another is picked; a bar a day up to 62 days, else a month), a row per project and one for the company's own

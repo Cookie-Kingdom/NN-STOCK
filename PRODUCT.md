@@ -26,7 +26,7 @@ A note-taking app for the accounts and stock of a meat supply chain. Accounts jo
 
 ## Capabilities and Constraints
 
-- Confirmed 2026-10-05: more projects of the same shape (boxes sold through sales channels, per branch) will be added. The Owner's Overview becomes the shop's Revenue across every project, shown with revenue and operating profit, switchable between a month and a year.
+- Confirmed 2026-11-29: every Overview is a Financial Overview of its company or project: money in and out, remaining money, outstanding receipts and payments, revenue and operating profit, switchable between a month and a year. The company's Overview combines all projects; a project's Overview shows its own finances.
 - Undecided: how a second project is stored (today every PO and sale belongs to the one project).
 - The domain core (`src/lib/store`) is pure; every change goes through `mutate`.
 

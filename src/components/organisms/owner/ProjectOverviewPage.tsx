@@ -18,6 +18,11 @@ import {
   legacySale,
   noBranch,
   salesChannels,
+  advances,
+  cashBetween,
+  cashOpening,
+  ledgerRows,
+  ledgerSummary,
 } from "@/lib/store";
 import { shopProject } from "@/lib/store/ledger";
 import { cn } from "@/lib/utils";
@@ -26,13 +31,14 @@ import { FigureCard, PlTable, figureGrid, share } from "./PlTable";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { RevenueChart } from "./RevenueChart";
 import { Bars, Delta, usePeriod } from "./overviewParts";
+import { MoneySummary } from "./MoneySummary";
 
 const hint = "mt-1 block text-caption font-normal text-text-secondary";
 /** Baht to the satang, as a per-box figure is printed: "฿181.00", "−฿4.50". */
 const perBox = (x: number) => `${x < 0 ? "−" : ""}฿${fmt(Math.abs(x))}`;
 
-/** The project's own Overview, under its heading in the menu: its revenue by month or by
- *  year. The total against the like-for-like span before it, a chart over a span picked on two calendars (the period until another is picked; a bar a day up to 62 days, else a month),
+/** The project's Financial Overview: cash, outstanding balances and operating results by
+ *  month or year. Revenue against the like-for-like span before it, a chart over a span picked on two calendars (the period until another is picked; a bar a day up to 62 days, else a month),
  *  the figures of the period, how the revenue becomes the operating profit, the branches,
  *  the sales channels and the other income, each branch's sales per day or month
  *  (`BranchSalesSummary`), then the P&L. One vocabulary all the way down:
@@ -47,7 +53,18 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
 
   const now = monthPl(db, key, shopProject);
   // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
-  const carried = plBetween(db, "", key, shopProject).income;
+  const cash = cashBetween(db, key, `${key}~`, shopProject);
+  const cashBefore = cashBetween(db, "", key, shopProject);
+  const summary = ledgerSummary(
+    ledgerRows(db).filter(
+      (row) => row.purpose === "project" && row.project === shopProject,
+    ),
+    today.slice(0, 7),
+  );
+  const owed = advances(db, shopProject).reduce(
+    (total, person) => total + Math.max(person.left, 0),
+    0,
+  );
   const before = plBetween(
     db,
     period.before.from,
@@ -137,28 +154,44 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
     <div className="flex flex-col gap-4">
       {control}
 
+      <Panel aria-label="สรุปเงิน">
+        <MoneySummary
+          period={period.name}
+          carried={
+            cashBefore.received -
+            cashBefore.paid +
+            cashOpening(db, `${key}~`, shopProject)
+          }
+          received={{
+            amount: cash.received,
+            note: (
+              <span className="flex flex-col items-start gap-1.5">
+                <span>รายได้รวมของโปรเจกต์</span>
+                <Delta
+                  now={now.income}
+                  before={before.income}
+                  versus={period.versus}
+                />
+              </span>
+            ),
+          }}
+          paid={{
+            amount: cash.paid,
+            note: `รวมพนักงานสำรองจ่าย ${baht(cash.advanced)} · คืนเงินไม่หักซ้ำ`,
+          }}
+          toReceive={{
+            amount: summary.pendingIn.amount,
+            note: `รอรับ ${summary.pendingIn.count} รายการ`,
+          }}
+          toPay={{
+            amount: summary.reserved + owed,
+            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${baht(owed)}`,
+          }}
+        />
+      </Panel>
+
       <Panel aria-label="รายได้รวม">
-        <h2 className="m-0 text-label text-text-secondary">
-          {period.title}
-          {` · ${shopProject}`}
-        </h2>
-        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
-          <strong className="text-[2.5rem] leading-12 font-semibold max-md:text-[2rem] max-md:leading-10">
-            {baht(now.income)}
-          </strong>
-          <Delta
-            now={now.income}
-            before={before.income}
-            versus={period.versus}
-          />
-        </div>
-        {/* Only when the total is more than the sales: otherwise it would say it twice. */}
-        {!!now.otherIncome && (
-          <p className="m-0 mt-1 text-body-sm text-text-secondary">
-            ยอดขาย {baht(now.sales)} · รายได้อื่น {baht(now.otherIncome)}
-          </p>
-        )}
-        <div className="mt-5 mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <Caption>รายได้รวม{chartName}</Caption>
           <ChartRange range={range} />
         </div>
@@ -177,17 +210,6 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
       </Panel>
 
       <Panel className={figureGrid} aria-label={`ตัวเลขของ${span}`}>
-        {/* The receipts are what the channels paid: already after their GP. */}
-        <Stat
-          label="ยอดยกมา"
-          value={baht(carried)}
-          note={`รายได้รวมทุกเดือนก่อน ${period.name}`}
-        />
-        <Stat
-          label="รายได้รวม"
-          value={baht(now.income)}
-          note="ยอดขายหลังหัก GP + รายได้อื่น"
-        />
         <Stat
           label="กำไรจากการดำเนินงาน"
           value={
