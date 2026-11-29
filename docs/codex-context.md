@@ -4,7 +4,7 @@ Reading notes recorded on 2026-11-27. This is a navigation guide, not a second s
 
 ## Start here
 
-1. `AGENTS.md`: repository workflow and Storybook requirements.
+1. `AGENTS.md`: work directly on `main`; Storybook-first applies to atoms, molecules and organisms. Check templates and pages in the app.
 2. `CLAUDE.md`: shared architecture, development commands, persistence/auth constraints and production cautions. It is locally available but gitignored; a new clone may not include it.
 3. `PRODUCT.md`: product purpose, users, vocabulary and design principles.
 4. Vault `C:\Web Documents\NN-Stock`: read the relevant task and specification before implementation. This vault is outside the repository and is not supplied by a clone.

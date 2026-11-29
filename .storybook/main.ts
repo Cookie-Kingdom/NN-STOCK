@@ -34,7 +34,11 @@ const appRouterCompatibility = {
 
 const config: StorybookConfig = {
   framework: "@storybook/nextjs-vite",
-  stories: ["../src/**/*.stories.tsx"],
+  stories: [
+    "../src/components/atoms/**/*.stories.tsx",
+    "../src/components/molecules/**/*.stories.tsx",
+    "../src/components/organisms/**/*.stories.tsx",
+  ],
   viteFinal: (config) =>
     mergeConfig(config, {
       plugins: [appRouterCompatibility],
