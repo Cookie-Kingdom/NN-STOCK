@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Combobox } from "@/components/atoms/Combobox";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { Input } from "@/components/atoms/Input";
@@ -49,17 +49,117 @@ export function EditCell({
   className?: string;
   children?: ReactNode;
 }) {
-  if (!editing)
-    return (
-      <>{children ?? (type === "date" ? dateLabel(value) : value || "—")}</>
-    );
+  // The value as last read, not the draft: typing must not widen the cell.
+  const [readValue, setReadValue] = useState(value);
+  if (!editing && readValue !== value) setReadValue(value);
+  const read =
+    children ?? (type === "date" ? dateLabel(readValue) : readValue || "—");
+  const control = editing && (
+    <Control
+      type={type}
+      label={label}
+      value={value}
+      onChange={onChange}
+      options={options}
+      placeholder={placeholder}
+      min={min}
+      max={max}
+      clearable={clearable}
+      autoFocus={autoFocus}
+      className={className}
+    />
+  );
+  // The read value stays in the cell, hidden while editing, under the control that fills
+  // its width: the column keeps one width whether the row is read or edited (a table's
+  // `useStableColumns` holds it too). In a table the control's box is 0 high, so the row
+  // keeps the read line's height and the field spills into the cell's padding; not in a
+  // panel under the row (`data-panel`), where the fields stand in the flow.
+  return (
+    <span
+      className={cn(
+        "grid items-center [&>*]:col-start-1 [&>*]:row-start-1",
+        !editing && floors[type],
+      )}
+    >
+      <span className={cn(editing && "invisible")} aria-hidden={editing}>
+        {read}
+      </span>
+      {control && (
+        <span className="flex items-center [td_&:not([data-panel]_*)]:h-0">
+          {control}
+        </span>
+      )}
+    </span>
+  );
+}
+
+type ControlType = "text" | "number" | "lines" | "date" | "select" | "combo";
+
+/** Room to type in, kept by the cell as read (`!editing`): a table's `useStableColumns`
+ *  holds the columns as read, so the room is there when the row opens. */
+const floors: Record<ControlType, string> = {
+  text: "min-w-24",
+  number: "min-w-20",
+  lines: "min-w-44",
+  date: "min-w-32",
+  select: "min-w-24",
+  combo: "min-w-24",
+};
+
+/** Out of a table, a control's own width, as in a form row. */
+const widths: Record<ControlType, string> = {
+  text: "min-w-28",
+  number: "w-24",
+  lines: "min-w-48",
+  date: "min-w-36",
+  select: "min-w-28",
+  combo: "w-28",
+};
+
+// In a table the control fills the cell and sets no width of its own (w-0 min-w-full),
+// and its narrower inset leaves more room for the figure in a narrow column.
+const inCell = "[td_&]:w-0 [td_&]:min-w-full [td_&]:max-w-none [td_&]:px-2";
+const fit = (type: ControlType) => cn("mt-0 min-h-10", widths[type], inCell);
+
+function Control({
+  type,
+  label,
+  value,
+  onChange,
+  options,
+  placeholder,
+  min,
+  max,
+  clearable,
+  autoFocus,
+  className,
+}: {
+  type: ControlType;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: Option[];
+  placeholder?: string;
+  min?: string;
+  max?: string;
+  clearable?: boolean;
+  autoFocus?: boolean;
+  className?: string;
+}) {
   const shared = { "aria-label": label, autoFocus, placeholder };
   if (type === "lines")
     return (
       <Textarea
         {...shared}
         rows={3}
-        className={cn("mt-0 min-w-48", className)}
+        className={cn(
+          "mt-0",
+          widths.lines,
+          "[td_&]:w-0 [td_&]:min-w-full",
+          // A row's field is one line high, as the row (resizable); a panel's is three.
+          "[td_&:not([data-panel]_*)]:h-10 [td_&:not([data-panel]_*)]:min-h-10",
+          className,
+        )}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -69,7 +169,7 @@ export function EditCell({
       <DatePicker
         {...shared}
         title={label}
-        className={cn("mt-0 min-h-10 min-w-36", className)}
+        className={cn(fit(type), className)}
         min={min}
         max={max}
         clearable={clearable}
@@ -85,7 +185,7 @@ export function EditCell({
           <Select
             aria-label={label}
             autoFocus={autoFocus}
-            className={cn("min-h-10 min-w-28", className)}
+            className={cn(fit(type), className)}
             options={options}
             value={value}
             onChange={onChange}
@@ -93,7 +193,8 @@ export function EditCell({
         ) : (
           <Combobox
             {...shared}
-            className={cn("min-h-10 w-28", className)}
+            // Its chevron sits in the right inset.
+            className={cn(fit(type), "[td_&]:pr-10", className)}
             options={options}
             value={value}
             onChange={onChange}
@@ -105,11 +206,7 @@ export function EditCell({
     <Input
       {...shared}
       inputMode={type === "number" ? "decimal" : undefined}
-      className={cn(
-        "mt-0 min-h-10",
-        type === "number" ? "ml-auto w-24 text-right" : "min-w-28",
-        className,
-      )}
+      className={cn(fit(type), type === "number" && "text-right", className)}
       value={value}
       onChange={(event) => onChange(event.target.value)}
     />

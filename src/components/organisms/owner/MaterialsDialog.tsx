@@ -157,7 +157,7 @@ export function MaterialsDialog({
         <Cell className="font-mono whitespace-nowrap text-accent">
           {row.sku || <Muted as="span">รอบันทึก</Muted>}
         </Cell>
-        <Cell className={open ? "py-1.5" : undefined}>
+        <Cell>
           <EditCell
             editing={open}
             autoFocus
@@ -169,7 +169,7 @@ export function MaterialsDialog({
             {row.removed && <Badge className="ml-2">ลบแล้ว</Badge>}
           </EditCell>
         </Cell>
-        <Cell className={open ? "py-1.5" : undefined}>
+        <Cell>
           <EditCell
             editing={open}
             type="combo"

@@ -657,10 +657,9 @@ export function SettingsPage({
         : null;
     const cells = (row: Values, open: boolean) => {
       const values = open ? rowEdit.draft : row;
-      const pad = open ? "py-1.5" : undefined;
       return (
         <>
-          <Cell className={pad}>
+          <Cell>
             <EditCell
               editing={open}
               autoFocus
@@ -677,10 +676,9 @@ export function SettingsPage({
               key={extra.key}
               right={extra.figure}
               className={
-                pad ??
-                (extra.figure
+                extra.figure
                   ? undefined
-                  : "[overflow-wrap:anywhere] whitespace-pre-line")
+                  : "[overflow-wrap:anywhere] whitespace-pre-line"
               }
             >
               <EditCell
@@ -776,11 +774,10 @@ export function SettingsPage({
         const key = `opening:${purpose}`;
         const open = rowEdit.editing(key);
         const values = open ? rowEdit.draft : row;
-        const pad = open ? "py-1.5" : undefined;
         return (
           <tr key={label} {...rowEdit.rowProps(key)}>
             <Cell className="font-semibold">{label}</Cell>
-            <Cell className={pad ?? "whitespace-nowrap"}>
+            <Cell className="whitespace-nowrap">
               <EditCell
                 editing={open}
                 type="date"
@@ -792,11 +789,10 @@ export function SettingsPage({
                 onChange={(value) => rowEdit.set("date", value)}
               />
             </Cell>
-            <Cell right className={pad}>
+            <Cell right>
               <EditCell
                 editing={open}
                 type="number"
-                className="w-28"
                 label={`ยอดเงิน ${label}`}
                 value={values.amount}
                 onChange={(value) => rowEdit.set("amount", value)}
@@ -806,7 +802,7 @@ export function SettingsPage({
                 </ReadOnlyValue>
               </EditCell>
             </Cell>
-            <Cell className={pad ?? "[overflow-wrap:anywhere]"}>
+            <Cell className="[overflow-wrap:anywhere]">
               <EditCell
                 editing={open}
                 label={`หมายเหตุ ${label}`}
@@ -901,7 +897,7 @@ export function SettingsPage({
                   const values = open ? rowEdit.draft : row;
                   return (
                     <tr key={row.id} {...rowEdit.rowProps(key)}>
-                      <Cell className={open ? "py-1.5" : undefined}>
+                      <Cell>
                         <EditCell
                           editing={open}
                           autoFocus
@@ -937,7 +933,7 @@ export function SettingsPage({
                             .join(" · ") || "ยังไม่ตั้งส่วนประกอบ"}
                         </Muted>
                       </Cell>
-                      <Cell right className={open ? "py-1.5" : undefined}>
+                      <Cell right>
                         <EditCell
                           editing={open}
                           type="number"
@@ -966,7 +962,7 @@ export function SettingsPage({
                             ))}
                         </EditCell>
                       </Cell>
-                      <Cell right className={open ? "py-1.5" : undefined}>
+                      <Cell right>
                         <EditCell
                           editing={open}
                           type="number"

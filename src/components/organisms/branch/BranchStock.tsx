@@ -8,6 +8,7 @@ import { DayCard } from "@/components/molecules/DayCard";
 import { FormError } from "@/components/molecules/FormError";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
+import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { dateLabel, qty as fmt, thaiDay } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
@@ -69,9 +70,10 @@ export function StockTable({
   foot?: ReactNode;
   children: ReactNode;
 }) {
+  const table = useStableColumns();
   return (
     <div className="overflow-x-auto">
-      <table className={cn(grid, "tabular-nums")}>
+      <table ref={table} className={cn(grid, "tabular-nums")}>
         <thead>
           <tr>
             {columns.map((column) => (

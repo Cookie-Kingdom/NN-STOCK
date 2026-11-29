@@ -52,6 +52,7 @@ import {
   type LogRow,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
 
 /** Rows drawn before 「ดูเพิ่มเติม」. */
 const firstRows = 50;
@@ -308,6 +309,7 @@ function Row({
  *  by group, every account by the days of saving. */
 export function DailyLog({ ws }: { ws: Workspace }) {
   const { db, account, today } = ws;
+  const table = useStableColumns();
   const [group, setGroup] = useState<LogGroup>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -372,6 +374,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
         <Panel flush className="overflow-hidden">
           <div className="relative overflow-x-auto">
             <table
+              ref={table}
               aria-label="บันทึกทั้งหมด เรียงตามเวลาที่บันทึก"
               // Fixed below md: the one cell of a row is as wide as the table, and cuts its line.
               // A line between the columns from md up; below md a row is one cell.

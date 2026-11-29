@@ -296,7 +296,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       >
         <StockTable
           columns={columns}
-          right={[...heads, transit, "รวม", "จำนวนซื้อ", "มูลค่า"]}
+          right={[...heads, transit, "รวม", "จำนวนซื้อ", "มูลค่า", action]}
           wideOnly={wideOnly}
           foot={
             shown.length > 0 && (

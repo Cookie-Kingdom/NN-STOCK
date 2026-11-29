@@ -118,7 +118,7 @@ export function SkuDialog({
               <Cell className="font-mono whitespace-nowrap text-accent">
                 {item.sku}
               </Cell>
-              <Cell className={edit.editing(item.sku) ? "py-1.5" : undefined}>
+              <Cell>
                 <EditCell
                   editing={edit.editing(item.sku)}
                   autoFocus

@@ -60,6 +60,7 @@ import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { MoneySummary } from "./MoneySummary";
 import { Num } from "./PlTable";
+import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
 
 const statusTone: Record<LedgerStatus, "warning" | "success" | "danger"> = {
   pending: "warning",
@@ -257,6 +258,7 @@ const filterCell =
  *  totals of what is shown. Green is money that came in (รับแล้ว), not money awaited. */
 export function AccountingPage({ ws }: { ws: Workspace }) {
   const { db, account, today } = ws;
+  const table = useStableColumns();
   const { remove } = useEntryActions(ws);
   const edit = useNoteEdit(ws);
   /** What each column's filter holds, by the column's name. */
@@ -345,7 +347,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
       <EmptyState text='ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย" และ "บันทึกรายรับ"' />
     );
 
-  const cell = (row: LedgerRow) => {
+  const cell = (row: LedgerRow, index: number) => {
     const e =
       row.entry ?? (row.origin === "finance" ? live.get(row.id) : undefined);
     const pay = row.payNote;
@@ -369,14 +371,16 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
       const f = shown.find((f) => keys[f.key] === column);
       return f ? <NoteEditCell field={f} edit={edit} /> : view;
     };
-    return [
+    return (
       <tr
         key={row.id}
         data-source={row.origin}
         data-direction={row.direction}
         {...(e && edit.rowProps(e.id))}
+        className={cn(editing && "relative")}
       >
-        <td className={cn(td, "whitespace-nowrap")}>
+        {/* min-w-37: room for the date field when the row opens (the columns hold). */}
+        <td className={cn(td, "min-w-37 whitespace-nowrap")}>
           {at("วันที่", dateLabel(row.date))}
         </td>
         <td className={td}>
@@ -528,37 +532,43 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               </span>
             )
           )}
-        </td>
-      </tr>,
-      editing && (
-        <tr key={`${row.id}-edit`} {...edit.rowProps(e!.id)}>
-          <td
-            colSpan={columns.length + 1}
-            className={cn(td, "bg-surface-sunken")}
-          >
-            <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
-              {under.length > 0 && (
-                <div className="min-w-0 flex-1">
-                  <NoteEditGrid fields={under} edit={edit} />
-                </div>
+          {editing && (
+            // The fields with no column, over the rows under it (above, near the end): the
+            // table keeps its height while the row is open. In this cell, placed by the row
+            // (relative); data-panel: its fields stand in the flow (EditCell).
+            <div
+              data-panel
+              className={cn(
+                "absolute inset-x-0 z-10 rounded-md border border-border-strong bg-surface-sunken px-3 py-3 shadow-lg",
+                index >= Math.min(limit, rows.length) - 2 && index > 1
+                  ? "bottom-full"
+                  : "top-full",
               )}
-              {/* The attachment and the lot stay on the note's form. */}
-              <Button
-                variant="link"
-                size="sm"
-                disabled={edit.saving}
-                onClick={() => {
-                  edit.cancel();
-                  ws.edit(e!.id);
-                }}
-              >
-                แก้ในฟอร์ม
-              </Button>
+            >
+              <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+                {under.length > 0 && (
+                  <div className="min-w-0 flex-1">
+                    <NoteEditGrid fields={under} edit={edit} />
+                  </div>
+                )}
+                {/* The attachment and the lot stay on the note's form. */}
+                <Button
+                  variant="link"
+                  size="sm"
+                  disabled={edit.saving}
+                  onClick={() => {
+                    edit.cancel();
+                    ws.edit(e!.id);
+                  }}
+                >
+                  แก้ในฟอร์ม
+                </Button>
+              </div>
             </div>
-          </td>
-        </tr>
-      ),
-    ];
+          )}
+        </td>
+      </tr>
+    );
   };
 
   return (
@@ -694,7 +704,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
         </div>
         {/* relative: the sr-only head of the last column scrolls with the table, not the page. */}
         <div className="relative overflow-x-auto">
-          <table className={grid} aria-label="บัญชีรายรับรายจ่าย">
+          <table ref={table} className={grid} aria-label="บัญชีรายรับรายจ่าย">
             <thead>
               <tr>
                 {columns.map((column) => (

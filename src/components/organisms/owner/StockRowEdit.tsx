@@ -97,7 +97,7 @@ export function BalanceInput({
   name: string;
 }) {
   return (
-    <Cell right className="py-1.5">
+    <Cell right>
       <EditCell
         editing
         type="number"

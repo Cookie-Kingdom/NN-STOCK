@@ -384,7 +384,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       >
         <StockTable
           columns={["ที่เก็บ", "รายการ", "คงเหลือ", "จัดสรร", "แก้ไข"]}
-          right={["คงเหลือ", "จัดสรร"]}
+          right={["คงเหลือ", "จัดสรร", "แก้ไข"]}
         >
           {direct.map((type) => {
             const row = meatEdit(type.id, type.name, type.kg, "direct");
@@ -509,7 +509,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       >
         <StockTable
           columns={["รหัส", "รายการ", ...where, "แก้ไข"]}
-          right={where.slice(0, -1)}
+          right={[...where.slice(0, -1), "แก้ไข"]}
           wideOnly={["รหัส"]}
         >
           {sheetItems(db, "meat").map((item) => {
