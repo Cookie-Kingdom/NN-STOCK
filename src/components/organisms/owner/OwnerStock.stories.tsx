@@ -294,13 +294,19 @@ export const Phone: Story = { ...phone };
 export const Wide: Story = { ...wide };
 
 const material = materialList(sampleDb).find((m) => m.sku)!;
-/** ดินสอท้ายแถวเปลี่ยนยอดแต่ละคลังเป็นช่องกรอก พร้อมวันที่และเหตุผลในแถวเดิม */
+/** ดินสอท้ายแถวเปลี่ยนยอดแต่ละคลังเป็นช่องกรอก พร้อมบันทึกและยกเลิก */
 export const AdjustBalance: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
       canvas.getByRole("button", { name: `แก้ไข ${material.name}` }),
     );
+    await expect(
+      canvas.queryByLabelText(`วันที่ตั้งยอด ${material.name}`),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByLabelText(`เหตุผล ${material.name}`),
+    ).not.toBeInTheDocument();
     await expect(
       canvas.getByRole("textbox", {
         name: `ยอดคงเหลือคลังกลาง ${material.name}`,

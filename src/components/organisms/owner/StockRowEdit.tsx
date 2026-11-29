@@ -53,7 +53,7 @@ export function setMeatBalances(ws: Workspace, id: string, draft: Values) {
 }
 
 /** The rows of the Owner's Inventory and Stock edited in place (`useRowEdit`): an item's
- *  balances, one field per place, set as of a day with a reason. */
+ *  balances, one field per place, set as of today. */
 
 /** What a row's balance fields start from: its SKU's balance today at every place. */
 export const balancesOf = (ws: Workspace, sku: string): Values => {
@@ -109,8 +109,8 @@ export function BalanceInput({
   );
 }
 
-/** The end of an edited stock row: 「แก้ไข」, or while open the day the balance is set on (up
- *  to today), the reason, and 「✓ บันทึก」/「✕ ยกเลิก」. `start`: the row's values to edit. */
+/** The end of an edited stock row: 「แก้ไข」, or 「✓ บันทึก」/「✕ ยกเลิก」.
+ *  The adjustment uses today; the entry log records when it was saved. */
 export function StockRowActions({
   ws,
   edit,
@@ -129,32 +129,19 @@ export function StockRowActions({
   const open = edit.editing(id);
   return (
     <div className="flex flex-col items-end gap-1.5">
-      {open && (
-        <>
-          <EditCell
-            editing
-            type="date"
-            label={`วันที่ตั้งยอด ${name}`}
-            max={ws.today}
-            value={edit.draft.date ?? ""}
-            onChange={(value) => edit.set("date", value)}
-          />
-          <EditCell
-            editing
-            label={`เหตุผล ${name}`}
-            placeholder="เหตุผล"
-            value={edit.draft.note ?? ""}
-            onChange={(value) => edit.set("note", value)}
-          />
-        </>
-      )}
       <RowEditActions
         name={name}
         editing={open}
         saving={edit.saving}
         error={edit.error}
         disabled={disabled || edit.saving || (edit.id !== null && !open)}
-        onEdit={() => edit.start(id, { date: ws.today, note: "", ...start() })}
+        onEdit={() =>
+          edit.start(id, {
+            ...start(),
+            date: ws.today,
+            note: "ปรับยอดจากตาราง",
+          })
+        }
         onSave={edit.save}
         onCancel={edit.cancel}
       />

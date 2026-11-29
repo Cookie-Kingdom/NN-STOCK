@@ -186,10 +186,26 @@ export const AdjustBranchMeat: Story = {
     const canvas = within(canvasElement);
     const table = within(canvas.getByRole("region", { name: "สต๊อกของสาขา" }));
     await userEvent.click(table.getByRole("button", { name: "แก้ไข เนื้อ" }));
+    await expect(
+      table.queryByLabelText("วันที่ตั้งยอด เนื้อ"),
+    ).not.toBeInTheDocument();
+    await expect(
+      table.queryByLabelText("เหตุผล เนื้อ"),
+    ).not.toBeInTheDocument();
     for (const branch of ["ศาลาแดง", "มีนบุรี"])
       await expect(
         table.getByRole("textbox", { name: `ยอดคงเหลือสาขา${branch} เนื้อ` }),
       ).toBeVisible();
+    const balance = table.getByRole("textbox", {
+      name: "ยอดคงเหลือสาขาศาลาแดง เนื้อ",
+    });
+    await userEvent.clear(balance);
+    await userEvent.type(balance, "12.5");
+    await userEvent.click(table.getByRole("button", { name: "บันทึก เนื้อ" }));
+    await expect(
+      table.getByRole("button", { name: "แก้ไข เนื้อ" }),
+    ).toBeVisible();
+    await expect(canvas.getByText(/ปรับยอดจากตาราง/)).toBeVisible();
   },
 };
 /** วัตถุดิบในสต๊อกของสาขา: ดินสอท้ายแถวเปิดช่องยอดคลังกลางและสาขาในแถวเดิม ·
