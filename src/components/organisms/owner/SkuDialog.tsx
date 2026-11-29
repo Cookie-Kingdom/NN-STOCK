@@ -3,22 +3,36 @@
 import { useState } from "react";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
-import { Spinner } from "@/components/atoms/Spinner";
 import { Caption } from "@/components/atoms/Text";
 import { Dialog } from "@/components/molecules/Dialog";
+import { EditCell } from "@/components/molecules/EditCell";
+import { RowEditActions } from "@/components/molecules/RowEditActions";
+import { Badge } from "@/components/atoms/Badge";
+import { RemovedToggle, RestoreButton } from "@/components/molecules/RowOrder";
 import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
 import { Cell, StockTable } from "@/components/organisms/branch/BranchStock";
-import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
+import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { latestDatabase } from "@/lib/persistence";
-import { mutate, skuCatalogue } from "@/lib/store";
+import {
+  live,
+  mutate,
+  removeSku,
+  skuCatalogue,
+  type Database,
+} from "@/lib/store";
 
 export const skuTitle = "รายการสินค้า (SKU)";
 
+// An ingredient is named in รายชื่อวัตถุดิบ, under its ING code: not one of these.
+const catalogue = (db: Database) =>
+  skuCatalogue(db).filter((item) => !item.ingredient);
+
 /** Settings 「รายการสินค้า (SKU)」 as a popup: every SKU with its name, ten rows at a time,
- *  under a search by SKU or name. A ledger item's name is typed here (`skuNames`); a
- *  material's is read-only, it is named in รายชื่อวัสดุ. 「บันทึก」 saves the names as one
- *  `config` note and closes; a name `mutate` refuses is said beside the buttons. */
+ *  under a search by SKU or name. A ledger item's name is edited in place (「แก้ไข」, then ✓
+ *  saves it as one `config` note, `skuNames`; a name `mutate` refuses is said on the row); a
+ *  material's is read-only, it is named in รายชื่อวัสดุ. 「ลบ」 of a row deletes its SKU at
+ *  once (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」. */
 export function SkuDialog({
   ws,
   onClose,
@@ -27,21 +41,41 @@ export function SkuDialog({
   onClose: () => void;
 }) {
   const { account, today } = ws;
-  // An ingredient is named in รายชื่อวัตถุดิบ, under its ING code: not one of these.
-  const [items] = useState(() =>
-    skuCatalogue(latestDatabase()).filter(
-      // A material deleted in Settings is not in รายชื่อวัสดุ either.
-      (item) => !item.ingredient && !item.removed,
-    ),
-  );
-  /** The names typed, by SKU: only the ones changed. */
-  const [typed, setTyped] = useState<Record<string, string>>({});
+  const all = catalogue(ws.db);
+  const [showRemoved, setShowRemoved] = useState(false);
+  const items = showRemoved ? all : live(all);
   const [search, setSearch] = useState("");
-  const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const word = search.trim().toLowerCase();
   const { limit, more } = useShowMore(word, 10);
+  const edit = useRowEdit(
+    (sku, draft) => {
+      const latest = latestDatabase();
+      return mutate(
+        latest,
+        account,
+        "config",
+        {
+          // Only the ledger items' names: a material's is in รายชื่อวัสดุ. A deleted one
+          // keeps its `removed`, so a rename does not bring it back.
+          skuNames: JSON.stringify(
+            catalogue(latest)
+              .filter((item) => !item.material)
+              .map((item) => ({
+                sku: item.sku,
+                name: item.sku === sku ? draft.name.trim() : item.name,
+                ...(item.removed && { removed: item.removed }),
+              })),
+          ),
+        },
+        "",
+        today,
+      );
+    },
+    (_, draft) => ws.setToast(`บันทึกแล้ว: ${draft.name.trim()}`),
+  );
+  const { error, setError, run, saving } = edit;
+  const busy = saving || edit.id !== null;
 
-  const nameOf = (item: (typeof items)[number]) => typed[item.sku] ?? item.name;
   // Searched by the name as saved: a row does not leave while its name is being typed.
   const found = items.filter(
     (item) =>
@@ -49,35 +83,20 @@ export function SkuDialog({
       item.sku.toLowerCase().includes(word) ||
       item.name.toLowerCase().includes(word),
   );
-  const changed = items.some((item) => nameOf(item).trim() !== item.name);
-  const save = async () => {
+  /** Deletes (or, `removed` false, restores) the SKU at once, as its own `config` note. */
+  const remove = async (item: (typeof all)[number], removed: boolean) => {
+    setError("");
     const next = await run(() =>
-      mutate(
-        latestDatabase(),
-        account,
-        "config",
-        {
-          // Only the ledger items' names: a material's is in รายชื่อวัสดุ.
-          skuNames: JSON.stringify(
-            items
-              .filter((item) => !item.material)
-              .map((item) => ({ sku: item.sku, name: nameOf(item).trim() })),
-          ),
-        },
-        "",
-        today,
-      ),
+      removeSku(latestDatabase(), account, item.sku, removed, today),
     );
-    if (!next) return;
-    ws.setToast(`บันทึกแล้ว: ${skuTitle}`);
-    onClose();
+    if (next) ws.setToast(`${removed ? "ลบแล้ว" : "กู้คืนแล้ว"}: ${item.name}`);
   };
 
   return (
     <Dialog
       size="md"
       title={skuTitle}
-      subtitle={`ทั้งหมด ${items.length} รายการ แก้ได้เฉพาะชื่อ ส่วน SKU ออกให้อัตโนมัติ`}
+      subtitle={`ทั้งหมด ${live(all).length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อ ส่วน SKU ออกให้อัตโนมัติ`}
       onClose={onClose}
     >
       <div className="border-b border-border px-6.5 py-3 max-md:px-4">
@@ -93,27 +112,24 @@ export function SkuDialog({
         />
       </div>
       <div className="min-h-0 flex-auto overflow-y-auto">
-        <StockTable columns={["SKU", "ชื่อรายการ", "ประเภท"]}>
+        <StockTable columns={["SKU", "ชื่อรายการ", "ประเภท", ""]}>
           {found.slice(0, limit).map((item) => (
-            <tr key={item.sku}>
+            <tr key={item.sku} {...edit.rowProps(item.sku)}>
               <Cell className="font-mono whitespace-nowrap text-accent">
                 {item.sku}
               </Cell>
-              {item.material ? (
-                <Cell>{item.name}</Cell>
-              ) : (
-                <Cell className="py-1.5">
-                  <Input
-                    aria-label={`ชื่อรายการ ${item.sku}`}
-                    className="mt-0 min-h-10 min-w-28"
-                    value={nameOf(item)}
-                    onChange={(event) => {
-                      setError("");
-                      setTyped({ ...typed, [item.sku]: event.target.value });
-                    }}
-                  />
-                </Cell>
-              )}
+              <Cell className={edit.editing(item.sku) ? "py-1.5" : undefined}>
+                <EditCell
+                  editing={edit.editing(item.sku)}
+                  autoFocus
+                  label={`ชื่อรายการ ${item.sku}`}
+                  value={edit.draft.name ?? ""}
+                  onChange={(name) => edit.set("name", name)}
+                >
+                  {item.name}
+                  {item.removed && <Badge className="ml-2">ลบแล้ว</Badge>}
+                </EditCell>
+              </Cell>
               <Cell>
                 <Caption as="span">
                   {item.material
@@ -121,12 +137,47 @@ export function SkuDialog({
                     : "รายการจากหน้า Accounting"}
                 </Caption>
               </Cell>
+              <Cell right className="py-0">
+                {item.removed ? (
+                  <RestoreButton
+                    name={item.name}
+                    disabled={busy}
+                    onRestore={() => remove(item, false)}
+                  />
+                ) : (
+                  <RowEditActions
+                    name={item.name}
+                    editing={edit.editing(item.sku)}
+                    saving={saving}
+                    error={error}
+                    disabled={busy}
+                    // A material is named in รายชื่อวัสดุ.
+                    onEdit={
+                      item.material
+                        ? undefined
+                        : () => edit.start(item.sku, { name: item.name })
+                    }
+                    onSave={edit.save}
+                    onCancel={edit.cancel}
+                  >
+                    <Button
+                      variant="link"
+                      className="min-h-11 px-2 text-label text-danger hover:text-danger"
+                      aria-label={`ลบ ${item.name}`}
+                      disabled={busy}
+                      onClick={() => remove(item, true)}
+                    >
+                      ลบ
+                    </Button>
+                  </RowEditActions>
+                )}
+              </Cell>
             </tr>
           ))}
           {found.length === 0 && (
             <tr>
               <Cell
-                colSpan={3}
+                colSpan={4}
                 className="py-6 text-center text-text-secondary"
               >
                 {items.length
@@ -141,22 +192,22 @@ export function SkuDialog({
           total={found.length}
           onMore={more}
         />
+        <div className="flex justify-center px-5 pb-3">
+          <RemovedToggle
+            count={all.length - live(all).length}
+            shown={showRemoved}
+            onToggle={() => setShowRemoved(!showRemoved)}
+          />
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border px-6.5 py-3 max-md:px-4">
-        {error && (
+        {/* A delete or a restore refused: no row is open to say it. */}
+        {error && edit.id === null && (
           <span role="alert" className="mr-auto text-body-sm text-danger">
             {error}
           </span>
         )}
-        <Button onClick={onClose}>ยกเลิก</Button>
-        <Button
-          variant="primary"
-          disabled={!changed || saving || !!error}
-          icon={saving ? <Spinner /> : undefined}
-          onClick={save}
-        >
-          {saving ? "กำลังบันทึก…" : "บันทึก"}
-        </Button>
+        <Button onClick={onClose}>ปิด</Button>
       </div>
     </Dialog>
   );

@@ -38,7 +38,7 @@ const sqlTest = "supabase/tests/v2_app_state_test.sql";
 test("branchScope equals the rule JSON in the migration", () => {
   expect(branchScope).toEqual(
     // The file that last defined app_state_scope_rules().
-    tagged("supabase/migrations/20261014000001_scope_meat_types.sql", "rules"),
+    tagged("supabase/migrations/20261129000001_owner_manages_all.sql", "rules"),
   );
 });
 
@@ -209,7 +209,7 @@ test("the JS ports give what the SQL test expects on the same state and cases", 
   ).toBe("a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a7,a8,a9,e3,e4");
 });
 
-test("a branch appends only its own branch's kinds, the centre writes none of its notes, and what the centre buys for it reaches it alone", () => {
+test("a branch appends only its own branch's kinds, the centre jots none of its notes but changes any, and what the centre buys for it reaches it alone", () => {
   const db = stored(sampleData(today()));
   const { revision } = loadState(db, saladaeng);
   const entry = (over: Partial<Entry>): Entry => ({
@@ -256,8 +256,8 @@ test("a branch appends only its own branch's kinds, the centre writes none of it
   ).toThrow("State changed on another device. Reload and try again.");
   expect(readState(db).revision).toBe(revision);
 
-  // A branch's notes are the branch's: the Owner jots none, changes none and undoes
-  // no change to one, whatever a tampered client stamps on the entry.
+  // A branch's notes are the branch's to jot: the Owner jots none, whatever a tampered client
+  // stamps on the entry.
   const copy = loadState(db, owner);
   const full = copy.payload;
   const noteId = full.entries.find((e) => e.role === "branch")!.id;
@@ -274,8 +274,6 @@ test("a branch appends only its own branch's kinds, the centre writes none of it
     [entry({ kind: "opening", branch: "มีนบุรี" })],
     [entry({ kind: "stockItem", branch: "มีนบุรี" })],
     [entry({ branch: "มีนบุรี", actor: "owner" })],
-    [change("entryEdit", noteId)],
-    [change("void", noteId)],
   ];
   for (const added of centre)
     expect(
@@ -288,23 +286,26 @@ test("a branch appends only its own branch's kinds, the centre writes none of it
         ),
       JSON.stringify(added),
     ).toThrow("Only a branch account writes a branch's notes");
-  // An old change of the Owner's to a branch's note stays in the log; undoing it is refused.
-  const old = stored({
-    ...full,
-    entries: [...full.entries, change("void", noteId, "ov")],
-  });
-  expect(() =>
+  expect(readState(db).revision).toBe(revision);
+  // Its edits, deletes and undos of a branch's note it saves (2026-11-29).
+  const changed = stored(full);
+  for (const added of [
+    [change("entryEdit", noteId)],
+    [change("void", noteId, "ov")],
+    [change("void", "ov")],
+  ])
     saveState(
-      old,
+      changed,
       owner,
       {
         ...full,
-        entries: [...readState(old).payload.entries, change("void", "ov")],
+        entries: [...readState(changed).payload.entries, ...added],
       },
-      readState(old).revision,
-    ),
-  ).toThrow("Only a branch account writes a branch's notes");
-  expect(readState(db).revision).toBe(revision);
+      readState(changed).revision,
+    );
+  expect(readState(changed).payload.entries.length).toBe(
+    full.entries.length + 3,
+  );
 
   // V2-PAY-05: the Owner still buys for มีนบุรี.
   const next = mutate(
@@ -363,4 +364,57 @@ test("the Owner saves an archive of a PO and its Unarchive; no branch receives e
         (e) => e.kind === "archive" || e.values.targetId === archive.id,
       ),
     ).toEqual([]);
+});
+
+test("the Owner's changes of a branch's notes and its adjustment at the branch reach that branch (as in the SQL test)", () => {
+  const state: Database = tagged(sqlTest, "state");
+  const db = stored(state);
+  const change = (id: string, kind: EntryKind, values: Values): Entry => ({
+    id,
+    kind,
+    role: "owner",
+    lotId: "",
+    branch: kind === "stockAdjust" ? "มีนบุรี" : "",
+    date: "2026-09-10",
+    at: "",
+    values,
+  });
+  const added = [
+    change("o5", "entryEdit", {
+      targetId: "d1",
+      targetKind: "daily",
+      "to.used.meat": "9",
+    }),
+    change("o6", "void", { targetId: "si", targetKind: "stockItem" }),
+    change("o7", "void", { targetId: "oe", targetKind: "entryEdit" }),
+    change("o8", "void", { targetId: "ov", targetKind: "void" }),
+    change("o9", "stockAdjust", {
+      item: "โต๊ะ",
+      itemName: "โต๊ะ",
+      sku: "SKU-0012",
+      warehouse: "มีนบุรี",
+      qty: "-1",
+      note: "นับจริง",
+    }),
+  ];
+  saveState(
+    db,
+    owner,
+    { ...state, entries: [...state.entries, ...added] },
+    readState(db).revision,
+  );
+  const seen = loadState(db, minburi).payload.entries;
+  expect(seen.slice(-5).map((e) => e.id)).toEqual([
+    "o5",
+    "o6",
+    "o7",
+    "o8",
+    "o9",
+  ]);
+  expect(seen.at(-1)!.values).toEqual({
+    item: "โต๊ะ",
+    sku: "SKU-0012",
+    warehouse: "มีนบุรี",
+    qty: "-1",
+  });
 });

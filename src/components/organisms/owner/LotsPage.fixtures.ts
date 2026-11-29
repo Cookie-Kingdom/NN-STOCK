@@ -6,6 +6,7 @@ import { today } from "@/lib/format";
 import {
   mutate,
   purchaseLots,
+  renameLot,
   roundsOf,
   shipments,
   type Database,
@@ -229,5 +230,15 @@ export const archivedLotDb: Database = mutate(
   "archive",
   { targetLotId: shipments(sampleDb)[0].id },
   shipments(sampleDb)[0].id,
+  today(),
+);
+
+/** The documents sample with its first PO รมควัน renumbered to SO-RENAMED-01 (a `lotEdit`):
+ *  its card, head and documents show the new number, not the saved `orderNumber`. */
+export const renamedLotDb: Database = renameLot(
+  documentsDb,
+  owner,
+  shipments(documentsDb)[0].id,
+  "SO-RENAMED-01",
   today(),
 );

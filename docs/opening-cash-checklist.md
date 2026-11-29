@@ -1,6 +1,6 @@
 # Opening cash and employee-paid Accounting expenses
 
-The Owner's configuration may store `cashOpeningBalances` as a JSON list of `{ id, date, amount, purpose, project, note? }`. Amount is a nonnegative decimal string with up to two decimals; date is a real day from 2020 through today. One opening is permitted per company/project scope; IDs are unique. Company has `project: ""`; project scopes require their name. No Settings editor or schema change is included.
+The Owner's configuration may store `cashOpeningBalances` as a JSON list of `{ id, date, amount, purpose, project, note? }`. Amount is a nonnegative decimal string with up to two decimals; date is a real day from 2020 through today. One opening is permitted per company/project scope; IDs are unique. Company has `project: ""`; project scopes require their name. Settings exposes an opening balances editor; no schema change is needed.
 
 `cashOpening(db, through, project?)` reads opening cash effective on or before `through`. It contributes only to the cash summary's carried balance. It creates no ledger transaction, cash inflow, chart revenue or P&L income. Owner Accounting aggregates scopes; project Finance reads its own scope. Branch-scoped configuration excludes the key.
 

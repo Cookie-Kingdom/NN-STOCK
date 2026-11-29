@@ -83,7 +83,7 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  // Stock: the branches' meat and ingredients, as their daily sheets read; nothing to press.
+  // Stock: the branches' meat and ingredients, as their daily sheets read, with row editing.
   await openPage(page, "Stock");
   const shelves = region(page, "สต๊อกของสาขา");
   // A branch starts empty: 0, not a sheet to set up first.
@@ -97,6 +97,7 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
     "—",
     "0 กก.",
     "ยังไม่ตั้งยอด",
+    "",
   ]);
   await expect(jotButtons(page)).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
@@ -118,6 +119,7 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
     "วันที่ซื้อล่าสุด",
     "จำนวนซื้อ",
     "มูลค่า",
+    "แก้ไข",
   ]);
   const boxes = table
     .getByRole("row", { name: /^SKU-0001 กล่องบรรจุ/ })
@@ -142,10 +144,12 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   await save(page);
   await openPage(page, "Inventory");
   await expect(boxes.nth(8)).toHaveText("50");
-  // The page writes nothing. The search takes the SKU the web issued (a material's own id is never shown).
+  // The search takes the SKU the web issued (a material's own id is never shown).
   await page.getByLabel("ค้นหา").fill("sku-0001");
   await expect(table).toContainText("1 จาก 23 รายการ");
-  await expect(table.getByRole("button")).toHaveCount(0);
+  await expect(
+    table.getByRole("button", { name: "แก้ไข กล่องบรรจุ", exact: true }),
+  ).toBeVisible();
   await expect(table.getByRole("textbox")).toHaveCount(0);
 
   // The branch has it at once, and never sees what it cost.
@@ -473,11 +477,17 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
   await popup(page)
     .getByRole("textbox", { name: "ชื่อวัตถุดิบ ใหม่" })
     .fill("น้ำพริก");
-  await popup(page).getByLabel("หน่วยนับ น้ำพริก").fill("หลอด");
   await popup(page)
-    .getByRole("button", { name: "บันทึก", exact: true })
+    .getByLabel(/^หน่วยนับ/)
+    .fill("หลอด");
+  await popup(page)
+    .getByRole("button", { name: "บันทึก น้ำพริก", exact: true })
     .click();
-  await expect(toast(page, "บันทึกแล้ว: รายชื่อวัตถุดิบ")).toBeVisible();
+  await expect(toast(page, "บันทึกแล้ว: น้ำพริก")).toBeVisible();
+  await popup(page)
+    .getByRole("button", { name: "ปิด", exact: true })
+    .last()
+    .click();
   await expect(popup(page)).toHaveCount(0);
   await region(page, "รายชื่อวัตถุดิบ")
     .getByRole("button", { name: "เปิดรายการ" })
@@ -486,7 +496,8 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
     popup(page).getByRole("row", { name: /^ING-0001/ }),
   ).toBeVisible();
   await popup(page)
-    .getByRole("button", { name: "ยกเลิก", exact: true })
+    .getByRole("button", { name: "ปิด", exact: true })
+    .last()
     .click();
   const list = region(page, "รายการสินค้า");
   /** Adds a component to the product in the popup, with what a piece takes of it. */
@@ -507,12 +518,12 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
       .click();
     await expect(popup(page)).toHaveCount(0);
   };
-  // The standard box is there from the start, with nothing set; it is never removed.
+  // The standard box is there from the start, with nothing set; its detailed settings open in a form.
   await expect(list).toContainText("ยังไม่ตั้งส่วนประกอบ");
-  await list.getByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }).click();
+  await list.getByRole("button", { name: "เปิด กล่องมาตรฐาน" }).click();
   await expect(
     popup(page).getByRole("button", { name: "ลบสินค้า" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   await component("เนื้อ", "120");
   await component("น้ำพริก", "1");
   await saveProduct();
@@ -634,6 +645,9 @@ test("13 · V2-CAL-10 V2-BR-11 a day opens on what the day before left, and an i
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
   await popup(page).getByRole("searchbox").fill("ช้อนไม้");
+  await popup(page)
+    .getByRole("button", { name: "แก้ไข ช้อนไม้", exact: true })
+    .click();
   await expect(
     popup(page).getByRole("textbox", { name: "ชื่อวัสดุ SKU-0024" }),
   ).toHaveValue("ช้อนไม้");
@@ -652,13 +666,17 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   await expect(changes).toHaveCount(0);
 
   // The sale of three days ago has no money typed, which is no longer asked for: edit it
-  // anyway. The edit is not taken back from the log: its row has no button.
+  // anyway. The latest edit can be undone from its log row.
   const sale = jotted(page, "sale", -3);
   await expect(await openRow(sale)).not.toContainText("ยังไม่ได้จด");
   await pressLog(sale, "แก้ไข");
-  await expect(popupTitle(page)).toHaveText("แก้ไข: ยอดขาย");
-  await fill(page, [/^ยอดขาย LINE MAN/, "7000"]);
-  await save(page);
+  await page
+    .getByRole("main")
+    .getByLabel(/^ยอดขาย LINE MAN/)
+    .fill("7000");
+  await page
+    .getByRole("button", { name: "บันทึก ยอดขาย", exact: true })
+    .click();
   await expect(toast(page, "แก้แล้ว: ยอดขาย")).toBeVisible();
   // The edit is a row of its own, with the note as the edit left it; the row of the note
   // keeps what was first jotted.
@@ -668,7 +686,9 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   await expect(edit).toContainText("+฿7,000");
   await expect(sale).toContainText("แก้ไขภายหลัง");
   await expect(sale).not.toContainText("฿7,000");
-  await expect((await openRow(edit)).getByRole("button")).toHaveCount(0);
+  await expect(
+    (await openRow(edit)).getByRole("button", { name: "เลิกทำ", exact: true }),
+  ).toBeVisible();
   await expect(changes).toHaveCount(1);
 
   // The receipt of five days ago: delete it, then 「เลิกทำ」 on the toast.
@@ -700,12 +720,14 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
     .locator("xpath=following-sibling::dd");
   await expect(yieldOf).toHaveText("52%");
   await press(lot.locator('[data-kind="smoked"]'), "แก้ไข");
-  await expect(form(page).getByLabel(theDate)).toHaveAttribute(
+  await expect(lot.getByLabel("วันที่", { exact: true })).toHaveAttribute(
     "data-value",
     bangkokDate(-16),
   );
-  await fill(page, [/^น้ำหนักหลังรมควัน/, "100"]);
-  await save(page);
+  await lot.getByLabel(/^น้ำหนักหลังรมควัน/).fill("100");
+  await lot
+    .getByRole("button", { name: "บันทึก น้ำหนักหลังรมควัน", exact: true })
+    .click();
   await expect(yieldOf).toHaveText("50%");
   const weighed = lot.locator('[data-kind="cmReceive"]');
   await press(weighed, "ลบ");
@@ -715,8 +737,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
     .click();
   await expect(weighed).toContainText("199.2 กก.");
 
-  // A payment of 20 days ago: edit it and delete it. Its delete is a row of the log, with no
-  // button that brings it back.
+  // A payment of 20 days ago: edit it and delete it. Its log row offers an undo.
   await openPage(page, "Finance");
   const foodiva = region(page, "ยอดค้างจ่ายแยกผู้ขาย")
     .getByRole("row", { name: /^Foodiva/ })
@@ -733,8 +754,13 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   )
     .getByRole("button", { name: "แก้ไข", exact: true })
     .click();
-  await fill(page, [/^ยอดค้างชำระ \(บาท\)/, "60000"]);
-  await save(page);
+  await page
+    .getByRole("main")
+    .getByLabel("ยอดค้างชำระ", { exact: true })
+    .fill("60000");
+  await page
+    .getByRole("button", { name: "บันทึก จ่ายเงิน", exact: true })
+    .click();
   await openPage(page, "Finance");
   await expect(foodiva.nth(2)).toHaveText("฿60,000");
   await openPage(page, "Daily Log");
@@ -753,7 +779,12 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
     has: page.getByRole("cell", { name: /^จ่ายเงิน/ }),
   });
   await expect(removal).toHaveCount(1);
-  await expect((await openRow(removal)).getByRole("button")).toHaveCount(0);
+  await expect(
+    (await openRow(removal)).getByRole("button", {
+      name: "เลิกทำ",
+      exact: true,
+    }),
+  ).toBeVisible();
 });
 
 test.describe("phone, 390px wide", () => {
@@ -884,6 +915,7 @@ test("the composer: its calendar offers no future day, and 「บันทึก
   )
     .getByRole("button", { name: "แก้ไข" })
     .click();
+  await page.getByRole("button", { name: "แก้ในฟอร์ม", exact: true }).click();
   await expect(popupTitle(page)).toHaveText(/^แก้ไข: /);
   await expect(
     form(page).getByRole("button", { name: "บันทึกและจดต่อ" }),

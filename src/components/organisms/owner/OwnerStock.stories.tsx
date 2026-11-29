@@ -9,7 +9,16 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { accountById } from "@/lib/accounts";
 import { today } from "@/lib/format";
-import { mutate, seed, type Database, type Values } from "@/lib/store";
+import {
+  adjustStock,
+  branches,
+  materialList,
+  mutate,
+  seed,
+  type Database,
+  type Values,
+} from "@/lib/store";
+import { Composer } from "@/components/organisms/workspace/Composer";
 import { OwnerStock } from "./OwnerStock";
 
 const emptyDb: Database = structuredClone(seed);
@@ -35,7 +44,12 @@ const saladaengSaved: [AccountId, "daily", Values] = [
 
 const Stock = ({ account }: { account: AccountId }) => (
   <WithWorkspace account={account}>
-    {(ws) => <OwnerStock ws={ws} />}
+    {(ws) => (
+      <>
+        <OwnerStock ws={ws} />
+        <Composer ws={ws} />
+      </>
+    )}
   </WithWorkspace>
 );
 
@@ -278,3 +292,44 @@ export const Phone: Story = { ...phone };
 
 /** จอ 1920px: ตารางเต็มความกว้างของหน้า */
 export const Wide: Story = { ...wide };
+
+const material = materialList(sampleDb).find((m) => m.sku)!;
+/** ดินสอท้ายแถวเปลี่ยนยอดแต่ละคลังเป็นช่องกรอก พร้อมวันที่และเหตุผลในแถวเดิม */
+export const AdjustBalance: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `แก้ไข ${material.name}` }),
+    );
+    await expect(
+      canvas.getByRole("textbox", {
+        name: `ยอดคงเหลือคลังกลาง ${material.name}`,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: `บันทึก ${material.name}` }),
+    ).toBeVisible();
+  },
+};
+
+/** ท้ายหน้า「บันทึกการจัดสรรและปรับยอด」: การตั้งยอดที่สาขา กดที่แถวแล้ว「แก้ไข」/「ลบ」 */
+export const Notes: Story = {
+  parameters: {
+    db: adjustStock(
+      sampleDb,
+      accountById("owner")!,
+      { sku: material.sku, place: branches[0], qty: "7", note: "นับจริง" },
+      today(),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const notes = within(
+      within(canvasElement).getByRole("region", {
+        name: "บันทึกการจัดสรรและปรับยอด",
+      }),
+    );
+    await userEvent.click(notes.getAllByRole("button", { expanded: false })[0]);
+    await expect(notes.getByRole("button", { name: "แก้ไข" })).toBeVisible();
+    await expect(notes.getByRole("button", { name: "ลบ" })).toBeVisible();
+  },
+};
