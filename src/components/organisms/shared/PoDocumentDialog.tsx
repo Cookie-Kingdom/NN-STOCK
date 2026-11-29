@@ -101,7 +101,8 @@ export function PoDocumentDialog({
   const clean = saved && !dirty;
   const lot = saved && db.lots.find((l) => l.id === saved.lotId);
   const number =
-    (kind === "purchase" ? lot?.poId : saved?.values.orderNumber) ||
+    // A PO รมควัน's number may be renamed (`lotEdit`) after its `orderNumber` was saved.
+    (lot ? lot.poId : saved?.values.orderNumber) ||
     nextNumberPreview(db, kind, date) ||
     "—";
   const kg = Number(values.rawKg) || 0;

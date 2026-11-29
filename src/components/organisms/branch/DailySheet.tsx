@@ -306,7 +306,8 @@ function DailyForm({
               info.autoReceived +
               num(at(`received.${id}`)) -
               num(at(`used.${id}`)) -
-              info.sold;
+              info.sold +
+              info.adjusted;
             const reason = at(`reason.${id}`).trim();
             return (
               <tr key={id}>
@@ -329,6 +330,13 @@ function DailyForm({
                   className="text-num-md font-semibold"
                 >
                   {n3(left)} <Caption as="span">{unit}</Caption>
+                  {/* The Owner set the day's balance (stockAdjust): the change it made. */}
+                  {info.adjusted !== 0 && (
+                    <Caption className="mt-1 block font-normal">
+                      ปรับยอดโดย Owner {info.adjusted > 0 ? "+" : ""}
+                      {n3(info.adjusted)}
+                    </Caption>
+                  )}
                 </Cell>
                 {soldColumn && (
                   <Cell right aria-label={`ตัดจากยอดขาย ${name}`}>

@@ -10,7 +10,13 @@ import {
 } from "@/components/organisms/workspace/storyWorkspace";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
-import { mutate, seed, type Values } from "@/lib/store";
+import {
+  adjustStock,
+  materialList,
+  mutate,
+  seed,
+  type Values,
+} from "@/lib/store";
 import { BranchMeatStock, BranchStock } from "./BranchStock";
 
 /** The page and the composer, as the shell has them, and the toast a save sets. */
@@ -362,6 +368,27 @@ export const StockSentToNewBranch: Story = {
   play: async ({ canvasElement }) =>
     expect(
       await within(canvasElement).findByText(/รับเข้าอัตโนมัติ 5/),
+    ).toBeVisible(),
+};
+
+const adjusted = materialList(sampleDb).find((m) => m.sku)!;
+/** Inventory ของมีนบุรี ที่ Owner ตั้งยอดวัสดุแถวแรกวันนี้เป็น 3: คงเหลือ 3 และใต้ตัวเลขมี
+ *  「ปรับยอดโดย Owner」กับส่วนต่างที่ปรับ (มีเครื่องหมาย) แยกจาก「รับเข้าอัตโนมัติ」 */
+export const AdjustedByOwner: Story = {
+  parameters: {
+    db: dbFor(
+      "minburi",
+      adjustStock(
+        sampleDb,
+        accountById("owner")!,
+        { sku: adjusted.sku, place: "มีนบุรี", qty: "3", note: "นับจริง" },
+        today(),
+      ),
+    ),
+  },
+  play: async ({ canvasElement }) =>
+    expect(
+      await within(canvasElement).findByText(/ปรับยอดโดย Owner/),
     ).toBeVisible(),
 };
 

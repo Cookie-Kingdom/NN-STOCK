@@ -358,6 +358,20 @@ export function fields(
         ),
         core(text("note", "เหตุผล", { type: "textarea" })),
       ];
+    /* The Owner sets an item's balance at one place (Inventory): saved as the balance at the
+     * end of the day; stockMoves works out the change from the balance before. */
+    case "stockAdjust":
+      return [
+        core(
+          text("item", "รายการ", {
+            strict: true,
+            options: skuOptions(db, kept),
+          }),
+        ),
+        core(placeField("warehouse", "คลัง")),
+        core(number("qty", "ยอดคงเหลือ", undefined, { signed: true })),
+        core(text("note", "เหตุผล", { type: "textarea" })),
+      ];
     case "purchase": {
       // Left empty, the PO document prints the buyer from Settings (V2-PO-03).
       const fromSettings = { hint: "ถ้าเว้นว่าง จะใช้ค่าจาก Settings" };
@@ -810,7 +824,8 @@ export const attachmentFolder = (kind: NoteKind, values: Values) =>
  *  return's shippingFee starts at the Settings round trip (mutate fills it in when left empty). */
 export function defaults(kind: NoteKind, config?: Values): Values {
   // A new PO or receipt starts at the first kind of meat, once there is a choice.
-  const meatType = config && live(meatTypes(config)).length > 1 ? meatItem : "";
+  const kinds = config ? live(meatTypes(config)) : [];
+  const meatType = kinds.length > 1 ? kinds[0].id : "";
   if (kind === "purchase") {
     // The buyer as Settings has it, there to change for this PO.
     const buyer = {

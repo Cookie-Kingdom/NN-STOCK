@@ -15,7 +15,6 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { unitOptions } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
-  boxProduct,
   isGramItem,
   lastProductCode,
   live,
@@ -124,7 +123,7 @@ const stored = (list: ProductDraft[]): Values => ({
   ),
 });
 
-/** The `config` input that deletes product `id` (never the standard box: `mutate` refuses it).
+/** The `config` input that deletes product `id` .
  *  It stays in the list as `removed`, so what was jotted of it still counts and names it. */
 export const productRemoval = (db: Database, id: string): Values => ({
   products: stored(
@@ -132,11 +131,29 @@ export const productRemoval = (db: Database, id: string): Values => ({
   ).products,
 });
 
+/** The `config` input that lays `draft` over the list as it stands in `db` (or adds it):
+ *  only the keys it changed. */
+export const productInput = (db: Database, draft: ProductDraft): Values => {
+  const now = productDrafts(db);
+  const next = now.some((p) => p.id === draft.id)
+    ? now.map((p) => (p.id === draft.id ? draft : p))
+    : [...now, draft];
+  const before = stored(now);
+  return Object.fromEntries(
+    Object.entries(stored(next)).filter(
+      ([key, value]) =>
+        value !== before[key] ||
+        // A product saved before codes has none: any save of the list issues it.
+        (key === "products" && now.some((p) => !p.code)),
+    ),
+  );
+};
+
 /** One product of Settings 「รายการสินค้า」 as a popup: its code (read only), its name, its unit, its
  *  price, its cost beside the meat, its price per sales channel (empty: the price), its
  *  components (a stock item and how much one piece takes) and whether it is off sale. 「บันทึก」 lays
  *  it over the list as it stands now and saves that as one `config` note, only the keys it
- *  changed; 「ลบสินค้า」 deletes it once confirmed (`productRemoval`, never the standard box). What `mutate` refuses is said
+ *  changed; 「ลบสินค้า」 deletes it once confirmed (`productRemoval`). What `mutate` refuses is said
  *  beside the buttons. */
 export function ProductDialog({
   ws,
@@ -178,22 +195,10 @@ export function ProductDialog({
 
   /** Saves the list as it stands now with this product put in, or with `remove` deleted. */
   const save = async (remove = false) => {
-    const input = () => {
-      if (remove) return productRemoval(latestDatabase(), draft.id);
-      const now = productDrafts(latestDatabase());
-      const next = now.some((p) => p.id === draft.id)
-        ? now.map((p) => (p.id === draft.id ? draft : p))
-        : [...now, draft];
-      const before = stored(now);
-      return Object.fromEntries(
-        Object.entries(stored(next)).filter(
-          ([key, value]) =>
-            value !== before[key] ||
-            // A product saved before codes has none: any save of the list issues it.
-            (key === "products" && now.some((p) => !p.code)),
-        ),
-      );
-    };
+    const input = () =>
+      remove
+        ? productRemoval(latestDatabase(), draft.id)
+        : productInput(latestDatabase(), draft);
     if (Object.keys(input()).length) {
       const next = await run(() =>
         mutate(latestDatabase(), account, "config", input(), "", today),
@@ -379,7 +384,7 @@ export function ProductDialog({
           </ConfirmDialog>
         )}
         <>
-          {!isNew && product.id !== boxProduct && (
+          {!isNew && !product.removed && (
             <Button
               variant="link"
               className="mr-auto min-h-11 px-2 text-danger hover:text-danger"

@@ -2,14 +2,21 @@
 
 import { useState } from "react";
 import { Button } from "@/components/atoms/Button";
-import { Combobox } from "@/components/atoms/Combobox";
+import { Badge } from "@/components/atoms/Badge";
 import { Input } from "@/components/atoms/Input";
-import { Spinner } from "@/components/atoms/Spinner";
 import { Muted } from "@/components/atoms/Text";
 import { Dialog } from "@/components/molecules/Dialog";
+import { EditCell } from "@/components/molecules/EditCell";
+import { RowEditActions } from "@/components/molecules/RowEditActions";
+import {
+  MoveButtons,
+  RemovedToggle,
+  RestoreButton,
+  nextLive,
+} from "@/components/molecules/RowOrder";
 import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
 import { Cell, StockTable } from "@/components/organisms/branch/BranchStock";
-import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
+import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { unitOptions } from "@/lib/forms";
 import { newId } from "@/lib/id";
@@ -48,12 +55,14 @@ const lists = {
   },
 };
 
-/** Settings 「รายชื่อวัสดุ」 (or, with `list="ingredients"`, 「รายชื่อวัตถุดิบ」, the same way) as a popup, as 「รายการสินค้า (SKU)」 is: every material (the rows a
- *  branch added on its sheet with them), ten rows at a time, under a search by SKU or name.
- *  A row's name and unit are typed, its SKU never (`mutate` issues it on the save); 「เพิ่มวัสดุ」
- *  puts a new row on top, 「ลบ」 deletes one (kept in the list as `removed`, so what was jotted
- *  of it still counts; a row not saved yet simply goes). 「บันทึก」 saves the list as one `config` note
- *  and closes; a row `mutate` refuses is said beside the buttons. */
+/** Settings 「รายชื่อวัสดุ」 (or, with `list="ingredients"`, 「รายชื่อวัตถุดิบ」, the same way) as a
+ *  popup, as 「รายการสินค้า (SKU)」 is: every material (the rows a branch added on its sheet
+ *  with them), ten rows at a time, under a search by SKU or name. A row's name and unit are
+ *  edited in place (「แก้ไข」, then ✓ saves the list with that row changed as one `config`
+ *  note; what `mutate` refuses is said on the row), its SKU never (`mutate` issues it on the
+ *  save). 「เพิ่มวัสดุ」 opens a new row on top, saved by its ✓. 「ลบ」 deletes a row at once
+ *  (kept in the list as `removed`, so what was jotted of it still counts; 「แสดงรายการที่ลบ」
+ *  shows it with 「กู้คืน」), the arrows move a row up or down, each saved as it is pressed. */
 export function MaterialsDialog({
   ws,
   list = "materials",
@@ -64,62 +73,122 @@ export function MaterialsDialog({
   onClose: () => void;
 }) {
   const { account, today } = ws;
-  const { title, key, what, code } = lists[list];
-  const [saved] = useState<Values[]>(() => lists[list].read(latestDatabase()));
-  const [rows, setRows] = useState(saved);
+  const { title, key, what, code, read } = lists[list];
+  const rows = read(ws.db);
   const shown = live(rows);
+  /** 「แสดงรายการที่ลบ」: the deleted rows in view too, each with 「กู้คืน」. */
+  const [showRemoved, setShowRemoved] = useState(false);
+  const visible = showRemoved ? rows : shown;
   const [units] = useState(() => unitOptions(latestDatabase()));
   const [search, setSearch] = useState("");
-  const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const word = search.trim().toLowerCase();
   const { limit, more } = useShowMore(word, 10);
 
-  const before = new Map(saved.map((row) => [row.id, row]));
-  // A row just added is always in view; the others are searched by the name as saved, so
-  // a row does not leave while its name is being typed.
-  const added = shown.filter((row) => !before.has(row.id));
-  const found = shown.filter((row) => {
-    const was = before.get(row.id);
-    return (
-      was &&
-      (!word ||
-        (was.sku ?? "").toLowerCase().includes(word) ||
-        was.name.toLowerCase().includes(word))
+  /** The list as it stands now, changed by `change`, saved as one `config` note. */
+  const saved = (change: (now: Values[]) => Values[]) =>
+    mutate(
+      latestDatabase(),
+      account,
+      "config",
+      { [key]: JSON.stringify(change(read(latestDatabase()))) },
+      "",
+      today,
     );
-  });
-  const set = (id: string, change: Values) => {
+  const edit = useRowEdit(
+    (id, draft) =>
+      saved((now) => {
+        const row = { ...draft, name: draft.name.trim() };
+        return now.some((x) => x.id === id)
+          ? now.map((x) => (x.id === id ? { ...x, ...row } : x))
+          : [{ id, ...row }, ...now];
+      }),
+    (_, draft) => ws.setToast(`บันทึกแล้ว: ${draft.name.trim()}`),
+  );
+  const { error, setError, run, saving } = edit;
+  const busy = saving || edit.id !== null;
+  /** The new row being typed, not in the list until its ✓. */
+  const adding =
+    edit.id !== null && !rows.some((row) => row.id === edit.id)
+      ? edit.id
+      : null;
+  const found = visible.filter(
+    (row) =>
+      !word ||
+      (row.sku ?? "").toLowerCase().includes(word) ||
+      row.name.toLowerCase().includes(word),
+  );
+  /** Moves row `id` past the next live row up or down. */
+  const move = (id: string, step: -1 | 1) => {
     setError("");
-    setRows(rows.map((row) => (row.id === id ? { ...row, ...change } : row)));
+    return run(() =>
+      saved((now) => {
+        const at = now.findIndex((row) => row.id === id);
+        const to = nextLive(now, at, step);
+        if (at < 0 || to < 0) throw new Error("เลื่อนแถวนี้ไม่ได้แล้ว");
+        const next = [...now];
+        next.splice(to, 0, ...next.splice(at, 1));
+        return next;
+      }),
+    );
   };
-  const typed: Values[] = rows.map((row) => ({
-    ...row,
-    name: row.name.trim(),
-  }));
-  const changed =
-    JSON.stringify(typed) !== JSON.stringify(saved) ||
-    // A list stored before SKUs: saving it as it is issues them (mutate).
-    typed.some((row) => !row.sku);
-  const save = async () => {
+  /** Deletes row `id` (kept as `removed`), or with `back` restores it. */
+  const remove = async (row: Values, back = false) => {
+    setError("");
     const next = await run(() =>
-      mutate(
-        latestDatabase(),
-        account,
-        "config",
-        { [key]: JSON.stringify(typed) },
-        "",
-        today,
+      saved((now) =>
+        now.map((x) =>
+          x.id !== row.id
+            ? x
+            : back
+              ? Object.fromEntries(
+                  Object.entries(x).filter(([key]) => key !== "removed"),
+                )
+              : { ...x, removed: "1" },
+        ),
       ),
     );
-    if (!next) return;
-    ws.setToast(`บันทึกแล้ว: ${title}`);
-    onClose();
+    if (next) ws.setToast(`${back ? "กู้คืนแล้ว" : "ลบแล้ว"}: ${row.name}`);
+  };
+  const cells = (row: Values, open: boolean) => {
+    const values = open ? edit.draft : row;
+    const name = row.name || `${what}ใหม่`;
+    return (
+      <>
+        <Cell className="font-mono whitespace-nowrap text-accent">
+          {row.sku || <Muted as="span">รอบันทึก</Muted>}
+        </Cell>
+        <Cell className={open ? "py-1.5" : undefined}>
+          <EditCell
+            editing={open}
+            autoFocus
+            label={`ชื่อ${what} ${row.sku ?? "ใหม่"}`}
+            value={values.name ?? ""}
+            onChange={(value) => edit.set("name", value)}
+          >
+            {row.name}
+            {row.removed && <Badge className="ml-2">ลบแล้ว</Badge>}
+          </EditCell>
+        </Cell>
+        <Cell className={open ? "py-1.5" : undefined}>
+          <EditCell
+            editing={open}
+            type="combo"
+            label={`หน่วยนับ ${name}`}
+            placeholder="ชิ้น"
+            options={units}
+            value={values.unit ?? ""}
+            onChange={(value) => edit.set("unit", value)}
+          />
+        </Cell>
+      </>
+    );
   };
 
   return (
     <Dialog
       size="md"
       title={title}
-      subtitle={`ทั้งหมด ${shown.length} รายการ แก้ชื่อและหน่วยนับได้ ส่วน${code}ออกให้อัตโนมัติตอนบันทึก`}
+      subtitle={`ทั้งหมด ${shown.length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อและหน่วยนับ ส่วน${code}ออกให้อัตโนมัติตอนบันทึก`}
       onClose={onClose}
     >
       <div className="flex items-center gap-2 border-b border-border px-6.5 py-3 max-md:px-4">
@@ -135,63 +204,84 @@ export function MaterialsDialog({
         />
         <Button
           size="sm"
-          onClick={() => {
-            setError("");
-            setRows([{ id: lists[list].newId(), name: "", unit: "" }, ...rows]);
-          }}
+          disabled={busy}
+          onClick={() =>
+            edit.start(lists[list].newId(), { name: "", unit: "" })
+          }
         >
           เพิ่ม{what}
         </Button>
       </div>
       <div className="min-h-0 flex-auto overflow-y-auto">
         <StockTable columns={[code, what, "หน่วยนับ", ""]}>
-          {[...added, ...found.slice(0, limit)].map((row) => {
+          {adding !== null && (
+            <tr {...edit.rowProps(adding)}>
+              {cells({ id: adding, name: "", unit: "" }, true)}
+              <Cell right className="py-0 whitespace-nowrap">
+                <RowEditActions
+                  name={edit.draft.name || `${what}ใหม่`}
+                  editing
+                  saving={saving}
+                  error={error}
+                  onSave={edit.save}
+                  onCancel={edit.cancel}
+                />
+              </Cell>
+            </tr>
+          )}
+          {found.slice(0, limit).map((row) => {
             const name = row.name || `${what}ใหม่`;
+            const at = rows.indexOf(row);
+            const open = edit.editing(row.id);
             return (
-              <tr key={row.id}>
-                <Cell className="font-mono whitespace-nowrap text-accent">
-                  {row.sku || <Muted as="span">รอบันทึก</Muted>}
-                </Cell>
-                <Cell className="py-1.5">
-                  <Input
-                    aria-label={`ชื่อ${what} ${row.sku ?? "ใหม่"}`}
-                    className="mt-0 min-h-10 min-w-28"
-                    // A row just added is the one being typed.
-                    autoFocus={!before.has(row.id) && !row.name}
-                    value={row.name}
-                    onChange={(event) =>
-                      set(row.id, { name: event.target.value })
-                    }
-                  />
-                </Cell>
-                <Cell className="py-1.5 [&>span]:mt-0">
-                  <Combobox
-                    aria-label={`หน่วยนับ ${name}`}
-                    className="min-h-10 w-28"
-                    placeholder="ชิ้น"
-                    options={units}
-                    value={row.unit ?? ""}
-                    onChange={(unit) => set(row.id, { unit })}
-                  />
-                </Cell>
-                <Cell right className="py-0">
-                  <Button
-                    variant="link"
-                    className="min-h-11 px-2 text-label text-danger hover:text-danger"
-                    aria-label={`ลบ ${name}`}
-                    onClick={() => {
-                      setError("");
-                      if (before.has(row.id)) set(row.id, { removed: "1" });
-                      else setRows(rows.filter((x) => x.id !== row.id));
-                    }}
-                  >
-                    ลบ
-                  </Button>
+              <tr key={row.id} {...edit.rowProps(row.id)}>
+                {cells(row, open)}
+                <Cell right className="py-0 whitespace-nowrap">
+                  {row.removed ? (
+                    <RestoreButton
+                      name={row.name}
+                      disabled={busy}
+                      onRestore={() => remove(row, true)}
+                    />
+                  ) : (
+                    <RowEditActions
+                      name={name}
+                      editing={open}
+                      saving={saving}
+                      error={error}
+                      disabled={busy}
+                      onEdit={() =>
+                        edit.start(row.id, {
+                          name: row.name,
+                          unit: row.unit ?? "",
+                        })
+                      }
+                      onSave={edit.save}
+                      onCancel={edit.cancel}
+                    >
+                      <MoveButtons
+                        name={name}
+                        up={nextLive(rows, at, -1) >= 0}
+                        down={nextLive(rows, at, 1) >= 0}
+                        disabled={busy}
+                        onMove={(step) => move(row.id, step)}
+                      />
+                      <Button
+                        variant="link"
+                        className="min-h-11 px-2 text-label text-danger hover:text-danger"
+                        aria-label={`ลบ ${name}`}
+                        disabled={busy}
+                        onClick={() => remove(row)}
+                      >
+                        ลบ
+                      </Button>
+                    </RowEditActions>
+                  )}
                 </Cell>
               </tr>
             );
           })}
-          {added.length + found.length === 0 && (
+          {adding === null && found.length === 0 && (
             <tr>
               <Cell
                 colSpan={4}
@@ -207,22 +297,22 @@ export function MaterialsDialog({
           total={found.length}
           onMore={more}
         />
+        <div className="flex justify-center px-5 pb-3">
+          <RemovedToggle
+            count={rows.length - shown.length}
+            shown={showRemoved}
+            onToggle={() => setShowRemoved(!showRemoved)}
+          />
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border px-6.5 py-3 max-md:px-4">
-        {error && (
+        {/* A move, a delete or a restore refused: no row is open to say it. */}
+        {error && edit.id === null && (
           <span role="alert" className="mr-auto text-body-sm text-danger">
             {error}
           </span>
         )}
-        <Button onClick={onClose}>ยกเลิก</Button>
-        <Button
-          variant="primary"
-          disabled={!changed || saving || !!error}
-          icon={saving ? <Spinner /> : undefined}
-          onClick={save}
-        >
-          {saving ? "กำลังบันทึก…" : "บันทึก"}
-        </Button>
+        <Button onClick={onClose}>ปิด</Button>
       </div>
     </Dialog>
   );

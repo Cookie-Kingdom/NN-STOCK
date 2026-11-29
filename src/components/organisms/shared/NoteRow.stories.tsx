@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, userEvent, within } from "storybook/test";
 import { Panel } from "@/components/atoms/Panel";
 import {
   WithWorkspace,
@@ -83,4 +84,53 @@ export const LegacySale: Story = {
       )}
     </WithWorkspace>
   ),
+};
+
+/** The newest จ่ายเงิน opened and its 「แก้ไข」 pressed: its values become fields in place. */
+const editPay = async (canvasElement: HTMLElement) => {
+  const row = canvasElement.querySelector<HTMLElement>('[data-kind="pay"]')!;
+  await userEvent.click(within(row).getAllByRole("button")[0]);
+  await userEvent.click(within(row).getByRole("button", { name: "แก้ไข" }));
+  return within(row);
+};
+
+/** กดแถวจ่ายเงินแล้ว 「แก้ไข」: ทุกค่าเป็นช่องกรอกในที่เดิม (วันที่ หมวด ยอด รายละเอียด …)
+ *  พร้อม 「✓ บันทึก」 「✕ ยกเลิก」 และ 「แก้ในฟอร์ม」 (ไฟล์ใบเสร็จอยู่ในฟอร์ม) · พิมพ์รายละเอียดแล้ว
+ *  บันทึก: ค่าใหม่ขึ้นในแถว */
+export const EditInPlace: Story = {
+  play: async ({ canvasElement }) => {
+    const row = await editPay(canvasElement);
+    const detail = row.getByRole("textbox", { name: "รายละเอียด" });
+    await userEvent.clear(detail);
+    await userEvent.type(detail, "ค่ารถรอบเช้า");
+    await userEvent.click(row.getByRole("button", { name: "บันทึก จ่ายเงิน" }));
+    await expect(await row.findByText("ค่ารถรอบเช้า")).toBeVisible();
+  },
+};
+
+/** พิมพ์แล้ว 「✕ ยกเลิก」: กลับเป็นค่าเดิม ไม่บันทึก */
+export const CancelEdit: Story = {
+  play: async ({ canvasElement }) => {
+    const row = await editPay(canvasElement);
+    const detail = row.getByRole("textbox", { name: "รายละเอียด" });
+    await userEvent.clear(detail);
+    await userEvent.type(detail, "ค่ารถรอบเช้า");
+    await userEvent.click(row.getByRole("button", { name: "ยกเลิก จ่ายเงิน" }));
+    await expect(row.queryByText("ค่ารถรอบเช้า")).toBeNull();
+    await expect(row.getByRole("button", { name: "แก้ไข" })).toBeVisible();
+  },
+};
+
+/** ยอดที่ไม่ใช่ตัวเลขแล้วบันทึก: ข้อความสีแดงของเว็บขึ้นใต้ปุ่ม ช่องยังเปิดอยู่ */
+export const RefusedEdit: Story = {
+  play: async ({ canvasElement }) => {
+    const row = await editPay(canvasElement);
+    const amount = row.getByRole("textbox", { name: "ยอดค้างชำระ" });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "สามพัน");
+    await userEvent.click(row.getByRole("button", { name: "บันทึก จ่ายเงิน" }));
+    await expect(
+      row.getByRole("button", { name: "บันทึก จ่ายเงิน" }),
+    ).toBeVisible();
+  },
 };

@@ -4,7 +4,6 @@ import {
   choices,
   confirmDelete,
   fill,
-  form,
   jot,
   nav,
   openPage,
@@ -220,10 +219,15 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 0 รายการ");
 
   await press(ink, "แก้ไข");
-  await expect(popupTitle(page)).toHaveText("แก้ไข: บันทึกค่าใช้จ่าย");
-  await expect(form(page).getByLabel(/^รายการ/)).toHaveValue("หมึกพิมพ์");
-  await fill(page, [/^ยอดจ่ายจริง/, "650"]);
-  await save(page);
+  await expect(ledger(page).getByLabel("รายการ", { exact: true })).toHaveValue(
+    "หมึกพิมพ์",
+  );
+  await ledger(page)
+    .getByLabel(/^ยอดจ่ายจริง/)
+    .fill("650");
+  await ledger(page)
+    .getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย", exact: true })
+    .click();
   await expect(ink.nth(12)).toHaveText("฿650");
   // The edit kept the item, so its SKU.
   await expect(ink.nth(5)).toHaveText("หมึกพิมพ์SKU-0024");
@@ -273,8 +277,10 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
 
   // The first row, edited again and deleted.
   await press(ink, "แก้ไข");
-  await fill(page, [/^สถานะ/, "รอจ่าย"]);
-  await save(page);
+  await pick(ledger(page).getByLabel("สถานะ", { exact: true }), "รอจ่าย");
+  await ledger(page)
+    .getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย", exact: true })
+    .click();
   await expect(ink.nth(13)).toHaveText("รอจ่าย");
   await press(ink, "ลบ");
   await expect(ledgerRows(page)).toHaveCount(2);

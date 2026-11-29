@@ -9,7 +9,14 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { accountById } from "@/lib/accounts";
 import { today } from "@/lib/format";
-import { mutate, seed, type Database, type Values } from "@/lib/store";
+import {
+  ingredientList,
+  mutate,
+  seed,
+  type Database,
+  type Values,
+} from "@/lib/store";
+import { expect, userEvent, within } from "storybook/test";
 import { OwnerMeatStock } from "./OwnerMeatStock";
 import { Composer } from "@/components/organisms/workspace/Composer";
 
@@ -171,4 +178,27 @@ export const DirectStock: Story = { parameters: { db: directMeatDb(today()) } };
 export const DirectStockPhone: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: directMeatDb(today()) },
+};
+
+const ingredient = ingredientList(sampleDb.config)[0];
+/** วัตถุดิบในสต๊อกของสาขา: ดินสอท้ายแถวเปิดช่องยอดคลังกลางและสาขาในแถวเดิม ·
+ *  ท้ายหน้า「บันทึกเนื้อและวัตถุดิบ」แก้ไขหรือลบได้ */
+export const AdjustIngredient: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("region", { name: "บันทึกเนื้อและวัตถุดิบ" }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: `แก้ไข ${ingredient.name}` }),
+    );
+    await expect(
+      canvas.getByRole("textbox", {
+        name: `ยอดคงเหลือคลังกลาง ${ingredient.name}`,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: `บันทึก ${ingredient.name}` }),
+    ).toBeVisible();
+  },
 };

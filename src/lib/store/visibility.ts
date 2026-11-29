@@ -50,12 +50,16 @@ export function visibleEntries(db: Database, by: Actor): Entry[] {
   return db.entries.filter((e) => seen.has(e.id));
 }
 /** The notes of an account: live, with their edits laid over, newest first.
- *  Settings are not notes, and neither is an archive of a PO. */
+ *  Settings are not notes, and neither is an archive of a PO or its renumbering. */
 export function visibleNotes(db: Database, by: Actor): Entry[] {
   const seen = new Set(visibleEntries(db, by).map((e) => e.id));
   return liveEntries(db)
     .filter(
-      (e) => e.kind !== "config" && e.kind !== "archive" && seen.has(e.id),
+      (e) =>
+        e.kind !== "config" &&
+        e.kind !== "archive" &&
+        e.kind !== "lotEdit" &&
+        seen.has(e.id),
     )
     .sort(byDateAt)
     .reverse();
@@ -82,6 +86,7 @@ const undoLabels: Partial<Record<EntryKind, string>> = {
   void: "กู้คืนรายการ",
   entryEdit: "ย้อนกลับการแก้ไข",
   archive: "Unarchive",
+  lotEdit: "ย้อนกลับการแก้ไขเลข PO",
 };
 /** The note a change names, from what the change itself carries. */
 const named = (change: Entry): Entry => ({
@@ -101,7 +106,9 @@ const ledgerGroups: Partial<Record<EntryKind, LogGroup>> = {
   expense: "money",
   transfer: "branch",
   meatStock: "branch",
+  stockAdjust: "branch",
   archive: "lot",
+  lotEdit: "lot",
 };
 /** The Daily Log of an account: one row per entry it may see (`visibleEntries`; settings are
  *  not notes), newest first by when it was saved (`at`), never by the day a note is about.
@@ -139,9 +146,9 @@ export function logRows(
           : undefined;
       const undone = !!undo;
       const change = (undone && target) || e;
-      // An Unarchive is about the archive itself: it names no note.
+      // An Unarchive is about the archive itself: it names no note (nor does a renumbering's undo).
       const before =
-        change.kind === "archive"
+        change.kind === "archive" || change.kind === "lotEdit"
           ? change
           : (now.get(change.values.targetId) ?? named(change));
       action = undone ? "undo" : e.kind === "void" ? "void" : "edit";
@@ -163,6 +170,7 @@ export function logRows(
               }
             : before;
     } else if (e.kind === "archive") label = "Archive";
+    else if (e.kind === "lotEdit") label = titles.lotEdit;
     now.set(note.id, note);
     const noteGroup =
       ledgerGroups[note.kind] ??
@@ -192,7 +200,7 @@ export function logRows(
             ? "undone"
             : ""
           : isVoided(db, e.id)
-            ? e.kind === "archive"
+            ? e.kind === "archive" || e.kind === "lotEdit"
               ? "undone"
               : "deleted"
             : edited.has(e.id)
@@ -205,16 +213,16 @@ export function logRows(
     .sort((a, b) => Date.parse(a.entry.at) - Date.parse(b.entry.at))
     .reverse();
 }
-/** A branch's note (whoever jotted it) is the branch's to change, not the Owner's. */
-const branchOnly = "บันทึกนี้เป็นของสาขา ให้สาขาเป็นคนแก้";
-/** Why `by` may not edit `target` ("" when it may): the Owner edits any note but a branch's,
- *  a branch its own branch's. */
+/** Why `by` may not edit `target` ("" when it may): the Owner edits any note, a branch's
+ *  included (2026-11-29), a branch its own branch's. A transfer's receipt only the Owner
+ *  (append_entries takes none from a branch): a branch deletes it and confirms again. */
 export function editBlock(db: Database, target: Entry, by: Actor) {
   if (!editableKinds.includes(target.kind))
     return "รายการชนิดนี้แก้ไขย้อนหลังไม่ได้";
   if (isVoided(db, target.id)) return "รายการนี้ถูกลบแล้ว";
   if (!canChange(by, target)) return "แก้ไขได้เฉพาะรายการของบัญชีนี้";
-  if (by.role === "owner" && target.role === "branch") return branchOnly;
+  if (target.kind === "transferReceive" && by.role !== "owner")
+    return "รายการชนิดนี้แก้ไขย้อนหลังไม่ได้";
   return "";
 }
 /** Edits applied to one entry, oldest first; a voided one no longer applies, so it is left out. */
@@ -228,7 +236,8 @@ function entryEdits(db: Database, targetId: string) {
   );
 }
 /** Why `by` may not delete `target` ("" when it may). Deleting an edit undoes it, deleting a
- *  delete puts the entry back; of a branch's note either is the branch's alone. The changes of
+ *  delete puts the entry back. The Owner deletes and undoes any entry (a branch's note
+ *  included); a branch only its own branch's, never a change the Owner made. The changes of
  *  one entry are a stack: only its latest edit is undone, and an undo is not undone (edit or
  *  delete again instead). That also keeps every void within two steps of the entry it is
  *  about, which is as far as scope_app_state follows them for a branch. */
@@ -240,11 +249,6 @@ export function voidBlock(db: Database, target: Entry, by: Actor) {
       : "รายการนี้ถูกลบแล้ว";
   const about = db.entries.find((e) => e.id === target.values.targetId);
   if (!canChange(by, target)) return "ลบได้เฉพาะรายการของบัญชีนี้";
-  // A change (an edit, a delete) is judged by the note it is about.
-  const noteRole = changeKinds.includes(target.kind)
-    ? (about?.role ?? target.values.targetRole)
-    : target.role;
-  if (by.role === "owner" && noteRole === "branch") return branchOnly;
   if (target.kind === "void" && (!about || changeKinds.includes(about.kind)))
     return "รายการนี้ย้อนกลับไม่ได้ ให้แก้ไขหรือลบใหม่แทน";
   if (
@@ -252,6 +256,23 @@ export function voidBlock(db: Database, target: Entry, by: Actor) {
     entryEdits(db, target.values.targetId).at(-1)?.id !== target.id
   )
     return "ย้อนกลับการแก้ไขล่าสุดของรายการนี้ก่อน";
+  if (target.kind === "lotEdit") {
+    const lotId = target.values.targetLotId;
+    const latest = db.entries.findLast(
+      (e) =>
+        e.kind === "lotEdit" &&
+        e.values.targetLotId === lotId &&
+        !isVoided(db, e.id),
+    );
+    if (latest?.id !== target.id) return "ย้อนกลับการแก้ไขเลข PO ล่าสุดก่อน";
+    const number = target.values.fromPoId.trim().toLowerCase();
+    if (
+      db.lots.some(
+        (l) => l.id !== lotId && l.poId.trim().toLowerCase() === number,
+      )
+    )
+      return `เลข PO「${target.values.fromPoId}」ซ้ำกับ PO อื่น`;
+  }
   return "";
 }
 /** One thing that is yellow, and what selecting it opens: a form (`kind`, with the date, lot
@@ -348,26 +369,28 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
         });
     }
     const month = today.slice(0, 7);
+    const rent = payCategories(db.config).find((c) => c.id === rentCategory);
+    // A rent category deleted in Settings is not asked for: the pay form no longer offers it.
     if (
+      !rent?.removed &&
       !outflows(db).some(
         (o) => o.category === rentCategory && o.date.startsWith(month),
       )
     )
       list.push({
-        text: `${payCategories(db.config).find((c) => c.id === rentCategory)?.name ?? "ค่าเช่า/น้ำไฟ"} ของ${thaiDate(today, { month: "long", year: "numeric" })}`,
+        text: `${rent?.name ?? "ค่าเช่า/น้ำไฟ"} ของ${thaiDate(today, { month: "long", year: "numeric" })}`,
         kind: "pay",
         category: rentCategory,
       });
   }
   for (const e of visibleNotes(db, by)) {
     const missing = missingKeys(e.values, e.kind).length;
-    // The Owner may not change a branch's note, so its gaps are the branch's bell alone.
+    // A branch's gaps are the branch's bell alone (2026-11-25: the Owner's bell stays quiet).
     if (!own && e.role === "branch") continue;
     if (missing && !old.has(e.lotId))
       list.push({
         text: `${titles[e.kind]} ${shortDate(e.date)}: ยังไม่ได้จด ${missing} ช่อง`,
-        // A note this account may not edit (a branch's, for the Owner) is a status line; a
-        // sheet is saved again from its page.
+        // A note this account may not edit is a status line; a sheet is saved again from its page.
         ...(!editBlock(db, e, by) &&
           (e.kind === "daily"
             ? { page: sheetPages[e.values.sheet as Sheet]?.page }

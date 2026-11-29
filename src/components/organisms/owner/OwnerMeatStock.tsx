@@ -1,28 +1,31 @@
 "use client";
 
-import { Pencil } from "lucide-react";
-import { IconButton } from "@/components/atoms/IconButton";
 import { Fragment, useState } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
+import { EditCell } from "@/components/molecules/EditCell";
 import {
   Cell,
   Left,
   StockTable,
 } from "@/components/organisms/branch/BranchStock";
 import { lotMeat } from "@/components/organisms/shared/noteText";
+import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { qty, thaiDay } from "@/lib/format";
+import { latestDatabase } from "@/lib/persistence";
 import { cn } from "@/lib/utils";
 import {
   branchItem,
   branches,
   centralPlace,
   directMeatStock,
+  editMeatStock,
   entries,
+  ingredientList,
   isMeatItem,
   meatStock,
   meatTypeOf,
@@ -36,11 +39,19 @@ import {
   sheetOf,
   wasteWeek,
   type Database,
+  type Entry,
   type Material,
   type Sheet,
 } from "@/lib/store";
 
 import { MeatStockDialog } from "./MeatStockDialog";
+import { StockNotes } from "./StockNotes";
+import {
+  BalanceInput,
+  StockRowActions,
+  balancesOf,
+  setBalances,
+} from "./StockRowEdit";
 
 const none = <Muted as="span">—</Muted>;
 const under = "block text-caption font-normal";
@@ -213,11 +224,41 @@ export function WasteWeekCard({
 export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   const { db, today } = ws;
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<{
-    id: string;
-    scope: "direct" | "central";
-  } | null>(null);
+  /** The one row edited in place, as `scope:id`: a kind of meat's name and balance, added
+   *  directly (`direct`) or at the central warehouse (`central`, `editMeatStock`), or an
+   *  ingredient's balances by its SKU (`sku`, `adjustStock`). */
+  const edit = useRowEdit(
+    (at, draft) => {
+      const split = at.indexOf(":");
+      const scope = at.slice(0, split);
+      const id = at.slice(split + 1);
+      if (scope === "sku") return setBalances(ws, id, draft);
+      return editMeatStock(
+        latestDatabase(),
+        ws.account,
+        id,
+        {
+          name: draft.name,
+          kg: draft.kg,
+          note: draft.note.trim(),
+          previousName: draft.previousName,
+          previousKg: draft.previousKg,
+          scope: scope as "direct" | "central",
+        },
+        draft.date,
+      );
+    },
+    () => ws.setToast("บันทึกแล้ว"),
+  );
   const types = meatTypes(db.config);
+  const ingredients = new Set(ingredientList(db.config).map((i) => i.sku));
+  /** The notes this page is worked out from: the meat added or set directly, the meat sent to
+   *  a branch (no SKU), and an ingredient's moves and set balances. */
+  const fedBy = (e: Entry) =>
+    e.kind === "meatStock" ||
+    (e.kind === "transfer" &&
+      (!e.values.sku || ingredients.has(e.values.sku))) ||
+    (e.kind === "stockAdjust" && ingredients.has(e.values.sku ?? ""));
   const direct = types
     .map((type) => ({ ...type, kg: directMeatStock(db, type.id, today) }))
     .filter(
@@ -257,20 +298,55 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         .reduce((a, e) => a + Number(e.values.qty || 0), 0),
     };
   };
-  const editButton = (
+  /** A kind of meat's row: its name and its balance (`kg`) in place. */
+  const meatEdit = (
     id: string,
     name: string,
+    kg: number,
     scope: "direct" | "central",
-  ) => (
-    <IconButton
-      size="sm"
-      className="ml-auto"
-      label={`แก้ไข ${name}`}
-      icon={<Pencil size={16} />}
-      disabled={!!types.find((type) => type.id === id)?.removed}
-      onClick={() => setEditing({ id, scope })}
-    />
-  );
+  ) => {
+    const key = `${scope}:${id}`;
+    const open = edit.editing(key);
+    return {
+      open,
+      name: (
+        <EditCell
+          editing={open}
+          label={`ชื่อชนิดเนื้อ ${name}`}
+          value={edit.draft.name ?? ""}
+          onChange={(value) => edit.set("name", value)}
+        >
+          {name}
+        </EditCell>
+      ),
+      kg: (
+        <Cell right className="py-1.5">
+          <EditCell
+            editing
+            type="number"
+            label={`ยอดคงเหลือ (กก.) ${name}`}
+            value={edit.draft.kg ?? ""}
+            onChange={(value) => edit.set("kg", value)}
+          />
+        </Cell>
+      ),
+      actions: (
+        <StockRowActions
+          ws={ws}
+          edit={edit}
+          id={key}
+          name={name}
+          disabled={!!types.find((type) => type.id === id)?.removed}
+          start={() => ({
+            name,
+            kg: String(kg),
+            previousName: name,
+            previousKg: String(kg),
+          })}
+        />
+      ),
+    };
+  };
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
@@ -278,18 +354,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           เพิ่มเนื้อ
         </Button>
       </div>
-      {(adding || editing) && (
-        <MeatStockDialog
-          ws={ws}
-          mode={editing ? "edit" : "add"}
-          meatType={editing?.id}
-          scope={editing?.scope}
-          onClose={() => {
-            setAdding(false);
-            setEditing(null);
-          }}
-        />
-      )}
+      {adding && <MeatStockDialog ws={ws} onClose={() => setAdding(false)} />}
       <DayCard
         aria-label="เนื้อ (กก.)"
         title="เนื้อ (กก.)"
@@ -304,31 +369,36 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           columns={["ที่เก็บ", "รายการ", "คงเหลือ", "จัดสรร", "แก้ไข"]}
           right={["คงเหลือ", "จัดสรร"]}
         >
-          {direct.map((type) => (
-            <tr key={type.id}>
-              <Cell>คลังกลาง (เพิ่มโดยตรง)</Cell>
-              <Cell>
-                {type.code} · {type.name}
-              </Cell>
-              <Left n={type.kg} />
-              <Cell right className="py-1.5">
-                <Button
-                  variant="primary"
-                  disabled={type.kg <= 0 || !!type.removed}
-                  aria-label={`จัดสรร ${type.name} ที่เพิ่มโดยตรง`}
-                  onClick={() =>
-                    ws.jot({
-                      kind: "transfer",
-                      values: { meatType: type.id, qty: String(type.kg) },
-                    })
-                  }
-                >
-                  จัดสรร
-                </Button>
-              </Cell>
-              <Cell right>{editButton(type.id, type.name, "direct")}</Cell>
-            </tr>
-          ))}
+          {direct.map((type) => {
+            const row = meatEdit(type.id, type.name, type.kg, "direct");
+            return (
+              <tr key={type.id} {...edit.rowProps(`direct:${type.id}`)}>
+                <Cell>คลังกลาง (เพิ่มโดยตรง)</Cell>
+                <Cell>
+                  {type.code} · {row.name}
+                </Cell>
+                {row.open ? row.kg : <Left n={type.kg} />}
+                <Cell right className="py-1.5">
+                  <Button
+                    variant="primary"
+                    disabled={type.kg <= 0 || !!type.removed}
+                    aria-label={`จัดสรร ${type.name} ที่เพิ่มโดยตรง`}
+                    onClick={() =>
+                      ws.jot({
+                        kind: "transfer",
+                        values: { meatType: type.id, qty: String(type.kg) },
+                      })
+                    }
+                  >
+                    จัดสรร
+                  </Button>
+                </Cell>
+                <Cell right className="py-1.5">
+                  {row.actions}
+                </Cell>
+              </tr>
+            );
+          })}
           {held.map(({ lot, kg }) => (
             <tr key={lot.id}>
               <Cell>ผู้ขาย (ฝากไว้)</Cell>
@@ -438,25 +508,47 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
             const unset = sheets.every((sheet) => !sheet.set) && !total;
             // A row deleted in Settings only while it has a figure.
             if (item.removed && unset) return null;
+            // A kind of meat: its name and central balance. An ingredient: its balances.
+            const meat = isMeatItem(item.id)
+              ? meatEdit(item.id, item.name, central, "central")
+              : null;
+            const key = meat ? `central:${item.id}` : `sku:${item.sku}`;
+            const open = edit.editing(key);
+            const input = (place: string) => (
+              <BalanceInput
+                key={place}
+                edit={edit}
+                place={place}
+                name={item.name}
+              />
+            );
             return (
-              <tr key={item.id}>
+              <tr key={item.id} {...edit.rowProps(key)}>
                 <Cell className="font-mono whitespace-nowrap text-accent max-md:hidden">
                   {code || none}
                 </Cell>
-                <Cell className="font-semibold">{item.name}</Cell>
-                <Cell right tone={central < 0 ? "danger" : undefined}>
-                  {qty(central)} {item.unit}
-                </Cell>
-                {branches.map((branch) => (
-                  <SheetCells
-                    key={branch}
-                    db={db}
-                    branch={branch}
-                    item={item}
-                    today={today}
-                    stacked
-                  />
-                ))}
+                <Cell className="font-semibold">{meat?.name ?? item.name}</Cell>
+                {open ? (
+                  (meat?.kg ?? input(centralPlace))
+                ) : (
+                  <Cell right tone={central < 0 ? "danger" : undefined}>
+                    {qty(central)} {item.unit}
+                  </Cell>
+                )}
+                {branches.map((branch) =>
+                  open && !meat ? (
+                    input(branch)
+                  ) : (
+                    <SheetCells
+                      key={branch}
+                      db={db}
+                      branch={branch}
+                      item={item}
+                      today={today}
+                      stacked
+                    />
+                  ),
+                )}
                 <Cell right>{transit ? qty(transit) : none}</Cell>
                 <Cell right tone={total < 0 ? "danger" : undefined}>
                   {qty(total)} {item.unit}
@@ -470,10 +562,19 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                 >
                   {unset ? "ยังไม่ตั้งยอด" : total <= 0 ? "หมด" : "พร้อมใช้"}
                 </Cell>
-                <Cell right>
-                  {isMeatItem(item.id)
-                    ? editButton(item.id, item.name, "central")
-                    : null}
+                <Cell right className="py-1.5">
+                  {meat ? (
+                    meat.actions
+                  ) : item.sku ? (
+                    <StockRowActions
+                      ws={ws}
+                      edit={edit}
+                      id={key}
+                      name={item.name}
+                      disabled={!!item.removed}
+                      start={() => balancesOf(ws, item.sku)}
+                    />
+                  ) : null}
                 </Cell>
               </tr>
             );
@@ -481,10 +582,12 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         </StockTable>
       </DayCard>
       <WasteWeekCard db={db} sheet="meat" today={today} />
+      <StockNotes ws={ws} title="บันทึกเนื้อและวัตถุดิบ" pick={fedBy} />
       <Caption className="flex flex-col gap-1">
         {[
           'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรร" ส่งเนื้อรมควันจาก Foodiva ไปสาขา เข้าสต๊อกสาขาทันทีหรือเมื่อสาขากดยืนยันรับ',
-          "เพิ่มเนื้อได้โดยตรง กดไอคอนแก้ไขท้ายแถวเพื่อเปลี่ยนชื่อและยอดในฟอร์มเดียว เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน ชื่อชนิดเนื้อใช้ร่วมกับ Settings",
+          "ไอคอนแก้ไขท้ายแถวของวัตถุดิบเปิดช่องยอดคงเหลือของคลังกลางและแต่ละสาขาในแถว พร้อมวันที่และเหตุผล ยอดที่ตั้งเป็นยอดสิ้นวันนั้นและคงอยู่แม้มีการบันทึกย้อนหลัง บันทึกเนื้อและวัตถุดิบท้ายหน้าแก้ไขหรือลบได้",
+          "เพิ่มเนื้อได้โดยตรง กดไอคอนแก้ไขท้ายแถวเพื่อเปลี่ยนชื่อและยอดในแถว (เปลี่ยนยอดต้องกรอกเหตุผล) เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน ชื่อชนิดเนื้อใช้ร่วมกับ Settings",
           "PO จากไฟล์เดิมไม่นับเป็นสต๊อก",
           "สต๊อกของสาขา: หนึ่งแถวคือเนื้อหนึ่งชนิดหรือวัตถุดิบหนึ่งรายการ คลังกลางของเนื้อคือเนื้อรมควันที่ Foodiva ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย",
           "คงเหลือ = ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขาย ของใบสต๊อกรายวัน Waste นับรวมอยู่ในยอดใช้ไปแล้ว",

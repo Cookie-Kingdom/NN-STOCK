@@ -6,6 +6,8 @@ import {
   phone,
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
+import { today } from "@/lib/format";
+import { removeSku, skuCatalogue } from "@/lib/store";
 import { SkuDialog } from "./SkuDialog";
 
 /** Opens on load; closing leaves a button to open it again. */
@@ -39,9 +41,24 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** ทุก SKU กับชื่อ แสดงทีละ 10 แถว กด「ดูเพิ่มเติม」เพื่อดูต่อ · วัสดุอ่านอย่างเดียว
- *  รายการจากหน้า Accountingพิมพ์ชื่อใหม่ได้ แล้ว「บันทึก」(กดได้เมื่อมีชื่อที่เปลี่ยน) ·
- *  ชื่อซ้ำหรือชื่อว่าง เว็บไม่รับ ข้อความสีแดงขึ้นข้างปุ่ม */
+ *  รายการจากหน้า Accounting กดไอคอน「แก้ไข」ท้ายแถว ชื่อกลายเป็นช่องพิมพ์ในแถว แล้ว
+ *  「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc) · ชื่อซ้ำหรือชื่อว่าง เว็บไม่รับ
+ *  ข้อความสีแดงขึ้นใต้ปุ่มของแถว */
 export const Default: Story = {};
+
+const ledgerItem = skuCatalogue(sampleDb).find(
+  (item) => !item.material && !item.ingredient && !item.removed,
+);
+/** ค้นหารายการแรกจากหน้า Accounting แล้วกด「แก้ไข」: ช่องชื่อในแถว พร้อม ✓ / ✕ */
+export const EditRow: Story = {
+  play: async ({ canvas, userEvent }) => {
+    if (!ledgerItem) return;
+    await userEvent.type(await canvas.findByRole("searchbox"), ledgerItem.sku);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: `แก้ไข ${ledgerItem.name}` }),
+    );
+  },
+};
 
 /** พิมพ์ในช่องค้นหา: เหลือเฉพาะแถวที่ SKU หรือชื่อตรง */
 export const Search: Story = {
@@ -51,3 +68,21 @@ export const Search: Story = {
 
 /** จอ 390px: เต็มจอ */
 export const Phone: Story = { ...phone };
+
+const deleted = skuCatalogue(sampleDb).find(
+  (item) => !item.material && !item.ingredient,
+);
+/** ทุกแถวมีปุ่ม「ลบ」ท้ายแถว (ลบทันที) · รายการแรกจากหน้า Accounting ถูกลบแล้ว: ไม่อยู่ในตาราง
+ *  กด「แสดงรายการที่ลบ (1)」แล้วกลับมาพร้อมป้าย「ลบแล้ว」และ「กู้คืน」 · แก้ชื่อรายการอื่นแล้ว
+ *  ✓ บันทึก รายการที่ลบยังลบอยู่ */
+export const RemovedSku: Story = {
+  parameters: {
+    db: deleted
+      ? removeSku(sampleDb, { role: "owner" }, deleted.sku, true, today())
+      : sampleDb,
+  },
+  play: async ({ canvas, userEvent }) =>
+    userEvent.click(
+      await canvas.findByRole("button", { name: /แสดงรายการที่ลบ/ }),
+    ),
+};
