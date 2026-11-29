@@ -177,11 +177,11 @@ export const savePo = save;
 export const toast = (page: Page, message: string | RegExp) =>
   page.locator("main").getByRole("status").filter({ hasText: message });
 
-/** The bell (the sidebar's, or the top bar's on a phone): its name counts what is not jotted
- *  yet. The reminders are here alone; no page lists them. */
+/** The bell (the sidebar's, or the top bar's on a phone): its name counts unread reminders.
+ *  The reminders are here alone; no page lists them. */
 export const bell = (page: Page) =>
   page
-    .getByRole("button", { name: /^ยังไม่ได้จด \d+ อย่าง$/ })
+    .getByRole("button", { name: /^การแจ้งเตือนที่ยังไม่ได้อ่าน \d+ รายการ$/ })
     .filter({ visible: true });
 
 /** Opens the bell and gives its list: a line per thing not jotted yet. Escape closes it. */

@@ -6,9 +6,15 @@ import { AlertListItem } from "@/components/molecules/AlertListItem";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { missingText, todoOpens } from "@/lib/store";
-import { useId, useRef } from "react";
+import {
+  markNotificationsRead,
+  readNotifications,
+  subscribeNotificationsRead,
+  unreadNotifications,
+} from "@/lib/notification-read";
+import { useId, useRef, useSyncExternalStore } from "react";
 
-/** The bell: a count of everything not jotted yet, opening that list; pressing a line opens
+/** The bell: a count of unread reminders, opening everything not jotted yet; pressing a line opens
  *  its form (or the edit, or the Stock or Inventory page), and a line that opens nothing is
  *  plain. A native `popover`: the browser owns
  *  open/close, Escape, click-outside and the button's expanded state; CSS anchor positioning
@@ -20,18 +26,22 @@ export function NotificationPopover({ ws }: { ws: Workspace }) {
   const id = useId();
   const panel = useRef<HTMLElement>(null);
   const list = ws.todos;
+  const read = useSyncExternalStore(
+    subscribeNotificationsRead,
+    () => readNotifications(ws.account.id),
+    () => "[]",
+  );
+  const unread = unreadNotifications(list, read);
   return (
     <div className="group">
       <IconButton
         className="relative border border-border bg-surface text-accent [anchor-name:--notifications] group-has-[:popover-open]:bg-bg"
-        label={`${missingText} ${list.length} อย่าง`}
+        label={`การแจ้งเตือนที่ยังไม่ได้อ่าน ${unread} รายการ`}
         popoverTarget={id}
         icon={
           <>
             <Bell size={19} />
-            {list.length > 0 && (
-              <CountPill variant="overlay">{list.length}</CountPill>
-            )}
+            {unread > 0 && <CountPill variant="overlay">{unread}</CountPill>}
           </>
         }
       />
@@ -39,6 +49,10 @@ export function NotificationPopover({ ws }: { ws: Workspace }) {
         ref={panel}
         id={id}
         popover="auto"
+        onToggle={(event) => {
+          if (event.newState === "open")
+            markNotificationsRead(ws.account.id, list);
+        }}
         className="inset-auto m-0 w-[min(390px,calc(100vw-32px))] scale-96 rounded-lg border border-border bg-surface p-3.5 text-text-primary opacity-0 shadow-lg transition-[opacity,scale,display,overlay] transition-discrete duration-(--motion-fast) ease-(--ease-exit) [position-anchor:--notifications] open:scale-100 open:opacity-100 open:duration-(--motion-base) open:ease-(--ease-enter) max-md:[top:anchor(bottom)] max-md:right-4 max-md:mt-2.5 max-md:origin-top-right md:[bottom:anchor(top)] md:[left:anchor(left)] md:mb-2.5 md:origin-bottom-left starting:open:scale-96 starting:open:opacity-0"
         aria-label="การแจ้งเตือน"
       >

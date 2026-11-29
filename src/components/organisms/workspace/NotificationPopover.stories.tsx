@@ -28,7 +28,7 @@ const doneDb = (() => {
   const branch = accountById("saladaeng")!;
   const empty = liveEntries(sampleDb).find(
     (e) => e.kind === "sale" && e.branch === branch.branch && e.values.missing,
-  )!;
+  );
   const db = mutate(
     sampleDb,
     branch,
@@ -37,14 +37,16 @@ const doneDb = (() => {
     "",
     today(),
   );
-  return mutate(
-    db,
-    branch,
-    "entryEdit",
-    { targetId: empty.id, values: JSON.stringify({ lineMan: "11900" }) },
-    "",
-    today(),
-  );
+  return empty
+    ? mutate(
+        db,
+        branch,
+        "entryEdit",
+        { targetId: empty.id, values: JSON.stringify({ lineMan: "11900" }) },
+        "",
+        today(),
+      )
+    : db;
 })();
 
 const meta = {
@@ -63,6 +65,16 @@ type Story = StoryObj<typeof meta>;
  *  กดกระดิ่งเพื่อเปิดรายการ กดรายการแล้วเปิดฟอร์มของรายการนั้น (บรรทัดใต้กระดิ่งบอกว่าเปิดอะไร)
  *  · รายการของสาขา (ยอดขาย บันทึกของสาขาที่ช่องยังว่าง) เป็นสถานะ ไม่มีลูกศร กดไม่ได้: สาขาเป็นคนจด */
 export const Owner: Story = {};
+
+/** Opening the bell clears its badge, while the reminders stay available. */
+export const Read: Story = {
+  play: async ({ canvasElement }) => {
+    const bell = canvasElement.querySelector<HTMLButtonElement>(
+      "button[popovertarget]",
+    )!;
+    bell.click();
+  },
+};
 
 /** สาขา: เฉพาะของสาขาตัวเอง ไม่มีชื่อสาขานำหน้า */
 export const Branch: Story = {

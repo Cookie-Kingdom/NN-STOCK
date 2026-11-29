@@ -249,7 +249,9 @@ test("11 · V2-PG-01 a day the branch jotted something on with no sale is in the
   await start(page, "seed");
   await signInAs(page, "saladaeng");
   const nothingDue = () =>
-    expect(bell(page)).toHaveAccessibleName("ยังไม่ได้จด 0 อย่าง");
+    expect(bell(page)).toHaveAccessibleName(
+      "การแจ้งเตือนที่ยังไม่ได้อ่าน 0 รายการ",
+    );
   await openPage(page, "Daily Log");
   // Nothing jotted (the shop was closed): the log is empty and nothing is to do.
   await nothingDue();
@@ -358,7 +360,9 @@ test("11 · V2-PG-01 a sale is due only for a day of the last 7 the branch itsel
   await page.keyboard.press("Escape");
   // Nor to the branch itself: มีนบุรี has nothing to do.
   await signInAs(page, "minburi");
-  await expect(bell(page)).toHaveAccessibleName("ยังไม่ได้จด 0 อย่าง");
+  await expect(bell(page)).toHaveAccessibleName(
+    "การแจ้งเตือนที่ยังไม่ได้อ่าน 0 รายการ",
+  );
 
   // The branch's line opens the sale form on that day; saved, the line is gone.
   await signInAs(page, "saladaeng");
@@ -371,7 +375,9 @@ test("11 · V2-PG-01 a sale is due only for a day of the last 7 the branch itsel
   );
   await fill(page, [/^กล่องมาตรฐาน/, "20"], [/^ยอดขาย LINE MAN/, "6900"]);
   await save(page);
-  await expect(bell(page)).toHaveAccessibleName("ยังไม่ได้จด 0 อย่าง");
+  await expect(bell(page)).toHaveAccessibleName(
+    "การแจ้งเตือนที่ยังไม่ได้อ่าน 0 รายการ",
+  );
 
   // Today's sheet is there to save, and is not saved.
   await openPage(page, "Inventory");
