@@ -262,23 +262,22 @@ const sheetFields = (
     ),
   );
 /** A `poLines` field: the live POs เนื้อ to pick from, each with the kg its seller still holds. */
-/** The kind of meat of a PO เนื้อ, a PO รมควัน or a receipt with no Lot: asked once
- *  「รายการเนื้อ」 is more than `meat` alone; until then there is no field and the note is of
- *  `meat`. */
-const meatTypeField = (db: Database, kept: Values): Field[] => {
+/** PO เนื้อ always shows a searchable choice; other notes keep the implicit `meat`. */
+const meatTypeField = (db: Database, kept: Values, always = false): Field[] => {
   // One deleted in Settings only on a note of it.
   const types = meatTypes(db.config).filter(
     (type) => !type.removed || type.id === kept.meatType,
   );
-  return types.length === 1 && types[0].id === meatItem && !kept.meatType
+  const implicit =
+    types.length === 1 && types[0].id === meatItem && !kept.meatType;
+  return implicit && !always
     ? []
     : [
-        core(
-          select(
-            "meatType",
-            "ชนิดเนื้อ",
-            Object.fromEntries(types.map((type) => [type.id, type.name])),
-          ),
+        select(
+          "meatType",
+          "ชนิดเนื้อ",
+          Object.fromEntries(types.map((type) => [type.id, type.name])),
+          { search: always, core: !implicit },
         ),
       ];
 };
@@ -389,7 +388,7 @@ export function fields(
             { search: true },
           ),
         ),
-        ...meatTypeField(db, kept),
+        ...meatTypeField(db, kept, true),
         core(number("orderedKg", "น้ำหนักเนื้อ", "กก.")),
         // What is left to smoke once Foodiva has sliced it: the saw takes some (Waste).
         number("slicedKg", "น้ำหนักเนื้อสไลด์", "กก.", {

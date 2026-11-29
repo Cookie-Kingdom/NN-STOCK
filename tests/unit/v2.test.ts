@@ -3595,11 +3595,21 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
       day,
     );
 
-  it("asks the kind only once there are two, and a Lot takes its PO รมควัน's", () => {
+  it("always offers a searchable meat choice for a purchase, and a Lot takes its PO รมควัน's", () => {
     const ask = (db: Database) =>
       fields("purchase", db, owner).some((f) => f.key === "meatType");
-    expect(ask(seed)).toBe(false);
+    expect(ask(seed)).toBe(true);
     expect(ask(listed)).toBe(true);
+    expect(
+      fields("purchase", listed, owner).find((f) => f.key === "meatType"),
+    ).toMatchObject({
+      type: "select",
+      search: true,
+      options: [
+        { value: "meat", label: "เนื้อ" },
+        { value: "meat-wagyu", label: "วากิว · ใบพาย" },
+      ],
+    });
     expect(defaults("purchase", listed.config).meatType).toBe("meat");
     expect(d.lots.find((l) => l.id === lot)?.values).toEqual({
       meatType: "meat-wagyu",
@@ -3740,8 +3750,8 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
         { ...wagyu, removed: "1" },
       ]),
     });
-    // One kind left to offer: no field on a new PO, nor a default.
-    expect(keys(d, "purchase")).not.toContain("meatType");
+    // One kind left: a new PO still offers it, with no explicit default.
+    expect(keys(d, "purchase")).toContain("meatType");
     expect(defaults("purchase", d.config).meatType).toBeFalsy();
     // A note of it still offers it, under its name.
     const field = fields("purchase", d, owner, undefined, {

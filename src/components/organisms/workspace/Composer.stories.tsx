@@ -212,6 +212,33 @@ export const PurchaseSuppliers: Story = {
   },
 };
 
+/** PO เนื้อ always offers its meat, including a single configured kind. */
+export const PurchaseSingleMeat: Story = {
+  args: { open: { kind: "purchase" } },
+  parameters: { db: seed },
+};
+
+/** Search and pick a configured meat; removed kinds are not offered on a new PO. */
+export const PurchaseMeatChoices: Story = {
+  args: { open: { kind: "purchase" } },
+  parameters: {
+    db: mutate(
+      sampleDb,
+      accountById("owner")!,
+      "config",
+      {
+        meatTypes: JSON.stringify([
+          { id: "meat", name: "เนื้อ" },
+          { id: "meat-wagyu", name: "วากิว · ใบพาย" },
+          { id: "meat-removed", name: "เนื้อที่เลิกใช้", removed: "1" },
+        ]),
+      },
+      "",
+      today(),
+    ),
+  },
+};
+
 /** จ่ายเงินที่ใส่ผู้ขายและยอดแล้ว: แถบขวาบอกค้างจ่าย Foodiva ก่อนจ่ายและหลังจ่าย */
 export const PaySupplier: Story = {
   args: {
