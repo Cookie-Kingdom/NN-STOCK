@@ -40,5 +40,31 @@ export const Negative: Story = {
   },
 };
 
+/** Mixed note lengths and an extra line keep all six cards aligned on wide screens. */
+export const UnevenNotes: Story = {
+  args: {
+    period: "พฤศจิกายน 2569",
+    carried: -20500,
+    received: {
+      amount: 502179,
+      note: (
+        <>
+          รายได้หลังหัก GP
+          <span className="mt-2 block">ช่วงก่อนไม่มีรายได้</span>
+        </>
+      ),
+    },
+    paid: {
+      amount: 326690,
+      note: "รวมพนักงานสำรองจ่าย ฿2,560 · คืนเงินไม่หักซ้ำ",
+    },
+    toReceive: { amount: 2400, note: "รอรับ 1 รายการ" },
+    toPay: {
+      amount: 324260,
+      note: "PO รอจ่าย 4 รายการ · ค้างคืนพนักงาน ฿2,260",
+    },
+  },
+};
+
 /** จอ 390px: การ์ดสองใบต่อแถว */
 export const Phone: Story = { ...phone };

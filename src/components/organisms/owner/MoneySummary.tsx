@@ -47,10 +47,13 @@ export function MoneySummary({
   const head = "m-0 mb-3 text-label text-text-secondary";
   const left = carried + received.amount - paid.amount;
   return (
-    <section className="grid gap-5 xl:grid-cols-[2fr_1fr]">
-      <section aria-label="สรุปเงินของช่วงนี้">
+    <section className="grid gap-x-4 gap-y-5 xl:grid-cols-6">
+      <section
+        aria-label="สรุปเงินของช่วงนี้"
+        className="flex flex-col xl:col-span-4"
+      >
         <h3 className={head}>{period}</h3>
-        <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+        <section className="grid flex-1 auto-rows-fr grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           <Stat
             label="ยอดยกมา"
             value={signedBaht(carried)}
@@ -69,9 +72,12 @@ export function MoneySummary({
           />
         </section>
       </section>
-      <section aria-label="ยอดที่ยังค้าง">
+      <section
+        aria-label="ยอดที่ยังค้าง"
+        className="flex flex-col xl:col-span-2"
+      >
         <h3 className={head}>ยังค้างอยู่ ณ วันนี้</h3>
-        <section className="grid grid-cols-2 gap-3 md:gap-4">
+        <section className="grid flex-1 auto-rows-fr grid-cols-2 gap-3 md:gap-4">
           <Stat
             label="ยังไม่ได้รับ"
             value={toReceive.value ?? openBaht(toReceive.amount)}
