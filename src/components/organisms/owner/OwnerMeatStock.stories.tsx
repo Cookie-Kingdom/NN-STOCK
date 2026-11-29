@@ -181,6 +181,17 @@ export const DirectStockPhone: Story = {
 };
 
 const ingredient = ingredientList(sampleDb.config)[0];
+export const AdjustBranchMeat: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = within(canvas.getByRole("region", { name: "สต๊อกของสาขา" }));
+    await userEvent.click(table.getByRole("button", { name: "แก้ไข เนื้อ" }));
+    for (const branch of ["ศาลาแดง", "มีนบุรี"])
+      await expect(
+        table.getByRole("textbox", { name: `ยอดคงเหลือสาขา${branch} เนื้อ` }),
+      ).toBeVisible();
+  },
+};
 /** วัตถุดิบในสต๊อกของสาขา: ดินสอท้ายแถวเปิดช่องยอดคลังกลางและสาขาในแถวเดิม ·
  *  ท้ายหน้า「บันทึกเนื้อและวัตถุดิบ」แก้ไขหรือลบได้ */
 export const AdjustIngredient: Story = {

@@ -51,6 +51,7 @@ import {
   StockRowActions,
   balancesOf,
   setBalances,
+  setMeatBalances,
 } from "./StockRowEdit";
 
 const none = <Muted as="span">—</Muted>;
@@ -233,6 +234,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       const scope = at.slice(0, split);
       const id = at.slice(split + 1);
       if (scope === "sku") return setBalances(ws, id, draft);
+      if (scope === "central") return setMeatBalances(ws, id, draft);
       return editMeatStock(
         latestDatabase(),
         ws.account,
@@ -258,7 +260,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     e.kind === "meatStock" ||
     (e.kind === "transfer" &&
       (!e.values.sku || ingredients.has(e.values.sku))) ||
-    (e.kind === "stockAdjust" && ingredients.has(e.values.sku ?? ""));
+    (e.kind === "stockAdjust" &&
+      (ingredients.has(e.values.sku ?? "") ||
+        types.some((type) => type.code === e.values.sku)));
   const direct = types
     .map((type) => ({ ...type, kg: directMeatStock(db, type.id, today) }))
     .filter(
@@ -342,6 +346,19 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
             kg: String(kg),
             previousName: name,
             previousKg: String(kg),
+            ...(scope === "central"
+              ? Object.fromEntries(
+                  branches.flatMap((branch) => {
+                    const balance = String(
+                      branchItem(db, branch, id, today).remaining,
+                    );
+                    return [
+                      [branch, balance],
+                      [`previous.${branch}`, balance],
+                    ];
+                  }),
+                )
+              : {}),
           })}
         />
       ),
@@ -536,7 +553,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   </Cell>
                 )}
                 {branches.map((branch) =>
-                  open && !meat ? (
+                  open ? (
                     input(branch)
                   ) : (
                     <SheetCells

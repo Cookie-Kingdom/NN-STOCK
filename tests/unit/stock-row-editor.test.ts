@@ -2,9 +2,16 @@ import { expect, it, vi } from "vitest";
 import {
   balancesOf,
   setBalances,
+  setMeatBalances,
 } from "@/components/organisms/owner/StockRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { adjustStock, seed, stockLines, type Database } from "@/lib/store";
+import {
+  adjustStock,
+  branchItem,
+  seed,
+  stockLines,
+  type Database,
+} from "@/lib/store";
 
 const cache = vi.hoisted(() => ({ db: null as Database | null }));
 vi.mock("@/lib/persistence", () => ({ latestDatabase: () => cache.db }));
@@ -34,4 +41,46 @@ it("sets only edited warehouses when another warehouse changed while the row was
     central: 5,
     ศาลาแดง: 7,
   });
+});
+
+it("sets meat branch balances without changing central stock or an untouched branch", () => {
+  const today = "2026-09-09";
+  const ws = {
+    db: structuredClone(seed),
+    today,
+    account: { role: "owner" },
+  } as Workspace;
+  cache.db = adjustStock(
+    ws.db,
+    ws.account,
+    { sku: "RM-0001", place: "มีนบุรี", qty: "7", note: "count" },
+    today,
+  );
+  const draft = {
+    name: "เนื้อ",
+    previousName: "เนื้อ",
+    kg: "0",
+    previousKg: "0",
+    ศาลาแดง: "12.5",
+    "previous.ศาลาแดง": "0",
+    มีนบุรี: "0",
+    "previous.มีนบุรี": "0",
+    date: today,
+    note: "count",
+  };
+  const saved = setMeatBalances(ws, "meat", draft);
+  expect(saved.entries.slice(cache.db.entries.length)).toHaveLength(1);
+  expect(saved.entries.at(-1)?.kind).toBe("stockAdjust");
+  expect(branchItem(saved, "ศาลาแดง", "meat", today).remaining).toBe(12.5);
+  expect(branchItem(saved, "มีนบุรี", "meat", today).remaining).toBe(7);
+  const backdated = adjustStock(
+    saved,
+    ws.account,
+    { sku: "RM-0001", place: "ศาลาแดง", qty: "99", note: "earlier count" },
+    "2026-09-08",
+  );
+  expect(branchItem(backdated, "ศาลาแดง", "meat", today).remaining).toBe(12.5);
+  expect(() => setMeatBalances(ws, "meat", { ...draft, note: "" })).toThrow(
+    "ใส่เหตุผล",
+  );
 });

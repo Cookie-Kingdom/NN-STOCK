@@ -306,11 +306,17 @@ function noteValues(
   if (kind === "stockAdjust") {
     // One item of the catalogue, at one place, set to a balance, with a reason.
     assert(places.includes(v.warehouse), "เลือกคลัง");
-    const item = skuItem(db, v.item, kept);
+    const meat = meatTypes(db.config).find(
+      (type) => type.id === v.item || type.code === kept.sku,
+    );
+    const item = meat
+      ? { name: meat.name, sku: meat.code }
+      : skuItem(db, v.item, kept);
     assert(item, "ไม่พบรายการนี้ ให้เลือกจากรายการที่มีอยู่");
     assert(v.qty?.trim(), "ใส่ยอดคงเหลือ");
     assert(v.note, "ใส่เหตุผลการปรับยอด");
-    v.item = v.itemName = item.name;
+    v.item = meat?.id ?? item.name;
+    v.itemName = item.name;
     v.sku = item.sku;
   }
   if (kind === "dispatch" || kind === "return")
@@ -1107,7 +1113,12 @@ export function adjustStock(
   date: string,
 ): Database {
   assert(by.role === "owner", forbidden);
-  const item = skuCatalogue(db).find((i) => i.sku === input.sku);
+  const meat = meatTypes(db.config).find(
+    (type) => type.code === input.sku && !type.removed,
+  );
+  const item = meat
+    ? { name: meat.id }
+    : skuCatalogue(db).find((i) => i.sku === input.sku);
   assert(item, "ไม่พบรายการนี้ กรุณาเปิดรายการใหม่");
   const target = Number(input.qty);
   assert(

@@ -365,7 +365,12 @@ export function fields(
         core(
           text("item", "รายการ", {
             strict: true,
-            options: skuOptions(db, kept),
+            options: [
+              ...skuOptions(db, kept),
+              ...meatTypes(db.config)
+                .filter((item) => !item.removed || item.code === kept.sku)
+                .map((item) => ({ value: item.id, label: item.code })),
+            ],
           }),
         ),
         core(placeField("warehouse", "คลัง")),

@@ -1101,7 +1101,7 @@ export function branchItem(
       ? ingredientList(db.config)
       : sheet === "materials"
         ? materialList(db)
-        : []
+        : meatTypes(db.config).map((type) => ({ id: type.id, sku: type.code }))
   ).find((m) => m.id === itemId)?.sku;
   if (sku)
     for (const move of stockMoves(db).moves)

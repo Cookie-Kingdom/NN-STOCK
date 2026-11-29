@@ -8,11 +8,49 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { latestDatabase } from "@/lib/persistence";
 import {
   adjustStock,
+  branches,
+  editMeatStock,
+  meatTypes,
   placeLabel,
   places,
   stockLines,
   type Values,
 } from "@/lib/store";
+
+export function setMeatBalances(ws: Workspace, id: string, draft: Values) {
+  let db = latestDatabase();
+  const changed = branches.filter(
+    (branch) => Number(draft[branch]) !== Number(draft[`previous.${branch}`]),
+  );
+  if (
+    draft.name !== draft.previousName ||
+    Number(draft.kg) !== Number(draft.previousKg) ||
+    !changed.length
+  )
+    db = editMeatStock(
+      db,
+      ws.account,
+      id,
+      {
+        name: draft.name,
+        kg: draft.kg,
+        note: draft.note.trim(),
+        previousName: draft.previousName,
+        previousKg: draft.previousKg,
+        scope: "central",
+      },
+      draft.date,
+    );
+  const sku = meatTypes(db.config).find((type) => type.id === id)!.code;
+  for (const branch of changed)
+    db = adjustStock(
+      db,
+      ws.account,
+      { sku, place: branch, qty: draft[branch], note: draft.note.trim() },
+      draft.date,
+    );
+  return db;
+}
 
 /** The rows of the Owner's Inventory and Stock edited in place (`useRowEdit`): an item's
  *  balances, one field per place, set as of a day with a reason. */
