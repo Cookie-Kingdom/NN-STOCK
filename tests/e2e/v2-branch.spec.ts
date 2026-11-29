@@ -526,7 +526,7 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
   };
   // The standard box is there from the start, with nothing set; its detailed settings open in a form.
   await expect(list).toContainText("ยังไม่ตั้งส่วนประกอบ");
-  await list.getByRole("button", { name: "เปิด กล่องมาตรฐาน" }).click();
+  await list.getByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }).click();
   await expect(
     popup(page).getByRole("button", { name: "ลบสินค้า" }),
   ).toBeVisible();

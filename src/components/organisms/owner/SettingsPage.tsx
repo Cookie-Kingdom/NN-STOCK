@@ -27,7 +27,6 @@ import {
   ProductDialog,
   newProduct,
   productDrafts,
-  productInput,
   productItems,
   productRemoval,
   productsTitle,
@@ -341,15 +340,6 @@ export function SettingsPage({
             ...(row.date ? [row] : []),
           ]),
         };
-      } else if (list === "products") {
-        const product = productDrafts(latest).find((p) => p.id === id);
-        if (!product) throw new Error("ไม่พบสินค้านี้แล้ว");
-        input = productInput(latest, {
-          ...product,
-          name: typed.name,
-          price: typed.price,
-          cost: typed.cost,
-        });
       } else {
         const section = list as ListSection;
         const key = lists[section].id;
@@ -553,6 +543,7 @@ export function SettingsPage({
     all: Values[],
     at: number,
     values: Values,
+    onEdit = () => rowEdit.start(`${list}:${idOf(list, all[at])}`, values),
   ) => {
     const row = all[at];
     const key = `${list}:${idOf(list, row)}`;
@@ -580,7 +571,7 @@ export function SettingsPage({
         saving={rowEdit.saving}
         error={rowEdit.error}
         disabled={busy()}
-        onEdit={() => rowEdit.start(key, values)}
+        onEdit={onEdit}
         onSave={rowEdit.save}
         onCancel={rowEdit.cancel}
       >
@@ -928,7 +919,7 @@ export function SettingsPage({
                 สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่
                 แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้
                 รหัสสินค้าออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
-                กดชื่อสินค้าเพื่อแก้ไข
+                กดรูปดินสอเพื่อแก้ไข
               </p>
               <StockTable
                 columns={["สินค้า", "ราคา", "ต้นทุนอื่น", ""]}
@@ -936,36 +927,15 @@ export function SettingsPage({
               >
                 {productDrafts(db).map((row, at) => {
                   if (row.removed && !showRemoved.products) return null;
-                  const key = `products:${row.id}`;
-                  const open = rowEdit.editing(key);
-                  const values = open ? rowEdit.draft : row;
                   return (
-                    <tr key={row.id} {...rowEdit.rowProps(key)}>
+                    <tr key={row.id}>
                       <Cell>
-                        <EditCell
-                          editing={open}
-                          autoFocus
-                          label={`ชื่อสินค้า ${row.name}`}
-                          value={values.name}
-                          onChange={(value) => rowEdit.set("name", value)}
-                        >
-                          {/* The rest of a product (unit, channel prices, components,
-                              off sale) is the popup's. */}
-                          <Button
-                            variant="link"
-                            className="min-h-11 px-0 text-left font-semibold"
-                            aria-label={`เปิด ${row.name}`}
-                            disabled={busy()}
-                            onClick={() => setProduct(row)}
-                          >
-                            {row.name}
-                          </Button>
-                          <Muted as="span" className="ml-2 text-caption">
-                            {row.code || "—"}
-                          </Muted>
-                          {row.off && <Badge className="ml-2">หยุดขาย</Badge>}
-                          {removedMark(row)}
-                        </EditCell>
+                        <span className="font-semibold">{row.name}</span>
+                        <Muted as="span" className="ml-2 text-caption">
+                          {row.code || "—"}
+                        </Muted>
+                        {row.off && <Badge className="ml-2">หยุดขาย</Badge>}
+                        {removedMark(row)}
                         <Muted as="span" className="block text-caption">
                           {row.items
                             .map((item) => {
@@ -978,51 +948,33 @@ export function SettingsPage({
                         </Muted>
                       </Cell>
                       <Cell right>
-                        <EditCell
-                          editing={open}
-                          type="number"
-                          label={`ราคา ${row.name}`}
-                          value={values.price}
-                          onChange={(value) => rowEdit.set("price", value)}
-                        >
-                          {row.price ? `${row.price} บาท/${row.unit}` : "—"}
-                          {/* Only the channels priced apart from the base price. */}
-                          {live(salesChannels(db.config))
-                            .filter(
-                              ({ key }) =>
-                                row.prices[key] &&
-                                (!row.price ||
-                                  Number(row.prices[key]) !==
-                                    Number(row.price)),
-                            )
-                            .map((channel) => (
-                              <Muted
-                                key={channel.key}
-                                as="span"
-                                className="block text-caption"
-                              >
-                                {channel.name} {row.prices[channel.key]} บาท
-                              </Muted>
-                            ))}
-                        </EditCell>
+                        {row.price ? `${row.price} บาท/${row.unit}` : "—"}
+                        {/* Only the channels priced apart from the base price. */}
+                        {live(salesChannels(db.config))
+                          .filter(
+                            ({ key }) =>
+                              row.prices[key] &&
+                              (!row.price ||
+                                Number(row.prices[key]) !== Number(row.price)),
+                          )
+                          .map((channel) => (
+                            <Muted
+                              key={channel.key}
+                              as="span"
+                              className="block text-caption"
+                            >
+                              {channel.name} {row.prices[channel.key]} บาท
+                            </Muted>
+                          ))}
                       </Cell>
                       <Cell right>
-                        <EditCell
-                          editing={open}
-                          type="number"
-                          label={`ต้นทุนอื่น ${row.name}`}
-                          value={values.cost}
-                          onChange={(value) => rowEdit.set("cost", value)}
-                        >
-                          {row.cost ? `${row.cost} บาท/${row.unit}` : "—"}
-                        </EditCell>
+                        {row.cost ? `${row.cost} บาท/${row.unit}` : "—"}
                       </Cell>
                       <Cell right className="py-0 whitespace-nowrap">
-                        {rowActions("products", productRows, at, {
-                          name: row.name,
-                          price: row.price,
-                          cost: row.cost,
-                        })}
+                        {/* The whole product is edited in its popup. */}
+                        {rowActions("products", productRows, at, {}, () =>
+                          setProduct(row),
+                        )}
                       </Cell>
                     </tr>
                   );

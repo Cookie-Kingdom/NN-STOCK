@@ -53,9 +53,8 @@ export const Default: Story = {};
 
 /** หน้า Settings ของโปรเจกต์ (/owner/nn-x-lm/settings): ตัวเลขสำหรับคำนวณ
  *  รายการเนื้อ (คอลัมน์รหัส RM-0001) รายการสินค้า รายชื่อวัตถุดิบ (2 รายการ) และรายชื่อวัสดุ ·
- *  「รายการสินค้า」: แถวละสินค้า ชื่อ (กดเพื่อเปิด popup หน่วยนับ ราคาแยกช่องทาง ส่วนประกอบ
- *  และหยุดขาย) ส่วนประกอบในบรรทัดเดียวใต้ชื่อ ราคา และต้นทุนอื่น · ไอคอน「แก้ไข」ท้ายแถว
- *  แก้ชื่อ ราคา และต้นทุนอื่นในแถว · ยังไม่เคยตั้งจะมี「กล่องมาตรฐาน」รายการเดียว「ยังไม่ตั้งส่วนประกอบ」
+ *  「รายการสินค้า」: แถวละสินค้า ชื่อ ส่วนประกอบในบรรทัดเดียวใต้ชื่อ ราคา และต้นทุนอื่น ·
+ *  ไอคอน「แก้ไข」ท้ายแถวเปิด popup (ชื่อ หน่วยนับ ราคาแยกช่องทาง ส่วนประกอบ และหยุดขาย) · ยังไม่เคยตั้งจะมี「กล่องมาตรฐาน」รายการเดียว「ยังไม่ตั้งส่วนประกอบ」
  *  ราคาและต้นทุนอื่นมาจากค่าเดิม (350 / 25 บาท) · บรรทัดล่างสุดคือช่องของฟอร์มยอดขาย:
  *  สินค้าละช่อง */
 export const Project: Story = { args: { project: true } };
@@ -288,7 +287,7 @@ export const EditChannelPrices: Story = {
   ...StoppedAndChannelPrices,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "เปิด กล่องมาตรฐาน" }),
+      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
     ),
 };
 
@@ -298,7 +297,7 @@ export const EditStoppedProduct: Story = {
   ...StoppedAndChannelPrices,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "เปิด น้ำพริกหลอด" }),
+      await canvas.findByRole("button", { name: "แก้ไข น้ำพริกหลอด" }),
     ),
 };
 
@@ -406,14 +405,14 @@ export const PhoneEditChannelPrices: Story = {
   },
 };
 
-/** กดชื่อสินค้า: popup แก้ชื่อ ราคา ต้นทุนอื่น และส่วนประกอบ (แถวละรายการ จำนวนพร้อมหน่วย ปุ่ม「ลบ」)
+/** กดดินสอท้ายแถวสินค้า: popup แก้ชื่อ ราคา ต้นทุนอื่น และส่วนประกอบ (แถวละรายการ จำนวนพร้อมหน่วย ปุ่ม「ลบ」)
  *  dropdown「เพิ่มส่วนประกอบ」มีเฉพาะรายการที่ยังไม่อยู่ในสินค้า · พิมพ์ตัวอักษรหรือเลขติดลบแล้วกด
  *  「บันทึก」ขึ้นข้อความสีแดงเหนือปุ่ม */
 export const EditProduct: Story = {
   ...Products,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "เปิด กล่องมาตรฐาน" }),
+      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
     ),
 };
 
@@ -423,7 +422,7 @@ export const EditAddedProduct: Story = {
   ...Products,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "เปิด น้ำพริกหลอด" }),
+      await canvas.findByRole("button", { name: "แก้ไข น้ำพริกหลอด" }),
     ),
 };
 
