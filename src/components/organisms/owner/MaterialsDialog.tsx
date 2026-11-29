@@ -10,6 +10,7 @@ import { EditCell } from "@/components/molecules/EditCell";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import {
   MoveButtons,
+  PurgeButton,
   RemovedToggle,
   RestoreButton,
   nextLive,
@@ -26,6 +27,9 @@ import {
   live,
   materialList,
   mutate,
+  nameTaken,
+  purgeBlock,
+  purgeConfigRow,
   type Database,
   type Material,
   type Values,
@@ -38,7 +42,7 @@ export const ingredientsTitle = "รายชื่อวัตถุดิบ";
 const lists = {
   materials: {
     title: materialsTitle,
-    key: "materialList",
+    key: "materialList" as const,
     what: "วัสดุ",
     code: "SKU",
     read: materialList,
@@ -47,7 +51,7 @@ const lists = {
   },
   ingredients: {
     title: ingredientsTitle,
-    key: "ingredientList",
+    key: "ingredientList" as const,
     what: "วัตถุดิบ",
     code: "รหัส",
     read: (db: Database): Material[] => ingredientList(db.config),
@@ -62,7 +66,7 @@ const lists = {
  *  note; what `mutate` refuses is said on the row), its SKU never (`mutate` issues it on the
  *  save). 「เพิ่มวัสดุ」 opens a new row on top, saved by its ✓. 「ลบ」 deletes a row at once
  *  (kept in the list as `removed`, so what was jotted of it still counts; 「แสดงรายการที่ลบ」
- *  shows it with 「กู้คืน」), the arrows move a row up or down, each saved as it is pressed. */
+ *  shows it with 「กู้คืน」 and 「ลบถาวร」, off while a note still names it), the arrows move a row up or down, each saved as it is pressed. */
 export function MaterialsDialog({
   ws,
   list = "materials",
@@ -103,6 +107,8 @@ export function MaterialsDialog({
           : [{ id, ...row }, ...now];
       }),
     (_, draft) => ws.setToast(`บันทึกแล้ว: ${draft.name.trim()}`),
+    // A name the list already holds, a deleted row's too: said as it is typed.
+    (id, draft) => nameTaken(read(latestDatabase()), id, draft.name ?? ""),
   );
   const { error, setError, run, saving } = edit;
   const busy = saving || edit.id !== null;
@@ -148,6 +154,14 @@ export function MaterialsDialog({
       ),
     );
     if (next) ws.setToast(`${back ? "กู้คืนแล้ว" : "ลบแล้ว"}: ${row.name}`);
+  };
+  /** Takes deleted row `row` out of the list for good (`purgeConfigRow`). */
+  const purge = async (row: Values) => {
+    const next = await run(() =>
+      purgeConfigRow(latestDatabase(), account, key, row.id, today),
+    );
+    if (next) ws.setToast(`ลบถาวรแล้ว: ${row.name}`);
+    return next;
   };
   const cells = (row: Values, open: boolean) => {
     const values = open ? edit.draft : row;
@@ -238,11 +252,22 @@ export function MaterialsDialog({
                 {cells(row, open)}
                 <Cell right className="py-0 whitespace-nowrap">
                   {row.removed ? (
-                    <RestoreButton
-                      name={row.name}
-                      disabled={busy}
-                      onRestore={() => remove(row, true)}
-                    />
+                    <>
+                      <RestoreButton
+                        name={row.name}
+                        disabled={busy}
+                        onRestore={() => remove(row, true)}
+                      />
+                      <PurgeButton
+                        name={row.name}
+                        blocked={purgeBlock(ws.db, key, row.id)}
+                        disabled={busy}
+                        saving={saving}
+                        error={error}
+                        onOpen={() => setError("")}
+                        onPurge={() => purge(row)}
+                      />
+                    </>
                   ) : (
                     <RowEditActions
                       name={name}

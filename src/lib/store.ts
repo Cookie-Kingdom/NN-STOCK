@@ -54,6 +54,7 @@ export {
   pieces,
   pieceUnit,
   lastProductCode,
+  nameTaken,
   productCodeText,
   productUnit,
   productMoney,
@@ -179,6 +180,10 @@ export {
   moveConfigRow,
   restoreConfigRow,
   removeSku,
+  purgeBlock,
+  purgeConfigRow,
+  skuPurgeBlock,
+  purgeSku,
   type ConfigList,
 } from "./store/mutate";
 export { cashOpening } from "./store/cash-opening";

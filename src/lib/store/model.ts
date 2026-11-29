@@ -414,7 +414,8 @@ export const isEditOverlay = (
   e.kind === "entryEdit" &&
   (e.role === "owner" || (!!target && canChange(e, target)));
 /* Settings kept as JSON lists in `config` (Settings page). A row deleted in Settings stays in
- * its list as `removed: "1"` (a product's `removed: true`): the readers still return it, so what
+ * its list as `removed: "1"` (a product's `removed: true`) until it is deleted for good
+ * (`purgeConfigRow`, only once no live note names it): the readers still return it, so what
  * was jotted of it still counts and names it, but no Settings list, form or choice offers it
  * again (`live`), save on a note that already holds it. */
 type Removed = { removed?: string };
@@ -843,21 +844,22 @@ export const seed: Database = {
   },
 };
 
-/** The highest รหัสสินค้า number any list saved so far held (a removed product's is never
- *  given again): `mutate` issues the next, and a new product's popup shows it. */
+/** The highest รหัสสินค้า number of 「รายการสินค้า」 as it stands (a deleted product still holds
+ *  its code; one deleted for good gave it back): `mutate` issues the next, and a new
+ *  product's popup shows it. */
 export const lastProductCode = (db: Database) =>
-  Math.max(
-    0,
-    ...[db.config, ...db.entries.map((e) => e.values)].flatMap((saved) =>
-      saved.products
-        ? products(saved).map((p) => productCodeNumber(p.code))
-        : [],
-    ),
-  );
-/** The highest `prefix` code ever issued in the `key` list: in the settings now, in every save
- *  of the list, and stamped on any entry (an ingredient's code is an expense's `sku`, an
- *  edit's `to.sku` / `from.sku`). `mutate` issues the next, so a removed row's is never given
- *  again. */
+  Math.max(0, ...products(db.config).map((p) => productCodeNumber(p.code)));
+/** The codes stamped on the notes of the log, deleted ones included (an undo puts one back):
+ *  an expense's, a stock note's or a branch's sheet row's (`stockItem`) `sku`, an edit's
+ *  `to.sku` / `from.sku`. A Settings save (`config`) holds none: its lists are read as they
+ *  stand. */
+export const stampedCodes = (db: Database) =>
+  db.entries
+    .filter((e) => e.kind !== "config")
+    .flatMap((e) => [e.values.sku, e.values["to.sku"], e.values["from.sku"]]);
+/** The highest `prefix` code of the `key` list: of its rows as they stand (a deleted row still
+ *  holds its code; one deleted for good gave it back) and of the notes that name one
+ *  (`stampedCodes`). `mutate` issues the next. */
 export const lastCode = (
   db: Database,
   key: "meatTypes" | "ingredientList",
@@ -865,12 +867,47 @@ export const lastCode = (
 ) =>
   Math.max(
     0,
-    ...[db.config, ...db.entries.map((e) => e.values)]
-      .flatMap((saved) => [
-        ...(saved[key] ? list(saved, key).map((row) => row?.code) : []),
-        saved.sku,
-        saved["to.sku"],
-        saved["from.sku"],
-      ])
-      .map((code) => codeNumber(prefix, code)),
+    ...[
+      ...(key === "meatTypes"
+        ? meatTypes(db.config).map((row) => row.code)
+        : ingredientList(db.config).map((row) => row.sku)),
+      ...stampedCodes(db),
+    ].map((code) => codeNumber(prefix, code)),
   );
+/** A row of a Settings list, as the name checks read it. */
+type NamedRow = { id: string; name: string; removed?: unknown };
+const normName = (name = "") => name.trim().toLowerCase();
+/** Why row `id` of `rows` may not go by `name`: another row of the list already does
+ *  (trimmed, any case), a deleted one too, which can be restored instead; "" when none.
+ *  `liveOnly`: only a live row counts (a row being restored). */
+export function nameTaken(
+  rows: NamedRow[],
+  id: string,
+  name: string,
+  liveOnly = false,
+) {
+  const key = normName(name);
+  const same = rows.filter(
+    (row) =>
+      row.id !== id && normName(row.name) === key && !(liveOnly && row.removed),
+  );
+  return !key || !same.length
+    ? ""
+    : same.some((row) => !row.removed)
+      ? "มีรายการนี้อยู่แล้ว"
+      : "มีรายการนี้อยู่แล้ว (ลบไว้ กู้คืนได้)";
+}
+/** The refusal of a list saved as `rows` over `before`: a row added or renamed to a name
+ *  another row holds, or restored to one a live row holds (`nameTaken`). Rows left as they
+ *  were are not checked, so a list that already holds two of a name still saves. "" if none. */
+export function listNameError(rows: NamedRow[], before: NamedRow[]) {
+  const was = new Map(before.map((row) => [row.id, row]));
+  for (const row of rows) {
+    const old = was.get(row.id);
+    const renamed = !old || normName(old.name) !== normName(row.name);
+    if (!renamed && !(old.removed && !row.removed)) continue;
+    const taken = nameTaken(rows, row.id, row.name, !renamed);
+    if (taken) return `「${row.name.trim()}」${taken}`;
+  }
+  return "";
+}

@@ -8,7 +8,11 @@ import { Dialog } from "@/components/molecules/Dialog";
 import { EditCell } from "@/components/molecules/EditCell";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { Badge } from "@/components/atoms/Badge";
-import { RemovedToggle, RestoreButton } from "@/components/molecules/RowOrder";
+import {
+  PurgeButton,
+  RemovedToggle,
+  RestoreButton,
+} from "@/components/molecules/RowOrder";
 import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
 import { Cell, StockTable } from "@/components/organisms/branch/BranchStock";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
@@ -17,8 +21,11 @@ import { latestDatabase } from "@/lib/persistence";
 import {
   live,
   mutate,
+  nameTaken,
+  purgeSku,
   removeSku,
   skuCatalogue,
+  skuPurgeBlock,
   type Database,
 } from "@/lib/store";
 
@@ -32,7 +39,8 @@ const catalogue = (db: Database) =>
  *  under a search by SKU or name. A ledger item's name is edited in place (「แก้ไข」, then ✓
  *  saves it as one `config` note, `skuNames`; a name `mutate` refuses is said on the row); a
  *  material's is read-only, it is named in รายชื่อวัสดุ. 「ลบ」 of a row deletes its SKU at
- *  once (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」. */
+ *  once (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」 and 「ลบถาวร」 (`purgeSku`:
+ *  off, with the reason, while a note still names it). */
 export function SkuDialog({
   ws,
   onClose,
@@ -72,6 +80,13 @@ export function SkuDialog({
       );
     },
     (_, draft) => ws.setToast(`บันทึกแล้ว: ${draft.name.trim()}`),
+    // A name the catalogue already holds, a deleted item's too: said as it is typed.
+    (sku, draft) =>
+      nameTaken(
+        catalogue(latestDatabase()).map((item) => ({ ...item, id: item.sku })),
+        sku,
+        draft.name ?? "",
+      ),
   );
   const { error, setError, run, saving } = edit;
   const busy = saving || edit.id !== null;
@@ -90,6 +105,15 @@ export function SkuDialog({
       removeSku(latestDatabase(), account, item.sku, removed, today),
     );
     if (next) ws.setToast(`${removed ? "ลบแล้ว" : "กู้คืนแล้ว"}: ${item.name}`);
+  };
+
+  /** Takes a deleted material out of its list for good (`purgeSku`). */
+  const purge = async (item: (typeof all)[number]) => {
+    const next = await run(() =>
+      purgeSku(latestDatabase(), account, item.sku, today),
+    );
+    if (next) ws.setToast(`ลบถาวรแล้ว: ${item.name}`);
+    return next;
   };
 
   return (
@@ -139,11 +163,22 @@ export function SkuDialog({
               </Cell>
               <Cell right className="py-0">
                 {item.removed ? (
-                  <RestoreButton
-                    name={item.name}
-                    disabled={busy}
-                    onRestore={() => remove(item, false)}
-                  />
+                  <span className="inline-flex items-center justify-end">
+                    <RestoreButton
+                      name={item.name}
+                      disabled={busy}
+                      onRestore={() => remove(item, false)}
+                    />
+                    <PurgeButton
+                      name={item.name}
+                      blocked={skuPurgeBlock(ws.db, item.sku)}
+                      disabled={busy}
+                      saving={saving}
+                      error={error}
+                      onOpen={() => setError("")}
+                      onPurge={() => purge(item)}
+                    />
+                  </span>
                 ) : (
                   <RowEditActions
                     name={item.name}

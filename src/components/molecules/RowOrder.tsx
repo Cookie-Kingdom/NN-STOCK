@@ -1,6 +1,10 @@
+"use client";
+
+import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { IconButton } from "@/components/atoms/IconButton";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 /** The index of the nearest row of `rows` from `at` in the direction `step` that is not
  *  deleted (`removed`), or -1 when there is none: where a row moves to, past deleted rows. */
@@ -92,3 +96,61 @@ export const RestoreButton = ({
     กู้คืน
   </Button>
 );
+
+/** 「ลบถาวร」 of a deleted row, beside 「กู้คืน」: a popup asks first (`ConfirmDialog`), then
+ *  `onPurge` (resolves truthy once saved: the popup closes; else it stays with `error`).
+ *  `blocked` (why it may not go, e.g. a note still names it) turns it off, the reason as its
+ *  tooltip and its accessible description. */
+export function PurgeButton({
+  name,
+  blocked,
+  disabled,
+  saving,
+  error,
+  onOpen,
+  onPurge,
+}: {
+  name: string;
+  blocked?: string;
+  disabled?: boolean;
+  saving?: boolean;
+  error?: string;
+  /** The popup opens: clear an earlier refusal. */
+  onOpen?: () => void;
+  onPurge: () => unknown;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <span title={blocked}>
+        <Button
+          variant="link"
+          className="min-h-11 px-2 text-label text-danger hover:text-danger"
+          aria-label={`ลบถาวร ${name}`}
+          aria-description={blocked}
+          disabled={disabled || !!blocked}
+          onClick={() => {
+            onOpen?.();
+            setOpen(true);
+          }}
+        >
+          ลบถาวร
+        </Button>
+      </span>
+      {open && (
+        <ConfirmDialog
+          title={`ลบ「${name}」ถาวร?`}
+          confirmLabel="ยืนยันลบถาวร"
+          saving={saving}
+          error={error}
+          onClose={() => setOpen(false)}
+          onConfirm={async () => {
+            if (await onPurge()) setOpen(false);
+          }}
+        >
+          รายการนี้จะหายจากรายการไปเลย กู้คืนไม่ได้อีก
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}

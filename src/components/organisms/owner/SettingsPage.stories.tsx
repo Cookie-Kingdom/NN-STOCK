@@ -351,6 +351,51 @@ export const ConfirmRemove: Story = {
     ),
 };
 
+/** 「รายการเนื้อ」กด「แสดงรายการที่ลบ (1)」: วากิว · ใบพาย กลับมาพร้อมป้าย「ลบแล้ว」
+ *  「กู้คืน」และ「ลบถาวร」 · แถวที่ยังมีบันทึกใช้อยู่ (เช่นสินค้าที่มียอดขาย) ปุ่ม「ลบถาวร」กดไม่ได้
+ *  ชี้ค้างดูเหตุผล */
+export const ShowRemovedRows: Story = {
+  ...RemovedRows,
+  play: async ({ canvas, userEvent }) => {
+    for (const name of ["รายการเนื้อ", "รายการสินค้า"])
+      await userEvent.click(
+        within(await canvas.findByRole("region", { name })).getByRole(
+          "button",
+          { name: /แสดงรายการที่ลบ/ },
+        ),
+      );
+  },
+};
+
+/** กด「ลบถาวร」ของวากิว · ใบพาย: popup ถามยืนยัน「รายการนี้จะหายจากรายการไปเลย กู้คืนไม่ได้อีก」
+ *  พร้อม「ไม่ลบ」/「ยืนยันลบถาวร」 · ยืนยันแล้วแถวหาย รหัสของแถวว่างให้ชนิดถัดไปใช้ */
+export const ConfirmPurge: Story = {
+  ...RemovedRows,
+  play: async (context) => {
+    await ShowRemovedRows.play!(context);
+    await context.userEvent.click(
+      await context.canvas.findByRole("button", {
+        name: "ลบถาวร วากิว · ใบพาย",
+      }),
+    );
+  },
+};
+
+/** แก้ชื่อ โกเบ · สันใน เป็น「วากิว · ใบพาย」(ชื่อของแถวที่ลบไว้): ใต้ปุ่มของแถวขึ้น
+ *  「มีรายการนี้อยู่แล้ว (ลบไว้ กู้คืนได้)」ทันที ✓ ไม่บันทึก · ชื่อของแถวที่ยังอยู่:
+ *  「มีรายการนี้อยู่แล้ว」 */
+export const DuplicateName: Story = {
+  ...RemovedRows,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "แก้ไข โกเบ · สันใน" }),
+    );
+    const input = await canvas.findByDisplayValue("โกเบ · สันใน");
+    await userEvent.clear(input);
+    await userEvent.type(input, "วากิว · ใบพาย");
+  },
+};
+
 /** จอ 390px: popup ราคาแยกช่องทาง */
 export const PhoneEditChannelPrices: Story = {
   ...EditChannelPrices,

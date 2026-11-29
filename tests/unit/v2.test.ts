@@ -415,7 +415,7 @@ describe("mutate", () => {
     );
     expect(() =>
       channels({ key: "sales.a", name: "LINE MAN", gp: "5" }),
-    ).toThrow("ช่องทางขาย: ชื่อ「LINE MAN」ซ้ำกัน");
+    ).toThrow("ช่องทางขาย: 「LINE MAN」มีรายการนี้อยู่แล้ว");
     expect(() => channels({ key: "sales.a", name: "Grab", gp: "" })).toThrow(
       "ช่องทางขาย: ยังไม่ได้ใส่ GP % ของ「Grab」",
     );
@@ -1581,7 +1581,7 @@ describe("figures (V2-CAL)", () => {
         { ...box, name: "Box" },
         { ...tube, name: "box " },
       ],
-      "ชื่อ「box」ซ้ำกัน",
+      "「Box」มีรายการนี้อยู่แล้ว",
     );
     for (const qty of ["-1", "สอง"])
       refused(
@@ -1607,7 +1607,7 @@ describe("figures (V2-CAL)", () => {
     ).toThrow();
   });
 
-  it("a product's code is issued when the list is saved, kept through a rename and never given again", () => {
+  it("a product's code is issued when the list is saved, kept through a rename, and the next is past the list's highest", () => {
     const codes = (db: Database) => products(db.config).map((p) => p.code);
     expect(codes(two)).toEqual(["PRD-0001", "PRD-0002"]);
     // A rename keeps it, whatever code is sent.
@@ -1616,12 +1616,12 @@ describe("figures (V2-CAL)", () => {
         withProducts(two, [box, { ...tube, name: "หลอด", code: "PRD-0009" }]),
       ),
     ).toEqual(["PRD-0001", "PRD-0002"]);
-    // A removed product's code is not the next one's.
+    // A product taken out of the list gave its code back: the next one gets it.
     const next = withProducts(withProducts(two, [box]), [
       box,
       { id: "p2", name: "ข้าวเหนียว" },
     ]);
-    expect(codes(next)).toEqual(["PRD-0001", "PRD-0003"]);
+    expect(codes(next)).toEqual(["PRD-0001", "PRD-0002"]);
     // A list saved before codes has none until any save of it.
     const old: Database = {
       ...built,
@@ -2051,7 +2051,7 @@ describe("figures (V2-CAL)", () => {
     );
   });
 
-  it("a kind of meat has an RM code: meat is RM-0001, a new kind the next, never reused", () => {
+  it("a kind of meat has an RM code: meat is RM-0001, a new kind the next past the list's highest", () => {
     expect(meatTypes(seed.config)[0]).toEqual({
       id: "meat",
       code: "RM-0001",
@@ -2079,7 +2079,8 @@ describe("figures (V2-CAL)", () => {
       { id: "meat", name: "เนื้อ" },
       { id: "meat-b", name: "ออสเตรเลีย" },
     ]);
-    expect(meatTypes(d.config)[1].code).toBe("RM-0003");
+    // meat-a is out of the list: its RM-0002 is free again.
+    expect(meatTypes(d.config)[1].code).toBe("RM-0002");
   });
 
   it("CAL-13: a supplier's balance is its bills less what was paid to it", () => {
@@ -2194,7 +2195,7 @@ describe("SKU: materials and ledger items", () => {
     expect(skuOf(d, id)).toBe("SKU-0024");
     expect(skuFor(d, "ลวดเย็บ").sku).toBe("SKU-0028");
     // A material added in Settings takes the next number, whatever the save sends; one
-    // removed keeps its number out of use.
+    // taken out of the list gives its number back.
     const rows = JSON.parse(d.config.materialList);
     d = config(d, {
       materialList: JSON.stringify([
@@ -2209,7 +2210,7 @@ describe("SKU: materials and ledger items", () => {
       { id: "my", sku: "SKU-0029" },
     ]);
     d = config(d, { materialList: JSON.stringify(rows) });
-    expect(jot(d, "ลวดเย็บ").entries.at(-1)!.values.sku).toBe("SKU-0030");
+    expect(jot(d, "ลวดเย็บ").entries.at(-1)!.values.sku).toBe("SKU-0028");
   });
 
   it("a rename keeps the SKU: a material in its list, a ledger item in skuNames", () => {
@@ -2252,9 +2253,9 @@ describe("SKU: materials and ledger items", () => {
         { skuNames: JSON.stringify([{ sku: "SKU-0024", name: to }]) },
         by,
       );
-    expect(() => rename("ปากกา")).toThrow("ซ้ำกัน");
+    expect(() => rename("ปากกา")).toThrow("มีรายการนี้อยู่แล้ว");
     // A material's name is taken too, in any case.
-    expect(() => rename("ซองข้าวเหนียว")).toThrow("ซ้ำกัน");
+    expect(() => rename("ซองข้าวเหนียว")).toThrow("มีรายการนี้อยู่แล้ว");
     expect(() => rename(" ")).toThrow("ยังไม่ได้ใส่ชื่อ");
     expect(() => config(d, { skuNames: "x" })).toThrow("อ่านรายการไม่ได้");
     // 2026-10-14: a new material named as a ledger item is that item, under its SKU.
@@ -2339,14 +2340,14 @@ describe("SKU: materials and ledger items", () => {
       "รายชื่อวัสดุ: มีแถวที่ยังไม่ได้ใส่ชื่อ",
     );
     expect(() => item(added, minburi, { name: "ช้อนพลาสติก" })).toThrow(
-      "รายชื่อวัสดุ: ชื่อ「ช้อนพลาสติก」ซ้ำกัน",
+      "รายชื่อวัสดุ: 「ช้อนพลาสติก」มีรายการนี้อยู่แล้ว",
     );
     expect(() => item(added, minburi, { id: "m1", name: "ซองเนื้อ" })).toThrow(
-      "ซ้ำกัน",
+      "มีรายการนี้อยู่แล้ว",
     );
     expect(() =>
       item(jot(added, "กระดาษ A4"), minburi, { name: "กระดาษ a4" }),
-    ).toThrow("ซ้ำกัน");
+    ).toThrow("มีรายการนี้อยู่แล้ว");
     expect(() => item(added, minburi, { id: "nope", name: "x" })).toThrow(
       "ไม่พบรายการนี้ในรายชื่อวัสดุ",
     );
@@ -3881,49 +3882,6 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
         .map((m) => m.id),
     ).toEqual(["m3", "m1"]);
     expect(materialList(moved)[0].sku).toBe("SKU-0003");
-  });
-
-  it("frees a deleted row's name for a new row", () => {
-    expect(() =>
-      save(seed, {
-        meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ" },
-          { id: "meat-a", name: "วากิว", removed: "1" },
-          { id: "meat-b", name: "วากิว" },
-        ]),
-      }),
-    ).not.toThrow();
-    expect(() =>
-      save(seed, {
-        meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ" },
-          { id: "meat-a", name: "วากิว" },
-          { id: "meat-b", name: "วากิว" },
-        ]),
-      }),
-    ).toThrow("รายการเนื้อ: ชื่อ「วากิว」ซ้ำกัน");
-    expect(() =>
-      save(seed, {
-        products: JSON.stringify([
-          { id: "box", name: "กล่องมาตรฐาน", items: [] },
-          { id: "p1", name: "หลอด", removed: true, items: [] },
-          { id: "p2", name: "หลอด", items: [] },
-        ]),
-      }),
-    ).not.toThrow();
-    // A material: the new row gets a SKU of its own, and the name is its from then on.
-    const [first, ...rest] = materialList(seed);
-    const d = save(seed, {
-      materialList: JSON.stringify([
-        { ...first, removed: "1" },
-        ...rest,
-        { id: "m-new", name: first.name, unit: first.unit },
-      ]),
-    });
-    const fresh = materialList(d).find((m) => m.id === "m-new")!;
-    expect(fresh.sku).not.toBe(first.sku);
-    expect(skuFor(d, first.name).sku).toBe(fresh.sku);
-    expect(materialList(d)[0]).toMatchObject({ sku: first.sku, removed: "1" });
   });
 });
 

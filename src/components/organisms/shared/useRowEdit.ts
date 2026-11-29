@@ -13,7 +13,9 @@ import type { Database, Values } from "@/lib/store";
  * `change(id, draft)` builds the saved database from `latestDatabase()` (a `mutate`), as
  * `useSaveMutation`'s `run` takes it: what it throws (`mutate`'s Thai message) is `error`
  * and the row stays open; nothing changed since `start` closes the row without a save.
- * `onSaved` runs after the save (a toast). `run` and `saving` are the same mutation's, for
+ * `onSaved` runs after the save (a toast). `check(id, draft)` says, as typed, why the draft
+ * cannot be saved (a name the list already holds; asked only once the name differs from the
+ * one the row had): it is `error` until fixed, and `save` waits for it. `run` and `saving` are the same mutation's, for
  * the row's other actions (move, delete), so one in flight disables the rest.
  *
  * Spread `rowProps(id)` on the `<tr>`: it carries the Escape / Enter keys.
@@ -21,6 +23,7 @@ import type { Database, Values } from "@/lib/store";
 export function useRowEdit(
   change: (id: string, draft: Values) => Database | Promise<Database>,
   onSaved?: (id: string, draft: Values) => void,
+  check?: (id: string, draft: Values) => string,
 ) {
   const [row, setRow] = useState<{
     id: string;
@@ -48,9 +51,16 @@ export function useRowEdit(
     setError("");
     setRow(null);
   };
+  const refused =
+    (row &&
+      (row.draft.name ?? "").trim().toLowerCase() !==
+        (row.was.name ?? "").trim().toLowerCase() &&
+      check?.(row.id, row.draft)) ||
+    "";
   const save = async () => {
     if (!row) return;
     if (!dirty) return cancel();
+    if (refused) return;
     const next = await run(() => change(row.id, row.draft));
     if (!next) return;
     onSaved?.(row.id, row.draft);
@@ -80,7 +90,7 @@ export function useRowEdit(
     draft: row?.draft ?? {},
     editing: (id: string) => row?.id === id,
     dirty,
-    error,
+    error: error || refused,
     setError,
     saving,
     run,

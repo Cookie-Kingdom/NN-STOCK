@@ -5,16 +5,17 @@
 import { importedAccounting } from "./imported-accounting";
 import {
   branches,
-  configMaterials,
   codeText,
   incomeTypes,
   ingredientList,
   lastCode,
+  listNameError,
   payCategories,
   places,
   salesChannels,
   seed,
   shopProject,
+  stampedCodes,
   type Database,
   type Entry,
   type Values,
@@ -203,26 +204,20 @@ export function skuCatalogue(db: Database) {
  *  ponytail: builds the catalogue per call; pass a Map around if a long ledger gets slow. */
 export const skuName = (db: Database, sku: string | undefined, typed = "") =>
   (sku && skuCatalogue(db).find((item) => item.sku === sku)?.name) || typed;
-/** The highest SKU ever issued: in the materials (the lists of earlier saves included), in
- *  every entry of the log (a branch's `stockItem` too), deleted and edited-away ones as well,
- *  and the one the Owner's last save knew of (`config.skuHigh`: a branch's copy holds no ledger
- *  item that never reached it). */
-export function skuHigh(db: Database) {
+/** The highest SKU of the catalogue as it stands: of the materials (a deleted one still holds
+ *  its SKU; one deleted for good gave it back) and of the notes that name one
+ *  (`stampedCodes`: a ledger item's, deleted notes too). With `saved`, also the one the
+ *  Owner's last save knew of (`config.skuHigh`: a branch's copy holds no ledger item that
+ *  never reached it); the Owner's save writes it without, so it falls when a code is freed. */
+export function skuHigh(db: Database, saved = true) {
   const issued = [
-    db.config.skuHigh,
-    ...configMaterials(db.config).map((m) => m.sku),
-    ...db.entries.flatMap((e) => [
-      e.values.sku,
-      e.values["to.sku"],
-      e.values["from.sku"],
-      ...(e.kind === "config" && e.values.materialList
-        ? configMaterials(e.values).map((m) => m.sku)
-        : []),
-    ]),
+    saved ? db.config.skuHigh : "",
+    ...materialList(db).map((m) => m.sku),
+    ...stampedCodes(db),
   ];
   return skuText(Math.max(0, ...issued.map(skuNumber)));
 }
-/** The next SKU: one past the highest, so a number is never given twice. The ones after it:
+/** The next SKU: one past the highest held now. The ones after it:
  *  `skuAfter`. */
 export const nextSku = (db: Database) => skuAfter(skuHigh(db));
 export const skuAfter = (sku: string) => skuText(skuNumber(sku) + 1);
@@ -271,22 +266,24 @@ export function skuFor(
     ? { sku: same.sku, isNew: false }
     : { sku: nextSku(db), isNew: true };
 }
-/** Why the catalogue of `db` cannot stand, or "": every item has a name, and no two share one.
- *  An ingredient is left out: 「รายชื่อวัตถุดิบ」 checks its own names, and one retyped from an
- *  old expense shares its name with that expense's SKU. */
-export function skuNameError(db: Database) {
-  const items = skuCatalogue(db).filter((item) => !item.ingredient);
-  const names = items.map((item) => norm(item.name));
-  // A material deleted in Settings gave up its name.
-  const named = items.map((item, at) => (item.removed ? "" : names[at]));
-  const twice = items.find(
-    (_, at) => named[at] && named.indexOf(named[at]) !== at,
-  );
-  return names.some((name) => !name)
-    ? "รายการสินค้า (SKU): มีแถวที่ยังไม่ได้ใส่ชื่อ"
-    : twice
-      ? `รายการสินค้า (SKU): ชื่อ「${twice.name}」ซ้ำกัน`
-      : "";
+/** Why the catalogue of `db` cannot stand, or "": every item has a name, and one added,
+ *  renamed or restored since `before` does not take a name another item holds
+ *  (`listNameError`). An ingredient is left out: 「รายชื่อวัตถุดิบ」 checks its own names, and one
+ *  retyped from an old expense shares its name with that expense's SKU. */
+export function skuNameError(db: Database, before: Database) {
+  const rows = (d: Database) =>
+    skuCatalogue(d)
+      .filter((item) => !item.ingredient)
+      .map((item) => ({
+        id: item.sku,
+        name: item.name,
+        removed: item.removed,
+      }));
+  const items = rows(db);
+  if (items.some((item) => !norm(item.name)))
+    return "รายการสินค้า (SKU): มีแถวที่ยังไม่ได้ใส่ชื่อ";
+  const taken = listNameError(items, rows(before));
+  return taken && `รายการสินค้า (SKU): ${taken}`;
 }
 /** `first`, then every value typed under `key` on a note of `kind`, once each. */
 export const ledgerChoices = (

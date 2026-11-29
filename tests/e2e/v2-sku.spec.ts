@@ -123,7 +123,7 @@ test("V2-LED-03 V2-LED-04 a ledger item renamed in Settings keeps its SKU, and i
   // A name another item goes by, a material included, is refused.
   await name.fill("กล่องบรรจุ");
   await saveList();
-  await expect(list).toContainText("ซ้ำกัน");
+  await expect(list).toContainText("มีรายการนี้อยู่แล้ว");
   await name.fill("หมึกพิมพ์ดำ");
   await saveList();
   await expect(toast(page, "บันทึกแล้ว: หมึกพิมพ์ดำ")).toBeVisible();

@@ -20,6 +20,7 @@ import {
   ingredientType,
   isIngredientItem,
   products,
+  listNameError,
   branches,
   changeKinds,
   editLockedKeys,
@@ -434,8 +435,18 @@ const settingLists: Record<string, { label: string; id: string }> = {
   ingredientList: { label: "รายชื่อวัตถุดิบ", id: "id" },
   suppliers: { label: "รายชื่อผู้ขาย", id: "id" },
 };
-/** The settings of a `config` entry, checked: whatever a figure or a form reads must be readable. */
-function checkConfig(v: Values) {
+/** The rows of list `key` of `config`, as stored (the seed's when none is). */
+function storedList(config: Values, key: string): Values[] {
+  try {
+    const rows: unknown = JSON.parse(config[key] ?? seed.config[key] ?? "[]");
+    if (Array.isArray(rows)) return rows;
+  } catch {}
+  return [];
+}
+/** The settings of a `config` entry, checked: whatever a figure or a form reads must be
+ *  readable. `before` is the settings it is saved over (the material list as it stands): a row
+ *  added or renamed must not take a name its list holds (`listNameError`). */
+function checkConfig(v: Values, before: Values) {
   if (v.cashOpeningBalances !== undefined)
     for (const opening of cashOpeningBalances(v.cashOpeningBalances))
       checkDay(opening.date);
@@ -480,15 +491,16 @@ function checkConfig(v: Values) {
     );
     const names = rows.map((row) => String(row.name ?? "").trim());
     assert(names.every(Boolean), `${label}: มีสินค้าที่ยังไม่ได้ใส่ชื่อ`);
-    // The box stays in the list (every note's `boxes`), deleted or not. A product deleted in
-    // Settings keeps its name, and frees it for a new one.
-    const lower = names.map((name, at) =>
-      rows[at].removed ? "" : name.toLowerCase(),
+    // The box stays in the list (every note's `boxes`), deleted or not.
+    const taken = listNameError(
+      rows.map((row, at) => ({
+        id: row.id,
+        name: names[at],
+        removed: row.removed,
+      })),
+      products(before).map(({ id, name, removed }) => ({ id, name, removed })),
     );
-    const twice = names.find(
-      (_, at) => lower[at] && lower.indexOf(lower[at]) !== at,
-    );
-    assert(twice === undefined, `${label}: ชื่อ「${twice}」ซ้ำกัน`);
+    assert(!taken, `${label}: ${taken}`);
     const bad = rows.find(
       (_, at) => !figures(items![at]!.map((item) => item.qty)),
     );
@@ -533,10 +545,14 @@ function checkConfig(v: Values) {
     assert(ids.every(Boolean) && new Set(ids).size === ids.length, broken);
     const names = rows.map((row) => String(row.name ?? "").trim());
     assert(names.every(Boolean), `${label}: มีแถวที่ยังไม่ได้ใส่ชื่อ`);
-    // A row deleted in Settings keeps its name, and frees it for a new row.
-    const named = names.map((name, at) => (rows[at].removed ? "" : name));
-    const twice = named.find((name, at) => name && named.indexOf(name) !== at);
-    assert(twice === undefined, `${label}: ชื่อ「${twice}」ซ้ำกัน`);
+    const named = (list: Values[]) =>
+      list.map((row) => ({
+        id: String(row?.[id]),
+        name: String(row?.name ?? ""),
+        removed: row?.removed,
+      }));
+    const taken = listNameError(named(rows), named(storedList(before, key)));
+    assert(!taken, `${label}: ${taken}`);
     const empty = (row: Values, value: string) => (row[value] ?? "") === "";
     const numbers = (value: string, what: string) => {
       const row = rows.find((row) => !empty(row, value) && !amount(row[value]));
@@ -578,10 +594,16 @@ function freeCount(db: Database, prefix: string, count: number) {
   while (taken.has(norm(`${prefix}${String(count).padStart(4, "0")}`))) count++;
   return count;
 }
+/** The settings a `config` note is saved over: the material list as it stands (the branches'
+ *  rows laid over it). */
+const settingsNow = (db: Database): Values => ({
+  ...db.config,
+  materialList: JSON.stringify(materialList(db)),
+});
 /** An item name as matched: trimmed, case-insensitive (as `skuFor` matches it). */
 const norm = (name = "") => name.trim().toLowerCase();
 /** The rows of a `key` list being saved, each with its code: the one its id has now (whatever
- *  is sent), else the next `prefix` one past every code ever issued (`lastCode`). */
+ *  is sent), else the next `prefix` one past the highest held now (`lastCode`). */
 function withCodes(
   db: Database,
   key: "meatTypes" | "ingredientList",
@@ -854,7 +876,7 @@ export function mutate(
     // An unchanged legacy logo (a data URL, up to ~1.4 MB) would be copied into every
     // config entry of the append-only log. Left out, the merge below keeps it.
     if (v.logoData === db.config.logoData) delete v.logoData;
-    checkConfig(v);
+    checkConfig(v, settingsNow(db));
     if (v.materialList !== undefined) {
       // V2-LED-03: a material keeps its SKU (whatever is sent), a new one gets the next.
       const had = new Map(materialList(db).map((m) => [m.id, m.sku]));
@@ -902,8 +924,8 @@ export function mutate(
         })),
       );
     if (v.products !== undefined) {
-      // A product keeps its code (whatever is sent); one with none gets the next, past
-      // every code a list saved so far held (a removed product's is never given again).
+      // A product keeps its code (whatever is sent); one with none gets the next, past the
+      // highest the list holds now (`lastProductCode`).
       const had = new Map(products(db.config).map((p) => [p.id, p.code]));
       let high = lastProductCode(db);
       const rows: Values[] = JSON.parse(v.products);
@@ -917,7 +939,7 @@ export function mutate(
     next.config = { ...db.config, ...v };
     // One name, one SKU: over the materials and the ledger items, renames included.
     if (v.materialList !== undefined || v.skuNames !== undefined) {
-      const error = skuNameError(next);
+      const error = skuNameError(next, db);
       assert(!error, error);
     }
     entry = { kind, role: "owner", lotId: "", branch: "", date, values: v };
@@ -937,12 +959,16 @@ export function mutate(
       assert(!v.id || had, "ไม่พบรายการนี้ในรายชื่อวัสดุ");
       v.id ||= newId();
       v.sku = had?.sku || nextSku(db);
-      checkConfig({
-        materialList: JSON.stringify([
-          ...list.filter((m) => m.id !== v.id),
-          { id: v.id, name: v.name },
-        ]),
-      });
+      checkConfig(
+        {
+          materialList: JSON.stringify(
+            had
+              ? list.map((m) => (m.id === v.id ? { ...m, name: v.name } : m))
+              : [...list, { id: v.id, name: v.name }],
+          ),
+        },
+        settingsNow(db),
+      );
     }
     let branch = own;
     if (by.role === "owner" && kind === "pay") {
@@ -1007,14 +1033,14 @@ export function mutate(
   next.entries.push({ id: newId(), at: new Date().toISOString(), ...entry });
   // One name, one SKU, over the ledger items too (those this account holds).
   if (kind === "stockItem") {
-    const error = skuNameError(next);
+    const error = skuNameError(next, db);
     assert(!error, error);
   }
   /* A branch holds no ledger item of the Owner's that never reached it, so it cannot tell the
    * highest SKU from its log alone: the Owner's saves keep it in the settings a branch
    * receives, and `nextSku` reads it. */
-  if (by.role === "owner" && skuHigh(next) !== next.config.skuHigh)
-    next.config.skuHigh = skuHigh(next);
+  if (by.role === "owner" && skuHigh(next, false) !== next.config.skuHigh)
+    next.config.skuHigh = skuHigh(next, false);
   if (touched.size)
     next.lots = next.lots.map((lot) =>
       touched.has(lot.id) ? recached(next, lot) : lot,
@@ -1269,8 +1295,8 @@ export const moveConfigRow = (
     },
     date,
   );
-/** A row deleted in Settings back in its list (`removed` cleared). A name a live row took
- *  since is refused as twice (checkConfig). */
+/** A row deleted in Settings back in its list (`removed` cleared). A name a live row holds
+ *  is refused (checkConfig). */
 export const restoreConfigRow = (
   db: Database,
   by: Actor,
@@ -1291,6 +1317,115 @@ export const restoreConfigRow = (
     date,
   );
 
+/** The rows old rules hang on (checkConfig): never deleted for good. */
+const fixedRows: Partial<Record<ConfigList, string[]>> = {
+  meatTypes: [meatItem],
+  suppliers: ["foodiva"],
+  salesChannels: ["lineMan"],
+  products: [boxProduct],
+  payCategories: payCategories(seed.config).map((c) => c.id),
+};
+/** The live notes that name a row by one of `tokens` (its id, its code): as a value
+ *  (`meatType`, `category`, `item`, `sku`, `channel`) or as the end of a key (`used.<id>`,
+ *  `product.<id>`, a channel's `sales.` key). A Settings save and a branch's sheet row
+ *  (`stockItem`) are list edits, not notes of it. */
+const notesNaming = (db: Database, tokens: string[]) =>
+  liveEntries(db).filter(
+    (e) =>
+      e.kind !== "config" &&
+      e.kind !== "stockItem" &&
+      Object.entries(e.values).some(
+        ([key, value]) =>
+          key !== "missing" &&
+          value !== "" &&
+          tokens.some((t) => value === t || key === t || key.endsWith(`.${t}`)),
+      ),
+  ).length;
+const inUse = (n: number) =>
+  `ลบถาวรไม่ได้: มีบันทึก ${n} รายการที่ใช้รายการนี้อยู่`;
+/** Why row `id` of Settings list `key` cannot be deleted for good, or undefined: it must be
+ *  deleted (`removed`) first, not a row old rules hang on, named on no live note (a seller by
+ *  its name, on a note's `supplier`), and no product's component. */
+export function purgeBlock(
+  db: Database,
+  key: ConfigList,
+  id: string,
+): string | undefined {
+  const row = listRows(db, key).find((row) => row[rowKey(key)] === id);
+  if (!row) return "ไม่พบแถวนี้ในรายการ";
+  if (!row.removed) return "ลบรายการนี้ก่อน จึงลบถาวรได้";
+  if (fixedRows[key]?.includes(id)) return "รายการตั้งต้น ลบถาวรไม่ได้";
+  const used =
+    key === "suppliers"
+      ? liveEntries(db).filter(
+          (e) =>
+            e.kind !== "config" && norm(e.values.supplier) === norm(row.name),
+        ).length
+      : notesNaming(
+          db,
+          [id, key === "products" ? "" : row.sku || row.code].filter(Boolean),
+        );
+  if (used) return inUse(used);
+  const product = products(db.config).find((p) => p.items.has(id));
+  if (key !== "products" && product)
+    return `ลบถาวรไม่ได้: เป็นส่วนประกอบของสินค้า「${product.name}」`;
+}
+/** Row `id` taken out of Settings list `key` for good, when `purgeBlock` allows it. Its code
+ *  is free again: the next row may get it (`lastCode`). */
+export function purgeConfigRow(
+  db: Database,
+  by: Actor,
+  key: ConfigList,
+  id: string,
+  date: string,
+): Database {
+  const reason = purgeBlock(db, key, id);
+  assert(!reason, reason ?? "");
+  return saveList(db, by, key, id, (rows, at) => rows.toSpliced(at, 1), date);
+}
+/** A SKU of 「รายการสินค้า (SKU)」, where it is kept: a material's or an ingredient's row of
+ *  its own list (`id`), or a ledger item's row of `skuNames` (no `key`). */
+function skuRow(db: Database, sku: string) {
+  const item = skuCatalogue(db).find((i) => i.sku === sku);
+  assert(item, "ไม่พบรายการนี้ กรุณาเปิดรายการใหม่");
+  const key: ConfigList | undefined = item.material
+    ? "materialList"
+    : item.ingredient
+      ? "ingredientList"
+      : undefined;
+  const id = key
+    ? (key === "materialList"
+        ? materialList(db)
+        : ingredientList(db.config)
+      ).find((m) => m.sku === sku)!.id
+    : "";
+  return { item, key, id };
+}
+/** `purgeBlock` of a SKU of 「รายการสินค้า (SKU)」. A ledger item is in the catalogue only
+ *  while a live note names it, so it is never deleted for good. */
+export function skuPurgeBlock(db: Database, sku: string): string | undefined {
+  try {
+    const { item, key, id } = skuRow(db, sku);
+    if (key) return purgeBlock(db, key, id);
+    if (!item.removed) return "ลบรายการนี้ก่อน จึงลบถาวรได้";
+    return inUse(notesNaming(db, [sku]));
+  } catch (caught) {
+    return (caught as Error).message;
+  }
+}
+/** A material's or an ingredient's SKU taken out of its list for good (`purgeConfigRow`). */
+export function purgeSku(
+  db: Database,
+  by: Actor,
+  sku: string,
+  date: string,
+): Database {
+  const reason = skuPurgeBlock(db, sku);
+  assert(!reason, reason ?? "");
+  const { key, id } = skuRow(db, sku);
+  return purgeConfigRow(db, by, key!, id, date);
+}
+
 /** Deletes (`removed` true) or restores a SKU of 「รายการสินค้า (SKU)」: a material's or an
  *  ingredient's row of its own list, a ledger item's row of `skuNames`. Still named on what was
  *  jotted of it; offered nowhere new. */
@@ -1301,34 +1436,24 @@ export function removeSku(
   removed: boolean,
   date: string,
 ): Database {
-  const item = skuCatalogue(db).find((i) => i.sku === sku);
-  assert(item, "ไม่พบรายการนี้ กรุณาเปิดรายการใหม่");
+  const { item, key, id } = skuRow(db, sku);
   assert(!!item.removed !== removed, "ไม่มีข้อมูลเปลี่ยนแปลง");
   const flag = (row: Values): Values => ({
     ...without(row, ["removed"]),
     ...(removed && { removed: "1" }),
   });
-  const key: ConfigList | "skuNames" = item.material
-    ? "materialList"
-    : item.ingredient
-      ? "ingredientList"
-      : "skuNames";
-  if (key !== "skuNames") {
-    const row = (
-      key === "materialList" ? materialList(db) : ingredientList(db.config)
-    ).find((m) => m.sku === sku)!;
+  if (key)
     return saveList(
       db,
       by,
       key,
-      row.id,
+      id,
       (rows, at) => {
         rows[at] = flag(rows[at]);
         return rows;
       },
       date,
     );
-  }
   let rows: Values[] = [];
   try {
     rows = JSON.parse(db.config.skuNames || "[]");

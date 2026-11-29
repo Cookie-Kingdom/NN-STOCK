@@ -7,7 +7,7 @@ import {
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
 import { today } from "@/lib/format";
-import { removeSku, skuCatalogue } from "@/lib/store";
+import { removeSku, skuCatalogue, skuPurgeBlock } from "@/lib/store";
 import { SkuDialog } from "./SkuDialog";
 
 /** Opens on load; closing leaves a button to open it again. */
@@ -73,8 +73,9 @@ const deleted = skuCatalogue(sampleDb).find(
   (item) => !item.material && !item.ingredient,
 );
 /** ทุกแถวมีปุ่ม「ลบ」ท้ายแถว (ลบทันที) · รายการแรกจากหน้า Accounting ถูกลบแล้ว: ไม่อยู่ในตาราง
- *  กด「แสดงรายการที่ลบ (1)」แล้วกลับมาพร้อมป้าย「ลบแล้ว」และ「กู้คืน」 · แก้ชื่อรายการอื่นแล้ว
- *  ✓ บันทึก รายการที่ลบยังลบอยู่ */
+ *  กด「แสดงรายการที่ลบ (1)」แล้วกลับมาพร้อมป้าย「ลบแล้ว」「กู้คืน」และ「ลบถาวร」ที่กดไม่ได้
+ *  (ชี้ค้างดูเหตุผล: ยังมีบันทึกที่ใช้รายการนี้) · แก้ชื่อรายการอื่นแล้ว ✓ บันทึก
+ *  รายการที่ลบยังลบอยู่ */
 export const RemovedSku: Story = {
   parameters: {
     db: deleted
@@ -85,4 +86,51 @@ export const RemovedSku: Story = {
     userEvent.click(
       await canvas.findByRole("button", { name: /แสดงรายการที่ลบ/ }),
     ),
+};
+
+const owner = { role: "owner" } as const;
+/** A material no note names: deleted, it may be deleted for good. */
+const unused = skuCatalogue(sampleDb)
+  .filter((item) => item.material)
+  .map((item) => ({
+    item,
+    db: removeSku(sampleDb, owner, item.sku, true, today()),
+  }))
+  .find(({ item, db }) => !skuPurgeBlock(db, item.sku));
+/** วัสดุที่ลบแล้วและไม่มีบันทึกใช้: 「แสดงรายการที่ลบ」แล้วกด「ลบถาวร」: popup ถามยืนยัน
+ *  บอกว่ากู้คืนไม่ได้ · 「ยืนยันลบถาวร」แถวหายจากรายการ SKU ว่างให้รายการถัดไปใช้ */
+export const PurgeConfirm: Story = {
+  parameters: { db: unused?.db ?? sampleDb },
+  play: async ({ canvas, userEvent }) => {
+    if (!unused) return;
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /แสดงรายการที่ลบ/ }),
+    );
+    await userEvent.type(await canvas.findByRole("searchbox"), unused.item.sku);
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: `ลบถาวร ${unused.item.name}`,
+      }),
+    );
+  },
+};
+
+const other = skuCatalogue(sampleDb).find(
+  (item) => !item.ingredient && item.sku !== ledgerItem?.sku,
+);
+/** แก้ชื่อรายการเป็นชื่อที่มีอยู่แล้ว: 「มีรายการนี้อยู่แล้ว」สีแดงใต้ปุ่มของแถวทันที ✓ ไม่บันทึก
+ *  (ชื่อของรายการที่ลบไว้: 「มีรายการนี้อยู่แล้ว (ลบไว้ กู้คืนได้)」) */
+export const DuplicateName: Story = {
+  play: async ({ canvas, userEvent }) => {
+    if (!ledgerItem || !other) return;
+    await userEvent.type(await canvas.findByRole("searchbox"), ledgerItem.sku);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: `แก้ไข ${ledgerItem.name}` }),
+    );
+    const input = await canvas.findByRole("textbox", {
+      name: `ชื่อรายการ ${ledgerItem.sku}`,
+    });
+    await userEvent.clear(input);
+    await userEvent.type(input, other.name);
+  },
 };

@@ -20,6 +20,7 @@ import {
   live,
   materialList,
   mutate,
+  nameTaken,
   productCodeText,
   productMoney,
   productUnit,
@@ -173,10 +174,24 @@ export function ProductDialog({
   const [channels] = useState(() =>
     live(salesChannels(latestDatabase().config)),
   );
-  const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
+  const {
+    error: refused,
+    setError,
+    run,
+    saving,
+  } = useSaveMutation("บันทึกไม่สำเร็จ");
   const isNew = !productDrafts(latestDatabase()).some(
     (p) => p.id === product.id,
   );
+  // A name another product holds, a deleted one's too, is said as it is typed (`mutate`
+  // refuses it as well); a name left as it was is not checked again.
+  const renamed =
+    draft.name.trim().toLowerCase() !== product.name.trim().toLowerCase();
+  const error =
+    refused ||
+    (isNew || renamed
+      ? nameTaken(productDrafts(latestDatabase()), draft.id, draft.name)
+      : "");
   const set = (change: Partial<ProductDraft>) => {
     setError("");
     setDraft({ ...draft, ...change });
@@ -372,7 +387,7 @@ export function ProductDialog({
           <ConfirmDialog
             title="ลบสินค้า"
             saving={saving}
-            error={error}
+            error={refused}
             onConfirm={() => save(true)}
             onClose={() => {
               setError("");

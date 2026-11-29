@@ -15,6 +15,7 @@ import { FormField } from "@/components/molecules/FormField";
 import { FormGrid } from "@/components/molecules/FormGrid";
 import {
   MoveButtons,
+  PurgeButton,
   RemovedToggle,
   RestoreButton,
   nextLive,
@@ -52,7 +53,10 @@ import {
   moveConfigRow,
   suppliers,
   mutate,
+  nameTaken,
   payCategories,
+  purgeBlock,
+  purgeConfigRow,
   restoreConfigRow,
   salesChannels,
   seed,
@@ -367,6 +371,21 @@ export function SettingsPage({
         `บันทึกแล้ว: ${list === "products" ? typed.name.trim() : titles[list]}`,
       );
     },
+    // A name the list already holds is said as it is typed (`mutate` refuses it too).
+    (at, typed) => {
+      const split = at.indexOf(":");
+      const list = at.slice(0, split) as Section | "products";
+      if (list === "opening" || !(list === "products" || list in lists))
+        return "";
+      const rows = allRows(latestDatabase(), list as OrderedList).map(
+        (row) => ({
+          id: idOf(list as OrderedList, row),
+          name: row.name,
+          removed: row.removed,
+        }),
+      );
+      return nameTaken(rows, at.slice(split + 1), typed.name ?? "");
+    },
   );
   /** Another row open, a section open or a save in flight: a row's actions wait. */
   const busy = () =>
@@ -512,7 +531,21 @@ export function SettingsPage({
     );
     if (next) ws.setToast(`กู้คืนแล้ว: ${row.name}`);
   };
-  /** The end of a row: 「กู้คืน」 if deleted; else 「แก้ไข」 (in place, `values` the row's
+  /** Takes deleted row `row` of `list` out of it for good (`purgeConfigRow`). */
+  const purge = async (list: OrderedList, row: Values) => {
+    const next = await run(() =>
+      purgeConfigRow(
+        latestDatabase(),
+        account,
+        configKey(list),
+        idOf(list, row),
+        today,
+      ),
+    );
+    if (next) ws.setToast(`ลบถาวรแล้ว: ${row.name}`);
+    return next;
+  };
+  /** The end of a row: 「กู้คืน」 and 「ลบถาวร」 if deleted; else 「แก้ไข」 (in place, `values` the row's
    *  values to edit), move and 「ลบ」, or ✓ / ✕ while it is the row being edited. `all` is
    *  the list as stored, `at` the row's place in it. */
   const rowActions = (
@@ -524,11 +557,22 @@ export function SettingsPage({
     const row = all[at];
     const key = `${list}:${idOf(list, row)}`;
     return row.removed ? (
-      <RestoreButton
-        name={row.name}
-        disabled={busy()}
-        onRestore={() => restore(list, row)}
-      />
+      <span className="inline-flex items-center justify-end">
+        <RestoreButton
+          name={row.name}
+          disabled={busy()}
+          onRestore={() => restore(list, row)}
+        />
+        <PurgeButton
+          name={row.name}
+          blocked={purgeBlock(db, configKey(list), idOf(list, row))}
+          disabled={busy()}
+          saving={saving}
+          error={error}
+          onOpen={() => setError("")}
+          onPurge={() => purge(list, row)}
+        />
+      </span>
     ) : (
       <RowEditActions
         name={row.name}
