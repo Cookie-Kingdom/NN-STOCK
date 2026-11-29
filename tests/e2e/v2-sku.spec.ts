@@ -96,7 +96,7 @@ test("V2-LED-03 V2-LED-04 a ledger item renamed in Settings keeps its SKU, and i
   await expect(
     list.getByRole("button", { name: /^ดูเพิ่มเติม/ }),
   ).toBeVisible();
-  await list.getByRole("button", { name: "ยกเลิก" }).click();
+  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
 
   await openPage(page, "Accounting");
   await typeItem(page, "หมึกพิมพ์");
@@ -112,25 +112,29 @@ test("V2-LED-03 V2-LED-04 a ledger item renamed in Settings keeps its SKU, and i
   await list.getByRole("searchbox").fill("");
   const more = list.getByRole("button", { name: /^ดูเพิ่มเติม/ });
   while (await more.count()) await more.click();
-  // A material's name is read here and typed in รายชื่อวัสดุ: only the ledger item has a box.
-  await expect(list.getByRole("textbox")).toHaveCount(1);
+  // A material's name is read here; the ledger item opens its own row to edit.
+  await expect(list.getByRole("textbox")).toHaveCount(0);
+  await list
+    .getByRole("button", { name: "แก้ไข หมึกพิมพ์", exact: true })
+    .click();
   const name = list.getByRole("textbox", { name: "ชื่อรายการ SKU-0024" });
   const saveList = () =>
-    list.getByRole("button", { name: "บันทึก", exact: true }).click();
+    list.getByRole("button", { name: "บันทึก หมึกพิมพ์", exact: true }).click();
   // A name another item goes by, a material included, is refused.
   await name.fill("กล่องบรรจุ");
   await saveList();
   await expect(list).toContainText("ซ้ำกัน");
   await name.fill("หมึกพิมพ์ดำ");
   await saveList();
-  await expect(toast(page, "บันทึกแล้ว: รายการสินค้า (SKU)")).toBeVisible();
+  await expect(toast(page, "บันทึกแล้ว: หมึกพิมพ์ดำ")).toBeVisible();
+  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
   await expect(list).toHaveCount(0);
   await openList();
   await list.getByRole("searchbox").fill("หมึก");
-  await expect(
-    list.getByRole("row", { name: /^SKU-0024/ }).getByRole("textbox"),
-  ).toHaveValue("หมึกพิมพ์ดำ");
-  await list.getByRole("button", { name: "ยกเลิก" }).click();
+  await expect(list.getByRole("row", { name: /^SKU-0024/ })).toContainText(
+    "หมึกพิมพ์ดำ",
+  );
+  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
 
   // The row jotted under the old name, and the form: the new name, the same SKU.
   await openPage(page, "Accounting");
@@ -161,27 +165,52 @@ test("V2-LED-03 a material added in Settings gets the next SKU when the list is 
   await expect(list.getByRole("row")).toHaveCount(11);
   await list.getByRole("searchbox").fill("sku-0023");
   await expect(list.getByRole("row")).toHaveCount(2);
+  await list
+    .getByRole("button", { name: "แก้ไข ถุงหิ้วพลาสติกใส 12x20", exact: true })
+    .click();
   await expect(named("SKU-0023")).toHaveValue("ถุงหิ้วพลาสติกใส 12x20");
   await expect(list.getByLabel("หน่วยนับ ถุงหิ้วพลาสติกใส 12x20")).toHaveValue(
     "ห่อ",
   );
+  await list
+    .getByRole("button", { name: "ยกเลิก ถุงหิ้วพลาสติกใส 12x20", exact: true })
+    .click();
   await list.getByRole("button", { name: "เพิ่มวัสดุ" }).click();
   // No number until the save, and none to type; the new row stays in view of any search.
   await expect(list.getByRole("row").nth(1)).toContainText("รอบันทึก");
   await named("ใหม่").fill("เทปปิดกล่อง");
+  await list
+    .getByRole("button", { name: "บันทึก เทปปิดกล่อง", exact: true })
+    .click();
+  await expect(toast(page, "บันทึกแล้ว: เทปปิดกล่อง")).toBeVisible();
   // A rename keeps the SKU.
   await list.getByRole("searchbox").fill("sku-0001");
+  await list
+    .getByRole("button", { name: "แก้ไข กล่องบรรจุ", exact: true })
+    .click();
   await named("SKU-0001").fill("กล่องพิมพ์ลายใหม่");
-  await list.getByRole("button", { name: "บันทึก", exact: true }).click();
-  await expect(toast(page, "บันทึกแล้ว: รายชื่อวัสดุ")).toBeVisible();
+  await list
+    .getByRole("button", { name: "บันทึก กล่องบรรจุ", exact: true })
+    .click();
+  await expect(toast(page, "บันทึกแล้ว: กล่องพิมพ์ลายใหม่")).toBeVisible();
+  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
   await expect(list).toHaveCount(0);
   await expect(materials).toContainText("วัสดุ24 รายการ");
   await openList();
   await list.getByRole("searchbox").fill("sku-0024");
+  await list
+    .getByRole("button", { name: "แก้ไข เทปปิดกล่อง", exact: true })
+    .click();
   await expect(named("SKU-0024")).toHaveValue("เทปปิดกล่อง");
+  await list
+    .getByRole("button", { name: "ยกเลิก เทปปิดกล่อง", exact: true })
+    .click();
   await list.getByRole("searchbox").fill("sku-0001");
+  await list
+    .getByRole("button", { name: "แก้ไข กล่องพิมพ์ลายใหม่", exact: true })
+    .click();
   await expect(named("SKU-0001")).toHaveValue("กล่องพิมพ์ลายใหม่");
-  await list.getByRole("button", { name: "ยกเลิก" }).click();
+  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
 
   // Inventory lists it under its SKU, and an expense naming it takes that SKU.
   await openPage(page, "Inventory");

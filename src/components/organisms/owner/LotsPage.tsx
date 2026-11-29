@@ -9,10 +9,13 @@ import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
 import { DocumentPrintButton } from "@/components/molecules/DocumentPrintButton";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
+import { EditCell } from "@/components/molecules/EditCell";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { Notice } from "@/components/molecules/Notice";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
+import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { StatusTile } from "@/components/molecules/StatusTile";
+import { LotActions, PoNumber } from "@/components/organisms/owner/LotActions";
 import { NoteRow } from "@/components/organisms/shared/NoteRow";
 import {
   packingListRows,
@@ -22,6 +25,10 @@ import {
   transportDocumentTitle,
 } from "@/components/organisms/shared/documentRows";
 import { lotLabel, lotMeat } from "@/components/organisms/shared/noteText";
+import {
+  useRowEdit,
+  type RowEdit,
+} from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { baht, dateLabel, fmt, qty } from "@/lib/format";
@@ -382,31 +389,131 @@ const Documents = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-/** A jotted thing as a green button that opens its edit. */
-function Jotted({
-  label,
-  onEdit,
-  children,
-}: {
-  label: string;
-  onEdit: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      data-tone="ok"
-      onClick={onEdit}
-      className="flex min-h-11 min-w-0 cursor-pointer flex-col gap-0.5 rounded-md border border-success/30 bg-success-subtle px-3 py-2.5 text-left text-success transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:border-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-    >
-      <strong className="text-body-sm font-semibold">{label}</strong>
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption tabular-nums">
-        {children}
-      </span>
-      <span className="text-caption text-text-secondary">กดเพื่อแก้ไข</span>
-    </button>
+/** A field of a note edited in place: `date` is the note's own date (`toDate`). */
+type Spot = { key: string; label: string; type?: "number" | "date" };
+
+/** The one note of a PO's head edited in place (a round's step, the waste received, an
+ *  invoice): an `entryEdit` of only the fields shown, laid over the rest (`mutate`). */
+function useNoteEdit(ws: Workspace) {
+  return useRowEdit(
+    (id, { date, ...values }) =>
+      mutate(
+        latestDatabase(),
+        ws.account,
+        "entryEdit",
+        { targetId: id, values: JSON.stringify(values), toDate: date },
+        "",
+        ws.today,
+      ),
+    (id) => {
+      const kind = ws.db.entries.find((e) => e.id === id)?.kind;
+      ws.setToast(`แก้แล้ว: ${kind ? titles[kind] : ""}`);
+    },
   );
 }
+
+/** A jotted note as a green tile: its figures, ✎ turns `spots` into fields with ✓ / ✕ in the
+ *  tile, and 「ฟอร์ม」 opens the whole form (its time, note and attachment are not in the tile). */
+function InlineNote({
+  ws,
+  edit,
+  entry,
+  label,
+  spots,
+  children,
+}: {
+  ws: Workspace;
+  edit: RowEdit;
+  entry: Entry;
+  label: string;
+  spots: Spot[];
+  children: ReactNode;
+}) {
+  const editing = edit.editing(entry.id);
+  const start = () =>
+    edit.start(
+      entry.id,
+      Object.fromEntries(
+        spots.map(({ key }) => [
+          key,
+          key === "date" ? entry.date : (entry.values[key] ?? ""),
+        ]),
+      ),
+    );
+  return (
+    <div
+      data-tone="ok"
+      data-note={entry.kind}
+      {...edit.rowProps(entry.id)}
+      className="flex min-h-11 min-w-0 flex-col gap-1 rounded-md border border-success/30 bg-success-subtle px-3 py-2 text-success"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <strong className="pt-1 text-body-sm font-semibold">{label}</strong>
+        <RowEditActions
+          name={label}
+          editing={editing}
+          saving={edit.saving}
+          error={edit.error}
+          disabled={edit.saving}
+          onEdit={start}
+          onSave={edit.save}
+          onCancel={edit.cancel}
+        >
+          <Button size="sm" variant="text" onClick={() => ws.edit(entry.id)}>
+            ฟอร์ม
+          </Button>
+        </RowEditActions>
+      </div>
+      {editing ? (
+        <div className="flex flex-wrap gap-2 text-text-primary">
+          {spots.map((spot, index) => (
+            <label
+              key={spot.key}
+              className="flex flex-col gap-1 text-caption text-text-secondary"
+            >
+              {spot.label}
+              <EditCell
+                editing
+                autoFocus={index === 0}
+                type={spot.type}
+                label={`${label} · ${spot.label}`}
+                max={spot.type === "date" ? ws.today : undefined}
+                value={edit.draft[spot.key] ?? ""}
+                onChange={(value) => edit.set(spot.key, value)}
+              />
+            </label>
+          ))}
+        </div>
+      ) : (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption tabular-nums">
+          {children}
+        </span>
+      )}
+    </div>
+  );
+}
+const dateSpot: Spot = { key: "date", label: "วันที่", type: "date" };
+const stepSpots: Record<RoundKind, Spot[]> = {
+  cmReceive: [
+    dateSpot,
+    { key: "receivedKg", label: "น้ำหนักรับจริง (กก.)", type: "number" },
+  ],
+  smoked: [
+    dateSpot,
+    { key: "smokedKg", label: "น้ำหนักหลังรมควัน (กก.)", type: "number" },
+    { key: "boxes", label: "กล่อง", type: "number" },
+  ],
+  return: [
+    dateSpot,
+    { key: "returnKg", label: "น้ำหนักส่งกลับ (กก.)", type: "number" },
+    { key: "shippingFee", label: "ค่าขนส่ง (บาท)", type: "number" },
+  ],
+};
+const invoiceSpots: Spot[] = [
+  { key: "invoiceNumber", label: "เลข Invoice" },
+  { key: "netPayable", label: "ยอด (บาท)", type: "number" },
+  { key: "invoiceDate", label: "วันที่ Invoice", type: "date" },
+];
 
 /** "ตรง" when the weight received is the weight sent, else how far off. */
 const diffBadge = (diff: number) =>
@@ -433,7 +540,8 @@ function RoundCard({
   lot,
   round,
   index,
-}: Props & { lot: Lot; round: Round; index: number }) {
+  edit,
+}: Props & { lot: Lot; round: Round; index: number; edit: RowEdit }) {
   const { db } = ws;
   const { dispatch } = round;
   const latest = (kind: RoundKind) =>
@@ -445,13 +553,16 @@ function RoundCard({
   const step = (kind: RoundKind, figures: ReactNode) => {
     const entry = latest(kind);
     return entry ? (
-      <Jotted
+      <InlineNote
         key={kind}
+        ws={ws}
+        edit={edit}
+        entry={entry}
         label={stepLabel[kind]}
-        onEdit={() => ws.edit(entry.id)}
+        spots={stepSpots[kind]}
       >
         {figures}
-      </Jotted>
+      </InlineNote>
     ) : (
       <StatusTile
         key={kind}
@@ -664,6 +775,7 @@ function PoPayment({ ws, lot }: { ws: Workspace; lot: Lot }) {
 function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
   const { db } = ws;
   const info = lotInfo(db, lot.id);
+  const edit = useNoteEdit(ws);
   const of = (kind: Parameters<typeof entries>[1]) => entries(db, kind, lot.id);
   const order = of("smokeOrder").at(-1);
   const invoice = invoiceOf(db, lot.id);
@@ -676,9 +788,9 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
     ...of("smokeOrder").map((e) => (
       <DocumentPrintButton
         key={e.id}
-        label={`PO รมควัน ${e.values.orderNumber ?? ""}`}
+        label={`PO รมควัน ${lot.poId}`}
         title="Smoke Service Purchase Order"
-        number={e.values.orderNumber || lot.poId}
+        number={lot.poId}
         rows={smokeOrderPrintRows(db, lot, e)}
       />
     )),
@@ -704,7 +816,7 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
   return (
     <>
       <div className={title}>
-        <h2 className="m-0 text-h2">{lot.poId}</h2>
+        <PoNumber ws={ws} lot={lot} />
         <span className="text-body-sm text-text-secondary">
           {["PO รมควัน", order?.values.smoker, lotMeat(db, lot.id)]
             .filter(Boolean)
@@ -719,6 +831,7 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
             แก้ไข PO
           </Button>
         )}
+        <LotActions ws={ws} lot={lot} />
         {archivedLots(db).has(lot.id) && <Badge>Archived</Badge>}
       </div>
       <div className="flex flex-col gap-1.5">
@@ -760,12 +873,7 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
           </Button>
         )}
         {invoice ? (
-          <Button variant="secondary" onClick={() => ws.edit(invoice.id)}>
-            แก้ไข Invoice
-            <Small>
-              {invoice.values.invoiceNumber || "Chef House"} · {baht(info.fee)}
-            </Small>
-          </Button>
+          <InvoiceSummary ws={ws} edit={edit} entry={invoice} />
         ) : (
           can("smokingInvoice") && (
             // Yellow: the invoice is among what the heading counts as not jotted.
@@ -798,6 +906,7 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
               lot={lot}
               round={round}
               index={index}
+              edit={edit}
             />
           ))}
         </ol>
@@ -857,6 +966,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
   const purchase = entries(db, "purchase", po.id).at(-1);
   const v = purchase?.values ?? {};
   const info = poInfo(db, po.id);
+  const edit = useNoteEdit(ws);
   const terms = poTerms(db, po.id);
   const invoice = info.invoice;
   const received = entries(db, "ownerWasteReceive", po.id).at(-1);
@@ -869,7 +979,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
   return (
     <>
       <div className={title}>
-        <h2 className="m-0 text-h2">{po.poId}</h2>
+        <PoNumber ws={ws} lot={po} />
         <span className="text-body-sm text-text-secondary">
           {["PO เนื้อ", v.supplier, lotMeat(db, po.id)]
             .filter(Boolean)
@@ -890,6 +1000,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
             แก้ไข PO
           </Button>
         )}
+        <LotActions ws={ws} lot={po} />
         {archivedLots(ws.db).has(po.id) && <Badge>Archived</Badge>}
       </div>
       <dl className={facts}>
@@ -965,15 +1076,28 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
         </Notice>
       ) : (
         received && (
-          <Jotted label="เนื้อรอรับ" onEdit={() => ws.edit(received.id)}>
+          <InlineNote
+            ws={ws}
+            edit={edit}
+            entry={received}
+            label="เนื้อรอรับ"
+            spots={[
+              dateSpot,
+              {
+                key: "receivedKg",
+                label: "น้ำหนักที่รับ (กก.)",
+                type: "number",
+              },
+            ]}
+          >
             รับเนื้อรอรับแล้ว {qty(info.wasteReceivedKg)} กก. ·{" "}
             {dateLabel(received.date)}
-          </Jotted>
+          </InlineNote>
         )
       )}
       <h3 className={section}>Invoice Foodiva</h3>
       {invoice ? (
-        <InvoiceSummary entry={invoice} onEdit={() => ws.edit(invoice.id)} />
+        <InvoiceSummary ws={ws} edit={edit} entry={invoice} />
       ) : can("meatInvoice") ? (
         <div className={buttons}>
           <Button
@@ -1001,18 +1125,26 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
 }
 
 const InvoiceSummary = ({
+  ws,
+  edit,
   entry,
-  onEdit,
 }: {
+  ws: Workspace;
+  edit: RowEdit;
   entry: Entry;
-  onEdit: () => void;
 }) => (
-  <Jotted label={`Invoice ${entry.values.invoiceNumber || ""}`} onEdit={onEdit}>
+  <InlineNote
+    ws={ws}
+    edit={edit}
+    entry={entry}
+    label={`Invoice ${entry.values.invoiceNumber || ""}`.trim()}
+    spots={invoiceSpots}
+  >
     {entry.values.netPayable ? (
       baht(Number(entry.values.netPayable))
     ) : (
       <MissingMark />
     )}
     {entry.values.invoiceDate && ` · ${dateLabel(entry.values.invoiceDate)}`}
-  </Jotted>
+  </InlineNote>
 );

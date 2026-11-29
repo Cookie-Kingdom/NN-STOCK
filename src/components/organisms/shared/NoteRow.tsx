@@ -5,6 +5,13 @@ import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { AttachmentButton } from "@/components/molecules/AttachmentButton";
+import { RowEditActions } from "@/components/molecules/RowEditActions";
+import {
+  NoteEditGrid,
+  inlineFields,
+  noteDraft,
+  shownFields,
+} from "@/components/organisms/shared/NoteEditFields";
 import {
   addedKeys,
   entryWho,
@@ -20,7 +27,11 @@ import {
   noteTags,
   timeOf,
 } from "@/components/organisms/shared/noteText";
-import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
+import {
+  useEntryActions,
+  useNoteEdit,
+} from "@/components/organisms/shared/useEntryActions";
+import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import {
   dispatchLines,
@@ -40,22 +51,30 @@ import { cn } from "@/lib/utils";
 /** One note as a row. First line: when it was jotted, its title, its branch as a pill (not for
  *  a branch, which reads its own), its PO or Lot, and the amount at the right. Second line:
  *  the one-line summary, cut where the row ends, then its yellow tags. Pressing it opens every
- *  value of the note, with 「แก้ไข」 and 「ลบ」 for an account that may change it. A row with a
- *  tag is yellow. `entry` is a live note with its edits laid over
+ *  value of the note, with 「แก้ไข」 and 「ลบ」 for an account that may change it: 「แก้ไข」 turns
+ *  the values into fields in place (`NoteEditFields`, ✓ บันทึก / ✕ ยกเลิก), or opens the form
+ *  for a kind edited there. A row with a tag is yellow. `entry` is a live note with its edits laid over
  *  (`visibleNotes`, `entries`). */
 export function NoteRow({
   entry: e,
   ws,
   dated = false,
+  edit: shared,
 }: {
   entry: Entry;
   ws: Workspace;
   /** Also say the day, above the time: for a list that holds notes of several days. */
   dated?: boolean;
+  /** The list's one row edit (`useNoteEdit`), so one note is edited at a time. */
+  edit?: RowEdit;
 }) {
   const [open, setOpen] = useState(false);
   const { db, account } = ws;
   const { remove } = useEntryActions(ws);
+  const own = useNoteEdit(ws);
+  const edit = shared ?? own;
+  const editing = edit.editing(e.id);
+  const inline = inlineFields(db, e);
   const tags = noteTags(db, e, account);
   const amount = noteAmount(db, e);
   const line = noteLine(db, e);
@@ -65,6 +84,7 @@ export function NoteRow({
   const flagged = tags.length > 0;
   return (
     <div
+      {...edit.rowProps(e.id)}
       data-entry={e.id}
       data-kind={e.kind}
       data-tone={flagged ? "warning" : undefined}
@@ -76,7 +96,10 @@ export function NoteRow({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (editing) edit.cancel();
+          setOpen(!open);
+        }}
         className="group grid w-full cursor-pointer grid-cols-[44px_minmax(0,1fr)_auto] items-baseline gap-x-3 px-5 py-3.5 text-left -outline-offset-2 max-md:gap-x-2 max-md:px-4"
       >
         <span className="text-caption text-text-secondary">
@@ -123,33 +146,85 @@ export function NoteRow({
       </button>
       {open && (
         <div className="flex animate-fade-in flex-col gap-3 px-5 pt-1 pb-5 max-md:px-4 md:pl-19">
-          <NoteValues entry={e} ws={ws} />
+          {editing && inline ? (
+            <NoteEditGrid
+              fields={shownFields(inline, edit.draft)}
+              edit={edit}
+            />
+          ) : (
+            <NoteValues entry={e} ws={ws} />
+          )}
           <p className="text-caption text-text-secondary">
             จดโดย {entryWho(e)} · {jottedAt(e.at)}
           </p>
-          <div className="flex flex-wrap gap-2">
-            {!editBlock(db, e, account) && (
-              <Button
-                size="sm"
-                className="max-md:min-h-11"
-                onClick={() => ws.edit(e.id)}
-              >
-                แก้ไข
-              </Button>
-            )}
-            {!voidBlock(db, e, account) && (
-              <Button
-                size="sm"
-                variant="danger"
-                className="max-md:min-h-11"
-                onClick={() => remove(e)}
-              >
-                ลบ
-              </Button>
-            )}
-          </div>
+          {editing ? (
+            <NoteEditActions entry={e} ws={ws} edit={edit} />
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {!editBlock(db, e, account) && (
+                <Button
+                  size="sm"
+                  className="max-md:min-h-11"
+                  disabled={!!edit.id || edit.saving}
+                  onClick={() =>
+                    inline
+                      ? edit.start(e.id, noteDraft(db, e, inline))
+                      : ws.edit(e.id)
+                  }
+                >
+                  แก้ไข
+                </Button>
+              )}
+              {!voidBlock(db, e, account) && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  className="max-md:min-h-11"
+                  onClick={() => remove(e)}
+                >
+                  ลบ
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The end of a note edited in place: ✓ บันทึก / ✕ ยกเลิก with the refusal under them, and
+ *  「แก้ในฟอร์ม」 for what stays on the form (an attachment, the lot); it drops what was typed. */
+export function NoteEditActions({
+  entry: e,
+  ws,
+  edit,
+}: {
+  entry: Entry;
+  ws: Workspace;
+  edit: RowEdit;
+}) {
+  return (
+    <div className="flex flex-wrap items-start gap-2">
+      <RowEditActions
+        name={titles[e.kind]}
+        editing
+        saving={edit.saving}
+        error={edit.error}
+        onSave={edit.save}
+        onCancel={edit.cancel}
+      />
+      <Button
+        variant="link"
+        size="sm"
+        disabled={edit.saving}
+        onClick={() => {
+          edit.cancel();
+          ws.edit(e.id);
+        }}
+      >
+        แก้ในฟอร์ม
+      </Button>
     </div>
   );
 }
@@ -206,7 +281,13 @@ export function NoteValues({ entry: e, ws }: { entry: Entry; ws: Workspace }) {
         }),
         ...addedKeys
           .filter((key) => v[key])
-          .map((key): [string, ReactNode] => [fieldLabel(list, key), v[key]]),
+          .map((key): [string, ReactNode] => [
+            fieldLabel(list, key),
+            // A PO รมควัน renamed (`lotEdit`) after its orderNumber was saved reads its new number.
+            (key === "orderNumber" &&
+              db.lots.find((lot) => lot.id === e.lotId)?.poId) ||
+              v[key],
+          ]),
       ]
     : Object.entries(v).filter(([, value]) => value);
   return (

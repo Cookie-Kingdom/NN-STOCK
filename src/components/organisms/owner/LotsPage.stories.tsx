@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
   WithWorkspace,
   phone,
@@ -15,6 +15,7 @@ import {
   invoiceOverrideDb,
   oldLotsDb,
   overCapacityDb,
+  renamedLotDb,
   meatTypesDb,
   slicedDb,
   twoRoundsDb,
@@ -69,7 +70,7 @@ export const Owner: Story = {
   },
 };
 
-/** PO รมควัน ที่จดครบ: รอบเดียว สามขั้นเป็นสีเขียว กดเพื่อแก้ไข มีต้นทุนต่อ กก. และต่อกล่อง */
+/** PO รมควัน ที่จดครบ: รอบเดียว สามขั้นเป็นสีเขียว ✎ แก้ตัวเลขในการ์ด มีต้นทุนต่อ กก. และต่อกล่อง */
 export const LotComplete: Story = { play: pick(/SO-\d+-0001/) };
 
 /** PO รมควัน สองรอบ: รอบ 1 ครบสามขั้น รอบ 2 เพิ่งส่ง · กด「+ จดรับเนื้อที่ Chef House」ของรอบ 2
@@ -183,6 +184,127 @@ export const ArchivedPo: Story = {
     await expect(
       canvas.getByRole("button", { name: /^Unarchive SO-/ }),
     ).toBeVisible();
+  },
+};
+
+/** PO รมควันแรกถูกแก้เลขเป็น SO-RENAMED-01: การ์ด หัว PO และปุ่มเอกสาร「PO รมควัน」ใช้เลขใหม่ */
+export const RenamedPo: Story = {
+  parameters: { db: renamedLotDb },
+  play: async (context) => {
+    await pick(/SO-RENAMED-01/)!(context);
+    const canvas = within(context.canvasElement);
+    await expect(
+      canvas.getByRole("heading", { name: "SO-RENAMED-01" }),
+    ).toBeVisible();
+    await expect(canvas.getByText("PO รมควัน SO-RENAMED-01")).toBeVisible();
+  },
+};
+
+/** Opens the head's PO number in place and types `to` over it. */
+const retype = async (canvasElement: HTMLElement, to: string) => {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("button", { name: /^แก้ไข เลข PO / }));
+  const input = canvas.getByRole("textbox", { name: "เลข PO" });
+  await userEvent.clear(input);
+  await userEvent.type(input, to);
+  return canvas;
+};
+
+/** ✎ ข้างเลข PO: หัว PO กลายเป็นช่องพิมพ์ ใส่เลขใหม่แล้วกด「✓ บันทึก」 หัว PO การ์ดซ้ายใช้เลขใหม่ */
+export const RenamePo: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await retype(canvasElement, "SO-NEW-01");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^บันทึก เลข PO / }),
+    );
+    await expect(
+      await canvas.findByRole("heading", { name: "SO-NEW-01" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /^SO-NEW-01/ }),
+    ).toBeVisible();
+  },
+};
+
+/** ✎ ข้างเลข PO แล้วกด「✕ ยกเลิก」: เลขเดิม ไม่บันทึกอะไร */
+export const RenameCancel: Story = {
+  play: async ({ canvasElement }) => {
+    const was = shipments(sampleDb).at(-1)!.poId;
+    const canvas = await retype(canvasElement, "SO-DROPPED");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^ยกเลิก เลข PO / }),
+    );
+    await expect(canvas.getByRole("heading", { name: was })).toBeVisible();
+    await expect(canvas.queryByText("SO-DROPPED")).toBeNull();
+  },
+};
+
+/** เลข PO ซ้ำกับ PO อื่นแล้วกด「✓ บันทึก」: ข้อความแดงใต้ปุ่ม ช่องยังเปิดอยู่ */
+export const RenameDuplicate: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await retype(canvasElement, purchaseLots(sampleDb)[0].poId);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^บันทึก เลข PO / }),
+    );
+    await expect(await canvas.findByText(/ซ้ำกับ PO อื่น/)).toBeVisible();
+    await expect(canvas.getByRole("textbox", { name: "เลข PO" })).toBeVisible();
+  },
+};
+
+/** ✎ ของขั้น「หลังรมควัน」: น้ำหนักกับจำนวนกล่องเป็นช่องพิมพ์ในการ์ด แก้แล้วกด「✓ บันทึก」 ตัวเลขใหม่ขึ้นทันที
+ *  ·「ฟอร์ม」เปิดฟอร์มเต็ม (เวลา หมายเหตุ ไฟล์แนบ) */
+export const EditStep: Story = {
+  play: async (context) => {
+    const { canvasElement } = context;
+    await pick(/SO-\d+-0001/)!(context);
+    const tile = () =>
+      within(
+        canvasElement.querySelector('[data-note="smoked"]') as HTMLElement,
+      );
+    await userEvent.click(
+      tile().getByRole("button", { name: "แก้ไข หลังรมควัน" }),
+    );
+    const kg = tile().getByRole("textbox", {
+      name: "หลังรมควัน · น้ำหนักหลังรมควัน (กก.)",
+    });
+    await userEvent.clear(kg);
+    await userEvent.type(kg, "321");
+    await userEvent.click(
+      tile().getByRole("button", { name: "บันทึก หลังรมควัน" }),
+    );
+    await waitFor(() => expect(tile().getByText(/321 กก\./)).toBeVisible());
+  },
+};
+
+/** ✎ ของขั้น「ส่งกลับ」แล้วกด Escape: ตัวเลขเดิม ไม่บันทึก */
+export const EditStepCancel: Story = {
+  play: async (context) => {
+    const { canvasElement } = context;
+    await pick(/SO-\d+-0001/)!(context);
+    const tile = within(
+      canvasElement.querySelector('[data-note="return"]') as HTMLElement,
+    );
+    await userEvent.click(tile.getByRole("button", { name: "แก้ไข ส่งกลับ" }));
+    const kg = tile.getByRole("textbox", {
+      name: "ส่งกลับ · น้ำหนักส่งกลับ (กก.)",
+    });
+    await userEvent.clear(kg);
+    await userEvent.type(kg, "9999{Escape}");
+    await expect(tile.queryByRole("textbox")).toBeNull();
+    await expect(tile.queryByText(/9,999/)).toBeNull();
+  },
+};
+
+/** 「ลบ Lot」ถามก่อน ยืนยันแล้ว PO หายจากรายการ (ข้อความ「ลบแล้ว」กับ「เลิกทำ」อยู่ใน WorkspaceShell) */
+export const DeleteLot: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The PO open: the newest PO รมควัน.
+    const open = shipments(sampleDb).at(-1)!.id;
+    await userEvent.click(canvas.getByRole("button", { name: "ลบ Lot" }));
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(body.getByRole("button", { name: "ยืนยันลบ" }));
+    await waitFor(() => expect(listed(canvasElement)).not.toContain(open));
   },
 };
 

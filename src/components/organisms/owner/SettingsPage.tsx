@@ -9,15 +9,24 @@ import { Muted } from "@/components/atoms/Text";
 import { Textarea } from "@/components/atoms/Textarea";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { DayCard } from "@/components/molecules/DayCard";
+import { EditCell } from "@/components/molecules/EditCell";
 import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
 import { FormGrid } from "@/components/molecules/FormGrid";
+import {
+  MoveButtons,
+  RemovedToggle,
+  RestoreButton,
+  nextLive,
+} from "@/components/molecules/RowOrder";
+import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { SectionAction } from "@/components/molecules/SectionAction";
 import { Cell, StockTable } from "@/components/organisms/branch/BranchStock";
 import {
   ProductDialog,
   newProduct,
   productDrafts,
+  productInput,
   productItems,
   productRemoval,
   productsTitle,
@@ -29,30 +38,42 @@ import {
   materialsTitle,
 } from "./MaterialsDialog";
 import { SkuDialog, skuTitle } from "./SkuDialog";
+import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { logoAccept, saveLogo, useLogoSrc } from "@/lib/attachment-store";
+import { fmt } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   ingredientList,
   live,
   materialList,
-  meatItem,
   meatTypes,
+  moveConfigRow,
   suppliers,
   mutate,
   payCategories,
-  boxProduct,
+  restoreConfigRow,
   salesChannels,
   seed,
+  shopProject,
   skuCatalogue,
+  type ConfigList,
   type Database,
   type Values,
 } from "@/lib/store";
 
 type Section =
-  "numbers" | "channels" | "categories" | "meats" | "suppliers" | "header";
+  | "numbers"
+  | "channels"
+  | "categories"
+  | "meats"
+  | "suppliers"
+  | "header"
+  | "opening";
 type ListSection = "channels" | "categories" | "meats" | "suppliers";
+/** A list whose rows move, delete and come back: a list section, or 「รายการสินค้า」. */
+type OrderedList = ListSection | "products";
 type Setting = {
   key: string;
   label: string;
@@ -94,7 +115,7 @@ const lists: Record<
   ListSection,
   {
     title: string;
-    key: string;
+    key: ConfigList;
     id: "key" | "id";
     name: string;
     extras?: {
@@ -157,10 +178,8 @@ const titles: Record<Section, string> = {
   categories: lists.categories.title,
   meats: lists.meats.title,
   suppliers: lists.suppliers.title,
+  opening: "ยอดเงินยกมา",
 };
-const isList = (section: Section): section is ListSection => section in lists;
-/** The ten categories the rules hang on: renamed, never removed. */
-const fixedCategories = payCategories(seed.config).map((c) => c.id);
 /** A list as its rows are stored: every value a string, the rows deleted (`removed`) too. */
 const rowsOf = (db: Database, section: ListSection): Values[] =>
   section === "channels"
@@ -170,21 +189,73 @@ const rowsOf = (db: Database, section: ListSection): Values[] =>
       : section === "suppliers"
         ? suppliers(db.config)
         : payCategories(db.config);
-/** `from` with one empty row more, under a new id. */
-const addRow = (section: ListSection, from: Values[]): Values[] => [
-  ...from,
-  {
-    // ponytail: the clock as the short id; one Owner adds one row at a time.
-    [lists[section].id]: lists[section].prefix + Date.now().toString(36),
-    name: "",
-    ...Object.fromEntries(
-      (lists[section].extras ?? []).map((extra) => [extra.key, ""]),
-    ),
-  },
+/** The values a row of `section` is edited by: its name and its extras. */
+const editable = (section: ListSection, row: Values): Values => ({
+  name: row.name ?? "",
+  ...Object.fromEntries(
+    (lists[section].extras ?? []).map((extra) => [
+      extra.key,
+      row[extra.key] ?? "",
+    ]),
+  ),
+});
+/** The id a new row of `section` gets. */
+// ponytail: the clock as the short id; one Owner adds one row at a time.
+const newRowId = (section: ListSection) =>
+  lists[section].prefix + Date.now().toString(36);
+/** What 「ยอดเงินยกมา」 holds a row for: the company's cash, and the project's. Accounting
+ *  counts both; the project's Finance only its own (`cashOpening`). */
+const openingScopes = [
+  { purpose: "company", project: "", label: "บริษัท" },
+  { purpose: "project", project: shopProject, label: shopProject },
 ];
+const sameScope = (row: Values, scope: (typeof openingScopes)[number]) =>
+  row.purpose === scope.purpose && row.project === scope.project;
+/** `cashOpeningBalances` as stored (`mutate` checks it on the save). */
+const storedOpenings = (config: Values): Values[] => {
+  try {
+    const rows: unknown = JSON.parse(config.cashOpeningBalances || "[]");
+    if (Array.isArray(rows)) return rows;
+  } catch {}
+  return [];
+};
+/** A row per scope, as saved or empty. */
+const openingDraft = (config: Values): Values[] =>
+  openingScopes.map(
+    (scope) =>
+      storedOpenings(config).find((row) => sameScope(row, scope)) ?? {
+        id: `opening-${scope.purpose}`,
+        date: "",
+        amount: "",
+        purpose: scope.purpose,
+        project: scope.project,
+        note: "",
+      },
+  );
+/** The rows of a list as stored, the deleted ones too. */
+const allRows = (db: Database, list: OrderedList): Values[] =>
+  list === "products"
+    ? productDrafts(db).map((p) => ({
+        id: p.id,
+        name: p.name,
+        ...(p.removed && { removed: "1" }),
+      }))
+    : rowsOf(db, list);
+/** A list's rows as `config` stores them, or null when it holds none (the seed's or a
+ *  reader's default stands). */
+const storedRows = (db: Database, key: ConfigList): Values[] | null => {
+  try {
+    const rows: unknown = JSON.parse(db.config[key] ?? seed.config[key]);
+    if (Array.isArray(rows)) return rows;
+  } catch {}
+  return null;
+};
+const idOf = (list: OrderedList, row: Values) =>
+  list === "channels" ? row.key : row.id;
 const grid =
   "m-0 grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] items-start gap-4 p-5 max-md:p-4";
-const foot = "flex justify-center px-5 pt-3 pb-4";
+const foot =
+  "flex flex-wrap items-center justify-center gap-x-4 px-5 pt-3 pb-4";
 
 function Logo({ source }: { source: string }) {
   const src = useLogoSrc(source);
@@ -220,9 +291,8 @@ export function SettingsPage({
 }) {
   const { db, account, today } = ws;
   const [editing, setEditing] = useState<Section | null>(null);
-  /** The open section's plain values, or its rows when it is a list. */
+  /** The open section's plain values. */
   const [draft, setDraft] = useState<Values>({});
-  const [rows, setRows] = useState<Values[]>([]);
   const [message, setMessage] = useState("");
   const [skusOpen, setSkusOpen] = useState(false);
   const [materialsOpen, setMaterialsOpen] = useState<
@@ -232,21 +302,81 @@ export function SettingsPage({
   const [product, setProduct] = useState<ProductDraft | null>(null);
   /** The row whose 「ลบ」 was pressed: a popup asks once before it is deleted. */
   const [removing, setRemoving] = useState<{
-    list: ListSection | "products";
+    list: OrderedList;
     id: string;
     name: string;
   } | null>(null);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
+  /** The one row edited in place, of any table on the page, as `list:id`: a list row, a
+   *  product's name, price and cost, or a scope of 「ยอดเงินยกมา」. Saved as one `config` note
+   *  of its list as it stands now, with only this row changed. */
+  const rowEdit = useRowEdit(
+    (at, typed) => {
+      const latest = latestDatabase();
+      const split = at.indexOf(":");
+      const list = at.slice(0, split);
+      const id = at.slice(split + 1);
+      let input: Values;
+      if (list === "opening") {
+        const scope = openingScopes.find((x) => x.purpose === id)!;
+        const row = {
+          ...openingDraft(latest.config).find((x) => sameScope(x, scope))!,
+          date: typed.date.trim(),
+          amount: typed.amount.replace(/,/g, "").trim(),
+          note: typed.note.trim(),
+        };
+        if (!row.date !== !row.amount)
+          throw new Error("ยอดเงินยกมา: ใส่ทั้งวันที่และยอดเงิน");
+        input = {
+          cashOpeningBalances: JSON.stringify([
+            // A scope this page has no row for (another project's) stays as it is.
+            ...storedOpenings(latest.config).filter(
+              (x) => !sameScope(x, scope),
+            ),
+            // Left empty, the scope sets no balance.
+            ...(row.date ? [row] : []),
+          ]),
+        };
+      } else if (list === "products") {
+        const product = productDrafts(latest).find((p) => p.id === id);
+        if (!product) throw new Error("ไม่พบสินค้านี้แล้ว");
+        input = productInput(latest, {
+          ...product,
+          name: typed.name,
+          price: typed.price,
+          cost: typed.cost,
+        });
+      } else {
+        const section = list as ListSection;
+        const key = lists[section].id;
+        const now = rowsOf(latest, section);
+        const row = { ...typed, name: typed.name.trim() };
+        input = {
+          [lists[section].key]: JSON.stringify(
+            now.some((x) => x[key] === id)
+              ? now.map((x) => (x[key] === id ? { ...x, ...row } : x))
+              : [...now, { [key]: id, ...row }],
+          ),
+        };
+      }
+      return mutate(latest, account, "config", input, "", today);
+    },
+    (at, typed) => {
+      const list = at.slice(0, at.indexOf(":")) as Section | "products";
+      ws.setToast(
+        `บันทึกแล้ว: ${list === "products" ? typed.name.trim() : titles[list]}`,
+      );
+    },
+  );
+  /** Another row open, a section open or a save in flight: a row's actions wait. */
+  const busy = () =>
+    editing !== null || saving || rowEdit.saving || rowEdit.id !== null;
 
-  /** Opens a section on the settings as they stand; `add` starts a list on a new row. */
-  const start = (section: Section, add = false) => {
+  /** Opens a section (the figures, the document header) on the settings as they stand. */
+  const start = (section: Section) => {
     setRemoving(null);
-    const config = latestDatabase().config;
-    setDraft({ ...config });
-    if (isList(section)) {
-      const now = rowsOf(latestDatabase(), section);
-      setRows(add ? addRow(section, now) : now);
-    }
+    rowEdit.cancel();
+    setDraft({ ...latestDatabase().config });
     setEditing(section);
     setError("");
     setMessage("");
@@ -254,12 +384,6 @@ export function SettingsPage({
   const set = (key: string, value: string) => {
     setError("");
     setDraft((last) => ({ ...last, [key]: value }));
-  };
-  const setRow = (index: number, key: string, value: string) => {
-    setError("");
-    setRows(
-      rows.map((row, i) => (i === index ? { ...row, [key]: value } : row)),
-    );
   };
   // The file goes to storage now; the settings keep only its key (and drop a legacy data URL).
   const pickLogo = async (file: File | null) => {
@@ -288,25 +412,14 @@ export function SettingsPage({
     const latest = latestDatabase();
     const config = latest.config;
     // Only what this section changed is sent, so a setting saved meanwhile elsewhere stands.
-    let input: Values;
-    if (isList(section)) {
-      const typed: Values[] = rows.map((row) => ({
-        ...row,
-        name: row.name.trim(),
-      }));
-      input =
-        JSON.stringify(typed) === JSON.stringify(rowsOf(latest, section))
-          ? {}
-          : { [lists[section].key]: JSON.stringify(typed) };
-    } else
-      input = Object.fromEntries(
-        (section === "numbers"
-          ? numbers.map((f) => f.key)
-          : [...header.map((f) => f.key), ...logoKeys]
-        )
-          .map((key) => [key, (draft[key] ?? "").trim()])
-          .filter(([key, value]) => value !== (config[key] ?? "")),
-      );
+    const input: Values = Object.fromEntries(
+      (section === "numbers"
+        ? numbers.map((f) => f.key)
+        : [...header.map((f) => f.key), ...logoKeys]
+      )
+        .map((key) => [key, (draft[key] ?? "").trim()])
+        .filter(([key, value]) => value !== (config[key] ?? "")),
+    );
     if (Object.keys(input).length) {
       const next = await run(() =>
         mutate(latestDatabase(), account, "config", input, "", today),
@@ -340,12 +453,12 @@ export function SettingsPage({
     setRemoving(null);
   };
   /** The 「ลบ」 of a row outside the open section: a popup asks first (`ConfirmDialog`). */
-  const removeButton = (list: ListSection | "products", row: Values) => (
+  const removeButton = (list: OrderedList, row: Values) => (
     <Button
       variant="link"
       className="min-h-11 px-2 text-label text-danger hover:text-danger"
       aria-label={`ลบ ${row.name}`}
-      disabled={editing !== null || saving}
+      disabled={busy()}
       onClick={() => {
         setError("");
         setRemoving({
@@ -358,22 +471,120 @@ export function SettingsPage({
       ลบ
     </Button>
   );
+  /** The lists showing their deleted rows (「แสดงรายการที่ลบ」). */
+  const [showRemoved, setShowRemoved] = useState<
+    Partial<Record<OrderedList, boolean>>
+  >({});
+  const configKey = (list: OrderedList): ConfigList =>
+    list === "products" ? "products" : lists[list].key;
+  /** Moves row `id` of `list` past the next live row up or down, as one `config` note. */
+  const move = (list: OrderedList, id: string, step: -1 | 1) => {
+    setError("");
+    return run(() => {
+      const latest = latestDatabase();
+      const all = allRows(latest, list);
+      const next = nextLive(
+        all,
+        all.findIndex((row) => idOf(list, row) === id),
+        step,
+      );
+      if (next < 0) throw new Error("เลื่อนแถวนี้ไม่ได้แล้ว");
+      // `moveConfigRow` counts places in the list as stored, which a reader may filter or
+      // lead with a default row: go to where the neighbour stands there.
+      const key = configKey(list);
+      const stored = storedRows(latest, key) ?? all;
+      const to = stored.findIndex(
+        (row) => idOf(list, row) === idOf(list, all[next]),
+      );
+      return moveConfigRow(latest, account, key, id, Math.max(to, 0), today);
+    });
+  };
+  const restore = async (list: OrderedList, row: Values) => {
+    setError("");
+    const next = await run(() =>
+      restoreConfigRow(
+        latestDatabase(),
+        account,
+        configKey(list),
+        idOf(list, row),
+        today,
+      ),
+    );
+    if (next) ws.setToast(`กู้คืนแล้ว: ${row.name}`);
+  };
+  /** The end of a row: 「กู้คืน」 if deleted; else 「แก้ไข」 (in place, `values` the row's
+   *  values to edit), move and 「ลบ」, or ✓ / ✕ while it is the row being edited. `all` is
+   *  the list as stored, `at` the row's place in it. */
+  const rowActions = (
+    list: OrderedList,
+    all: Values[],
+    at: number,
+    values: Values,
+  ) => {
+    const row = all[at];
+    const key = `${list}:${idOf(list, row)}`;
+    return row.removed ? (
+      <RestoreButton
+        name={row.name}
+        disabled={busy()}
+        onRestore={() => restore(list, row)}
+      />
+    ) : (
+      <RowEditActions
+        name={row.name}
+        editing={rowEdit.editing(key)}
+        saving={rowEdit.saving}
+        error={rowEdit.error}
+        disabled={busy()}
+        onEdit={() => rowEdit.start(key, values)}
+        onSave={rowEdit.save}
+        onCancel={rowEdit.cancel}
+      >
+        <MoveButtons
+          name={row.name}
+          up={nextLive(all, at, -1) >= 0}
+          down={nextLive(all, at, 1) >= 0}
+          disabled={busy()}
+          onMove={(step) => move(list, idOf(list, row), step)}
+        />
+        {removeButton(list, row)}
+      </RowEditActions>
+    );
+  };
+  const removedToggle = (list: OrderedList) => (
+    <RemovedToggle
+      count={allRows(db, list).filter((row) => row.removed).length}
+      shown={!!showRemoved[list]}
+      onToggle={() =>
+        setShowRemoved({ ...showRemoved, [list]: !showRemoved[list] })
+      }
+    />
+  );
+  const removedMark = (row: { removed?: unknown }) =>
+    row.removed ? <Badge className="ml-2">ลบแล้ว</Badge> : null;
   const card = (section: Section, note: ReactNode, children: ReactNode) => (
     <DayCard
       key={section}
       aria-label={titles[section]}
       title={titles[section]}
       aside={
-        <SectionAction
-          section={section}
-          editing={editing}
-          message={message}
-          error={error}
-          saving={saving}
-          onCancel={() => setEditing(null)}
-          onSave={save}
-          onStartEdit={start}
-        />
+        (section === "numbers" || section === "header") && (
+          <SectionAction
+            section={section}
+            editing={editing}
+            message={message}
+            error={error}
+            saving={saving}
+            onCancel={() => {
+              setError("");
+              setEditing(null);
+            }}
+            onSave={save}
+            onStartEdit={(open) => {
+              if (!busy()) start(open);
+            }}
+          />
+        )
       }
     >
       <p className="px-5 pt-3 pb-1 text-caption text-text-secondary max-md:px-4">
@@ -432,149 +643,120 @@ export function SettingsPage({
         ))}
       </dl>
     );
-  /** A list: its rows as a table, with inputs and one more row while it is open, and 「ลบ」 on
-   *  each `removable` row. A deleted row (`removed`) is not shown, but saved with the rest. */
-  const list = (section: ListSection, removable: (row: Values) => boolean) => {
+  /** A list: its rows as a table, each edited in place (「แก้ไข」, then ✓ / ✕), moved up or
+   *  down, or deleted (「ลบ」). 「เพิ่ม…」 opens a new row at the end, saved by its ✓. A deleted
+   *  row (`removed`) shows only under 「แสดงรายการที่ลบ」, with 「กู้คืน」. */
+  const list = (section: ListSection) => {
     const { id, name, extras = [], code, add } = lists[section];
-    const open = editing === section;
-    const saved = new Set(rowsOf(db, section).map((row) => row[id]));
+    const stored = rowsOf(db, section);
+    const prefix = `${section}:`;
+    const adding =
+      rowEdit.id?.startsWith(prefix) &&
+      !stored.some((row) => prefix + row[id] === rowEdit.id)
+        ? rowEdit.id.slice(prefix.length)
+        : null;
+    const cells = (row: Values, open: boolean) => {
+      const values = open ? rowEdit.draft : row;
+      const pad = open ? "py-1.5" : undefined;
+      return (
+        <>
+          <Cell className={pad}>
+            <EditCell
+              editing={open}
+              autoFocus
+              label={`${name} ${row.name || "ใหม่"}`}
+              value={values.name}
+              onChange={(value) => rowEdit.set("name", value)}
+            >
+              {row.name}
+              {removedMark(row)}
+            </EditCell>
+          </Cell>
+          {extras.map((extra) => (
+            <Cell
+              key={extra.key}
+              right={extra.figure}
+              className={
+                pad ??
+                (extra.figure
+                  ? undefined
+                  : "[overflow-wrap:anywhere] whitespace-pre-line")
+              }
+            >
+              <EditCell
+                editing={open}
+                type={extra.figure ? "number" : extra.lines ? "lines" : "text"}
+                label={`${extra.label} ${row.name || "ใหม่"}`}
+                value={values[extra.key] ?? ""}
+                onChange={(value) => rowEdit.set(extra.key, value)}
+              >
+                {extra.figure ? (
+                  <ReadOnlyValue>{row[extra.key] || "—"}</ReadOnlyValue>
+                ) : undefined}
+              </EditCell>
+            </Cell>
+          ))}
+        </>
+      );
+    };
     return (
       <>
-        {section === "categories" && !open ? (
-          // The fixed categories as tags; one added has its 「ลบ」 beside it.
-          <div className="flex flex-wrap items-center gap-2 p-5 max-md:p-4">
-            {live(payCategories(db.config)).map((c) =>
-              removable(c) ? (
-                <span key={c.id} className="inline-flex items-center">
-                  <Badge>{c.name}</Badge>
-                  {removeButton(section, c)}
-                </span>
-              ) : (
-                <Badge key={c.id}>{c.name}</Badge>
-              ),
-            )}
-          </div>
-        ) : (
-          <StockTable
-            columns={[
-              ...(code ? [code] : []),
-              name,
-              ...extras.map((extra) => extra.label),
-              "",
-            ]}
-            right={extras
-              .filter((extra) => extra.figure)
-              .map((extra) => extra.label)}
-          >
-            {(open ? rows : rowsOf(db, section)).map((row, index) =>
-              row.removed ? null : (
-                <tr key={row[id]}>
-                  {code && (
-                    <Cell className="font-mono whitespace-nowrap text-accent">
-                      {row.code || <Muted as="span">รอบันทึก</Muted>}
-                    </Cell>
-                  )}
-                  {open ? (
-                    <>
-                      <Cell className="py-1.5">
-                        <Input
-                          aria-label={`${name} ${index + 1}`}
-                          className="mt-0 min-h-10 min-w-28"
-                          // A row just added is the one being typed.
-                          autoFocus={!row.name}
-                          value={row.name}
-                          onChange={(event) =>
-                            setRow(index, "name", event.target.value)
-                          }
-                        />
-                      </Cell>
-                      {extras.map((extra) => (
-                        <Cell
-                          key={extra.key}
-                          right={extra.figure}
-                          className="py-1.5"
-                        >
-                          {extra.lines ? (
-                            <Textarea
-                              rows={3}
-                              aria-label={`${extra.label} ${row.name}`}
-                              className="mt-0 min-w-48"
-                              value={row[extra.key]}
-                              onChange={(event) =>
-                                setRow(index, extra.key, event.target.value)
-                              }
-                            />
-                          ) : (
-                            <Input
-                              inputMode={extra.figure ? "decimal" : undefined}
-                              aria-label={`${extra.label} ${row.name}`}
-                              className={
-                                extra.figure
-                                  ? "mt-0 ml-auto min-h-10 w-20 text-right"
-                                  : "mt-0 min-h-10 min-w-28"
-                              }
-                              value={row[extra.key]}
-                              onChange={(event) =>
-                                setRow(index, extra.key, event.target.value)
-                              }
-                            />
-                          )}
-                        </Cell>
-                      ))}
-                      <Cell right className="py-0">
-                        {removable(row) && (
-                          <Button
-                            variant="link"
-                            className="min-h-11 px-2 text-label text-danger hover:text-danger"
-                            aria-label={`ลบ ${row.name}`}
-                            onClick={() => {
-                              setError("");
-                              // A saved row is deleted with the save; one just added simply goes.
-                              if (saved.has(row[id]))
-                                setRow(index, "removed", "1");
-                              else setRows(rows.filter((_, i) => i !== index));
-                            }}
-                          >
-                            ลบ
-                          </Button>
-                        )}
-                      </Cell>
-                    </>
-                  ) : (
-                    <>
-                      <Cell>{row.name}</Cell>
-                      {extras.map((extra) =>
-                        extra.figure ? (
-                          <Cell key={extra.key} right>
-                            <ReadOnlyValue>
-                              {row[extra.key] || "—"}
-                            </ReadOnlyValue>
-                          </Cell>
-                        ) : (
-                          <Cell
-                            key={extra.key}
-                            className="[overflow-wrap:anywhere] whitespace-pre-line"
-                          >
-                            {row[extra.key] || "—"}
-                          </Cell>
-                        ),
-                      )}
-                      <Cell right className="py-0">
-                        {removable(row) && removeButton(section, row)}
-                      </Cell>
-                    </>
-                  )}
-                </tr>
-              ),
-            )}
-          </StockTable>
-        )}
+        <StockTable
+          columns={[
+            ...(code ? [code] : []),
+            name,
+            ...extras.map((extra) => extra.label),
+            "",
+          ]}
+          right={extras
+            .filter((extra) => extra.figure)
+            .map((extra) => extra.label)}
+        >
+          {stored.map((row, index) => {
+            if (row.removed && !showRemoved[section]) return null;
+            const key = prefix + row[id];
+            return (
+              <tr key={row[id]} {...rowEdit.rowProps(key)}>
+                {code && (
+                  <Cell className="font-mono whitespace-nowrap text-accent">
+                    {row.code || <Muted as="span">รอบันทึก</Muted>}
+                  </Cell>
+                )}
+                {cells(row, rowEdit.editing(key))}
+                <Cell right className="py-0 whitespace-nowrap">
+                  {rowActions(section, stored, index, editable(section, row))}
+                </Cell>
+              </tr>
+            );
+          })}
+          {adding !== null && (
+            <tr {...rowEdit.rowProps(prefix + adding)}>
+              {code && (
+                <Cell>
+                  <Muted as="span">รอบันทึก</Muted>
+                </Cell>
+              )}
+              {cells({ [id]: adding, ...editable(section, {}) }, true)}
+              <Cell right className="py-0 whitespace-nowrap">
+                <RowEditActions
+                  name={rowEdit.draft.name || `${name}ใหม่`}
+                  editing
+                  saving={rowEdit.saving}
+                  error={rowEdit.error}
+                  onSave={rowEdit.save}
+                  onCancel={rowEdit.cancel}
+                />
+              </Cell>
+            </tr>
+          )}
+        </StockTable>
         <div className={foot}>
+          {removedToggle(section)}
           <Button
             size="sm"
-            disabled={editing !== null && !open}
+            disabled={busy()}
             onClick={() =>
-              open ? setRows(addRow(section, rows)) : start(section, true)
+              rowEdit.start(prefix + newRowId(section), editable(section, {}))
             }
           >
             {add}
@@ -583,7 +765,80 @@ export function SettingsPage({
       </>
     );
   };
+  /** 「ยอดเงินยกมา」: a row per scope, its date, amount and note, each edited in place. */
+  const opening = () => (
+    <StockTable
+      columns={["ยอดของ", "วันที่", "ยอดเงิน (บาท)", "หมายเหตุ", ""]}
+      right={["ยอดเงิน (บาท)"]}
+    >
+      {openingDraft(db.config).map((row, at) => {
+        const { label, purpose } = openingScopes[at];
+        const key = `opening:${purpose}`;
+        const open = rowEdit.editing(key);
+        const values = open ? rowEdit.draft : row;
+        const pad = open ? "py-1.5" : undefined;
+        return (
+          <tr key={label} {...rowEdit.rowProps(key)}>
+            <Cell className="font-semibold">{label}</Cell>
+            <Cell className={pad ?? "whitespace-nowrap"}>
+              <EditCell
+                editing={open}
+                type="date"
+                autoFocus
+                label={`วันที่ ${label}`}
+                max={today}
+                clearable
+                value={values.date}
+                onChange={(value) => rowEdit.set("date", value)}
+              />
+            </Cell>
+            <Cell right className={pad}>
+              <EditCell
+                editing={open}
+                type="number"
+                className="w-28"
+                label={`ยอดเงิน ${label}`}
+                value={values.amount}
+                onChange={(value) => rowEdit.set("amount", value)}
+              >
+                <ReadOnlyValue>
+                  {row.amount ? fmt(Number(row.amount)) : "—"}
+                </ReadOnlyValue>
+              </EditCell>
+            </Cell>
+            <Cell className={pad ?? "[overflow-wrap:anywhere]"}>
+              <EditCell
+                editing={open}
+                label={`หมายเหตุ ${label}`}
+                value={values.note ?? ""}
+                onChange={(value) => rowEdit.set("note", value)}
+              />
+            </Cell>
+            <Cell right className="py-0 whitespace-nowrap">
+              <RowEditActions
+                name={`ยอดเงินยกมา ${label}`}
+                editing={open}
+                saving={rowEdit.saving}
+                error={rowEdit.error}
+                disabled={busy()}
+                onEdit={() =>
+                  rowEdit.start(key, {
+                    date: row.date,
+                    amount: row.amount,
+                    note: row.note ?? "",
+                  })
+                }
+                onSave={rowEdit.save}
+                onCancel={rowEdit.cancel}
+              />
+            </Cell>
+          </tr>
+        );
+      })}
+    </StockTable>
+  );
   const stockItems = productItems(db);
+  const productRows = allRows(db, "products");
   // An ingredient's code is not a SKU of this card: 「รายชื่อวัตถุดิบ」 holds it.
   const skus = skuCatalogue(db).filter(
     (item) => !item.ingredient && !item.removed,
@@ -594,6 +849,12 @@ export function SettingsPage({
   return (
     // A wide screen: two columns of sections, so the forms and tables keep their width.
     <div className="flex flex-col gap-4 2xl:grid 2xl:grid-cols-2 2xl:items-start">
+      {/* A move or a restore refused: no section is open to say it. */}
+      {error && editing === null && !removing && (
+        <p role="alert" className="m-0 text-body-sm text-danger 2xl:col-span-2">
+          {error}
+        </p>
+      )}
       {project ? (
         <>
           <div className="flex min-w-0 flex-col gap-4">
@@ -604,8 +865,8 @@ export function SettingsPage({
             )}
             {card(
               "meats",
-              'เนื้อแต่ละชนิด (พันธุ์ / ส่วน) มี PO, Lot รมควัน และสต๊อกแยกกัน มีมากกว่า 1 ชนิดแล้ว ฟอร์ม PO เนื้อ, PO รมควัน และรับเนื้อเข้าสาขาจะมีช่อง "ชนิดเนื้อ" ชนิดแรกลบไม่ได้แต่แก้ชื่อได้ ชนิดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดและสต๊อกที่เคยจดยังนับตามเดิม',
-              list("meats", (row) => row.id !== meatItem),
+              'เนื้อแต่ละชนิด (พันธุ์ / ส่วน) มี PO, Lot รมควัน และสต๊อกแยกกัน มีมากกว่า 1 ชนิดแล้ว ฟอร์ม PO เนื้อ, PO รมควัน และรับเนื้อเข้าสาขาจะมีช่อง "ชนิดเนื้อ" ชนิดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดและสต๊อกที่เคยจดยังนับตามเดิม และกู้คืนได้',
+              list("meats"),
             )}
             <DayCard
               aria-label={productsTitle}
@@ -613,7 +874,7 @@ export function SettingsPage({
               aside={
                 <Button
                   size="sm"
-                  disabled={editing !== null}
+                  disabled={busy()}
                   onClick={() => setProduct(newProduct())}
                 >
                   เพิ่มสินค้า
@@ -624,75 +885,110 @@ export function SettingsPage({
                 สินค้าแต่ละรายการมีช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขายหรือแจก
                 1 ชิ้น เว็บตัดสต๊อกของสาขาตามส่วนประกอบให้เอง แยกจาก “ใช้ไป”
                 ที่สาขาพิมพ์ แก้ส่วนประกอบแล้วยอดย้อนหลังคิดใหม่ตามล่าสุด
-                สินค้าแรกลบไม่ได้
                 สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่
-                แต่ยอดที่เคยจดยังนับตามเดิม รหัสสินค้าออกให้อัตโนมัติตอนบันทึก
-                และไม่เปลี่ยนเมื่อแก้ชื่อ กดชื่อสินค้าเพื่อแก้ไข
+                แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้
+                รหัสสินค้าออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
+                กดชื่อสินค้าเพื่อแก้ไข
               </p>
               <StockTable
                 columns={["สินค้า", "ราคา", "ต้นทุนอื่น", ""]}
                 right={["ราคา", "ต้นทุนอื่น"]}
               >
-                {live(productDrafts(db)).map((row) => (
-                  <tr key={row.id}>
-                    <Cell>
-                      <Button
-                        variant="link"
-                        className="min-h-11 px-0 text-left font-semibold"
-                        aria-label={`แก้ไข ${row.name}`}
-                        disabled={editing !== null}
-                        onClick={() => setProduct(row)}
-                      >
-                        {row.name}
-                      </Button>
-                      <Muted as="span" className="ml-2 text-caption">
-                        {row.code || "—"}
-                      </Muted>
-                      {row.off && <Badge className="ml-2">หยุดขาย</Badge>}
-                      <Muted as="span" className="block text-caption">
-                        {row.items
-                          .map((item) => {
-                            const known = stockItems.find(
-                              (x) => x.id === item.id,
-                            );
-                            return `${known?.name ?? item.id} ${item.qty} ${known?.unit ?? ""}`.trim();
-                          })
-                          .join(" · ") || "ยังไม่ตั้งส่วนประกอบ"}
-                      </Muted>
-                    </Cell>
-                    <Cell right>
-                      {row.price ? `${row.price} บาท/${row.unit}` : "—"}
-                      {/* Only the channels priced apart from the base price. */}
-                      {live(salesChannels(db.config))
-                        .filter(
-                          ({ key }) =>
-                            row.prices[key] &&
-                            (!row.price ||
-                              Number(row.prices[key]) !== Number(row.price)),
-                        )
-                        .map((channel) => (
-                          <Muted
-                            key={channel.key}
-                            as="span"
-                            className="block text-caption"
+                {productDrafts(db).map((row, at) => {
+                  if (row.removed && !showRemoved.products) return null;
+                  const key = `products:${row.id}`;
+                  const open = rowEdit.editing(key);
+                  const values = open ? rowEdit.draft : row;
+                  return (
+                    <tr key={row.id} {...rowEdit.rowProps(key)}>
+                      <Cell className={open ? "py-1.5" : undefined}>
+                        <EditCell
+                          editing={open}
+                          autoFocus
+                          label={`ชื่อสินค้า ${row.name}`}
+                          value={values.name}
+                          onChange={(value) => rowEdit.set("name", value)}
+                        >
+                          {/* The rest of a product (unit, channel prices, components,
+                              off sale) is the popup's. */}
+                          <Button
+                            variant="link"
+                            className="min-h-11 px-0 text-left font-semibold"
+                            aria-label={`เปิด ${row.name}`}
+                            disabled={busy()}
+                            onClick={() => setProduct(row)}
                           >
-                            {channel.name} {row.prices[channel.key]} บาท
+                            {row.name}
+                          </Button>
+                          <Muted as="span" className="ml-2 text-caption">
+                            {row.code || "—"}
                           </Muted>
-                        ))}
-                    </Cell>
-                    <Cell right>
-                      {row.cost ? `${row.cost} บาท/${row.unit}` : "—"}
-                    </Cell>
-                    <Cell right className="py-0">
-                      {row.id !== boxProduct &&
-                        removeButton("products", {
-                          id: row.id,
+                          {row.off && <Badge className="ml-2">หยุดขาย</Badge>}
+                          {removedMark(row)}
+                        </EditCell>
+                        <Muted as="span" className="block text-caption">
+                          {row.items
+                            .map((item) => {
+                              const known = stockItems.find(
+                                (x) => x.id === item.id,
+                              );
+                              return `${known?.name ?? item.id} ${item.qty} ${known?.unit ?? ""}`.trim();
+                            })
+                            .join(" · ") || "ยังไม่ตั้งส่วนประกอบ"}
+                        </Muted>
+                      </Cell>
+                      <Cell right className={open ? "py-1.5" : undefined}>
+                        <EditCell
+                          editing={open}
+                          type="number"
+                          label={`ราคา ${row.name}`}
+                          value={values.price}
+                          onChange={(value) => rowEdit.set("price", value)}
+                        >
+                          {row.price ? `${row.price} บาท/${row.unit}` : "—"}
+                          {/* Only the channels priced apart from the base price. */}
+                          {live(salesChannels(db.config))
+                            .filter(
+                              ({ key }) =>
+                                row.prices[key] &&
+                                (!row.price ||
+                                  Number(row.prices[key]) !==
+                                    Number(row.price)),
+                            )
+                            .map((channel) => (
+                              <Muted
+                                key={channel.key}
+                                as="span"
+                                className="block text-caption"
+                              >
+                                {channel.name} {row.prices[channel.key]} บาท
+                              </Muted>
+                            ))}
+                        </EditCell>
+                      </Cell>
+                      <Cell right className={open ? "py-1.5" : undefined}>
+                        <EditCell
+                          editing={open}
+                          type="number"
+                          label={`ต้นทุนอื่น ${row.name}`}
+                          value={values.cost}
+                          onChange={(value) => rowEdit.set("cost", value)}
+                        >
+                          {row.cost ? `${row.cost} บาท/${row.unit}` : "—"}
+                        </EditCell>
+                      </Cell>
+                      <Cell right className="py-0 whitespace-nowrap">
+                        {rowActions("products", productRows, at, {
                           name: row.name,
+                          price: row.price,
+                          cost: row.cost,
                         })}
-                    </Cell>
-                  </tr>
-                ))}
+                      </Cell>
+                    </tr>
+                  );
+                })}
               </StockTable>
+              <div className={foot}>{removedToggle("products")}</div>
             </DayCard>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
@@ -702,7 +998,7 @@ export function SettingsPage({
               aside={
                 <Button
                   size="sm"
-                  disabled={editing !== null}
+                  disabled={busy()}
                   onClick={() => setMaterialsOpen("ingredients")}
                 >
                   เปิดรายการ
@@ -730,7 +1026,7 @@ export function SettingsPage({
               aside={
                 <Button
                   size="sm"
-                  disabled={editing !== null}
+                  disabled={busy()}
                   onClick={() => setMaterialsOpen("materials")}
                 >
                   เปิดรายการ
@@ -760,13 +1056,13 @@ export function SettingsPage({
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] items-start gap-4">
               {card(
                 "channels",
-                "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย ช่องทางแรกลบไม่ได้ ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม",
-                list("channels", (row) => row.key !== "lineMan"),
+                "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
+                list("channels"),
               )}
               {card(
                 "categories",
-                `ทั้งหมด ${live(payCategories(db.config)).length} หมวด หมวดตั้งต้น ${fixedCategories.length} หมวดแก้ชื่อได้แต่ลบไม่ได้ หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม`,
-                list("categories", (row) => !fixedCategories.includes(row.id)),
+                `ทั้งหมด ${live(payCategories(db.config)).length} หมวด หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้`,
+                list("categories"),
               )}
             </div>
             <DayCard
@@ -803,8 +1099,13 @@ export function SettingsPage({
           <div className="flex min-w-0 flex-col gap-4">
             {card(
               "suppliers",
-              "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO ผู้ขายรายแรกลบไม่ได้แต่แก้ชื่อได้ ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
-              list("suppliers", (row) => row.id !== "foodiva"),
+              "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้ แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
+              list("suppliers"),
+            )}
+            {card(
+              "opening",
+              `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${shopProject} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
+              opening(),
             )}
             {card(
               "header",

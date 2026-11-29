@@ -6,6 +6,7 @@ export type Values = Record<string, string>;
 /** Every entry kind in the log, the retired ones included (old entries keep them). A kind
  *  outside this list is a compile error. */
 const entryKinds = [
+  "meatStock",
   "purchase",
   "meatPayment",
   "smokeOrder",
@@ -65,6 +66,8 @@ const entryKinds = [
   "stockItem",
   "income",
   "archive",
+  "lotEdit",
+  "stockAdjust",
 ] as const;
 export type EntryKind = (typeof entryKinds)[number];
 /** The kinds an account jots (v2), in the order the kind picker lists them. `central`,
@@ -75,6 +78,8 @@ export type EntryKind = (typeof entryKinds)[number];
  *  receipt into Foodiva's freezer (`packingList`, `foodivaReturnReceive`, retired 2026-10-20):
  *  a PO รมควัน that has a Packing List keeps its document. */
 export const noteKinds = [
+  "meatStock",
+  "stockAdjust",
   "purchase",
   "meatInvoice",
   "ownerWasteReceive",
@@ -127,6 +132,8 @@ export const kindInfo: Record<
     lot?: "batch" | "po" | "optional";
   }
 > = {
+  meatStock: { group: "ledger" },
+  stockAdjust: { group: "ledger" },
   purchase: { group: "lot" },
   meatInvoice: { group: "lot", lot: "po" },
   ownerWasteReceive: { group: "lot", lot: "po" },
@@ -267,6 +274,8 @@ export const batchKinds: EntryKind[] = noteKinds.filter(
 /** Title per entry kind: the picker button, the form heading and the row. A retired kind
  *  keeps the title it had. */
 export const titles: Record<EntryKind, string> = {
+  meatStock: "เพิ่ม / ปรับยอดเนื้อ",
+  stockAdjust: "ปรับยอดคงเหลือสินค้า",
   purchase: "PO เนื้อ",
   meatInvoice: "บันทึก Invoice Foodiva",
   smokeOrder: "PO รมควัน",
@@ -290,6 +299,7 @@ export const titles: Record<EntryKind, string> = {
   void: "ลบรายการ",
   entryEdit: "แก้ไขรายการ",
   archive: "Archive PO",
+  lotEdit: "แก้ไขเลข PO",
   // Retired.
   packingList: "Packing List",
   foodivaReturnReceive: "รับเข้าตู้ที่ Foodiva",
@@ -331,10 +341,11 @@ export const titles: Record<EntryKind, string> = {
   steakTransfer: "steakTransfer",
 };
 /** Kinds whose values can be corrected after they were saved (V2-PG-03): every note but a
- *  list item, which is saved again (a `stockItem` naming its id), and a transfer's receipt,
- *  which is deleted instead. The edit is an `entryEdit` laid over the entry. */
+ *  list item, which is saved again (a `stockItem` naming its id; the Owner changes the list in
+ *  Settings). A transfer's receipt only by the Owner, its date and note (editBlock, mutate).
+ *  The edit is an `entryEdit` laid over the entry. */
 export const editableKinds: EntryKind[] = noteKinds.filter(
-  (kind) => kind !== "stockItem" && kind !== "transferReceive",
+  (kind) => kind !== "stockItem",
 );
 /** Kinds a `void` may name: all but the settings (saved again from their page). A delete
  *  included: that puts the entry back. */
@@ -384,9 +395,8 @@ export const unpack = (prefix: string, values: Values): Values =>
       .map(([key, value]) => [key.slice(prefix.length), value]),
   );
 /** Whose change (edit, delete, undo) of an entry counts when the log is read: the Owner's of
- *  any, a branch's only of one stamped with its own branch. `entries()` ignores the rest, and
- *  so does append_entries. A new change is refused by `editBlock` / `voidBlock`, which are
- *  stricter: the Owner no longer changes a branch's note, but its old changes still apply. */
+ *  any (a branch's note included, 2026-11-29), a branch's only of one stamped with its own
+ *  branch. `entries()` ignores the rest, and so does append_entries. */
 export const canChange = (
   by: { role: Role; branch?: string },
   target: Pick<Entry, "role" | "branch">,
@@ -538,16 +548,17 @@ export const codeText = (prefix: string, n: number) =>
   `${prefix}-${String(n).padStart(4, "0")}`;
 /** A kind of meat of 「รายการเนื้อ」, bought, smoked and stocked apart from the others (a
  *  breed, a cut: the name says which). `id` is what notes name: a PO's and a Lot's
- *  `meatType`, a product's component, a branch sheet's row. The first is `meat`, the meat
- *  every note saved before the list is of (never removed); one added later is `meat-<id>`,
- *  removable (Settings: `removed`, still read). `code` (`RM-0001` up) is only the code people
+ *  `meatType`, a product's component, a branch sheet's row. `meat` is the meat every note
+ *  saved before the list is of (it stays in the list, deleted or not); one added later is
+ *  `meat-<id>`. A deleted one is `removed`, still read. `code` (`RM-0001` up) is only the code people
  *  read, issued by `mutate` when the list is saved ("" until then); `meat`'s is RM-0001. */
 export type MeatType = { id: string; code: string; name: string } & Removed;
 export const meatItem = "meat";
 const firstMeatCode = "RM-0001";
 export const isMeatItem = (id: string) =>
   id === meatItem || id.startsWith("meat-");
-/** 「รายการเนื้อ」 as Settings holds it (`config.meatTypes`), `meat` always first. */
+/** 「รายการเนื้อ」 as Settings holds it (`config.meatTypes`), in its saved order; `meat` is
+ *  always there (first when the list lacks it). */
 export const meatTypes = (config: Values): MeatType[] => {
   const rows = list(config, "meatTypes")
     .filter((row) => isMeatItem(String(row?.id ?? "")))
@@ -558,16 +569,13 @@ export const meatTypes = (config: Values): MeatType[] => {
       name: String(row.name ?? "").trim() || "เนื้อ",
       ...removedOf(row),
     }));
-  const first = rows.find((row) => row.id === meatItem) ?? {
-    id: meatItem,
-    code: firstMeatCode,
-    name: "เนื้อ",
-  };
-  return [first, ...rows.filter((row) => row.id !== meatItem)];
+  return rows.some((row) => row.id === meatItem)
+    ? rows
+    : [{ id: meatItem, code: firstMeatCode, name: "เนื้อ" }, ...rows];
 };
 /** A seller of 「รายชื่อผู้ขาย」 (`config.suppliers`): a PO เนื้อ's `supplier` picks one by
- *  `name`, and its PO document prints the `contact` and `address`. The first is `foodiva`
- *  (never removed, renamable); one added later is `sup-<id>`. */
+ *  `name`, and its PO document prints the `contact` and `address`. `foodiva` stays in the
+ *  list (deleted or not, renamable); one added later is `sup-<id>`. */
 export type Supplier = {
   id: string;
   name: string;
@@ -575,7 +583,7 @@ export type Supplier = {
   address: string;
 } & Removed;
 const firstSupplier = "foodiva";
-/** 「รายชื่อผู้ขาย」, `foodiva` always first. A row saved before the list has no `contact` /
+/** 「รายชื่อผู้ขาย」 in its saved order, `foodiva` always there (first when the list lacks it). A row saved before the list has no `contact` /
  *  `address`: Foodiva's are the settings kept before it (`foodivaContact`, `foodivaAddress`).
  *  shortcut: notes keep the supplier's name, so a rename does not reach past notes; key them
  *  by id if that matters. */
@@ -596,13 +604,17 @@ export const suppliers = (config: Values): Supplier[] => {
         ...removedOf(row),
       };
     });
-  const first = rows.find((row) => row.id === firstSupplier) ?? {
-    id: firstSupplier,
-    name: "Foodiva",
-    contact: config.foodivaContact ?? "",
-    address: config.foodivaAddress ?? "",
-  };
-  return [first, ...rows.filter((row) => row.id !== firstSupplier)];
+  return rows.some((row) => row.id === firstSupplier)
+    ? rows
+    : [
+        {
+          id: firstSupplier,
+          name: "Foodiva",
+          contact: config.foodivaContact ?? "",
+          address: config.foodivaAddress ?? "",
+        },
+        ...rows,
+      ];
 };
 /** The kind of meat of a PO เนื้อ or a Lot รมควัน (`values.meatType`); one saved before the
  *  list is of `meat`. */
@@ -652,7 +664,7 @@ export const productCodeNumber = (code = "") =>
   Number(/^PRD-(\d+)$/.exec(code)?.[1] ?? 0);
 export const productCodeText = (n: number) =>
   `PRD-${String(n).padStart(4, "0")}`;
-/** The standard box: the first product, renamed but never removed. */
+/** The standard box: what every note's `boxes` counts. It stays in the list (deleted or not). */
 export const boxProduct = "box";
 /** The unit of a product with none typed: a row saved before units has none. */
 export const productUnit = (id: string) =>

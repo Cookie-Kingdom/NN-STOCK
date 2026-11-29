@@ -12,6 +12,7 @@ import {
   isNoteKind,
   isUnlinkedDispatch,
   legacySale,
+  logRows,
   saleTotal,
   pieces,
   pieceUnit,
@@ -229,9 +230,14 @@ export function noteLine(db: Database, e: Entry): string {
         : `${n(productKey(p.id))} กล่อง`,
     );
   // A round step: its dispatch round, by its transfer number.
+  const dispatch = has("dispatchId")
+    ? (entries(db, "dispatch").find((d) => d.id === v.dispatchId) ??
+      logRows(db, { role: "owner" }).find((row) => row.note.id === v.dispatchId)
+        ?.note)
+    : undefined;
   const round =
     has("dispatchId") &&
-    `รอบ ${entries(db, "dispatch").find((d) => d.id === v.dispatchId)?.values.transferNumber ?? "ที่ลบไปแล้ว"}`;
+    `รอบ ${dispatch?.values.transferNumber ?? "ที่ลบไปแล้ว"}`;
   switch (e.kind) {
     case "purchase":
       return join(
@@ -355,6 +361,17 @@ export function noteLine(db: Database, e: Entry): string {
         has("wasteKg") && `เนื้อเสีย ${n("wasteKg")} กก.`,
         has("expense") && `ค่าใช้จ่ายสาขา ${baht(Number(v.expense))}`,
       );
+    case "meatStock":
+      return join(meatTypeName(db.config, v.meatType), v.note);
+    case "stockAdjust":
+      return join(
+        v.itemName || v.item,
+        placeLabel(v.warehouse || "central"),
+        has("qty") && `ตั้งยอด ${n("qty")}`,
+        v.note,
+      );
+    case "lotEdit":
+      return join(v.fromPoId && `${v.fromPoId} → ${v.poId}`, v.reason);
     case "receive":
       return join(
         e.lotId ? lotMeat(db, e.lotId) : meatLabel(db, v.meatType),
@@ -427,6 +444,7 @@ const kgKey: Partial<Record<EntryKind, string>> = {
   foodivaReturnReceive: "receivedKg",
   ownerWasteReceive: "receivedKg",
   receive: "kg",
+  meatStock: "qty",
   meatCount: "kg",
 };
 

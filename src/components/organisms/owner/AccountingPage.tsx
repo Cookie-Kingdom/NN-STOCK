@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Building2,
   Download,
@@ -22,9 +22,20 @@ import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { Notice } from "@/components/molecules/Notice";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
+import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
+import {
+  NoteEditCell,
+  NoteEditGrid,
+  inlineFields,
+  noteDraft,
+  shownFields,
+} from "@/components/organisms/shared/NoteEditFields";
 import { grid, td, tf, th } from "@/components/organisms/shared/tableCell";
-import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
+import {
+  useEntryActions,
+  useNoteEdit,
+} from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { baht, dateLabel, qty } from "@/lib/format";
 import { periodName, rangeBuckets, shiftKey, stepName } from "@/lib/period";
@@ -38,6 +49,8 @@ import {
   ledgerSources,
   ledgerStatuses,
   ledgerSummary,
+  liveEntries,
+  titles,
   voidBlock,
   type LedgerRow,
   type LedgerStatus,
@@ -189,6 +202,36 @@ const sheet = (rows: LedgerRow[]) => [
     hasFile(row) ? "มีไฟล์" : "ยังไม่มี",
   ]),
 ];
+/** The column a hand-jotted row's field is edited in, by the note's field key; a field with
+ *  no column (and every field of a Finance row but its day) is edited in a line under it. */
+const cellKeys: Record<string, Record<string, string>> = {
+  expense: {
+    toDate: "วันที่",
+    source: sourceColumn,
+    reference: "เลขที่อ้างอิง (PO / ใบเสร็จ)",
+    itemType: "ประเภทสินค้า",
+    item: "รายการ",
+    detail: "รายละเอียด / สเปก",
+    vendor: "ผู้ขาย / รับจาก",
+    purpose: "รายการของ",
+    project: "Project",
+    qty: "จำนวนซื้อ",
+    amount: "ยอดรับ / จ่ายจริง",
+    status: statusColumn,
+  },
+  income: {
+    toDate: "วันที่",
+    reference: "เลขที่อ้างอิง (PO / ใบเสร็จ)",
+    incomeType: "ประเภทสินค้า",
+    item: "รายการ",
+    detail: "รายละเอียด / สเปก",
+    customer: "ผู้ขาย / รับจาก",
+    purpose: "รายการของ",
+    project: "Project",
+    amount: "ยอดรับ / จ่ายจริง",
+    status: statusColumn,
+  },
+};
 /** The columns left of ยอดตาม PO: what the total row's label spans. */
 const beforeTotals = columns.findIndex((c) => c.name.startsWith("ยอดตาม PO"));
 /** Whether `row` passes what was picked or typed in `column`'s filter; all pass an empty one,
@@ -207,7 +250,7 @@ const filterCell =
   "border-b border-border-strong bg-surface-head py-1.5 align-middle";
 /** The shop's ledger, money both ways. Out: every PO เนื้อ and PO รมควัน (worked out from the
  *  PO, its invoice and the payments to its supplier), every other money-out line of Finance
- *  (view only, as a PO row) and every expense jotted by hand. In: every income jotted by
+ *  (edited or deleted through the note it is of) and every expense jotted by hand. In: every income jotted by
  *  hand. Newest first, under the figures worked out from it (this month's money in, out and
  *  the net of the two; what is still awaited and what the POs still to pay hold) and a span
  *  picked on two calendars as bars (by day up to 62 days, by month past that; six months first), with a search, a filter under the head of every column, and the
@@ -215,6 +258,7 @@ const filterCell =
 export function AccountingPage({ ws }: { ws: Workspace }) {
   const { db, account, today } = ws;
   const { remove } = useEntryActions(ws);
+  const edit = useNoteEdit(ws);
   /** What each column's filter holds, by the column's name. */
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
@@ -223,6 +267,9 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const range = useChartRange(`${shiftKey(today.slice(0, 7), -5)}-01`, today);
   const { from, to } = range;
   const all = ledgerRows(db);
+  // A Finance row is of the note it was worked out from (a payment, a branch's sale or gift
+  // box): its 「แก้ไข」 and 「ลบ」 act on that note.
+  const live = new Map(liveEntries(db).map((e) => [e.id, e]));
   const word = search.trim().toLowerCase();
   const rows = all.filter(
     (row) =>
@@ -299,7 +346,8 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
     );
 
   const cell = (row: LedgerRow) => {
-    const e = row.entry;
+    const e =
+      row.entry ?? (row.origin === "finance" ? live.get(row.id) : undefined);
     const pay = row.payNote;
     const item = row.item ? (
       <>
@@ -311,16 +359,33 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
     );
     const Purpose = row.purpose === "project" ? FolderKanban : Building2;
     const moneyIn = row.direction === "in";
-    return (
-      <tr key={row.id} data-source={row.origin} data-direction={row.direction}>
-        <td className={cn(td, "whitespace-nowrap")}>{dateLabel(row.date)}</td>
+    const inline = e && !editBlock(db, e, account) ? inlineFields(db, e) : null;
+    const editing = !!e && !!inline && edit.editing(e.id);
+    // While editing: each field in its column, the rest in a line under the row.
+    const shown = editing ? shownFields(inline, edit.draft) : [];
+    const keys = (e && cellKeys[e.kind]) ?? { toDate: "วันที่" };
+    const under = shown.filter((f) => !keys[f.key]);
+    const at = (column: string, view: ReactNode) => {
+      const f = shown.find((f) => keys[f.key] === column);
+      return f ? <NoteEditCell field={f} edit={edit} /> : view;
+    };
+    return [
+      <tr
+        key={row.id}
+        data-source={row.origin}
+        data-direction={row.direction}
+        {...(e && edit.rowProps(e.id))}
+      >
+        <td className={cn(td, "whitespace-nowrap")}>
+          {at("วันที่", dateLabel(row.date))}
+        </td>
         <td className={td}>
           <Badge tone={moneyIn ? "success" : "danger"}>
             {directions[row.direction]}
           </Badge>
         </td>
         <td className={cn(td, "whitespace-nowrap")}>
-          {row.sourceLabel || none}
+          {at(sourceColumn, row.sourceLabel || none)}
         </td>
         <td className={cn(td, "whitespace-nowrap")}>
           {row.lotId ? (
@@ -328,42 +393,61 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               {row.reference}
             </Button>
           ) : (
-            row.reference || none
+            at("เลขที่อ้างอิง (PO / ใบเสร็จ)", row.reference || none)
           )}
         </td>
-        <td className={td}>{row.itemType || <MissingMark />}</td>
-        <td className={cn(td, "min-w-36")}>{item}</td>
-        <td className={cn(td, "min-w-36")}>{row.detail || none}</td>
-        <td className={td}>{row.vendor || none}</td>
+        <td className={td}>
+          {at("ประเภทสินค้า", row.itemType || <MissingMark />)}
+        </td>
+        <td className={cn(td, "min-w-36")}>{at("รายการ", item)}</td>
+        <td className={cn(td, "min-w-36")}>
+          {at("รายละเอียด / สเปก", row.detail || none)}
+        </td>
+        <td className={td}>{at("ผู้ขาย / รับจาก", row.vendor || none)}</td>
         <td className={cn(td, "whitespace-nowrap")}>
-          <span className="inline-flex items-center gap-1.5">
-            <Purpose size={16} aria-hidden className="text-text-secondary" />
-            {(row.purposeLabel ?? ledgerPurposes[row.purpose]) || none}
-          </span>
+          {at(
+            "รายการของ",
+            <span className="inline-flex items-center gap-1.5">
+              <Purpose size={16} aria-hidden className="text-text-secondary" />
+              {(row.purposeLabel ?? ledgerPurposes[row.purpose]) || none}
+            </span>,
+          )}
         </td>
         <td className={cn(td, "whitespace-nowrap")}>
-          {row.purpose === "project" ? (
-            row.project || <MissingMark />
-          ) : (
-            <Muted as="span">{central}</Muted>
+          {at(
+            "Project",
+            row.purpose === "project" ? (
+              row.project || <MissingMark />
+            ) : (
+              <Muted as="span">{central}</Muted>
+            ),
           )}
         </td>
         <Num>
-          {row.qty === null
-            ? none
-            : `${qty(row.qty)}${row.unit && ` ${row.unit}`}`}
+          {at(
+            "จำนวนซื้อ",
+            row.qty === null
+              ? none
+              : `${qty(row.qty)}${row.unit && ` ${row.unit}`}`,
+          )}
         </Num>
         <Num>{row.poAmount === null ? none : baht(row.poAmount)}</Num>
         {/* Green once the money is in; one still awaited keeps its sign, not the colour. */}
         <Num tone={moneyIn && row.status === "paid" ? "in" : undefined}>
-          {row.paid === null
-            ? none
-            : moneyIn
-              ? signed(row.paid)
-              : baht(row.paid)}
+          {at(
+            "ยอดรับ / จ่ายจริง",
+            row.paid === null
+              ? none
+              : moneyIn
+                ? signed(row.paid)
+                : baht(row.paid),
+          )}
         </Num>
         <td className={td}>
-          <Badge tone={statusTone[row.status]}>{row.statusLabel}</Badge>
+          {at(
+            statusColumn,
+            <Badge tone={statusTone[row.status]}>{row.statusLabel}</Badge>,
+          )}
         </td>
         <td className={cn(td, "whitespace-nowrap")}>
           {row.lotId ? (
@@ -409,28 +493,72 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           )}
         </td>
         <td className={cn(td, "px-2 whitespace-nowrap")}>
-          {e && (
-            <span className="flex gap-1">
-              {!editBlock(db, e, account) && (
-                <IconButton
-                  label="แก้ไข"
-                  icon={<Pencil size={16} />}
-                  onClick={() => ws.edit(e.id)}
-                />
-              )}
-              {!voidBlock(db, e, account) && (
-                <IconButton
-                  label="ลบ"
-                  icon={<Trash2 size={16} />}
-                  className="text-danger"
-                  onClick={() => remove(e)}
-                />
-              )}
-            </span>
+          {e && editing ? (
+            <RowEditActions
+              name={titles[e.kind]}
+              editing
+              saving={edit.saving}
+              error={edit.error}
+              onSave={edit.save}
+              onCancel={edit.cancel}
+            />
+          ) : (
+            e && (
+              <span className="flex gap-1">
+                {!editBlock(db, e, account) && (
+                  <IconButton
+                    label="แก้ไข"
+                    icon={<Pencil size={16} />}
+                    disabled={!!edit.id || edit.saving}
+                    onClick={() =>
+                      inline
+                        ? edit.start(e.id, noteDraft(db, e, inline))
+                        : ws.edit(e.id)
+                    }
+                  />
+                )}
+                {!voidBlock(db, e, account) && (
+                  <IconButton
+                    label="ลบ"
+                    icon={<Trash2 size={16} />}
+                    className="text-danger"
+                    onClick={() => remove(e)}
+                  />
+                )}
+              </span>
+            )
           )}
         </td>
-      </tr>
-    );
+      </tr>,
+      editing && (
+        <tr key={`${row.id}-edit`} {...edit.rowProps(e!.id)}>
+          <td
+            colSpan={columns.length + 1}
+            className={cn(td, "bg-surface-sunken")}
+          >
+            <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+              {under.length > 0 && (
+                <div className="min-w-0 flex-1">
+                  <NoteEditGrid fields={under} edit={edit} />
+                </div>
+              )}
+              {/* The attachment and the lot stay on the note's form. */}
+              <Button
+                variant="link"
+                size="sm"
+                disabled={edit.saving}
+                onClick={() => {
+                  edit.cancel();
+                  ws.edit(e!.id);
+                }}
+              >
+                แก้ในฟอร์ม
+              </Button>
+            </div>
+          </td>
+        </tr>
+      ),
+    ];
   };
 
   return (

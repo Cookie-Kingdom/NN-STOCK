@@ -31,7 +31,10 @@ import {
   noteLine,
 } from "@/components/organisms/shared/noteText";
 import { PoDocumentDialog } from "@/components/organisms/shared/PoDocumentDialog";
-import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
+import {
+  editEntry,
+  useEntryActions,
+} from "@/components/organisms/shared/useEntryActions";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type {
   Draft,
@@ -365,18 +368,12 @@ function NoteForm({
       }
       const latest = latestDatabase();
       return target
-        ? mutate(
+        ? editEntry(
             latest,
             account,
-            "entryEdit",
-            {
-              targetId: target.id,
-              values: JSON.stringify(input),
-              toDate: date,
-              toLotId: lotId,
-            },
-            "",
-            today,
+            target.id,
+            { ...input, toDate: date },
+            lotId,
           )
         : notes.reduce(
             (to, row) =>

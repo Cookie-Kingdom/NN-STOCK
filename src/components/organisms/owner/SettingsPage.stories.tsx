@@ -41,8 +41,10 @@ type Story = StoryObj<typeof meta>;
 
 /** หน้า Settings ของร้าน (/owner/settings): ช่องทางขาย หมวดจ่ายเงิน รายการสินค้า (SKU) และ
  *  ข้อมูลหัวเอกสาร · ส่วนของโปรเจกต์อยู่ที่ story「Project」
- *  กด「แก้ไข」ของส่วนใดส่วนหนึ่งเพื่อแก้ แล้ว「บันทึก」ส่วนนั้น (เปิดได้ทีละส่วน)
- *  ค่าที่เว็บไม่รับ เช่น ตัวเลขติดลบหรือชื่อว่าง ขึ้นข้อความสีแดงข้างปุ่ม
+ *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน ผู้ขาย ยอดเงินยกมา) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
+ *  ข้อความในแถวกลายเป็นช่องพิมพ์ แล้ว「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc)
+ *  แก้ได้ทีละแถว ค่าที่เว็บไม่รับ เช่น ชื่อว่างหรือ GP ติดลบ ขึ้นข้อความสีแดงใต้ปุ่มของแถวนั้น ·
+ *  ข้อมูลหัวเอกสาร (มีโลโก้) ยังแก้ทั้งส่วนด้วยปุ่ม「แก้ไข」บนหัวส่วน
  *  เพิ่มช่องทางขายแล้วบรรทัดล่างสุดมีช่องยอดขายของช่องทางนั้นเพิ่ม ·
  *  「รายชื่อวัสดุ」(หน้า Settings ของโปรเจกต์): จำนวนวัสดุ กด「เปิดรายการ」เพื่อดูและแก้ใน popup
  *  (MaterialsDialog) ·
@@ -51,13 +53,14 @@ export const Default: Story = {};
 
 /** หน้า Settings ของโปรเจกต์ (/owner/nn-x-lm/settings): ตัวเลขสำหรับคำนวณ
  *  รายการเนื้อ (คอลัมน์รหัส RM-0001) รายการสินค้า รายชื่อวัตถุดิบ (2 รายการ) และรายชื่อวัสดุ ·
- *  「รายการสินค้า」: แถวละสินค้า ชื่อ (กดเพื่อแก้ไข) ส่วนประกอบในบรรทัดเดียวใต้ชื่อ ราคา และ
- *  ต้นทุนอื่น · ยังไม่เคยตั้งจะมี「กล่องมาตรฐาน」รายการเดียว「ยังไม่ตั้งส่วนประกอบ」
+ *  「รายการสินค้า」: แถวละสินค้า ชื่อ (กดเพื่อเปิด popup หน่วยนับ ราคาแยกช่องทาง ส่วนประกอบ
+ *  และหยุดขาย) ส่วนประกอบในบรรทัดเดียวใต้ชื่อ ราคา และต้นทุนอื่น · ไอคอน「แก้ไข」ท้ายแถว
+ *  แก้ชื่อ ราคา และต้นทุนอื่นในแถว · ยังไม่เคยตั้งจะมี「กล่องมาตรฐาน」รายการเดียว「ยังไม่ตั้งส่วนประกอบ」
  *  ราคาและต้นทุนอื่นมาจากค่าเดิม (350 / 25 บาท) · บรรทัดล่างสุดคือช่องของฟอร์มยอดขาย:
  *  สินค้าละช่อง */
 export const Project: Story = { args: { project: true } };
 
-/** 「รายการเนื้อ」มีสองชนิด: เนื้อ (RM-0001 ชนิดแรก ลบไม่ได้) และวากิว · ใบพาย (RM-0002) · ฟอร์ม PO เนื้อ, PO รมควัน
+/** 「รายการเนื้อ」มีสองชนิด: เนื้อ (RM-0001) และวากิว · ใบพาย (RM-0002) · ฟอร์ม PO เนื้อ, PO รมควัน
  *  และรับเนื้อเข้าสาขามีช่อง「ชนิดเนื้อ」 ใบสต๊อกหน้า Stock ของสาขามีแถวละชนิด และส่วนประกอบของ
  *  สินค้าเลือกเนื้อแต่ละชนิดเป็นกรัมได้ */
 export const MeatTypes: Story = {
@@ -160,7 +163,7 @@ export const Products: Story = {
   },
 };
 
-/** 「รายชื่อผู้ขาย」มีสามราย: Foodiva (รายแรก ไม่มีปุ่มลบ), สยามมีท (ที่อยู่สองบรรทัด) และ
+/** 「รายชื่อผู้ขาย」มีสามราย: Foodiva, สยามมีท (ที่อยู่สองบรรทัด) และ
  *  ฟาร์มเนื้อเหนือ (ยังไม่ใส่ผู้รับออเดอร์และที่อยู่: ขึ้น「—」) · ฟอร์ม PO เนื้อเลือกผู้ขายจากรายชื่อนี้ */
 export const Suppliers: Story = {
   parameters: {
@@ -196,16 +199,38 @@ export const Suppliers: Story = {
   },
 };
 
-/** กด「แก้ไข」ของ「รายชื่อผู้ขาย」: แถวละช่องชื่อ ผู้รับออเดอร์ และที่อยู่ (หลายบรรทัด) ·
- *  「ลบ」ท้ายแถวยกเว้น Foodiva ·「เพิ่มผู้ขาย」เพิ่มแถวว่าง */
+/** กด「แก้ไข สยามมีท」: แถวนั้นมีช่องชื่อ ผู้รับออเดอร์ และที่อยู่ (หลายบรรทัด) และปุ่ม
+ *  「✓ บันทึก」/「✕ ยกเลิก」 แทนปุ่มเลื่อนและ「ลบ」 · ปุ่มของแถวอื่นกดไม่ได้จนกว่าจะบันทึกหรือยกเลิก */
 export const EditSuppliers: Story = {
   ...Suppliers,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      within(
-        await canvas.findByRole("region", { name: "รายชื่อผู้ขาย" }),
-      ).getByRole("button", { name: "แก้ไข" }),
+      await canvas.findByRole("button", { name: "แก้ไข สยามมีท" }),
     ),
+};
+
+/** แก้ชื่อผู้ขายเป็นช่องว่างแล้ว「✓ บันทึก」: ข้อความสีแดงของเว็บขึ้นใต้ปุ่มของแถวนั้น
+ *  แถวยังเปิดอยู่ ค่าที่พิมพ์ยังอยู่ */
+export const RefusedSupplier: Story = {
+  ...Suppliers,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "แก้ไข สยามมีท" }),
+    );
+    await userEvent.clear(
+      await canvas.findByRole("textbox", { name: "ผู้ขาย สยามมีท" }),
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "บันทึก สยามมีท" }),
+    );
+  },
+};
+
+/** กด「เพิ่มผู้ขาย」: แถวว่างใหม่ท้ายตาราง พร้อม「✓ บันทึก」/「✕ ยกเลิก」 ยังไม่บันทึกจนกด ✓ */
+export const AddSupplier: Story = {
+  ...Suppliers,
+  play: async ({ canvas, userEvent }) =>
+    userEvent.click(await canvas.findByRole("button", { name: "เพิ่มผู้ขาย" })),
 };
 
 const channelKey = "sales.grab";
@@ -263,7 +288,7 @@ export const EditChannelPrices: Story = {
   ...StoppedAndChannelPrices,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
+      await canvas.findByRole("button", { name: "เปิด กล่องมาตรฐาน" }),
     ),
 };
 
@@ -273,11 +298,11 @@ export const EditStoppedProduct: Story = {
   ...StoppedAndChannelPrices,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข น้ำพริกหลอด" }),
+      await canvas.findByRole("button", { name: "เปิด น้ำพริกหลอด" }),
     ),
 };
 
-/** ทุกแถวที่ลบได้มีปุ่ม「ลบ」ท้ายแถวโดยไม่ต้องกด「แก้ไข」ก่อน (ชนิดแรกและกล่องมาตรฐานไม่มี) ·
+/** ทุกแถวที่ลบได้มีปุ่ม「แก้ไข」ปุ่มเลื่อนขึ้น / ลง และ「ลบ」ท้ายแถว ·
  *  วากิว · ใบพาย และน้ำพริกหลอดถูกลบแล้ว: ไม่อยู่ในรายการ และไม่มีช่องในฟอร์มยอดขาย
  *  (บรรทัดล่างสุด) แต่ยังอยู่ใน config จึงนับยอดที่เคยจดตามเดิม */
 export const RemovedRows: Story = {
@@ -338,12 +363,12 @@ export const PhoneEditChannelPrices: Story = {
 
 /** กดชื่อสินค้า: popup แก้ชื่อ ราคา ต้นทุนอื่น และส่วนประกอบ (แถวละรายการ จำนวนพร้อมหน่วย ปุ่ม「ลบ」)
  *  dropdown「เพิ่มส่วนประกอบ」มีเฉพาะรายการที่ยังไม่อยู่ในสินค้า · พิมพ์ตัวอักษรหรือเลขติดลบแล้วกด
- *  「บันทึก」ขึ้นข้อความสีแดงเหนือปุ่ม · กล่องมาตรฐานไม่มีปุ่ม「ลบสินค้า」 */
+ *  「บันทึก」ขึ้นข้อความสีแดงเหนือปุ่ม */
 export const EditProduct: Story = {
   ...Products,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
+      await canvas.findByRole("button", { name: "เปิด กล่องมาตรฐาน" }),
     ),
 };
 
@@ -353,7 +378,7 @@ export const EditAddedProduct: Story = {
   ...Products,
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข น้ำพริกหลอด" }),
+      await canvas.findByRole("button", { name: "เปิด น้ำพริกหลอด" }),
     ),
 };
 
@@ -368,6 +393,65 @@ export const AddProduct: Story = {
 export const PhoneProducts: Story = {
   ...Products,
   parameters: { ...phone.parameters, ...Products.parameters },
+};
+
+/** RemovedRows แล้วกด「แสดงรายการที่ลบ (1)」ใต้「รายการเนื้อ」และใต้「รายการสินค้า」:
+ *  วากิว · ใบพาย และน้ำพริกหลอดกลับมาในตาราง มีป้าย「ลบแล้ว」และปุ่ม「กู้คืน」แทนปุ่มเลื่อนและ「ลบ」 */
+export const ShowRemoved: Story = {
+  ...RemovedRows,
+  play: async ({ canvas, userEvent }) => {
+    for (const toggle of await canvas.findAllByRole("button", {
+      name: /แสดงรายการที่ลบ/,
+    }))
+      await userEvent.click(toggle);
+  },
+};
+
+const opening = {
+  db: mutate(
+    sampleDb,
+    accountById("owner")!,
+    "config",
+    {
+      cashOpeningBalances: JSON.stringify([
+        {
+          id: "opening-company",
+          date: `${today().slice(0, 7)}-01`,
+          amount: "250000",
+          purpose: "company",
+          project: "",
+          note: "เงินในบัญชีบริษัทก่อนเริ่มจด",
+        },
+      ]),
+    },
+    "",
+    today(),
+  ),
+};
+/** 「ยอดเงินยกมา」(หน้า Settings ของร้าน): แถวบริษัท 250,000.00 บาท วันที่ 1 ของเดือนนี้
+ *  และแถว Nerdnuea x LINE MAN ที่ยังไม่ตั้ง (「—」) */
+export const CashOpening: Story = { parameters: opening };
+
+/** กด「แก้ไข」ของแถว Nerdnuea x LINE MAN: ช่องวันที่ ยอดเงิน และหมายเหตุในแถว ·
+ *  ใส่ยอดเงินแต่ไม่ใส่วันที่แล้ว「✓ บันทึก」ขึ้นข้อความสีแดง「ยอดเงินยกมา: ใส่ทั้งวันที่และยอดเงิน」
+ *  ใต้ปุ่ม · ล้างทั้งแถวแล้วบันทึกเพื่อไม่ตั้งยอด */
+export const EditCashOpening: Story = {
+  parameters: opening,
+  play: async ({ canvas, userEvent }) => {
+    const rows = within(
+      await canvas.findByRole("region", { name: "ยอดเงินยกมา" }),
+    ).getAllByRole("button", { name: /^แก้ไข/ });
+    await userEvent.click(rows[rows.length - 1]);
+  },
+};
+
+/** กด「แก้ไข」ของสินค้า: ชื่อ ราคา และต้นทุนอื่นเป็นช่องพิมพ์ในแถว */
+export const EditProductRow: Story = {
+  ...Products,
+  play: async ({ canvas, userEvent }) =>
+    userEvent.click(
+      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
+    ),
 };
 
 /** กด「เปิดรายการ」ของ「รายการสินค้า (SKU)」: popup ค้นหาและแก้ชื่อ */

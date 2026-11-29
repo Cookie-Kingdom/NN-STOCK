@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { today } from "@/lib/format";
 import {
@@ -8,7 +9,46 @@ import {
   saveDatabase,
   saveDatabaseOrConflict,
 } from "@/lib/persistence";
-import { mutate, titles, type Entry } from "@/lib/store";
+import {
+  mutate,
+  titles,
+  undoGroup,
+  type Actor,
+  type Database,
+  type Entry,
+  type Values,
+} from "@/lib/store";
+
+/** An edit of a note as `by` saves it: `values` laid over the note's (`toDate` its new day),
+ *  `toLotId` its new lot (none keeps it). The one save of the composer's form and of a row
+ *  edited in place; throws `mutate`'s refusal. */
+export const editEntry = (
+  db: Database,
+  by: Actor,
+  targetId: string,
+  { toDate = "", ...values }: Values,
+  toLotId = "",
+) =>
+  mutate(
+    db,
+    by,
+    "entryEdit",
+    { targetId, values: JSON.stringify(values), toDate, toLotId },
+    "",
+    today(),
+  );
+
+/** A note edited in place (`NoteEditFields`): `start(id, noteDraft(...))`, then ✓ saves
+ *  `editEntry` on the latest log and toasts 「แก้แล้ว」. */
+export function useNoteEdit(ws: Pick<Workspace, "account" | "setToast">) {
+  return useRowEdit(
+    (id, draft) => editEntry(latestDatabase(), ws.account, id, draft),
+    (id) => {
+      const kind = latestDatabase().entries.find((e) => e.id === id)?.kind;
+      ws.setToast(`แก้แล้ว: ${kind ? titles[kind] : ""}`);
+    },
+  );
+}
 
 /** Delete. 「ลบ」 asks first (the confirm the composer shows), and a delete is still put back
  *  by 「เลิกทำ」 on its toast, and by nothing after that. A refusal by `mutate` is the red toast; one by the
@@ -18,14 +58,14 @@ export function useEntryActions(
 ) {
   // The toast's undo outlives the row that was deleted, so no React state here.
   const busy = useRef(false);
-  /** Saves a `void` naming `targetId` and resolves to its id, or "" when nothing was saved.
-   *  After a revision conflict it is rebuilt once on the reloaded log. */
-  async function saveVoid(targetId: string) {
+  /** Saves what `change` makes of the latest log and resolves to the id of its last entry,
+   *  or "" when nothing was saved. After a revision conflict it is rebuilt once on the
+   *  reloaded log. */
+  async function save(make: (db: Database) => Database) {
     if (busy.current) return "";
     busy.current = true;
     try {
-      const change = () =>
-        mutate(latestDatabase(), ws.account, "void", { targetId }, "", today());
+      const change = () => make(latestDatabase());
       let next = change();
       let result = await saveDatabaseOrConflict(next);
       if (result === "conflict") {
@@ -40,6 +80,9 @@ export function useEntryActions(
       busy.current = false;
     }
   }
+  /** Saves a `void` naming `targetId`. */
+  const saveVoid = (targetId: string) =>
+    save((db) => mutate(db, ws.account, "void", { targetId }, "", today()));
   /** Deletes an entry; its toast offers the undo. */
   const confirmRemove = async (entry: Entry) => {
     const title = titles[entry.kind];
@@ -56,5 +99,17 @@ export function useEntryActions(
   };
   /** What a 「ลบ」 button calls: opens the confirm on `entry`. */
   const remove = (entry: Entry) => ws.setDeleting(entry);
-  return { remove, confirmRemove };
+  /** Takes back an older change (a delete, an edit, a renumbering) from Daily Log: a void of
+   *  it, or of every delete of its whole-lot action (`values.group`) at once. It is not
+   *  undone again (`voidBlock`), so its toast offers nothing. */
+  const undo = async (change: Entry, title: string) => {
+    const group = change.kind === "void" ? change.values.group : "";
+    const saved = await save((db) =>
+      group
+        ? undoGroup(db, ws.account, group, today())
+        : mutate(db, ws.account, "void", { targetId: change.id }, "", today()),
+    );
+    if (saved) ws.setToast(`เลิกทำแล้ว: ${title}`);
+  };
+  return { remove, confirmRemove, undo };
 }

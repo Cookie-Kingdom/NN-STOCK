@@ -54,6 +54,9 @@ import {
   visibleEntries,
   visibleNotes,
   wasteWeek,
+  live,
+  moveConfigRow,
+  restoreConfigRow,
   type Actor,
   type Database,
   type Entry,
@@ -343,29 +346,53 @@ describe("mutate", () => {
     expect(() =>
       mutate(db, minburi, "void", { targetId: count.id }, "", day),
     ).toThrow();
-    // A branch's note is the branch's to change: the Owner neither edits nor deletes it, nor
-    // undoes a change of it.
-    const branchOnly = "บันทึกนี้เป็นของสาขา ให้สาขาเป็นคนแก้";
-    expect(() =>
-      mutate(
-        db,
-        owner,
-        "entryEdit",
-        { targetId: count.id, values: '{"used.meat":"1"}' },
-        "",
-        day,
+    // 2026-11-29: the Owner edits, deletes and undoes a branch's note too; the note keeps its
+    // role and branch, and the branch reads the Owner's change.
+    const fixed = mutate(
+      db,
+      owner,
+      "entryEdit",
+      { targetId: count.id, values: '{"used.meat":"1"}' },
+      "",
+      day,
+    );
+    expect(
+      entries(fixed, "daily").find((e) => e.id === count.id),
+    ).toMatchObject({
+      role: "branch",
+      branch: "ศาลาแดง",
+      values: { "used.meat": "1" },
+    });
+    expect(
+      visibleEntries(fixed, saladaeng).some((e) => e.id === last(fixed).id),
+    ).toBe(true);
+    expect(
+      meat(mutate(db, owner, "void", { targetId: count.id }, "", day)),
+    ).not.toBe(before);
+    // The branch's own delete and edit the Owner undoes; the branch does not undo the Owner's.
+    expect(
+      meat(
+        mutate(deleted, owner, "void", { targetId: last(deleted).id }, "", day),
       ),
-    ).toThrow(branchOnly);
+    ).toBe(before);
+    mutate(edited, owner, "void", { targetId: last(edited).id }, "", day);
     expect(() =>
-      mutate(db, owner, "void", { targetId: count.id }, "", day),
-    ).toThrow(branchOnly);
-    // The branch's delete of the sheet: not the Owner's to undo.
-    expect(() =>
-      mutate(deleted, owner, "void", { targetId: last(deleted).id }, "", day),
-    ).toThrow(branchOnly);
-    expect(() =>
-      mutate(edited, owner, "void", { targetId: last(edited).id }, "", day),
-    ).toThrow(branchOnly);
+      mutate(fixed, saladaeng, "void", { targetId: last(fixed).id }, "", day),
+    ).toThrow("ลบได้เฉพาะรายการของบัญชีนี้");
+    // A branch that edits again after the Owner: the later edit wins, as any two edits.
+    const again = mutate(
+      fixed,
+      saladaeng,
+      "entryEdit",
+      { targetId: count.id, values: '{"used.meat":"2"}' },
+      "",
+      day,
+    );
+    expect(
+      entries(again, "daily").find((e) => e.id === count.id)?.values[
+        "used.meat"
+      ],
+    ).toBe("2");
   });
 
   it("a refused list setting says what is wrong", () => {
@@ -662,9 +689,8 @@ it("visibleEntries and visibleNotes: what each account sees of the log", () => {
       },
     ],
   };
-  expect(() =>
-    mutate(changed, owner, "void", { targetId: saleEdit }, "", day),
-  ).toThrow("บันทึกนี้เป็นของสาขา ให้สาขาเป็นคนแก้");
+  // The Owner's old edit of a branch's sale it may undo now (2026-11-29).
+  mutate(changed, owner, "void", { targetId: saleEdit }, "", day);
   changed = mutate(changed, owner, "void", { targetId: payroll.id }, "", day);
   changed = mutate(changed, owner, "void", { targetId: transport.id }, "", day);
   const transportVoid = last(changed).id;
@@ -1061,6 +1087,7 @@ describe("figures (V2-CAL)", () => {
     // Every item starts from 0; a receipt comes in by itself.
     expect(item("meat", "2026-09-07")).toEqual({
       opening: 0,
+      adjusted: 0,
       autoReceived: 10,
       received: 0,
       used: 2,
@@ -1081,6 +1108,7 @@ describe("figures (V2-CAL)", () => {
     // 13 − 1.5 used: the 0.3 wasted is in the 1.5, not taken off again.
     expect(item("meat", "2026-09-10")).toEqual({
       opening: 13,
+      adjusted: 0,
       autoReceived: 0,
       received: 0,
       used: 1.5,
@@ -2638,7 +2666,7 @@ describe("ledger: summary", () => {
 });
 
 describe("Inventory: what the project owns", () => {
-  it("lists what the ledger bought for the project, an item once, by type", () => {
+  it("lists only packaging bought for the project and preserves other Accounting rows", () => {
     const buy = (d: Database, values: Record<string, string>) =>
       mutate(
         d,
@@ -2669,14 +2697,41 @@ describe("Inventory: what the project owns", () => {
     d = buy(d, { itemType: "สินทรัพย์", item: "โต๊ะ", purpose: "company" });
     d = buy(d, { itemType: "สินทรัพย์", item: "ป้าย", project: "งานอื่น" });
     d = buy(d, { itemType: "สินทรัพย์", item: "พัดลม", status: "cancelled" });
+    for (const itemType of [
+      "ค่าแรง",
+      "ค่ารม",
+      "ค่าเช่า/น้ำไฟ",
+      "ภาษี",
+      "โอนภายใน",
+      "อื่นๆ",
+      "",
+    ]) {
+      d = buy(d, {
+        itemType,
+        item: `expense-${itemType}`,
+        qty: "1",
+        amount: "100",
+      });
+    }
+    const accounting = ledgerRows(d);
     expect(projectAssets(d)).toMatchObject([
       {
         type: "วัสดุบรรจุภัณฑ์",
         // The material of Settings: its SKU.
         rows: [{ sku: "SKU-0001", qty: 80, paid: 800, times: 2 }],
       },
-      { type: "สินทรัพย์", rows: [{ item: "ตู้เย็น", qty: null, paid: 9000 }] },
     ]);
+    expect(projectAssets(d)).toHaveLength(1);
+    expect(ledgerRows(d)).toEqual(accounting);
+    expect(ledgerSummary(ledgerRows(d), "2026-01")).toMatchObject({
+      paid: 10500,
+    });
+    expect(accounting.find((row) => row.item === "ตู้เย็น")).toMatchObject({
+      paid: 9000,
+    });
+    expect(
+      accounting.filter((row) => row.item.startsWith("expense-")),
+    ).toHaveLength(7);
   });
 });
 
@@ -2800,14 +2855,27 @@ describe("central warehouse: stock per place", () => {
     });
     expect(pendingTransfers(got, "มีนบุรี")).toEqual([]);
     expect(() => receive(got, minburi, sent)).toThrow("รายการนี้ยืนยันรับแล้ว");
-    // The receipt is the branch's to delete: the transfer waits again.
+    // The receipt is the branch's (or the Owner's) to delete: the transfer waits again. Only
+    // the Owner edits it, its date and note, never the transfer it is of.
     const receipt = { targetId: last(got).id };
-    expect(() => mutate(got, owner, "void", receipt, "", day)).toThrow(
-      "บันทึกนี้เป็นของสาขา ให้สาขาเป็นคนแก้",
-    );
+    expect(
+      pendingTransfers(mutate(got, owner, "void", receipt, "", day), "มีนบุรี"),
+    ).toHaveLength(1);
     expect(() => mutate(got, minburi, "entryEdit", receipt, "", day)).toThrow(
       "รายการชนิดนี้แก้ไขย้อนหลังไม่ได้",
     );
+    expect(
+      last(
+        mutate(
+          got,
+          owner,
+          "entryEdit",
+          { ...receipt, values: '{"note":"x"}' },
+          "",
+          day,
+        ),
+      ).values["to.note"],
+    ).toBe("x");
     const back = mutate(got, minburi, "void", receipt, "", day);
     expect(line(back, fridge)).toMatchObject({
       at: { มีนบุรี: 0 },
@@ -3730,37 +3798,79 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     expect(category?.options?.map((o) => o.value)).not.toContain("c1");
   });
 
-  it("refuses to delete a row the rules hang on", () => {
-    expect(() =>
-      save(seed, {
-        meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ", removed: "1" },
-        ]),
-      }),
-    ).toThrow("รายการเนื้อ: 「เนื้อ」ลบไม่ได้");
-    expect(() =>
-      save(seed, {
-        products: JSON.stringify([
-          { id: "box", name: "กล่องมาตรฐาน", removed: true, items: [] },
-        ]),
-      }),
-    ).toThrow("รายการสินค้า: 「กล่องมาตรฐาน」ลบไม่ได้");
-    expect(() =>
-      save(seed, {
-        salesChannels: JSON.stringify([
-          { key: "lineMan", name: "LINE MAN", gp: "0", removed: "1" },
-        ]),
-      }),
-    ).toThrow("ช่องทางขาย: 「LINE MAN」ลบไม่ได้");
-    expect(() =>
-      save(seed, {
-        payCategories: JSON.stringify(
-          payCategories(seed.config).map((c, at) =>
-            at ? c : { ...c, removed: "1" },
-          ),
+  it("deletes, restores and reorders the rows old notes name, which stay in their list", () => {
+    // 2026-11-29: any row may be deleted (and put back); `meat`, the box, `lineMan` and the
+    // seed's categories stay in their list, as rows deleted or not, in any order.
+    const d = save(seed, {
+      meatTypes: JSON.stringify([
+        { id: "meat-a", name: "วากิว" },
+        { id: "meat", name: "เนื้อ", removed: "1" },
+      ]),
+      products: JSON.stringify([
+        { id: "box", name: "กล่องมาตรฐาน", removed: true, items: [] },
+        { id: "p1", name: "ข้าวกล่อง", items: [] },
+      ]),
+      salesChannels: JSON.stringify([
+        { key: "sales.grab", name: "Grab", gp: "30" },
+        { key: "lineMan", name: "LINE MAN", gp: "0", removed: "1" },
+      ]),
+      payCategories: JSON.stringify(
+        payCategories(seed.config).map((c, at) =>
+          at ? c : { ...c, removed: "1" },
         ),
-      }),
-    ).toThrow("หมวดจ่ายเงิน: 「เนื้อ」ลบไม่ได้");
+      ),
+    });
+    expect(meatTypes(d.config).map((t) => t.id)).toEqual(["meat-a", "meat"]);
+    expect(defaults("receive", d.config).meatType).toBeUndefined();
+    expect(products(d.config)[0]).toMatchObject({ id: "box", removed: true });
+    // Old notes still count: the box's `boxes`, LINE MAN's money.
+    expect(
+      saleMoney(d.config, { values: { lineMan: "100" } } as never).sales,
+    ).toBe(100);
+    for (const [rows, error] of [
+      [
+        { meatTypes: '[{"id":"meat-a","name":"วากิว"}]' },
+        "รายการเนื้อ: อ่านรายการไม่ได้",
+      ],
+      [
+        { products: '[{"id":"p1","name":"ข้าว","items":[]}]' },
+        "รายการสินค้า: อ่านรายการไม่ได้",
+      ],
+      [
+        { salesChannels: '[{"key":"sales.grab","name":"Grab","gp":"1"}]' },
+        "ช่องทางขาย: อ่านรายการไม่ได้",
+      ],
+      [
+        { payCategories: '[{"id":"c1","name":"ภาษี"}]' },
+        "หมวดจ่ายเงิน: หมวดตั้งต้นต้องอยู่ในรายการ",
+      ],
+    ] as const)
+      expect(() => save(seed, rows), JSON.stringify(rows)).toThrow(error);
+    // Put back, and moved.
+    const back = restoreConfigRow(d, owner, "meatTypes", "meat", day);
+    expect(live(meatTypes(back.config)).map((t) => t.id)).toEqual([
+      "meat-a",
+      "meat",
+    ]);
+    expect(
+      meatTypes(
+        moveConfigRow(back, owner, "meatTypes", "meat", 0, day).config,
+      ).map((t) => t.id),
+    ).toEqual(["meat", "meat-a"]);
+    expect(() =>
+      restoreConfigRow(back, owner, "meatTypes", "meat", day),
+    ).toThrow("แถวนี้ยังไม่ได้ลบ");
+    expect(
+      products(restoreConfigRow(d, owner, "products", "box", day).config)[0]
+        .removed,
+    ).toBe(false);
+    const moved = moveConfigRow(seed, owner, "materialList", "m3", 0, day);
+    expect(
+      materialList(moved)
+        .slice(0, 2)
+        .map((m) => m.id),
+    ).toEqual(["m3", "m1"]);
+    expect(materialList(moved)[0].sku).toBe("SKU-0003");
   });
 
   it("frees a deleted row's name for a new row", () => {
@@ -3825,12 +3935,18 @@ describe("รายชื่อผู้ขาย", () => {
     expect(suppliers(config)[0].contact).toBe("คุณสมชาย");
   });
 
-  it("Foodiva stays first and is never removed; a row needs a name", () => {
+  it("Foodiva stays in the list, deleted or not, in any order; a row needs a name", () => {
     const sup = { id: "sup-a", name: "สยามมีท" };
     expect(() => save(seed, [sup])).toThrow("อ่านรายการไม่ได้");
-    expect(() =>
-      save(seed, [{ id: "foodiva", name: "Foodiva", removed: "1" }]),
-    ).toThrow("ลบไม่ได้");
+    const moved = save(seed, [
+      sup,
+      { id: "foodiva", name: "Foodiva", removed: "1" },
+    ]);
+    expect(suppliers(moved.config).map((s) => s.id)).toEqual([
+      "sup-a",
+      "foodiva",
+    ]);
+    expect(defaults("purchase", moved.config).supplier).toBe("สยามมีท");
     expect(() =>
       save(seed, [
         { id: "foodiva", name: "Foodiva" },

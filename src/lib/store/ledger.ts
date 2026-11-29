@@ -129,13 +129,22 @@ const norm = (name = "") => name.trim().toLowerCase();
  * `ING-` code instead, a sequence of its own (`lastCode`). */
 const skuNumber = (sku = "") => Number(/^SKU-(\d+)$/.exec(sku)?.[1] ?? 0);
 const skuText = (n: number) => `SKU-${String(n).padStart(4, "0")}`;
-/** The Owner's renames of ledger items (Settings 「รายการสินค้า (SKU)」): `[{ sku, name }]`. */
-function skuNames(config: Values): Map<string, string> {
+/** The Owner's renames of ledger items (Settings 「รายการสินค้า (SKU)」): `[{ sku, name,
+ *  removed? }]`. `removed`: deleted there, still named, offered nowhere new. */
+export function skuNames(
+  config: Values,
+): Map<string, { name: string; removed?: string }> {
   try {
     const parsed: unknown = JSON.parse(config.skuNames || "[]");
     if (Array.isArray(parsed))
       return new Map(
-        parsed.map((row) => [String(row?.sku), String(row?.name ?? "").trim()]),
+        parsed.map((row) => [
+          String(row?.sku),
+          {
+            name: String(row?.name ?? "").trim(),
+            ...(row?.removed && { removed: "1" }),
+          },
+        ]),
       );
   } catch {}
   return new Map();
@@ -175,20 +184,19 @@ export function skuCatalogue(db: Database) {
         ...(i.removed && { removed: i.removed }),
       });
   const renamed = skuNames(db.config);
+  const ledgerItem = (sku: string, typed: string) => {
+    const row = renamed.get(sku);
+    items.set(sku, {
+      sku,
+      name: row?.name ?? typed,
+      material: false,
+      ...(row?.removed && { removed: row.removed }),
+    });
+  };
   for (const { values: v } of entries(db, "expense"))
-    if (v.sku && !items.has(v.sku))
-      items.set(v.sku, {
-        sku: v.sku,
-        name: renamed.get(v.sku) ?? (v.item ?? "").trim(),
-        material: false,
-      });
+    if (v.sku && !items.has(v.sku)) ledgerItem(v.sku, (v.item ?? "").trim());
   for (const { values: v } of entries(db, "transfer"))
-    if (v.sku && !items.has(v.sku))
-      items.set(v.sku, {
-        sku: v.sku,
-        name: renamed.get(v.sku) ?? v.itemName ?? "",
-        material: false,
-      });
+    if (v.sku && !items.has(v.sku)) ledgerItem(v.sku, v.itemName ?? "");
   return [...items.values()];
 }
 /** The name `sku` goes by now, else `typed` (a row with no SKU).
@@ -567,7 +575,7 @@ export type ProjectAsset = {
   times: number;
 };
 
-/** What `project` owns (Inventory): the hand-jotted rows of the ledger bought for it (no PO
+/** Packaging bought for `project` (Inventory): the hand-jotted rows of the ledger (no PO
  *  row, no Finance row, no money in), a row
  *  per item (its SKU), in a group per ประเภทสินค้า, the suggested types first. A cancelled
  *  row is left out; the PO rows are the meat, which is on the Stock page.
@@ -583,6 +591,7 @@ export function projectAssets(db: Database, project = shopProject) {
     if (row.status === "cancelled") continue;
     if (row.purpose !== "project" || row.project.trim() !== project) continue;
     const type = row.itemType.trim();
+    if (type !== categoryTypes.packaging) continue;
     const items = groups.get(type) ?? new Map<string, ProjectAsset>();
     groups.set(type, items);
     const key = row.sku || norm(row.item);
@@ -640,9 +649,12 @@ export function stockLines(db: Database, today: string): StockLine[] {
   for (const m of [...materialList(db), ...ingredientList(db.config)])
     if (m.sku) line(m.sku, m.id);
   const { moves, transit } = stockMoves(db);
-  for (const move of moves) {
+  // In date order, a day's set balance (`stockAdjust`) after its other moves: it holds.
+  const order = (m: (typeof moves)[number]) =>
+    `${m.date}${m.set ? 1 : 0}${m.at}`;
+  for (const move of moves.sort((a, b) => order(a).localeCompare(order(b)))) {
     const at = line(move.sku).at;
-    at[move.place] = (at[move.place] ?? 0) + move.qty;
+    at[move.place] = move.set ? move.qty : (at[move.place] ?? 0) + move.qty;
   }
   for (const e of transit) line(e.values.sku).inTransit += Number(e.values.qty);
   for (const made of lines.values())

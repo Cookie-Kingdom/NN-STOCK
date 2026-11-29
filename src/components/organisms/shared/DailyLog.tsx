@@ -13,7 +13,16 @@ import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
 import { TableFilter } from "@/components/molecules/TableFilter";
 import { Num } from "@/components/organisms/owner/PlTable";
-import { NoteValues } from "@/components/organisms/shared/NoteRow";
+import {
+  NoteEditGrid,
+  inlineFields,
+  noteDraft,
+  shownFields,
+} from "@/components/organisms/shared/NoteEditFields";
+import {
+  NoteEditActions,
+  NoteValues,
+} from "@/components/organisms/shared/NoteRow";
 import {
   editDiff,
   entryWho,
@@ -25,7 +34,11 @@ import {
   timeOf,
 } from "@/components/organisms/shared/noteText";
 import { td, th } from "@/components/organisms/shared/tableCell";
-import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
+import {
+  useEntryActions,
+  useNoteEdit,
+} from "@/components/organisms/shared/useEntryActions";
+import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { dateLabel, thaiDay } from "@/lib/format";
 import {
@@ -54,20 +67,25 @@ const tones = { in: "text-success", out: "text-danger" };
 
 /** One row of the log, and under it once pressed: every value of the note as it read then,
  *  who saved it and when, and what the account may do. A note that is still there gets
- *  「แก้ไข」 and 「ลบ」 (`editBlock`, `voidBlock`); a change has no button: it is not taken
- *  back here, the note is edited again. From md up the row is the table's cells; below md it is one cell of two lines. */
+ *  「แก้ไข」 (its values become fields in place, `NoteEditFields`, or its form for a kind edited
+ *  there) and 「ลบ」 (`editBlock`, `voidBlock`); a delete, an edit or a renumbering of a PO
+ *  gets 「เลิกทำ」 while `voidBlock` allows (an edit only as the note's latest; a whole-lot
+ *  delete puts the whole set back). From md up the row is the table's cells; below md it is one cell of two lines. */
 function Row({
   row,
   ws,
   columns,
+  edit,
 }: {
   row: LogRow;
   ws: Workspace;
   columns: number;
+  /** The log's one row edit (`useNoteEdit`). */
+  edit: RowEdit;
 }) {
   const [open, setOpen] = useState(false);
   const { db, account } = ws;
-  const { remove, confirmRemove } = useEntryActions(ws);
+  const { remove, confirmRemove, undo } = useEntryActions(ws);
   const { entry: e, note, action } = row;
   const own = account.role === "branch";
   const title = titles[note.kind] || note.kind;
@@ -90,10 +108,16 @@ function Row({
     />
   );
   // The live note with its edits laid over: what the form and the confirm read.
+  const change = action === "void" || action === "edit" || e.kind === "lotEdit";
   const live =
-    action === "jot" ? liveEntries(db).find((x) => x.id === e.id) : undefined;
+    action === "jot" && !change
+      ? liveEntries(db).find((x) => x.id === e.id)
+      : undefined;
+  const canUndo = change && !voidBlock(db, e, account);
   const canEdit = live && !editBlock(db, live, account);
   const canDelete = live && !voidBlock(db, live, account);
+  const inline = live && inlineFields(db, live);
+  const editing = !!live && edit.editing(live.id);
   const hidden = "max-md:hidden";
   return (
     <>
@@ -102,7 +126,10 @@ function Row({
         data-entry={e.id}
         data-kind={action === "jot" ? e.kind : undefined}
         data-action={action}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (editing) edit.cancel();
+          setOpen(!open);
+        }}
         className={cn(
           "cursor-pointer transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:bg-surface-sunken",
           open && "bg-surface-sunken",
@@ -191,7 +218,7 @@ function Row({
         </td>
       </tr>
       {open && (
-        <tr className="bg-surface-sunken">
+        <tr className="bg-surface-sunken" {...edit.rowProps(e.id)}>
           <td colSpan={columns} className={cn(td, "pt-1 pb-5")}>
             <div className="flex animate-fade-in flex-col gap-3">
               {diff.length > 0 && (
@@ -201,44 +228,69 @@ function Row({
                   ))}
                 </div>
               )}
-              {Object.keys(note.values).length > 0 && (
-                <NoteValues entry={note} ws={ws} />
+              {editing && inline ? (
+                <NoteEditGrid
+                  fields={shownFields(inline, edit.draft)}
+                  edit={edit}
+                />
+              ) : (
+                Object.keys(note.values).length > 0 && (
+                  <NoteValues entry={note} ws={ws} />
+                )
               )}
               <Caption>
                 {row.label}โดย {entryWho(e)} · {jottedAt(e.at)}
               </Caption>
-              {(canEdit || canDelete) && (
-                // Not the row's press: a button here acts, it does not close the row.
-                <div
-                  className="flex flex-wrap gap-2"
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  {canEdit && (
-                    <Button
-                      size="sm"
-                      className="max-md:min-h-11"
-                      onClick={() => ws.edit(e.id)}
-                    >
-                      แก้ไข
-                    </Button>
-                  )}
-                  {canDelete && (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      className="max-md:min-h-11"
-                      // An archive's delete is its Unarchive: no confirm, like the Archive.
-                      onClick={() =>
-                        live &&
-                        (live.kind === "archive"
-                          ? confirmRemove(live)
-                          : remove(live))
-                      }
-                    >
-                      {live?.kind === "archive" ? "Unarchive" : "ลบ"}
-                    </Button>
-                  )}
-                </div>
+              {editing && live ? (
+                <NoteEditActions entry={live} ws={ws} edit={edit} />
+              ) : (
+                (canEdit || canDelete || canUndo) && (
+                  // Not the row's press: a button here acts, it does not close the row.
+                  <div
+                    className="flex flex-wrap gap-2"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {canEdit && (
+                      <Button
+                        size="sm"
+                        className="max-md:min-h-11"
+                        disabled={!!edit.id || edit.saving}
+                        onClick={() =>
+                          inline
+                            ? edit.start(live.id, noteDraft(db, live, inline))
+                            : ws.edit(e.id)
+                        }
+                      >
+                        แก้ไข
+                      </Button>
+                    )}
+                    {canUndo && (
+                      <Button
+                        size="sm"
+                        className="max-md:min-h-11"
+                        onClick={() => undo(e, title)}
+                      >
+                        เลิกทำ
+                      </Button>
+                    )}
+                    {canDelete && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        className="max-md:min-h-11"
+                        // An archive's delete is its Unarchive: no confirm, like the Archive.
+                        onClick={() =>
+                          live &&
+                          (live.kind === "archive"
+                            ? confirmRemove(live)
+                            : remove(live))
+                        }
+                      >
+                        {live?.kind === "archive" ? "Unarchive" : "ลบ"}
+                      </Button>
+                    )}
+                  </div>
+                )
               )}
             </div>
           </td>
@@ -273,6 +325,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
     else days.push([row.day, [row]]);
   }
   const columns = own ? 7 : 8;
+  const edit = useNoteEdit(ws);
   const filtered = group !== "all" || !!from || !!to;
 
   return (
@@ -366,6 +419,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
                       row={row}
                       ws={ws}
                       columns={columns}
+                      edit={edit}
                     />
                   ))}
                 </tbody>

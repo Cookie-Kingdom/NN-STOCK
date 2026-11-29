@@ -798,6 +798,36 @@ export function meatStock(db: Database) {
       ),
   };
 }
+/** Manual central stock, kept apart from PO quantities and costs; a transfer leaves on its date. */
+export function directMeatStock(
+  db: Database,
+  meatType: string,
+  date = "9999-12-31",
+) {
+  return (
+    sum(
+      entries(db, "meatStock").filter(
+        (e) => e.values.meatType === meatType && e.date <= date,
+      ),
+      "qty",
+    ) -
+    sum(
+      entries(db, "transfer").filter(
+        (e) => !e.lotId && e.values.meatType === meatType && e.date <= date,
+      ),
+      "qty",
+    )
+  );
+}
+/** All meat ready to allocate in the central warehouse, from POs and direct notes. */
+export function centralMeatStock(db: Database, meatType: string) {
+  return (
+    directMeatStock(db, meatType) +
+    meatStock(db)
+      .central.filter((info) => meatTypeOf(info.lot) === meatType)
+      .reduce((total, info) => total + info.centralKg, 0)
+  );
+}
 /** The kg a dispatch form prefills for a PO เนื้อ just added to its lines: what that PO still
  *  holds (without the dispatch being edited, `exceptId`), capped by what the other lines still
  *  leave of `targetKg` (the typed dispatchKg). With no target: all it holds. Never below 0.
@@ -866,18 +896,29 @@ type StockMove = {
   qty: number;
   date: string;
   at: string;
+  /** A `stockAdjust`: `qty` is the balance the place holds at the end of `date`, not a change. */
+  set?: boolean;
 };
 /** Every move of SKU stock in the log: what an `expense` of the shop project bought goes into
  *  its warehouse (the central one unless it names a branch; a cancelled row buys nothing), and
  *  a `transfer` leaves `from` on its date and arrives at `to`, at once or, sent with "confirm",
- *  when the branch's receipt says so. Until then it is in `transit`, in neither place. Only a
+ *  when the branch's receipt says so. Until then it is in `transit`, in neither place. The
+ *  Owner's `stockAdjust` sets the balance at its `warehouse` to its `qty` (`set`): whoever
+ *  reads the moves (`stockLines`, `branchItem`) walks them in date order and counts the
+ *  difference from the balance before, so a set balance holds whatever is backdated. Only a
  *  SKU with a typed quantity moves. Nothing is refused: a balance may go below zero.
  *  ponytail: walks the expenses and transfers per call; cache per log (as entryIndex) if a
  *  long one gets slow. */
 export function stockMoves(db: Database) {
   const moves: StockMove[] = [];
   const transit: Entry[] = [];
-  const move = (v: Values, place: string, sign: number, on: Entry) => {
+  const move = (
+    v: Values,
+    place: string,
+    sign: number,
+    on: Entry,
+    set?: boolean,
+  ) => {
     if (place)
       moves.push({
         sku: v.sku,
@@ -885,6 +926,7 @@ export function stockMoves(db: Database) {
         qty: sign * num(v, "qty"),
         date: on.date,
         at: on.at,
+        set,
       });
   };
   for (const e of entries(db, "expense")) {
@@ -898,6 +940,10 @@ export function stockMoves(db: Database) {
     )
       move(v, v.warehouse || centralPlace, 1, e);
   }
+  // The Owner's set balance at one place (adjustStock).
+  for (const e of entries(db, "stockAdjust"))
+    if (e.values.sku && typed(e.values, "qty"))
+      move(e.values, e.values.warehouse || centralPlace, 1, e, true);
   for (const e of entries(db, "transfer")) {
     const v = e.values;
     if (!v.sku || !typed(v, "qty")) continue;
@@ -985,7 +1031,7 @@ export const noteTakes = (list: Product[], itemId: string, values: Values) =>
     (isGramItem(itemId) ? 1000 : 1) +
   (itemId === "chili" ? Number(values.chiliAddons) || 0 : 0);
 /** One item of a branch's stock on `date`, as its daily sheet reads (V2-CAL-10):
- *  `remaining = opening + autoReceived + received − used − sold`.
+ *  `remaining = opening + autoReceived + received − used − sold + adjusted`.
  *  - `opening` ("ยกมา"): the balance at the start of the day, the day before's remaining
  *    carried forward. Every item starts from 0: a branch starts empty, and an `opening` note
  *    (retired 2026-10-14, it counted what had just come in twice) is not read.
@@ -993,6 +1039,8 @@ export const noteTakes = (list: Product[], itemId: string, values: Values) =>
  *    an old lot, which holds no stock), a payment's `item` + `qty` stamped with the branch, and
  *    for a material or an ingredient what the warehouses moved in or out of it under its SKU
  *    (`stockMoves`: a transfer waiting for the branch counts on the day it confirmed).
+ *  - `adjusted`: on a day the Owner set the branch's balance (`stockAdjust`, the latest of the
+ *    day), the difference that makes the day end on it, worked out from everything before.
  *  - `received`, `used`, `waste`, `reason`: what the day's `daily` note says. Waste is part of
  *    `used`, never taken off again.
  *  - `sold`: what the branch's live `sale` and `influencerBox` notes of the day took by
@@ -1022,6 +1070,8 @@ export function branchItem(
   const auto = new Map<string, number>();
   const add = (day: string, qty: number) =>
     auto.set(day, (auto.get(day) ?? 0) + qty);
+  /** The Owner's set balance of a day at the branch (`stockAdjust`), the latest saved. */
+  const sets = new Map<string, { qty: number; at: string }>();
   if (isMeatItem(itemId)) {
     const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
     const old = (lotId: string) => !!lots.get(lotId)?.old;
@@ -1034,7 +1084,12 @@ export function branchItem(
       if (!old(e.lotId) && ofKind(e)) add(e.date, num(e.values, "kg"));
     // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the day it arrived.
     for (const e of entries(db, "transfer"))
-      if (e.lotId && e.values.to === branch && !old(e.lotId) && ofKind(e)) {
+      if (
+        (e.lotId || e.values.meatType) &&
+        e.values.to === branch &&
+        !old(e.lotId) &&
+        ofKind(e)
+      ) {
         const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
         if (arrived) add(arrived.date, num(e.values, "qty"));
       }
@@ -1050,7 +1105,10 @@ export function branchItem(
   ).find((m) => m.id === itemId)?.sku;
   if (sku)
     for (const move of stockMoves(db).moves)
-      if (move.sku === sku && move.place === branch) add(move.date, move.qty);
+      if (move.sku !== sku || move.place !== branch) continue;
+      else if (!move.set) add(move.date, move.qty);
+      else if ((sets.get(move.date)?.at ?? "") <= move.at)
+        sets.set(move.date, move);
   // Meat (every kind) is weighed and never comes out as the recipe says: the branch types what it used.
   const weighed = isMeatItem(itemId);
   const list = products(db.config);
@@ -1061,35 +1119,45 @@ export function branchItem(
       if (qty) taken.set(e.date, (taken.get(e.date) ?? 0) + qty);
     }
   const daily = sheetDays(db, "daily", branch, sheet);
-  const days = new Set([...auto.keys(), ...taken.keys(), ...daily.keys()]);
-  /** A day's own figures: in by itself, typed in, typed out, taken by the boxes. */
-  const figures = (day: string) => {
+  const days = new Set([
+    ...auto.keys(),
+    ...taken.keys(),
+    ...daily.keys(),
+    ...sets.keys(),
+  ]);
+  /** A day's own figures after `opening`: in by itself, typed in, typed out, taken by the
+   *  boxes, and what the Owner's set balance of the day changed (`adjusted`: it is what the
+   *  day ends with, whatever else the day holds). */
+  const figures = (day: string, opening: number) => {
     const noted = daily.get(day) ?? {};
-    return {
+    const moved = {
       autoReceived: auto.get(day) ?? 0,
       received: num(noted, key("received")),
       used: num(noted, key("used")),
       sold: weighed ? 0 : (taken.get(day) ?? 0),
     };
+    const left =
+      opening + moved.autoReceived + moved.received - moved.used - moved.sold;
+    const target = sets.get(day);
+    return { ...moved, adjusted: target ? target.qty - left : 0, left };
   };
   let opening = 0;
   let set = false;
   for (const day of [...days].sort()) {
     if (day > date) break;
-    const moved = figures(day);
-    set ||= Object.values(moved).some(Boolean);
+    const { left, ...moved } = figures(day, opening);
+    set ||= sets.has(day) || Object.values(moved).some(Boolean);
     if (day === date) break;
-    opening += moved.autoReceived + moved.received - moved.used - moved.sold;
+    opening = left + moved.adjusted;
   }
   const now = daily.get(date);
-  const today = figures(date);
+  const { left, ...today } = figures(date, opening);
   return {
     opening,
     ...today,
     waste: num(now ?? {}, key("waste")),
     reason: now?.[key("reason")] ?? "",
-    remaining:
-      opening + today.autoReceived + today.received - today.used - today.sold,
+    remaining: left + today.adjusted,
     saved: !!now,
     set,
     weigh: weighed && taken.has(date),

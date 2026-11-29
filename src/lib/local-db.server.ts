@@ -89,7 +89,7 @@ const branchEditable: EntryKind[] = [
 ];
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
-/** JS port of `save_app_state` (latest in supabase/migrations/20261002000005_app_state_rpc.sql).
+/** JS port of `save_app_state` (latest in supabase/migrations/20261129000001_owner_manages_all.sql).
  * ponytail: duplicated rules, keep in step with that function when it changes. */
 export function saveState(
   db: DatabaseSync,
@@ -124,7 +124,6 @@ export function saveState(
     )
   )
     fail("Existing history cannot be changed");
-  const byId = new Map(payload.entries.map((entry) => [entry?.id, entry]));
   // The Owner stamps "owner" on an entry it jotted for someone else (an old partner step; a
   // branch's note is refused below).
   for (const entry of payload.entries.slice(old.entries.length)) {
@@ -133,16 +132,9 @@ export function saveState(
       (entry.actor === "owner" &&
         ["foodiva", "cm", "branch"].includes(entry.role));
     if (!actorOk) fail("Entry actor does not match signed-in account");
-    // The entry a change names, and for an undo the entry that one names.
-    const target = byId.get(entry?.values?.targetId);
-    const about = target && byId.get(target.values?.targetId);
-    // A branch's notes are the branch's to write (appendState): no new entry with role "branch",
-    // no edit or delete of one whoever jotted it, and no undo of a change to one.
-    if (
-      entry?.role === "branch" ||
-      (changeKinds.includes(entry?.kind) &&
-        (target?.role === "branch" || about?.role === "branch"))
-    )
+    // A branch's notes are the branch's to jot (appendState): no new entry with role "branch".
+    // The Owner's changes (role "owner") of any note, a branch's included, it saves.
+    if (entry?.role === "branch")
       fail("Only a branch account writes a branch's notes");
   }
   return replaceState(db, payload);

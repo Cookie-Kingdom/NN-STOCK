@@ -7,8 +7,9 @@
 --   * append_entries: the v2 branch kinds (the daily sheet, the opening stock and a list item
 --     among them; no count any more), the four payment categories, changes to its own notes, the
 --     receipt of a transfer sent to it.
---   * save_app_state: the Owner writes no branch's notes: no new one, no change to one, no undo
---     of a change.
+--   * save_app_state: the Owner jots no branch's note, but edits, deletes and undoes any
+--     (20261129000001), and the branch receives those changes; an adjustment of a balance at the
+--     branch (`stockAdjust`) reaches it as a stock line.
 --   * Nobody but the Owner selects app_state directly.
 -- tests/unit/server.test.ts runs the JS ports (src/lib/role-scope.ts, local-db.server.ts) on the
 -- same state and cases, read from this file by their dollar-quote tags.
@@ -261,21 +262,14 @@ begin
   exception when others then v_err := sqlerrm;
   end;
   assert v_err = 'Entry actor does not match signed-in account', format('owner actor on its own entry: got %s', v_err);
-  -- A branch's notes are the branch's: the Owner jots none (stamped "owner" or not), changes none
-  -- and undoes no change to one (oe is its old edit of s1, ov its old delete of r0).
+  -- A branch's notes are the branch's to jot: the Owner jots none (stamped "owner" or not).
   foreach v_case in array array[
     '{"kind":"sale","role":"branch","actor":"owner","branch":"ศาลาแดง","values":{"boxes":"1","lineMan":"350"}}',
     '{"kind":"receive","role":"branch","branch":"ศาลาแดง","values":{"kg":"1"}}',
     '{"kind":"transferReceive","role":"branch","branch":"มีนบุรี","values":{"transferId":"t1"}}',
     '{"kind":"daily","role":"branch","branch":"มีนบุรี","values":{"sheet":"meat","used.meat":"1"}}',
     '{"kind":"opening","role":"branch","branch":"มีนบุรี","values":{"sheet":"meat","qty.meat":"1"}}',
-    '{"kind":"stockItem","role":"branch","branch":"มีนบุรี","values":{"id":"n3","name":"x"}}',
-    '{"kind":"entryEdit","role":"owner","values":{"targetId":"d1","targetKind":"daily","to.used.meat":"9"}}',
-    '{"kind":"void","role":"owner","values":{"targetId":"si","targetKind":"stockItem"}}',
-    '{"kind":"entryEdit","role":"owner","values":{"targetId":"s1","targetKind":"sale","to.boxes":"3"}}',
-    '{"kind":"void","role":"owner","values":{"targetId":"mc","targetKind":"meatCount"}}',
-    '{"kind":"void","role":"owner","values":{"targetId":"oe","targetKind":"entryEdit"}}',
-    '{"kind":"void","role":"owner","values":{"targetId":"ov","targetKind":"void"}}']::jsonb[] loop
+    '{"kind":"stockItem","role":"branch","branch":"มีนบุรี","values":{"id":"n3","name":"x"}}']::jsonb[] loop
     v_err := '';
     begin
       perform public.save_app_state(jsonb_set(v_seen, '{entries}', (v_seen -> 'entries')
@@ -284,6 +278,23 @@ begin
     end;
     assert v_err = 'Only a branch account writes a branch''s notes', format('owner save %s: got %s', v_case, v_err);
   end loop;
+  -- Its edit, delete and undo of a branch's note it saves (oe is its old edit of s1, ov its old
+  -- delete of r0), and an adjustment of a balance at มีนบุรี; มีนบุรี receives all of them, the
+  -- adjustment cut down to a stock line.
+  select s.revision into v_rev from public.save_app_state(jsonb_set(v_seen, '{entries}', (v_seen -> 'entries') || '[
+    {"id":"o5","kind":"entryEdit","role":"owner","lotId":"","branch":"","date":"2026-09-10","values":{"targetId":"d1","targetKind":"daily","to.used.meat":"9"}},
+    {"id":"o6","kind":"void","role":"owner","lotId":"","branch":"","date":"2026-09-10","values":{"targetId":"si","targetKind":"stockItem"}},
+    {"id":"o7","kind":"void","role":"owner","lotId":"","branch":"","date":"2026-09-10","values":{"targetId":"oe","targetKind":"entryEdit"}},
+    {"id":"o8","kind":"void","role":"owner","lotId":"","branch":"","date":"2026-09-10","values":{"targetId":"ov","targetKind":"void"}},
+    {"id":"o9","kind":"stockAdjust","role":"owner","lotId":"","branch":"มีนบุรี","date":"2026-09-10","values":{"item":"โต๊ะ","itemName":"โต๊ะ","sku":"SKU-0012","warehouse":"มีนบุรี","qty":"-1","note":"นับจริง"}}]'::jsonb), v_rev) s;
+  perform set_config('test.uid', v_branch::text, true);
+  select l.payload into v_want from public.load_app_state() l;
+  assert (select string_agg(e ->> 'id', ',' order by ord) from jsonb_array_elements(v_want -> 'entries') with ordinality t(e, ord))
+    like '%,e3,e4,o5,o6,o7,o8,o9', format('branch load after the owner''s changes: %s', v_want -> 'entries');
+  assert v_want -> 'entries' -> -1 -> 'values' = '{"item":"โต๊ะ","sku":"SKU-0012","warehouse":"มีนบุรี","qty":"-1"}'::jsonb,
+    format('branch adjustment: %s', v_want -> 'entries' -> -1);
+  perform set_config('test.uid', v_owner::text, true);
+  select l.payload into v_seen from public.load_app_state() l;
   -- Its own notes and settings it saves.
   select s.revision into v_rev from public.save_app_state(jsonb_set(jsonb_set(v_seen, '{config,boxPrice}', '"360"'), '{entries}', (v_seen -> 'entries') || '[
     {"id":"o2","kind":"pay","role":"owner","lotId":"","branch":"","date":"2026-09-10","values":{"category":"payroll","amount":"9"}},

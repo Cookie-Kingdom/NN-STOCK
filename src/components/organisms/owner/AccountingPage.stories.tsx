@@ -44,8 +44,8 @@ type Story = StoryObj<typeof meta>;
  *  PO เนื้อ และ PO รมควัน ขึ้นเองเป็น 「PO เนื้อ」 กับ 「PO รมควัน」 (ยอดจ่ายจริงจากจ่ายเงินให้ผู้ขาย
  *  ตัดใบเก่าก่อน: PO รมควันแรกจ่ายแล้ว PO เนื้อแรกจ่ายไปครึ่งหนึ่งจึงรอจ่าย) ·
  *  ค่าใช้จ่ายที่จดเองครบทุกสถานะ กระดาษ A4 สองครั้งได้ SKU เดียวกัน (ใต้ชื่อรายการ) ·
- *  รายการจ่ายเงินจากหน้า Finance ขึ้นเองเป็นแถวของโปรเจกต์ สถานะจ่ายแล้ว ดูได้อย่างเดียว
- *  มีปุ่ม 「แนบเอกสาร」 เปิดฟอร์มแก้ไขของรายการจ่ายเงินนั้น (มีไฟล์แล้วเป็น 「เปิดเอกสาร」) (ค่าแรงสามคน ค่าเช่า ขนส่ง ค่ากล่องเข้าศาลาแดง ค่าส่งกล่องแจก) · ที่มาคือ
+ *  รายการจ่ายเงินจากหน้า Finance ขึ้นเองเป็นแถวของโปรเจกต์ สถานะจ่ายแล้ว มี 「แก้ไข」「ลบ」
+ *  ของบันทึกต้นทาง (จ่ายเงิน ค่าใช้จ่ายของยอดขายสาขา ค่าส่งกล่องแจก: Owner แก้ได้ทุกบันทึก) และปุ่ม 「แนบเอกสาร」 เปิดฟอร์มแก้ไขของรายการจ่ายเงินนั้น (มีไฟล์แล้วเป็น 「เปิดเอกสาร」) (ค่าแรงสามคน ค่าเช่า ขนส่ง ค่ากล่องเข้าศาลาแดง ค่าส่งกล่องแจก) · ที่มาคือ
  *  ที่เลือกในฟอร์มจ่ายเงิน (ยิงโฆษณา = บัตรเครดิต · ค่าส่งกล่องของน้องฝน = พนักงานสำรองจ่าย)
  *  ไม่ได้เลือกคือเงินโอน · ตัวกรองที่มา 「Finance · จ่ายเงิน」 เลือกแถวกลุ่มนี้ · เงินที่จ่าย
  *  Foodiva / Chef House ถูก PO ตัดไปหมดจึงไม่มีแถวของตัวเอง ·
@@ -98,3 +98,67 @@ export const Empty: Story = { parameters: { db: seed } };
 
 /** จอ 390px: ตัวเลขเรียงสองคอลัมน์ (สุทธิเต็มแถว) ตัวกรองขึ้นบรรทัดใหม่ ตารางเลื่อนซ้ายขวา */
 export const Phone: Story = { ...phone };
+
+/** The row of a hand-jotted expense, its 「แก้ไข」 pressed. */
+const editExpense = async (canvasElement: HTMLElement) => {
+  const row = (await within(canvasElement).findByText("QT-0315")).closest(
+    "tr",
+  )!;
+  await userEvent.click(within(row).getByRole("button", { name: "แก้ไข" }));
+  return within(canvasElement);
+};
+
+/** กด 「แก้ไข」 ที่แถวค่าใช้จ่าย QT-0315: ทุกช่องของแถวเป็นช่องกรอกในตาราง (วันที่ ที่มา เลขที่อ้างอิง
+ *  ประเภท รายการ รายละเอียด ผู้ขาย รายการของ Project จำนวน ยอด สถานะ) ช่องที่ตารางไม่มีคอลัมน์
+ *  (คลัง ลิงก์ หมายเหตุ) อยู่บรรทัดใต้แถว พร้อม 「แก้ในฟอร์ม」 สำหรับไฟล์แนบ · พิมพ์รายละเอียดแล้ว
+ *  「✓ บันทึก」: แถวกลับเป็นตัวอักษร ค่าใหม่ขึ้นทันที */
+export const EditRow: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await editExpense(canvasElement);
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "รายละเอียด / สเปก" }),
+      "บดหยาบ",
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+    );
+    await expect(await canvas.findByText("บดหยาบ")).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+    ).toBeNull();
+  },
+};
+
+/** พิมพ์แล้ว 「✕ ยกเลิก」: แถวกลับเป็นค่าเดิม ไม่มีการบันทึก */
+export const CancelEdit: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await editExpense(canvasElement);
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "รายละเอียด / สเปก" }),
+      "บดหยาบ",
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "ยกเลิก บันทึกค่าใช้จ่าย" }),
+    );
+    await expect(canvas.queryByText("บดหยาบ")).toBeNull();
+  },
+};
+
+/** จำนวนซื้อที่ไม่ใช่ตัวเลขแล้ว 「✓ บันทึก」: ข้อความสีแดงของเว็บขึ้นใต้ปุ่ม แถวยังเปิดอยู่ */
+export const RefusedEdit: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await editExpense(canvasElement);
+    const count = canvas.getByRole("textbox", { name: "จำนวนซื้อ" });
+    await userEvent.clear(count);
+    await userEvent.type(count, "ห้า");
+    await userEvent.click(
+      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+    );
+    await expect(
+      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("textbox", { name: "จำนวนซื้อ" }),
+    ).toHaveValue("ห้า");
+  },
+};

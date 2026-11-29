@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, userEvent, within } from "storybook/test";
 import {
   WithWorkspace,
   changedDb,
@@ -29,7 +30,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Owner: ตารางเดียว ใหม่สุดอยู่บน เรียงตามเวลาที่บันทึกจริง แถวคั่นบอกวันที่บันทึก
  *  · คอลัมน์「วันที่รายการ」คือวันที่ของบันทึกเอง · กดแถวเพื่อเปิดทุกค่าของบันทึก พร้อม「แก้ไข」「ลบ」
- *  (แถวของสาขาไม่มีปุ่ม: สาขาเป็นคนแก้) · ตัวกรอง ทั้งหมด / Lot / เงิน / สาขา และช่วงวันที่บันทึก
+ *  (รวมแถวของสาขา: Owner แก้และลบบันทึกของสาขาได้ ยกเว้นรายการสต็อกรายวัน) · ตัวกรอง ทั้งหมด / Lot / เงิน / สาขา และช่วงวันที่บันทึก
  *  · 50 แถวแรก แล้วมีปุ่ม「ดูเพิ่มเติม」· หน้านี้ไม่มีป้ายเตือนหรือกล่อง「ยังไม่ได้จด」(อยู่ที่กระดิ่ง) */
 export const Owner: Story = {};
 
@@ -41,8 +42,9 @@ export const Branch: Story = {
 
 /** จดย้อนหลัง แก้ไข และลบ: บันทึกที่จดวันนี้ของ 5 วันก่อนอยู่บนสุด (วันที่รายการไม่ตรงกับวันที่บันทึก)
  *  · แถว「แก้ไข」บอกค่าก่อน → หลัง · แถว「ลบ」และ「กู้คืนรายการ」(จาก「เลิกทำ」หลังลบ) เป็นแถวของตัวเอง
- *  · กดแถวแก้ไข แถวลบ หรือแถวกู้คืน: เปิดดูค่าและผู้บันทึกได้ ไม่มีปุ่มใด (ไม่มี「ย้อนกลับ」: แก้ไขผิดให้แก้ไข
- *  บันทึกนั้นอีกครั้ง) ·「แก้ไข」「ลบ」มีเฉพาะแถว「จด」ของบันทึกที่ยังอยู่
+ *  · กดแถวลบ แถวแก้ไข (เฉพาะการแก้ไขล่าสุดของบันทึกนั้น) หรือแถวแก้ไขเลข PO: มีปุ่ม「เลิกทำ」
+ *  กดแล้วย้อนกลับทันที ขึ้น toast「เลิกทำแล้ว」(ลบทั้ง PO กู้คืนทั้งชุดพร้อมกัน) · แถวกู้คืนไม่มีปุ่ม
+ *  ·「แก้ไข」「ลบ」มีเฉพาะแถว「จด」ของบันทึกที่ยังอยู่
  *  · แถวที่ถูกย้อนกลับ ลบ หรือแก้ไขภายหลัง บอกไว้ด้วยตัวอักษรสีเทา */
 export const WithChanges: Story = { parameters: { db: changedDb } };
 
@@ -62,3 +64,64 @@ export const PhoneWithChanges: Story = {
 
 /** ยังไม่มีบันทึกเลย */
 export const Empty: Story = { parameters: { db: seed } };
+
+/** The newest jotted expense opened and its 「แก้ไข」 pressed. */
+const editExpense = async (canvasElement: HTMLElement) => {
+  const row = canvasElement.querySelector<HTMLElement>(
+    'tr[data-kind="expense"]',
+  )!;
+  await userEvent.click(row);
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("button", { name: "แก้ไข" }));
+  return canvas;
+};
+
+/** กดแถวค่าใช้จ่ายแล้ว 「แก้ไข」: ค่าของบันทึกใต้แถวเป็นช่องกรอกในที่เดิม พร้อม 「✓ บันทึก」
+ *  「✕ ยกเลิก」 「แก้ในฟอร์ม」 · พิมพ์รายละเอียดแล้วบันทึก: แถว 「แก้ไข」 ใหม่ขึ้นบนสุด */
+export const EditInPlace: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await editExpense(canvasElement);
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "รายละเอียด / สเปก" }),
+      "บดหยาบ",
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+    );
+    await expect(
+      canvasElement.querySelector('tr[data-action="edit"]'),
+    ).not.toBeNull();
+  },
+};
+
+/** พิมพ์แล้ว 「✕ ยกเลิก」: กลับเป็นค่าเดิม ไม่มีแถวแก้ไขใหม่ */
+export const CancelEdit: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await editExpense(canvasElement);
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "รายละเอียด / สเปก" }),
+      "บดหยาบ",
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "ยกเลิก บันทึกค่าใช้จ่าย" }),
+    );
+    await expect(canvas.getByRole("button", { name: "แก้ไข" })).toBeVisible();
+    await expect(canvas.queryByText(/บดหยาบ/)).toBeNull();
+  },
+};
+
+/** จำนวนซื้อที่ไม่ใช่ตัวเลขแล้วบันทึก: ข้อความสีแดงของเว็บขึ้นใต้ปุ่ม ช่องยังเปิดอยู่ */
+export const RefusedEdit: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await editExpense(canvasElement);
+    const count = canvas.getByRole("textbox", { name: "จำนวนซื้อ" });
+    await userEvent.clear(count);
+    await userEvent.type(count, "ห้า");
+    await userEvent.click(
+      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+    );
+    await expect(
+      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+    ).toBeVisible();
+  },
+};

@@ -35,11 +35,14 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
   const meats = region(page, "รายการเนื้อ");
   await meats.getByRole("button", { name: "เพิ่มชนิดเนื้อ" }).click();
   const inputs = meats.getByRole("textbox");
-  await expect(inputs).toHaveCount(2);
-  // The first kind (what every old note is of) is renamed, never removed.
-  await expect(meats.getByRole("button", { name: "ลบ เนื้อ" })).toHaveCount(0);
-  await inputs.nth(1).fill("วากิว");
-  await meats.getByRole("button", { name: "บันทึก", exact: true }).click();
+  await expect(inputs).toHaveCount(1);
+  await expect(
+    meats.getByRole("button", { name: "ลบ เนื้อ", exact: true }),
+  ).toBeVisible();
+  await inputs.fill("วากิว");
+  await meats
+    .getByRole("button", { name: "บันทึก วากิว", exact: true })
+    .click();
   await expect(toast(page, "บันทึกแล้ว: รายการเนื้อ")).toBeVisible();
 
   // A PO เนื้อ of each kind; the first kind is the default.

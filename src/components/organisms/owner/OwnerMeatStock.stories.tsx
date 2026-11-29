@@ -1,3 +1,4 @@
+import { directMeatDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import {
   WithWorkspace,
@@ -8,8 +9,16 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { accountById } from "@/lib/accounts";
 import { today } from "@/lib/format";
-import { mutate, seed, type Database, type Values } from "@/lib/store";
+import {
+  ingredientList,
+  mutate,
+  seed,
+  type Database,
+  type Values,
+} from "@/lib/store";
+import { expect, userEvent, within } from "storybook/test";
 import { OwnerMeatStock } from "./OwnerMeatStock";
+import { Composer } from "@/components/organisms/workspace/Composer";
 
 const emptyDb: Database = structuredClone(seed);
 /** `db` with the notes of today's Stock sheet (`meat`) laid on it, by the real `mutate`. */
@@ -39,7 +48,12 @@ const saladaengSaved: [AccountId, "daily", Values] = [
 
 const Stock = ({ account }: { account: AccountId }) => (
   <WithWorkspace account={account}>
-    {(ws) => <OwnerMeatStock ws={ws} />}
+    {(ws) => (
+      <>
+        <OwnerMeatStock ws={ws} />
+        <Composer ws={ws} />
+      </>
+    )}
   </WithWorkspace>
 );
 
@@ -61,7 +75,7 @@ type Story = StoryObj<typeof meta>;
  *  มี「ยังไม่บันทึกวันนี้」ใต้ตัวเลข ช่อง Waste วันนี้เป็น「—」·
  *  「Waste ย้อนหลัง 7 วัน」: แต่ละรายการมียอดรวม แล้วบรรทัดละ วันที่ · สาขา · จำนวนและหน่วย · สาเหตุ
  *  (น้ำพริกของมีนบุรีไม่มีสาเหตุ ขึ้นป้ายเหลือง) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ ·
- *  ไม่มีปุ่มอื่น */
+ *  ปุ่มเพิ่มเนื้อ ปรับยอด และจัดการชนิดเนื้อเปิดฟอร์มโดยตรง */
 export const Owner: Story = {};
 
 /** สองสาขาบันทึกวันนี้แล้ว: ป้ายเขียว「บันทึกวันนี้แล้ว · <ผู้บันทึก>」ช่องคงเหลือไม่มีบรรทัดเตือน
@@ -154,5 +168,37 @@ export const WaitingForSmoked: Story = {
         today(),
       );
     })(),
+  },
+};
+
+/** Direct stock starts without any PO and can be allocated to a branch. */
+export const DirectStock: Story = { parameters: { db: directMeatDb(today()) } };
+
+/** Edit each meat kind from its final-column pencil; no separate top-level edit actions. */
+export const DirectStockPhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: directMeatDb(today()) },
+};
+
+const ingredient = ingredientList(sampleDb.config)[0];
+/** วัตถุดิบในสต๊อกของสาขา: ดินสอท้ายแถวเปิดช่องยอดคลังกลางและสาขาในแถวเดิม ·
+ *  ท้ายหน้า「บันทึกเนื้อและวัตถุดิบ」แก้ไขหรือลบได้ */
+export const AdjustIngredient: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("region", { name: "บันทึกเนื้อและวัตถุดิบ" }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: `แก้ไข ${ingredient.name}` }),
+    );
+    await expect(
+      canvas.getByRole("textbox", {
+        name: `ยอดคงเหลือคลังกลาง ${ingredient.name}`,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: `บันทึก ${ingredient.name}` }),
+    ).toBeVisible();
   },
 };

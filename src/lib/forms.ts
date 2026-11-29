@@ -75,6 +75,7 @@ export type Field = {
   /** Rendered in the form's last section, always open. */
   more?: boolean;
   integer?: boolean;
+  signed?: boolean;
   accept?: string;
   /** Hidden, and not saved, when false. */
   when?: (values: Values) => boolean;
@@ -336,6 +337,41 @@ export function fields(
   kept: Values = {},
 ): Field[] {
   switch (kind) {
+    case "meatStock":
+      return [
+        core(
+          select(
+            "meatType",
+            "ชนิดเนื้อ",
+            Object.fromEntries(
+              meatTypes(db.config)
+                .filter((type) => !type.removed || type.id === kept.meatType)
+                .map((type) => [type.id, type.name]),
+            ),
+          ),
+        ),
+        core(
+          number("qty", "น้ำหนักที่เปลี่ยนแปลง", "กก.", {
+            signed: true,
+            hint: "เพิ่มใช้ค่าบวก ลดใช้ค่าลบ",
+          }),
+        ),
+        core(text("note", "เหตุผล", { type: "textarea" })),
+      ];
+    /* The Owner sets an item's balance at one place (Inventory): saved as the balance at the
+     * end of the day; stockMoves works out the change from the balance before. */
+    case "stockAdjust":
+      return [
+        core(
+          text("item", "รายการ", {
+            strict: true,
+            options: skuOptions(db, kept),
+          }),
+        ),
+        core(placeField("warehouse", "คลัง")),
+        core(number("qty", "ยอดคงเหลือ", undefined, { signed: true })),
+        core(text("note", "เหตุผล", { type: "textarea" })),
+      ];
     case "purchase": {
       // Left empty, the PO document prints the buyer from Settings (V2-PO-03).
       const fromSettings = { hint: "ถ้าเว้นว่าง จะใช้ค่าจาก Settings" };
@@ -720,14 +756,28 @@ export function fields(
           note,
         ];
       return [
+        select(
+          "meatType",
+          "ชนิดเนื้อ (ไม่ผ่าน PO)",
+          Object.fromEntries(
+            meatTypes(db.config)
+              .filter((type) => !type.removed || type.id === kept.meatType)
+              .map((type) => [type.id, type.name]),
+          ),
+        ),
         core(
           text("item", "รายการ", {
+            when: (values) => !values.meatType,
             // Searched by name or SKU; only an item of the catalogue stands (`mutate` checks).
             strict: true,
             options: skuOptions(db, kept),
           }),
         ),
-        core(placeField("from", "คลังต้นทาง")),
+        core(
+          placeField("from", "คลังต้นทาง", {
+            when: (values) => !values.meatType,
+          }),
+        ),
         core(placeField("to", "คลังปลายทาง")),
         core(number("qty", "จำนวน")),
         receiveField,
@@ -774,7 +824,8 @@ export const attachmentFolder = (kind: NoteKind, values: Values) =>
  *  return's shippingFee starts at the Settings round trip (mutate fills it in when left empty). */
 export function defaults(kind: NoteKind, config?: Values): Values {
   // A new PO or receipt starts at the first kind of meat, once there is a choice.
-  const meatType = config && live(meatTypes(config)).length > 1 ? meatItem : "";
+  const kinds = config ? live(meatTypes(config)) : [];
+  const meatType = kinds.length > 1 ? kinds[0].id : "";
   if (kind === "purchase") {
     // The buyer as Settings has it, there to change for this PO.
     const buyer = {

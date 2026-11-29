@@ -9,7 +9,16 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { accountById } from "@/lib/accounts";
 import { today } from "@/lib/format";
-import { mutate, seed, type Database, type Values } from "@/lib/store";
+import {
+  adjustStock,
+  branches,
+  materialList,
+  mutate,
+  seed,
+  type Database,
+  type Values,
+} from "@/lib/store";
+import { Composer } from "@/components/organisms/workspace/Composer";
 import { OwnerStock } from "./OwnerStock";
 
 const emptyDb: Database = structuredClone(seed);
@@ -35,7 +44,12 @@ const saladaengSaved: [AccountId, "daily", Values] = [
 
 const Stock = ({ account }: { account: AccountId }) => (
   <WithWorkspace account={account}>
-    {(ws) => <OwnerStock ws={ws} />}
+    {(ws) => (
+      <>
+        <OwnerStock ws={ws} />
+        <Composer ws={ws} />
+      </>
+    )}
   </WithWorkspace>
 );
 
@@ -50,7 +64,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: บนสุดคือมูลค่าของที่ซื้อเข้า Project และจำนวนสินทรัพย์ ช่องที่สามของแถวเดียวกันคือปุ่ม
+/** Owner: บนสุดคือมูลค่าและจำนวนวัสดุบรรจุภัณฑ์ที่ซื้อเข้า Project ช่องที่สามของแถวเดียวกันคือปุ่ม
  *  「จัดสรรสินค้า」(สูงและกว้างเท่าการ์ดตัวเลข สี accent) เปิดฟอร์มจัดสรร · ถัดมาคือช่องค้นหากับตัวกรอง
  *  ประเภท · สถานะ · ที่เก็บ แล้วตารางเดียว แถวละรายการ (SKU): SKU · รายการ · ประเภท · รายละเอียด / สเปก ·
  *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · มูลค่า ·
@@ -58,7 +72,7 @@ type Story = StoryObj<typeof meta>;
  *  วัสดุของรายชื่อวัสดุขึ้นก่อน: ช่องของสาขาคือคงเหลือตามใบสต๊อกรายวัน พร้อมหน่วยของวัสดุนั้น ติดลบเป็นสีแดง
  *  ใต้ตัวเลขคือ Waste วันนี้กับสาเหตุ ·「ยังไม่บันทึกวันนี้」เมื่อเป็นยอดล่าสุดที่ยกมา (ข้อมูลตัวอย่าง: สองสาขา) ·
  *  สถานะ: หมด / พร้อมใช้ / ยังไม่ตั้งยอด (สีเทา: ยังไม่มีสาขาใดตั้งยอดและยังไม่เคยมีรับเข้าหรือใช้ไป) · วัสดุที่ซื้อผ่าน Accounting ด้วยเป็นแถวเดียว มีทั้งคงเหลือและข้อมูลการซื้อ
- *  วัสดุที่ไม่เคยซื้อ ประเภทเป็น「วัสดุ」ช่องการซื้อเป็น「—」· ของอื่นที่ซื้อเข้า Project: ยอดของแต่ละที่เป็นตัวเลขธรรมดา
+ *  วัสดุที่ไม่เคยซื้อ ประเภทเป็น「วัสดุ」ช่องการซื้อเป็น「—」· บรรจุภัณฑ์อื่นที่ซื้อเข้า Project: ยอดของแต่ละที่เป็นตัวเลขธรรมดา
  *  ติดลบเป็นสีแดง สถานะเป็น「—」· รายการที่ยกเลิกและที่ซื้อเข้าบริษัทส่วนกลางไม่ขึ้น ·
  *  ท้ายตาราง: จำนวนแถวที่แสดงและมูลค่ารวมของแถวที่แสดง · ใต้ตารางคือ「Waste ย้อนหลัง 7 วัน」ของวัสดุ
  *  (ถุงกระดาษ ศาลาแดง 4 ถุง「ถุงเปียกน้ำ」) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ ·
@@ -90,12 +104,55 @@ export const NoMatch: Story = {
   },
 };
 
-/** ตัวกรองประเภท「สินทรัพย์」: เหลือตู้เย็นกับเครื่องซีลสูญญากาศ ท้ายตารางรวมเฉพาะสองแถวนี้ */
+/** ตัวกรองประเภท「วัสดุบรรจุภัณฑ์」: เฉพาะรายการซื้อบรรจุภัณฑ์ ไม่รวมสินทรัพย์ */
 export const ByType: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.selectOptions(canvas.getByLabelText("ประเภท"), "สินทรัพย์");
+    await userEvent.click(canvas.getByLabelText("ประเภท"));
+    await userEvent.click(
+      within(canvasElement.ownerDocument.body).getByRole("option", {
+        name: "วัสดุบรรจุภัณฑ์",
+      }),
+    );
     await expect(canvas.getByText("รวม 2 รายการ")).toBeVisible();
+  },
+};
+
+/** ค่าใช้จ่ายและสินทรัพย์ยังอยู่ใน Accounting แต่ไม่ขึ้นใน Inventory ทั้งสองธีม */
+export const PackagingOnly: Story = {
+  parameters: {
+    db: mutate(
+      sampleDb,
+      accountById("owner")!,
+      "expense",
+      {
+        purpose: "project",
+        project: "Nerdnuea x LINE MAN",
+        itemType: "ค่าแรง",
+        item: "ค่าแรงพนักงานทดสอบ",
+        amount: "215451",
+      },
+      "",
+      today(),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const search = canvas.getByLabelText("ค้นหา");
+    for (const item of [
+      "ค่าแรงพนักงานทดสอบ",
+      "ตู้เย็น",
+      "เครื่องซีลสูญญากาศ",
+    ]) {
+      await userEvent.clear(search);
+      await userEvent.type(search, item);
+      await expect(canvas.getByText("ไม่พบรายการที่ค้นหา")).toBeVisible();
+    }
+    await userEvent.clear(search);
+    await userEvent.type(search, "ถุงสูญญากาศ");
+    await expect(
+      canvas.getByText("ถุงสูญญากาศ", { selector: "td" }),
+    ).toBeVisible();
   },
 };
 
@@ -235,3 +292,44 @@ export const Phone: Story = { ...phone };
 
 /** จอ 1920px: ตารางเต็มความกว้างของหน้า */
 export const Wide: Story = { ...wide };
+
+const material = materialList(sampleDb).find((m) => m.sku)!;
+/** ดินสอท้ายแถวเปลี่ยนยอดแต่ละคลังเป็นช่องกรอก พร้อมวันที่และเหตุผลในแถวเดิม */
+export const AdjustBalance: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `แก้ไข ${material.name}` }),
+    );
+    await expect(
+      canvas.getByRole("textbox", {
+        name: `ยอดคงเหลือคลังกลาง ${material.name}`,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: `บันทึก ${material.name}` }),
+    ).toBeVisible();
+  },
+};
+
+/** ท้ายหน้า「บันทึกการจัดสรรและปรับยอด」: การตั้งยอดที่สาขา กดที่แถวแล้ว「แก้ไข」/「ลบ」 */
+export const Notes: Story = {
+  parameters: {
+    db: adjustStock(
+      sampleDb,
+      accountById("owner")!,
+      { sku: material.sku, place: branches[0], qty: "7", note: "นับจริง" },
+      today(),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const notes = within(
+      within(canvasElement).getByRole("region", {
+        name: "บันทึกการจัดสรรและปรับยอด",
+      }),
+    );
+    await userEvent.click(notes.getAllByRole("button", { expanded: false })[0]);
+    await expect(notes.getByRole("button", { name: "แก้ไข" })).toBeVisible();
+    await expect(notes.getByRole("button", { name: "ลบ" })).toBeVisible();
+  },
+};

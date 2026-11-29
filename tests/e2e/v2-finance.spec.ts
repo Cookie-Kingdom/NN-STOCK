@@ -272,10 +272,12 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Settings is a money field of 
   await channels.getByRole("button", { name: "เพิ่มช่องทาง" }).click();
   // The row's inputs are named after what is typed in it: take them by place.
   const inputs = channels.getByRole("textbox");
-  await expect(inputs).toHaveCount(4);
-  await inputs.nth(2).fill("Grab");
-  await inputs.nth(3).fill("30");
-  await channels.getByRole("button", { name: "บันทึก", exact: true }).click();
+  await expect(inputs).toHaveCount(2);
+  await inputs.nth(0).fill("Grab");
+  await inputs.nth(1).fill("30");
+  await channels
+    .getByRole("button", { name: "บันทึก Grab", exact: true })
+    .click();
   await expect(toast(page, "บันทึกแล้ว: ช่องทางขาย")).toBeVisible();
   await expect(channels.getByRole("row", { name: /^Grab/ })).toContainText(
     "30",
@@ -392,7 +394,7 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Settings is a money field of 
   await expect(byChannel).toContainText("หัก GP 30% แล้ว");
 });
 
-test("Finance: money out of pocket is an expense when it is paid, and money out of the shop when it is paid back", async ({
+test("Finance: money out of pocket counts in paid expenses once, while reimbursement reduces the staff balance", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -422,7 +424,7 @@ test("Finance: money out of pocket is an expense when it is paid, and money out 
   await expect(money(page, "บริษัทจ่ายเอง")).toHaveText("−฿100");
   await expect(money(page, "พนักงานสำรองจ่าย")).toHaveText("฿400");
   await expect(money(page, "เงินคืนพนักงาน")).toHaveText("฿0");
-  await expect(money(page, "เงินออก")).toHaveText("−฿100");
+  await expect(money(page, "เงินออก")).toHaveText("−฿500");
   await expect(money(page, "ยังไม่ได้จ่าย")).toHaveText("฿400");
   await expect(
     region(page, "ยอดจ่ายแยกหมวด").getByRole("row", { name: /^รวมยอดจ่าย/ }),
@@ -445,13 +447,13 @@ test("Finance: money out of pocket is an expense when it is paid, and money out 
   await expect(owed).toHaveText(["น้องฝน", "฿400", "฿250", "฿150", "คืนเงิน"]);
   await expect(rows(page, "reimburse")).toContainText("น้องฝน");
   await expect(rows(page, "reimburse")).toContainText("−฿250");
-  // ฿250 more left the shop; what was paid for things is the same ฿500.
+  // Reimbursement reduces the staff balance; the expenses paid remain ฿500.
   await expect(money(page, "เงินคืนพนักงาน")).toHaveText("−฿250");
-  await expect(money(page, "เงินออก")).toHaveText("−฿350");
+  await expect(money(page, "เงินออก")).toHaveText("−฿500");
   await expect(money(page, "ยอดจ่ายทั้งหมด")).toHaveText("−฿500");
   await expect(money(page, "ยังไม่ได้จ่าย")).toHaveText("฿150");
   await page.getByRole("radio", { name: "ปี", exact: true }).click();
-  await expect(money(page, "เงินออก", "ปี")).toHaveText("−฿350");
+  await expect(money(page, "เงินออก", "ปี")).toHaveText("−฿500");
 
   // The profit counted the ฿500 when it was paid: paying back takes nothing more off it.
   await openPage(page, "Overview", true);

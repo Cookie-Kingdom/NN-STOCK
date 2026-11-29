@@ -37,6 +37,7 @@ import {
   titles,
   lotMovableKinds,
   pack,
+  places,
   payCategories,
   payrollCategory,
   seed,
@@ -51,9 +52,13 @@ import {
 } from "./model";
 import {
   archivedLots,
+  centralMeatStock,
+  directMeatStock,
   decimal,
   defaultRound,
   entries,
+  isVoided,
+  liveEntries,
   liveLots,
   materialList,
   nextNumberPreview,
@@ -172,7 +177,11 @@ function noteValues(
     if (f.when && !f.when(input)) continue;
     let value = (input[f.key] ?? "").trim();
     if (value && f.type === "number") {
-      assert(Number.isFinite(decimal(value)), `${f.label}: ${badNumber}`);
+      assert(
+        Number.isFinite(decimal(f.signed ? value.replace(/^-/, "") : value)) &&
+          Number.isFinite(Number(value)),
+        `${f.label}: ${f.signed ? "ใส่เป็นตัวเลข" : badNumber}`,
+      );
       value = String(Number(value));
     }
     if (value && f.type === "date") assert(isDay(value), `เลือก${f.label}`);
@@ -260,7 +269,23 @@ function noteValues(
   // an ingredient (วัตถุดิบ, added to its list by `mutate` first) its code.
   if (kind === "expense")
     v.sku = skuFor(db, v.item, kept, v.itemType === ingredientType).sku;
-  if (kind === "transfer" && lotId) {
+  if (kind === "meatStock") {
+    assert(v.meatType, "เลือกชนิดเนื้อ");
+    assert(
+      v.qty && Number(v.qty) !== 0,
+      "ใส่น้ำหนักที่เปลี่ยนแปลงมากกว่าหรือน้อยกว่า 0",
+    );
+    assert(v.note, "ใส่เหตุผลการเพิ่มหรือปรับยอดเนื้อ");
+  }
+  if (kind === "transfer" && !lotId && v.meatType) {
+    assert(branches.includes(v.to), "เลือกสาขาปลายทาง");
+    assert(v.qty && Number(v.qty) > 0, "ใส่น้ำหนักมากกว่า 0");
+    v.from = foodivaPlace;
+    v.item = v.itemName = meatTypes(db.config).find(
+      (type) => type.id === v.meatType,
+    )!.name;
+    v.sku = "";
+  } else if (kind === "transfer" && lotId) {
     // Smoked meat, kg of its PO รมควัน, from Foodiva: no SKU, so no warehouse moves it.
     v.from = foodivaPlace;
     v.item =
@@ -277,6 +302,16 @@ function noteValues(
     assert(!v.item || item, "ไม่พบรายการนี้ ให้เลือกจากรายการที่มีอยู่");
     v.item = v.itemName = item?.name ?? "";
     v.sku = item?.sku ?? "";
+  }
+  if (kind === "stockAdjust") {
+    // One item of the catalogue, at one place, set to a balance, with a reason.
+    assert(places.includes(v.warehouse), "เลือกคลัง");
+    const item = skuItem(db, v.item, kept);
+    assert(item, "ไม่พบรายการนี้ ให้เลือกจากรายการที่มีอยู่");
+    assert(v.qty?.trim(), "ใส่ยอดคงเหลือ");
+    assert(v.note, "ใส่เหตุผลการปรับยอด");
+    v.item = v.itemName = item.name;
+    v.sku = item.sku;
   }
   if (kind === "dispatch" || kind === "return")
     v.transferNumber =
@@ -324,7 +359,12 @@ function onceOnLot(db: Database, kind: EntryKind, lotId: string) {
 const uncached = ["attachmentData", "missing"];
 /** Kinds a lot's cache is rebuilt for: a Lot's notes and the PO itself. No branch kind is
  *  among them, so a branch (which holds no Owner entries) never writes a lot. */
-const lotKinds: EntryKind[] = [...batchKinds, "smokeOrder", "purchase"];
+const lotKinds: EntryKind[] = [
+  ...batchKinds,
+  "smokeOrder",
+  "purchase",
+  "lotEdit",
+];
 /* A PO เนื้อ's own kinds never change its cache: it is the `purchase` entry's values. */
 /** The lots whose cache a change to `entry` (as stored) reaches: the one it was recorded on,
  *  every lot an edit moved it from or to, and `more`. */
@@ -345,6 +385,14 @@ const lotCache = (v: Values): Values =>
  *  delete or an undo. A PO: its live `purchase` entry's values. A Lot: its live `smokeOrder`'s
  *  `lotCache`. With no live entry left on it either is `deleted` (liveLots). */
 function recached(db: Database, lot: Lot): Lot {
+  // Its number: the latest live renumbering's (`lotEdit`), else the one it opened with.
+  const renames = db.entries.filter(
+    (e) => e.kind === "lotEdit" && e.values.targetLotId === lot.id,
+  );
+  const poId =
+    renames.findLast((e) => !isVoided(db, e.id))?.values.poId ??
+    renames[0]?.values.fromPoId ??
+    lot.poId;
   const po = lot.kind ? undefined : entries(db, "purchase", lot.id).at(-1);
   const live = lot.kind
     ? [...batchKinds, "smokeOrder" as const].some(
@@ -353,6 +401,7 @@ function recached(db: Database, lot: Lot): Lot {
     : po;
   return {
     ...lot,
+    poId,
     values: !live
       ? { deleted: "1" }
       : po
@@ -425,9 +474,8 @@ function checkConfig(v: Values) {
     );
     const names = rows.map((row) => String(row.name ?? "").trim());
     assert(names.every(Boolean), `${label}: มีสินค้าที่ยังไม่ได้ใส่ชื่อ`);
-    const box = rows.find((row) => row.id === boxProduct)!;
-    assert(!box.removed, `${label}: 「${box.name}」ลบไม่ได้`);
-    // A product deleted in Settings keeps its name, and frees it for a new one.
+    // The box stays in the list (every note's `boxes`), deleted or not. A product deleted in
+    // Settings keeps its name, and frees it for a new one.
     const lower = names.map((name, at) =>
       rows[at].removed ? "" : name.toLowerCase(),
     );
@@ -483,51 +531,46 @@ function checkConfig(v: Values) {
     const named = names.map((name, at) => (rows[at].removed ? "" : name));
     const twice = named.find((name, at) => name && named.indexOf(name) !== at);
     assert(twice === undefined, `${label}: ชื่อ「${twice}」ซ้ำกัน`);
-    /** A row the rules hang on, refused as deleted. */
-    const fixed = (ok: (row: Values) => boolean) => {
-      const row = rows.find((row) => row.removed && !ok(row));
-      assert(!row, `${label}: 「${row?.name}」ลบไม่ได้`);
-    };
     const empty = (row: Values, value: string) => (row[value] ?? "") === "";
     const numbers = (value: string, what: string) => {
       const row = rows.find((row) => !empty(row, value) && !amount(row[value]));
       assert(!row, `${label}: ${what}ของ「${row?.name}」${figure}`);
     };
-    // The first kind is `meat`, what every note saved before the list is of; never removed.
-    if (key === "meatTypes") {
-      assert(ids[0] === meatItem && ids.every(isMeatItem), broken);
-      fixed((row) => row.id !== meatItem);
-    }
+    /* Rows old notes name by id stay in their list, deleted (`removed`) or not, in any order:
+     * `meat` (every note saved before the list), `foodiva`, `lineMan` (a sale's money key) and
+     * the seed's ten categories (the rules hang on their ids). */
+    if (key === "meatTypes")
+      assert(ids.includes(meatItem) && ids.every(isMeatItem), broken);
     if (key === "ingredientList") assert(ids.every(isIngredientItem), broken);
-    // The first seller is Foodiva, what every PO saved before the list names; never removed.
-    if (key === "suppliers") {
-      assert(ids[0] === "foodiva", broken);
-      fixed((row) => row.id !== "foodiva");
-    }
+    if (key === "suppliers") assert(ids.includes("foodiva"), broken);
     if (key === "salesChannels") {
       // A channel added in Settings keeps its money under a `sales.` key.
       assert(
-        ids[0] === "lineMan" &&
-          ids.slice(1).every((k) => String(k).startsWith("sales.")) &&
+        ids.includes("lineMan") &&
+          ids.every((k) => k === "lineMan" || String(k).startsWith("sales.")) &&
           // Not a channel: its money would be counted twice (saleMoney).
           !ids.includes(legacySale.key),
         broken,
       );
-      fixed((row) => row.key !== "lineMan");
       const none = rows.find((row) => empty(row, "gp"));
       assert(!none, `${label}: ยังไม่ได้ใส่ GP % ของ「${none?.name}」`);
       numbers("gp", "GP % ");
     }
-    // The seed's ten categories are fixed: the rules hang on their ids.
     if (key === "payCategories") {
       const seeded = payCategories(seed.config).map((c) => c.id);
       assert(
         seeded.every((id) => ids.includes(id)),
-        `${label}: หมวดตั้งต้นลบไม่ได้`,
+        `${label}: หมวดตั้งต้นต้องอยู่ในรายการ (ลบได้ด้วยการซ่อน)`,
       );
-      fixed((row) => !seeded.includes(row.id));
     }
   }
+}
+/** The first document number from `count` up that no lot goes by (`prefix` + 4 digits): a PO
+ *  renumbered by hand (`lotEdit`) may hold the one the count gives. */
+function freeCount(db: Database, prefix: string, count: number) {
+  const taken = new Set(db.lots.map((lot) => norm(lot.poId)));
+  while (taken.has(norm(`${prefix}${String(count).padStart(4, "0")}`))) count++;
+  return count;
 }
 /** An item name as matched: trimmed, case-insensitive (as `skuFor` matches it). */
 const norm = (name = "") => name.trim().toLowerCase();
@@ -654,6 +697,8 @@ export function mutate(
       values: {
         targetId: target.id,
         ...reason,
+        // The deletes of one action (deleteLot), undone as one (undoGroup).
+        ...(input.group && { group: input.group }),
         targetKind: target.kind,
         // The day it is filed under now, an edit's move included.
         targetDate: (
@@ -708,9 +753,15 @@ export function mutate(
         !values[key] || values[key] === target.branch,
         "แก้สาขาไม่ได้ ให้ลบแล้วจดใหม่",
       );
-    // So is the branch an expense bought into: from there it moves by a `transfer`.
+    // A receipt stays the receipt of its transfer: another one is a delete and a new receipt.
     assert(
-      note !== "expense" ||
+      note !== "transferReceive" ||
+        values.transferId === target.values.transferId,
+      "แก้รายการจัดสรรที่รับไม่ได้ ให้ลบแล้วยืนยันรับใหม่",
+    );
+    // So is the branch an expense (or an adjustment) is of: from there it moves by a `transfer`.
+    assert(
+      (note !== "expense" && note !== "stockAdjust") ||
         !branches.includes(values.warehouse) ||
         values.warehouse === target.branch,
       'แก้เป็นคลังของสาขาอื่นไม่ได้ ให้ใช้ "จัดสรรสินค้า" หรือลบแล้วจดใหม่',
@@ -768,6 +819,28 @@ export function mutate(
       branch: "",
       date,
       values: { targetLotId: lot.id },
+    };
+  } else if (kind === "lotEdit") {
+    // A PO's number (its `poId`, what its card and documents show): one no other lot has. Its
+    // `void` puts the number before it back (recached).
+    assert(by.role === "owner", forbidden);
+    const lot = liveLots(db).find((l) => l.id === input.targetLotId);
+    assert(lot && !lot.old, "ไม่พบ PO ที่จะแก้ไข");
+    const poId = input.poId?.trim() ?? "";
+    assert(poId, "ใส่เลข PO");
+    assert(poId !== lot.poId, "ไม่มีข้อมูลเปลี่ยนแปลง");
+    assert(
+      !db.lots.some((l) => l.id !== lot.id && norm(l.poId) === norm(poId)),
+      `เลข PO「${poId}」ซ้ำกับ PO อื่น`,
+    );
+    touched.add(lot.id);
+    entry = {
+      kind,
+      role: "owner",
+      lotId: lot.id,
+      branch: "",
+      date,
+      values: { targetLotId: lot.id, fromPoId: lot.poId, poId, ...reason },
     };
   } else if (kind === "config") {
     assert(by.role === "owner", forbidden);
@@ -872,7 +945,10 @@ export function mutate(
       branch = v.branch ?? "";
     }
     // What is bought straight into a branch is stamped with it: its stock line reaches it.
-    if (kind === "expense" && branches.includes(v.warehouse))
+    if (
+      (kind === "expense" || kind === "stockAdjust") &&
+      branches.includes(v.warehouse)
+    )
       branch = v.warehouse;
     // A receipt is all of one transfer still waiting for this branch, once.
     if (kind === "transferReceive")
@@ -887,7 +963,11 @@ export function mutate(
     const day = date.slice(2).replaceAll("-", "");
     if (kind === "purchase") {
       // V2-PO-01: a PO opens its own lot, `F<yymmdd>-NNN` with the next `PO-YYYY-NNNN`.
-      const count = next.lots.filter((lot) => !lot.kind).length + 1;
+      const count = freeCount(
+        next,
+        `PO-${date.slice(0, 4)}-`,
+        next.lots.filter((lot) => !lot.kind).length + 1,
+      );
       lotId = `F${day}-${String(count).padStart(3, "0")}`;
       next.lots.push({
         id: lotId,
@@ -901,6 +981,10 @@ export function mutate(
        * has; two devices saving at once may repeat a number, so 4 random hex chars keep the id
        * itself unique. Nothing else opens one. */
       const count = next.lots.filter((lot) => lot.kind).length + 1;
+      if (!input.orderNumber) {
+        const prefix = `SO-${date.slice(0, 4)}-`;
+        v.orderNumber = `${prefix}${String(freeCount(next, prefix, count)).padStart(4, "0")}`;
+      }
       lotId = `S${day}-${String(count).padStart(3, "0")}-${newId().slice(0, 4)}`;
       next.lots.push({
         id: lotId,
@@ -930,4 +1014,317 @@ export function mutate(
       touched.has(lot.id) ? recached(next, lot) : lot,
     );
   return next;
+}
+
+/** One save from a Stock row: keep unchanged quantities and unrelated settings on retries. */
+export function editMeatStock(
+  db: Database,
+  by: Actor,
+  meatType: string,
+  input: {
+    name: string;
+    kg: string;
+    note: string;
+    previousName: string;
+    previousKg: string;
+    scope?: "direct" | "central";
+  },
+  date: string,
+): Database {
+  assert(by.role === "owner", forbidden);
+  const types = meatTypes(db.config);
+  const selected = types.find((type) => type.id === meatType && !type.removed);
+  assert(selected, "ไม่พบชนิดเนื้อนี้ กรุณาเปิดรายการใหม่");
+  assert(
+    selected.name === input.previousName,
+    "ชื่อเนื้อถูกแก้ไขแล้ว กรุณาปิดแล้วเปิดรายการใหม่",
+  );
+  const name = input.name.trim();
+  assert(name, "ใส่ชื่อเนื้อ");
+  const target = Number(input.kg);
+  assert(
+    input.kg.trim() &&
+      Number.isFinite(target) &&
+      Number.isFinite(decimal(input.kg.trim().replace(/^-/, ""))),
+    "ใส่ยอดคงเหลือเป็นตัวเลข 0 ขึ้นไป",
+  );
+  const quantityChanged = target !== Number(input.previousKg);
+  const renamed = name !== selected.name;
+  let delta = 0;
+  if (quantityChanged) {
+    assert(target >= 0, "ใส่ยอดคงเหลือเป็นตัวเลข 0 ขึ้นไป");
+    assert(input.note.trim(), "ใส่เหตุผลการปรับยอดเนื้อ");
+    delta =
+      target -
+      (input.scope === "direct"
+        ? directMeatStock(db, meatType)
+        : centralMeatStock(db, meatType));
+  }
+  assert(renamed || delta !== 0, "ไม่มีข้อมูลเปลี่ยนแปลง");
+  let next = db;
+  if (renamed)
+    next = mutate(
+      next,
+      by,
+      "config",
+      {
+        meatTypes: JSON.stringify(
+          types.map((type) =>
+            type.id === meatType ? { ...type, name } : type,
+          ),
+        ),
+      },
+      "",
+      date,
+    );
+  if (delta !== 0)
+    next = mutate(
+      next,
+      by,
+      "meatStock",
+      {
+        meatType,
+        qty: delta.toLocaleString("en-US", {
+          useGrouping: false,
+          maximumFractionDigits: 20,
+        }),
+        note: input.note.trim(),
+      },
+      "",
+      date,
+    );
+  return next;
+}
+
+/** One save from an Inventory row: sets the balance of the item of `sku` at `place` (the
+ *  central warehouse or a branch) to `qty` at the end of `date`, as a `stockAdjust` of that
+ *  balance. The difference is worked out when read (`stockMoves`), from the balance before
+ *  in date order, so the set balance holds when an earlier day is set or moved later. */
+export function adjustStock(
+  db: Database,
+  by: Actor,
+  input: { sku: string; place: string; qty: string; note: string },
+  date: string,
+): Database {
+  assert(by.role === "owner", forbidden);
+  const item = skuCatalogue(db).find((i) => i.sku === input.sku);
+  assert(item, "ไม่พบรายการนี้ กรุณาเปิดรายการใหม่");
+  const target = Number(input.qty);
+  assert(
+    input.qty.trim() &&
+      Number.isFinite(target) &&
+      Number.isFinite(decimal(input.qty.trim().replace(/^-/, ""))),
+    "ใส่ยอดคงเหลือเป็นตัวเลข",
+  );
+  return mutate(
+    db,
+    by,
+    "stockAdjust",
+    {
+      item: item.name,
+      warehouse: input.place,
+      qty: input.qty.trim(),
+      note: input.note,
+    },
+    "",
+    date,
+  );
+}
+
+/** A PO's number (`lot.poId`, what its card shows) changed to `poId`: a `lotEdit` the Daily
+ *  Log lists; its `void` (from the log) puts the old number back. */
+export const renameLot = (
+  db: Database,
+  by: Actor,
+  lotId: string,
+  poId: string,
+  date: string,
+  reason = "",
+) => mutate(db, by, "lotEdit", { targetLotId: lotId, poId, reason }, "", date);
+
+/** A whole PO deleted in one save: a `void` of every live entry on it (its notes and the PO
+ *  itself, a branch's receipt of it included), all with one `group`. Its renumberings and its
+ *  archive stay. `undoGroup` with the returned group puts all of it back. */
+export function deleteLot(
+  db: Database,
+  by: Actor,
+  lotId: string,
+  date: string,
+  reason = "",
+): { db: Database; group: string } {
+  assert(by.role === "owner", forbidden);
+  const lot = liveLots(db).find((l) => l.id === lotId);
+  assert(lot && !lot.old, "ไม่พบ PO ที่จะลบ");
+  const notes = liveEntries(db).filter(
+    (e) =>
+      e.lotId === lotId && !["archive", "lotEdit", "config"].includes(e.kind),
+  );
+  assert(notes.length, "PO นี้ไม่มีรายการให้ลบ");
+  const group = newId();
+  // The steps first, the PO itself (its `purchase` or `smokeOrder`, first in the log) last.
+  let next = db;
+  for (const e of notes.reverse())
+    next = mutate(
+      next,
+      by,
+      "void",
+      { targetId: e.id, reason, group },
+      "",
+      date,
+    );
+  return { db: next, group };
+}
+
+/** Undoes every delete of one action (`values.group` of its `void` rows, e.g. deleteLot's) still
+ *  in force, in one save: the last deleted first back. */
+export function undoGroup(
+  db: Database,
+  by: Actor,
+  group: string,
+  date: string,
+): Database {
+  const voids = db.entries.filter(
+    (e) => e.kind === "void" && e.values.group === group && !isVoided(db, e.id),
+  );
+  assert(group && voids.length, "ไม่พบรายการที่จะย้อนกลับ");
+  let next = db;
+  for (const e of voids.reverse())
+    next = mutate(next, by, "void", { targetId: e.id }, "", date);
+  return next;
+}
+
+/** The Settings lists `moveConfigRow` / `restoreConfigRow` change, by `config` key. */
+export type ConfigList = keyof typeof settingLists | "products";
+/** A list as it stands now, as saved: the material list with the branches' rows laid over. */
+function listRows(db: Database, key: ConfigList): Values[] {
+  if (key === "materialList")
+    return materialList(db).map((m) => ({ ...m }) as unknown as Values);
+  if (key === "products" && !db.config.products)
+    return products(db.config).map(
+      (p) =>
+        ({
+          id: p.id,
+          code: p.code,
+          name: p.name,
+          unit: p.unit,
+          items: [...p.items].map(([id, qty]) => ({ id, qty: String(qty) })),
+        }) as unknown as Values,
+    );
+  try {
+    const rows: unknown = JSON.parse(db.config[key] ?? seed.config[key]);
+    if (Array.isArray(rows)) return rows;
+  } catch {}
+  return [];
+}
+const rowKey = (key: ConfigList) => (key === "salesChannels" ? "key" : "id");
+function saveList(
+  db: Database,
+  by: Actor,
+  key: ConfigList,
+  id: string,
+  change: (rows: Values[], at: number) => Values[],
+  date: string,
+) {
+  const rows = listRows(db, key);
+  const at = rows.findIndex((row) => row[rowKey(key)] === id);
+  assert(at >= 0, "ไม่พบแถวนี้ในรายการ");
+  return mutate(
+    db,
+    by,
+    "config",
+    { [key]: JSON.stringify(change(rows, at)) },
+    "",
+    date,
+  );
+}
+/** A Settings list with the row `id` moved to position `to` (0 first). */
+export const moveConfigRow = (
+  db: Database,
+  by: Actor,
+  key: ConfigList,
+  id: string,
+  to: number,
+  date: string,
+) =>
+  saveList(
+    db,
+    by,
+    key,
+    id,
+    (rows, at) => {
+      const [row] = rows.splice(at, 1);
+      rows.splice(Math.max(0, Math.min(to, rows.length)), 0, row);
+      return rows;
+    },
+    date,
+  );
+/** A row deleted in Settings back in its list (`removed` cleared). A name a live row took
+ *  since is refused as twice (checkConfig). */
+export const restoreConfigRow = (
+  db: Database,
+  by: Actor,
+  key: ConfigList,
+  id: string,
+  date: string,
+) =>
+  saveList(
+    db,
+    by,
+    key,
+    id,
+    (rows, at) => {
+      assert(rows[at].removed, "แถวนี้ยังไม่ได้ลบ");
+      rows[at] = without(rows[at], ["removed"]);
+      return rows;
+    },
+    date,
+  );
+
+/** Deletes (`removed` true) or restores a SKU of 「รายการสินค้า (SKU)」: a material's or an
+ *  ingredient's row of its own list, a ledger item's row of `skuNames`. Still named on what was
+ *  jotted of it; offered nowhere new. */
+export function removeSku(
+  db: Database,
+  by: Actor,
+  sku: string,
+  removed: boolean,
+  date: string,
+): Database {
+  const item = skuCatalogue(db).find((i) => i.sku === sku);
+  assert(item, "ไม่พบรายการนี้ กรุณาเปิดรายการใหม่");
+  assert(!!item.removed !== removed, "ไม่มีข้อมูลเปลี่ยนแปลง");
+  const flag = (row: Values): Values => ({
+    ...without(row, ["removed"]),
+    ...(removed && { removed: "1" }),
+  });
+  const key: ConfigList | "skuNames" = item.material
+    ? "materialList"
+    : item.ingredient
+      ? "ingredientList"
+      : "skuNames";
+  if (key !== "skuNames") {
+    const row = (
+      key === "materialList" ? materialList(db) : ingredientList(db.config)
+    ).find((m) => m.sku === sku)!;
+    return saveList(
+      db,
+      by,
+      key,
+      row.id,
+      (rows, at) => {
+        rows[at] = flag(rows[at]);
+        return rows;
+      },
+      date,
+    );
+  }
+  let rows: Values[] = [];
+  try {
+    rows = JSON.parse(db.config.skuNames || "[]");
+  } catch {}
+  const at = rows.findIndex((row) => row?.sku === sku);
+  const row = flag(at >= 0 ? rows[at] : { sku, name: item.name });
+  if (at >= 0) rows[at] = row;
+  else rows.push(row);
+  return mutate(db, by, "config", { skuNames: JSON.stringify(rows) }, "", date);
 }

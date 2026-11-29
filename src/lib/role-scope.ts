@@ -10,7 +10,7 @@ import {
  * from, and the stock lines of what the Owner bought for it (V2-ACC-06, V2-ACC-07). Nothing of another branch, no cost, no central stock.
  *
  * `branchScope` is the rule. The same JSON sits in app_state_scope_rules(), as migration
- * 20261014000001_scope_meat_types.sql last defined it, and tests/unit/server.test.ts checks the two are equal, so
+ * 20261129000001_owner_manages_all.sql last defined it, and tests/unit/server.test.ts checks the two are equal, so
  * change both.
  * `scopeDatabase` is the JS port of scope_app_state() there (GET /api/local-db uses it).
  *
@@ -21,7 +21,8 @@ import {
  *  - configKeys  the settings kept, in `config` and in every lot's config. normalize() fills the
  *                rest from the seed, which no branch screen reads. Of `rawRiceBranches` a branch
  *                gets its own name or an empty list, never the other branch's (V2-BR-08).
- *  - stockKinds  kinds of the Owner stamped with the branch that reach it for stock only:
+ *  - stockKinds  kinds of the Owner stamped with the branch that reach it for stock only (a
+ *                payment, an expense into its warehouse, an adjustment of a balance there):
  *                visibleEntries() never lists them.
  *  - stockKeys   the only value keys those keep: what was bought, how many, into which
  *                warehouse, and what an edit or a delete of the line needs to apply. Never an
@@ -81,7 +82,7 @@ export const branchScope: {
     "meatTypes",
     "ingredientList",
   ],
-  stockKinds: ["pay", "expense"],
+  stockKinds: ["pay", "expense", "stockAdjust"],
   stockKeys: [
     "category",
     "item",
