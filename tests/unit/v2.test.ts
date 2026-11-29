@@ -2638,7 +2638,7 @@ describe("ledger: summary", () => {
 });
 
 describe("Inventory: what the project owns", () => {
-  it("lists what the ledger bought for the project, an item once, by type", () => {
+  it("lists only packaging bought for the project and preserves other Accounting rows", () => {
     const buy = (d: Database, values: Record<string, string>) =>
       mutate(
         d,
@@ -2669,14 +2669,41 @@ describe("Inventory: what the project owns", () => {
     d = buy(d, { itemType: "สินทรัพย์", item: "โต๊ะ", purpose: "company" });
     d = buy(d, { itemType: "สินทรัพย์", item: "ป้าย", project: "งานอื่น" });
     d = buy(d, { itemType: "สินทรัพย์", item: "พัดลม", status: "cancelled" });
+    for (const itemType of [
+      "ค่าแรง",
+      "ค่ารม",
+      "ค่าเช่า/น้ำไฟ",
+      "ภาษี",
+      "โอนภายใน",
+      "อื่นๆ",
+      "",
+    ]) {
+      d = buy(d, {
+        itemType,
+        item: `expense-${itemType}`,
+        qty: "1",
+        amount: "100",
+      });
+    }
+    const accounting = ledgerRows(d);
     expect(projectAssets(d)).toMatchObject([
       {
         type: "วัสดุบรรจุภัณฑ์",
         // The material of Settings: its SKU.
         rows: [{ sku: "SKU-0001", qty: 80, paid: 800, times: 2 }],
       },
-      { type: "สินทรัพย์", rows: [{ item: "ตู้เย็น", qty: null, paid: 9000 }] },
     ]);
+    expect(projectAssets(d)).toHaveLength(1);
+    expect(ledgerRows(d)).toEqual(accounting);
+    expect(ledgerSummary(ledgerRows(d), "2026-01")).toMatchObject({
+      paid: 10500,
+    });
+    expect(accounting.find((row) => row.item === "ตู้เย็น")).toMatchObject({
+      paid: 9000,
+    });
+    expect(
+      accounting.filter((row) => row.item.startsWith("expense-")),
+    ).toHaveLength(7);
   });
 });
 

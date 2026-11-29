@@ -567,7 +567,7 @@ export type ProjectAsset = {
   times: number;
 };
 
-/** What `project` owns (Inventory): the hand-jotted rows of the ledger bought for it (no PO
+/** Packaging bought for `project` (Inventory): the hand-jotted rows of the ledger (no PO
  *  row, no Finance row, no money in), a row
  *  per item (its SKU), in a group per ประเภทสินค้า, the suggested types first. A cancelled
  *  row is left out; the PO rows are the meat, which is on the Stock page.
@@ -583,6 +583,7 @@ export function projectAssets(db: Database, project = shopProject) {
     if (row.status === "cancelled") continue;
     if (row.purpose !== "project" || row.project.trim() !== project) continue;
     const type = row.itemType.trim();
+    if (type !== categoryTypes.packaging) continue;
     const items = groups.get(type) ?? new Map<string, ProjectAsset>();
     groups.set(type, items);
     const key = row.sku || norm(row.item);
