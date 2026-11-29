@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import {
   WithWorkspace,
   phone,
@@ -90,7 +90,7 @@ export const Filtered: Story = {
       .slice(1, -1);
     await expect(rows).toHaveLength(9);
     await expect(
-      canvas.getByText(new RegExp(`^แสดง ${rows.length} จาก`)),
+      canvas.getByText(new RegExp(`^${rows.length} จาก`)),
     ).toBeVisible();
   },
 };
@@ -102,6 +102,20 @@ export const NoMatch: Story = {
     await userEvent.type(canvas.getByLabelText("ค้นหา"), "zzz");
     await expect(canvas.getByText("ไม่พบรายการที่ค้นหา")).toBeVisible();
   },
+};
+
+/** Picks `option` in the filter list labelled `label` (the app's own Select, not a <select>). */
+const choose = async (
+  canvasElement: HTMLElement,
+  label: string,
+  option: string,
+) => {
+  await userEvent.click(within(canvasElement).getByLabelText(label));
+  await userEvent.click(
+    within(canvasElement.ownerDocument.body).getByRole("option", {
+      name: option,
+    }),
+  );
 };
 
 /** ตัวกรองประเภท「วัสดุบรรจุภัณฑ์」: เฉพาะรายการซื้อบรรจุภัณฑ์ ไม่รวมสินทรัพย์ */
@@ -160,10 +174,7 @@ export const PackagingOnly: Story = {
 export const ByPlace: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.selectOptions(
-      canvas.getByLabelText("ที่เก็บ"),
-      "ระหว่างส่ง",
-    );
+    await choose(canvasElement, "ที่เก็บ", "ระหว่างส่ง");
     await expect(canvas.getByText("รวม 1 รายการ")).toBeVisible();
   },
 };
@@ -172,7 +183,7 @@ export const ByPlace: Story = {
 export const ByStatus: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.selectOptions(canvas.getByLabelText("สถานะ"), "หมด");
+    await choose(canvasElement, "สถานะ", "หมด");
     await expect(canvas.queryByText("พร้อมใช้", { selector: "td" })).toBeNull();
     await expect(
       canvas.queryByText("ยังไม่ตั้งยอด", { selector: "td" }),
@@ -185,10 +196,7 @@ export const ByStatus: Story = {
 export const ByStatusUnset: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.selectOptions(
-      canvas.getByLabelText("สถานะ"),
-      "ยังไม่ตั้งยอด",
-    );
+    await choose(canvasElement, "สถานะ", "ยังไม่ตั้งยอด");
     await expect(canvas.queryByText("หมด", { selector: "td" })).toBeNull();
     await expect(
       canvas.getAllByText("ยังไม่ตั้งยอด", { selector: "td" })[0],
@@ -335,7 +343,10 @@ export const Notes: Story = {
       }),
     );
     await userEvent.click(notes.getAllByRole("button", { expanded: false })[0]);
-    await expect(notes.getByRole("button", { name: "แก้ไข" })).toBeVisible();
+    // The row's detail fades in.
+    await waitFor(() =>
+      expect(notes.getByRole("button", { name: "แก้ไข" })).toBeVisible(),
+    );
     await expect(notes.getByRole("button", { name: "ลบ" })).toBeVisible();
   },
 };

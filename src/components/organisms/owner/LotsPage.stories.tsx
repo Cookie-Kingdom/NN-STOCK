@@ -178,9 +178,17 @@ export const ArchivedPo: Story = {
   parameters: { db: archivedLotDb },
   play: async (context) => {
     const canvas = within(context.canvasElement);
-    await userEvent.click(canvas.getByText("Archived (1)"));
+    // The phone tab says 「Archived (1)」 too; the desktop list folds under a <summary>.
+    await userEvent.click(
+      canvas.getByText("Archived (1)", { selector: "summary" }),
+    );
     await pick(/SO-\d+-0001/)!(context);
-    await expect(canvas.getByText("Archived")).toBeVisible();
+    // The head's 「Archived」 badge (the phone tabs' caption says it too); the pane fades in.
+    await waitFor(() =>
+      expect(
+        canvas.getByText("Archived", { selector: ".rounded-full" }),
+      ).toBeVisible(),
+    );
     await expect(
       canvas.getByRole("button", { name: /^Unarchive SO-/ }),
     ).toBeVisible();
@@ -193,9 +201,12 @@ export const RenamedPo: Story = {
   play: async (context) => {
     await pick(/SO-RENAMED-01/)!(context);
     const canvas = within(context.canvasElement);
-    await expect(
-      canvas.getByRole("heading", { name: "SO-RENAMED-01" }),
-    ).toBeVisible();
+    // The PO's pane fades in.
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("heading", { name: "SO-RENAMED-01" }),
+      ).toBeVisible(),
+    );
     await expect(canvas.getByText("PO รมควัน SO-RENAMED-01")).toBeVisible();
   },
 };

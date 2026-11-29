@@ -8,12 +8,12 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
+import { Badge } from "@/components/atoms/Badge";
 import { Caption } from "@/components/atoms/Text";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import { baht } from "@/lib/format";
 import { revenuePeriod, shiftKey } from "@/lib/period";
 import { liveEntries, type Database } from "@/lib/store";
-import { cn } from "@/lib/utils";
 import { percent, share } from "./PlTable";
 
 /* The small pieces the shop's Overview, the project's Overview and Finance draw with. No page
@@ -31,26 +31,16 @@ export function Delta({
   before: number;
   versus?: string;
 }) {
-  const chip =
-    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-body-sm font-medium whitespace-nowrap [&>svg]:size-3.5";
+  const chip = "gap-1 whitespace-normal [&>svg]:size-3.5 [&>svg]:shrink-0";
   if (!before)
-    return now ? (
-      <span className={cn(chip, "bg-surface-sunken text-text-secondary")}>
-        ช่วงก่อนไม่มีรายได้
-      </span>
-    ) : null;
+    return now ? <Badge className={chip}>ช่วงก่อนไม่มีรายได้</Badge> : null;
   const change = ((now - before) / before) * 100;
   const up = change >= 0;
   return (
-    <span
-      className={cn(
-        chip,
-        up ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger",
-      )}
-    >
+    <Badge className={chip} tone={up ? "success" : "danger"}>
       {up ? <ArrowUpRight /> : <ArrowDownRight />}
       {up ? "เพิ่ม" : "ลด"} {percent(Math.abs(change))} {versus}
-    </span>
+    </Badge>
   );
 }
 

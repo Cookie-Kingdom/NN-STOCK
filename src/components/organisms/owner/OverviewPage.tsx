@@ -16,6 +16,11 @@ import {
   noBranch,
   live,
   salesChannels,
+  advances,
+  cashBetween,
+  cashOpening,
+  ledgerRows,
+  ledgerSummary,
 } from "@/lib/store";
 import { shopProject } from "@/lib/store/ledger";
 import { cn } from "@/lib/utils";
@@ -23,6 +28,7 @@ import { FigureCard, FigureTable, Num, share } from "./PlTable";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { RevenueChart } from "./RevenueChart";
 import { Bars, Delta, usePeriod } from "./overviewParts";
+import { MoneySummary } from "./MoneySummary";
 
 /** The Owner's home: the shop's real income from its projects, by month or by year. Every
  *  revenue figure here is after the sales channels' GP (`income − gp`: the sales less the GP,
@@ -52,7 +58,13 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
    *  from the old books carry no GP (`saleMoney`), so nothing is taken off them twice. */
   const net = (pl: { income: number; gp: number }) => pl.income - pl.gp;
   // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
-  const carried = net(plBetween(db, "", key));
+  const cash = cashBetween(db, key, `${key}~`);
+  const cashBefore = cashBetween(db, "", key);
+  const summary = ledgerSummary(ledgerRows(db), today.slice(0, 7));
+  const owed = advances(db).reduce(
+    (total, person) => total + Math.max(person.left, 0),
+    0,
+  );
   const netSales = now.sales - now.gp;
   // The chart's own span: the page's period until another is picked.
   const range = useChartRange(period.start, period.end);
@@ -116,8 +128,6 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
     }));
   const scale = Math.max(net(now), net(now) - now.profit, 1);
   const byBranch = netSalesByBranch(db, key, `${key}~`);
-  // `period.title` names the whole revenue; this page's is what is left after the GP.
-  const title = `รายได้หลังหัก GP ${period.range}`;
   const fall =
     "grid grid-cols-[minmax(7.5em,max-content)_minmax(0,1fr)_max-content] items-center gap-x-3.5 gap-y-2.5 px-5 py-4 text-body-sm max-md:px-4";
   const track = "relative h-5.5";
@@ -128,27 +138,42 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
     <div className="flex flex-col gap-4">
       {control}
 
+      <Panel aria-label="สรุปเงิน">
+        <MoneySummary
+          period={period.name}
+          carried={
+            cashBefore.received - cashBefore.paid + cashOpening(db, `${key}~`)
+          }
+          received={{
+            amount: cash.received,
+            note: (
+              <span className="flex flex-col items-start gap-1.5">
+                <span>รายได้หลังหัก GP</span>
+                <Delta
+                  now={net(now)}
+                  before={net(before)}
+                  versus={period.versus}
+                />
+              </span>
+            ),
+          }}
+          paid={{
+            amount: cash.paid,
+            note: `รวมพนักงานสำรองจ่าย ${baht(cash.advanced)} · คืนเงินไม่หักซ้ำ`,
+          }}
+          toReceive={{
+            amount: summary.pendingIn.amount,
+            note: `รอรับ ${summary.pendingIn.count} รายการ`,
+          }}
+          toPay={{
+            amount: summary.reserved + owed,
+            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${baht(owed)}`,
+          }}
+        />
+      </Panel>
+
       <Panel aria-label="รายได้หลังหัก GP">
-        <h2 className="m-0 text-label text-text-secondary">{title}</h2>
-        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
-          <strong className="text-[2.5rem] leading-12 font-semibold max-md:text-[2rem] max-md:leading-10">
-            {baht(net(now))}
-          </strong>
-          <Delta now={net(now)} before={net(before)} versus={period.versus} />
-        </div>
-        {/* Only when the total is more than the sales: otherwise it would say it twice. */}
-        {!!now.otherIncome && (
-          <p className="m-0 mt-1 text-body-sm text-text-secondary">
-            ยอดขายหลังหัก GP {baht(netSales)} · รายได้อื่น{" "}
-            {baht(now.otherIncome)}
-          </p>
-        )}
-        <p className="m-0 mt-1 text-body-sm text-text-secondary">
-          ยอดยกมา{" "}
-          <b className="font-semibold text-text-primary">{baht(carried)}</b> ·
-          รายได้หลังหัก GP รวมทุกเดือนก่อน {period.name}
-        </p>
-        <div className="mt-5 mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <Caption>รายได้หลังหัก GP{chartName}</Caption>
           <ChartRange range={range} />
         </div>

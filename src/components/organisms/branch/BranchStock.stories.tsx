@@ -295,8 +295,8 @@ export const PendingReceipt: Story = {
   parameters: { db: dbFor("saladaeng") },
 };
 
-/** กด「ยืนยันรับ」: กล่องรอยืนยันรับหายไป (ไม่มีรายการค้างแล้ว) ถุงสูญญากาศขึ้นใน
- *  「สินทรัพย์อื่นของสาขา」300 และมีข้อความ「จดแล้ว: ยืนยันรับสินค้า」 */
+/** กด「ยืนยันรับ」: กล่องรอยืนยันรับหายไป (ไม่มีรายการค้างแล้ว) ถุงสูญญากาศ (วัสดุในใบสต๊อก)
+ *  คงเหลือ 300 พร้อม「รับเข้าอัตโนมัติ 300」 และมีข้อความ「จดแล้ว: ยืนยันรับสินค้า」 */
 export const ConfirmReceipt: Story = {
   ...PendingReceipt,
   play: async ({ canvasElement }) => {
@@ -312,10 +312,9 @@ export const ConfirmReceipt: Story = {
         canvas.queryByRole("region", { name: "รอยืนยันรับสินค้า" }),
       ).toBeNull(),
     );
-    const cells = within(
-      others().getByRole("row", { name: /ถุงสูญญากาศ/ }),
-    ).getAllByRole("cell");
-    await expect(cells.at(-1)).toHaveTextContent("300");
+    await expect(
+      canvas.getByRole("row", { name: /^ถุงสูญญากาศ/ }),
+    ).toHaveTextContent("รับเข้าอัตโนมัติ 300");
   },
 };
 

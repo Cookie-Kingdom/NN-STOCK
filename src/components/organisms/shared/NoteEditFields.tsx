@@ -5,6 +5,7 @@ import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { today } from "@/lib/format";
 import { fields, type Field } from "@/lib/forms";
 import {
+  isNoteKind,
   skuName,
   type Actor,
   type Database,
@@ -25,13 +26,14 @@ const formKinds = ["purchase", "smokeOrder", "daily"];
  *  above, or one with PO เนื้อ lines). An attachment and the lot stay on the form
  *  (「แก้ในฟอร์ม」). The Owner changes only the day and the note of a branch's receipt. */
 export function inlineFields(db: Database, e: Entry): Field[] | null {
-  if (formKinds.includes(e.kind)) return null;
+  // A retired kind or a change (lotEdit, …) has no form fields.
+  if (!isNoteKind(e.kind) || formKinds.includes(e.kind)) return null;
   const by: Actor =
     e.role === "branch" && !e.actor
       ? { role: "branch", branch: e.branch }
       : { role: "owner" };
-  const list = fields(e.kind as NoteKind, db, by, e.lotId, e.values);
-  if (list.some((f) => f.type === "poLines")) return null;
+  const list = fields(e.kind as NoteKind, db, by, e.lotId, e.values) ?? [];
+  if (!list.length || list.some((f) => f.type === "poLines")) return null;
   return [
     dateField,
     ...list.filter(

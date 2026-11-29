@@ -31,6 +31,7 @@ const pagesOf = {
     "Finance",
     // The project's own, as its Overview is.
     "Settings",
+    "Finance",
     "Accounting",
     "Settings",
   ],
@@ -165,9 +166,9 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   const paid = rows(page, "pay").filter({ hasText: "วินส่งของทดสอบ" });
   await expect(paid).toContainText("สาขาศาลาแดง");
   await expect(paid).toContainText("−฿80");
-  // A branch's note is its own: the Owner can neither edit nor delete it (editBlock, voidBlock).
+  // The Owner edits and deletes any note, a branch's included (editBlock, voidBlock).
   await expect(paid.getByRole("button", { name: /^(แก้ไข|ลบ)$/ })).toHaveCount(
-    0,
+    2,
   );
 });
 
@@ -247,8 +248,7 @@ test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or
         );
       }
       if (name === "Settings") continue;
-      // An open note offers 「แก้ไข」 and 「ลบ」 only, and to the Owner a
-      // branch's note offers neither.
+      // An open note offers 「แก้ไข」 and 「ลบ」 only, to the Owner too.
       if (name === "Daily Log") {
         const branchNote = page
           .locator(
@@ -257,7 +257,7 @@ test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or
           .first();
         await expect(
           (await openRow(branchNote)).getByRole("button"),
-        ).toHaveText(account !== "owner" ? ["แก้ไข", "ลบ"] : []);
+        ).toHaveText(["แก้ไข", "ลบ"]);
         await expect(jotButtons(page)).toHaveCount(0);
       }
       // The page's buttons are the v2 kinds, and nothing that closes, locks or confirms.

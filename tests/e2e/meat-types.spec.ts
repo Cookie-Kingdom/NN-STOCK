@@ -25,10 +25,10 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
   await start(page, "seed");
   await signInAs(page, "owner");
 
-  // One kind: no field to choose it.
+  // A PO เนื้อ always asks its kind (a searchable choice), even of one kind.
   await openPage(page, "Lots");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
-  await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(0);
+  await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(1);
   await page.keyboard.press("Escape");
 
   await openPage(page, "Settings", true);
