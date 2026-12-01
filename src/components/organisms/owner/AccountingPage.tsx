@@ -13,6 +13,7 @@ import { Button } from "@/components/atoms/Button";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { MissingMark } from "@/components/atoms/MissingMark";
+import { ScrollX } from "@/components/atoms/ScrollX";
 import { Panel } from "@/components/atoms/Panel";
 import { Select } from "@/components/atoms/Select";
 import { SearchSelect } from "@/components/atoms/Combobox";
@@ -570,7 +571,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           </ActionWithError>
         </div>
         {/* relative: the sr-only head of the last column scrolls with the table, not the page. */}
-        <div className="relative overflow-x-auto">
+        <ScrollX className="relative">
           <table className={grid} aria-label="บัญชีรายรับรายจ่าย">
             <thead>
               <tr>
@@ -680,7 +681,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               </tfoot>
             )}
           </table>
-        </div>
+        </ScrollX>
         <ShowMore
           shown={Math.min(limit, rows.length)}
           total={rows.length}

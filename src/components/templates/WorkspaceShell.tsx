@@ -27,9 +27,9 @@ export function WorkspaceShell({
   const paragon = ws.tab === "paragonFinance";
   const kinds = kindsForPage(ws.account, paragon ? "accounting" : ws.tab);
   return (
-    <div className="grid min-h-dvh grid-cols-[256px_minmax(0,1fr)] items-start bg-bg text-body text-text-primary tabular-nums max-md:block">
+    <div className="grid min-h-dvh grid-cols-[256px_minmax(0,1fr)] items-start bg-bg text-body text-text-primary tabular-nums max-lg:block">
       <AppSidebar ws={ws} />
-      <main className="mx-auto flex w-full min-w-0 flex-col gap-6 px-8 pt-7 pb-16 max-md:gap-4 max-md:px-4 max-md:pt-5 max-md:pb-24">
+      <main className="mx-auto flex w-full min-w-0 flex-col gap-6 px-8 pt-7 pb-16 max-lg:gap-4 max-lg:px-4 max-lg:pt-5 max-lg:pb-24">
         <PageHeading
           title={page.label}
           description={descriptionFor(ws.account, ws.tab)}
@@ -84,7 +84,7 @@ export function WorkspaceShell({
         {/* A modal dialog over the page: it takes no room in the column. */}
         <Composer ws={ws} />
         {/* Above the bottom tabs on a phone. Only the toasts take clicks, not the strip. */}
-        <div className="pointer-events-none fixed inset-x-4 bottom-6 z-30 mx-auto grid max-w-md gap-2 *:pointer-events-auto max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]">
+        <div className="pointer-events-none fixed inset-x-4 bottom-6 z-30 mx-auto grid max-w-md gap-2 *:pointer-events-auto max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]">
           <Toast
             key={ws.toast.id}
             className="my-0 shadow-lg"

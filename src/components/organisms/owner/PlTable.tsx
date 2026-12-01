@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { ChevronDown, Table2 } from "lucide-react";
+import { ScrollX } from "@/components/atoms/ScrollX";
 import { Caption } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
@@ -65,9 +66,9 @@ export function FigureCard({
 }
 export const FigureTable = (props: ComponentProps<"table">) => (
   // relative: an sr-only column head scrolls with the table, not the page.
-  <div className="relative overflow-x-auto">
+  <ScrollX className="relative">
     <table className={grid} {...props} />
-  </div>
+  </ScrollX>
 );
 
 /** The table under a chart, shut until its button is pressed: a figure per month, whatever

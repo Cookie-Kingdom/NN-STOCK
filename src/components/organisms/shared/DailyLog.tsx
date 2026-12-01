@@ -7,6 +7,7 @@ import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { Panel } from "@/components/atoms/Panel";
 import { ReadRow } from "@/components/atoms/ReadRow";
+import { ScrollX } from "@/components/atoms/ScrollX";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
@@ -372,7 +373,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
       </div>
       {rows.length ? (
         <Panel flush className="overflow-hidden">
-          <div className="relative overflow-x-auto">
+          <ScrollX className="relative">
             <table
               ref={table}
               aria-label="บันทึกทั้งหมด เรียงตามเวลาที่บันทึก"
@@ -428,7 +429,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
                 </tbody>
               ))}
             </table>
-          </div>
+          </ScrollX>
           <ShowMore
             shown={Math.min(limit, rows.length)}
             total={rows.length}

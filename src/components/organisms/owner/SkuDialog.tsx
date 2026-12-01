@@ -118,7 +118,7 @@ export function SkuDialog({
 
   return (
     <Dialog
-      size="md"
+      size="lg"
       title={skuTitle}
       subtitle={`ทั้งหมด ${live(all).length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อ ส่วน SKU ออกให้อัตโนมัติ`}
       onClose={onClose}
@@ -154,7 +154,8 @@ export function SkuDialog({
                   {item.removed && <Badge className="ml-2">ลบแล้ว</Badge>}
                 </EditCell>
               </Cell>
-              <Cell>
+              {/* A floor, so the long note does not stand as a tower on a phone. */}
+              <Cell className="min-w-36">
                 <Caption as="span">
                   {item.material
                     ? 'วัสดุ (แก้ชื่อได้ที่ "รายชื่อวัสดุ" ในหน้า Settings ของโปรเจกต์)'

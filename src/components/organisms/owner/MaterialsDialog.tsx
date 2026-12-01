@@ -200,7 +200,7 @@ export function MaterialsDialog({
 
   return (
     <Dialog
-      size="md"
+      size="lg"
       title={title}
       subtitle={`ทั้งหมด ${shown.length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อและหน่วยนับ ส่วน${code}ออกให้อัตโนมัติตอนบันทึก`}
       onClose={onClose}

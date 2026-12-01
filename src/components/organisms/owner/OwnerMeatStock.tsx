@@ -390,7 +390,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                 </Cell>
                 <Cell>
                   <details>
-                    <summary className="cursor-pointer text-accent">
+                    <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
                       รายละเอียด PO และรอบรมควัน
                     </summary>
                     <div className="flex flex-col gap-2 py-2 text-caption">
@@ -531,7 +531,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                       {meat?.name ?? item.name}
                       {meat && (
                         <details className="mt-1 text-caption font-normal">
-                          <summary className="cursor-pointer text-accent">
+                          <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
                             รายละเอียด Lot และจัดสรร
                           </summary>
                           <div className="flex flex-col gap-2 py-2">

@@ -3,6 +3,7 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
+import { ScrollX } from "@/components/atoms/ScrollX";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
 import { FormError } from "@/components/molecules/FormError";
@@ -72,7 +73,7 @@ export function StockTable({
 }) {
   const table = useStableColumns();
   return (
-    <div className="overflow-x-auto">
+    <ScrollX>
       <table ref={table} className={cn(grid, "tabular-nums")}>
         <thead>
           <tr>
@@ -94,7 +95,7 @@ export function StockTable({
         <tbody>{children}</tbody>
         {foot && <tfoot>{foot}</tfoot>}
       </table>
-    </div>
+    </ScrollX>
   );
 }
 
