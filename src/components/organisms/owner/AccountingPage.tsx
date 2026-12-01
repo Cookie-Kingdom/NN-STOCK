@@ -77,7 +77,7 @@ type Column = { name: string; label?: (value: string) => string } &
 const directions = { in: "รายรับ", out: "รายจ่าย" } as const;
 const directionColumn = "รายรับ / รายจ่าย";
 /** Money in with its sign ("+฿1,850"); `baht` already signs a negative. */
-const signed = (x: number) => (Math.round(x) > 0 ? `+${baht(x)}` : baht(x));
+const signed = (x: number) => (x >= 0.005 ? `+${baht(x)}` : baht(x));
 /** The colour of a signed figure: green above zero, red below (the sign says it too). */
 const signTone = (x: number) =>
   Math.round(x) > 0 ? "text-success" : Math.round(x) < 0 ? "text-danger" : "";

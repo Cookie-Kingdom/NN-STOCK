@@ -27,7 +27,7 @@ import {
   type Product,
   type Values,
 } from "./store/model";
-import { dateLabel } from "./format";
+import { baht, dateLabel, fmt } from "./format";
 import {
   advances,
   entries,
@@ -445,7 +445,7 @@ export function fields(
         note,
       ];
     case "smokeOrder": {
-      const rate = (key: string) => `฿${kg(Number(db.config[key]) || 0)}`;
+      const rate = (key: string) => baht(Number(db.config[key]) || 0);
       return [
         ...meatTypeField(db, kept),
         core(number("rawKg", "น้ำหนักที่สั่งรมควัน", "กก.")),
@@ -601,7 +601,7 @@ export function fields(
           // Whoever paid out of pocket, with what is still owed to each.
           options: advances(db).map((x) => ({
             value: x.payer,
-            label: `${x.payer} · ค้างคืน ${x.left.toLocaleString("th-TH")} บาท`,
+            label: `${x.payer} · ค้างคืน ${fmt(x.left)} บาท`,
           })),
         }),
         core(number("amount", "ยอดที่คืน", "บาท")),

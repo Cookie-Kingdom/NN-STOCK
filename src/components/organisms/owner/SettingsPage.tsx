@@ -671,7 +671,7 @@ export function SettingsPage({
             <dt className="text-label text-text-secondary">{f.label}</dt>
             <dd className="m-0 font-semibold [overflow-wrap:anywhere] whitespace-pre-line">
               {db.config[f.key]
-                ? `${db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`
+                ? `${f.unit === "บาท" ? fmt(Number(db.config[f.key])) : db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`
                 : "—"}
             </dd>
           </div>
@@ -948,7 +948,9 @@ export function SettingsPage({
                         </Muted>
                       </Cell>
                       <Cell right>
-                        {row.price ? `${row.price} บาท/${row.unit}` : "—"}
+                        {row.price
+                          ? `${fmt(Number(row.price))} บาท/${row.unit}`
+                          : "—"}
                         {/* Only the channels priced apart from the base price. */}
                         {live(salesChannels(db.config))
                           .filter(
@@ -963,12 +965,15 @@ export function SettingsPage({
                               as="span"
                               className="block text-caption"
                             >
-                              {channel.name} {row.prices[channel.key]} บาท
+                              {channel.name}{" "}
+                              {fmt(Number(row.prices[channel.key]))} บาท
                             </Muted>
                           ))}
                       </Cell>
                       <Cell right>
-                        {row.cost ? `${row.cost} บาท/${row.unit}` : "—"}
+                        {row.cost
+                          ? `${fmt(Number(row.cost))} บาท/${row.unit}`
+                          : "—"}
                       </Cell>
                       <Cell right className="py-0 whitespace-nowrap">
                         {/* The whole product is edited in its popup. */}

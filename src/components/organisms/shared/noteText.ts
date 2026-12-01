@@ -1,7 +1,7 @@
 /** What a note says about itself in a row: its one-line summary, the muted line under it, its
  *  yellow tags and the amount at the right. Pure, per kind. */
 import { fields, type Field } from "@/lib/forms";
-import { baht, dateLabel, qty } from "@/lib/format";
+import { baht, dateLabel, fmt, qty } from "@/lib/format";
 import {
   dispatchLines,
   entries,
@@ -137,7 +137,7 @@ export function fieldText(db: Database, f: Field | undefined, value: string) {
     return f.options?.find((o) => o.value === value)?.label ?? value;
   if (f.type === "date") return dateLabel(value);
   if (f.type === "number" && Number.isFinite(Number(value)))
-    return `${qty(Number(value))}${f.unit ? ` ${f.unit}` : ""}`;
+    return `${(f.unit === "บาท" ? fmt : qty)(Number(value))}${f.unit ? ` ${f.unit}` : ""}`;
   return value;
 }
 
@@ -245,7 +245,7 @@ export function noteLine(db: Database, e: Entry): string {
         meatLabel(db, v.meatType),
         has("orderedKg") &&
           has("price") &&
-          `${n("orderedKg")} กก. × ${n("price")} บาท`,
+          `${n("orderedKg")} กก. × ${fmt(Number(v.price))} บาท`,
         has("slicedKg") && `สไลด์ ${n("slicedKg")} กก.`,
         has("wasteKg") && `เนื้อรอรับ ${n("wasteKg")} กก.`,
         // Saved before Invoice Foodiva was its own note.
@@ -256,13 +256,13 @@ export function noteLine(db: Database, e: Entry): string {
         has("invoiceNumber") && `Invoice ${v.invoiceNumber}`,
         has("orderedKg") && `เนื้อ ${n("orderedKg")} กก.`,
         has("wasteKg") && `เนื้อรอรับ ${n("wasteKg")} กก.`,
-        has("price") && `${n("price")} บาท / กก.`,
+        has("price") && `${fmt(Number(v.price))} บาท / กก.`,
       );
     case "smokeOrder":
       return join(
         v.smoker,
         meatLabel(db, v.meatType),
-        has("serviceRate") && `${n("serviceRate")} บาท / กก.`,
+        has("serviceRate") && `${fmt(Number(v.serviceRate))} บาท / กก.`,
         has("estimatedCost") && `ประมาณ ${baht(Number(v.estimatedCost))}`,
         has("expectedFinishedDate") &&
           `คาดว่าเสร็จ ${dateLabel(v.expectedFinishedDate)}`,

@@ -452,7 +452,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
         pay ? v.detail : v.influencer,
         o.branch,
         left !== o.amount &&
-          `ส่วนที่ PO ไม่ได้ตัด จากยอดจ่าย ${o.amount.toLocaleString("en-US")} บาท`,
+          `ส่วนที่ PO ไม่ได้ตัด จากยอดจ่าย ${o.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`,
       ]
         .filter(Boolean)
         .join(" · "),

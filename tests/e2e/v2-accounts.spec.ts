@@ -165,7 +165,7 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   await openPage(page, "Finance");
   const paid = rows(page, "pay").filter({ hasText: "วินส่งของทดสอบ" });
   await expect(paid).toContainText("สาขาศาลาแดง");
-  await expect(paid).toContainText("−฿80");
+  await expect(paid).toContainText("−฿80.00");
   // The Owner edits and deletes any note, a branch's included (editBlock, voidBlock).
   await expect(paid.getByRole("button", { name: /^(แก้ไข|ลบ)$/ })).toHaveCount(
     2,

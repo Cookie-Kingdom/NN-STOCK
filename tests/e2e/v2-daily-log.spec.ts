@@ -223,7 +223,7 @@ test.describe("phone, 390px wide", () => {
     const cell = row.getByRole("cell");
     await expect(cell).toHaveCount(1);
     const title = cell.locator("strong");
-    const amount = cell.getByText("+฿6,100", { exact: true });
+    const amount = cell.getByText("+฿6,100.00", { exact: true });
     const second = cell.getByText(/^วันที่รายการ/);
     await expect(title).toHaveText("ยอดขาย");
     await expect(amount).toBeVisible();

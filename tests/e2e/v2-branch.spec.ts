@@ -215,7 +215,7 @@ test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are 
   await save(page);
   // Neither made a payment note.
   await openPage(page, "Daily Log");
-  await expect(rows(page, "sale")).toContainText("ค่าใช้จ่ายสาขา ฿150");
+  await expect(rows(page, "sale")).toContainText("ค่าใช้จ่ายสาขา ฿150.00");
   await expect(rows(page, "pay")).toHaveCount(0);
 
   await signInAs(page, "owner");
@@ -223,21 +223,21 @@ test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are 
   const pl = region(page, "P&L รายเดือน");
   const line = (name: RegExp) =>
     pl.getByRole("row", { name }).getByRole("cell").nth(1);
-  await expect(line(/^อื่น ๆ/)).toHaveText("−฿150");
-  await expect(line(/^การตลาด/)).toHaveText("−฿80");
+  await expect(line(/^อื่น ๆ/)).toHaveText("−฿150.00");
+  await expect(line(/^การตลาด/)).toHaveText("−฿80.00");
   for (const name of [/^เนื้อ/, /^แพ็กเกจ/, /^วัตถุดิบ/, /^ขนส่ง/, /^ค่าแรง/])
     await expect(line(name)).toHaveText("—");
-  // ฿230 out in all: each counted once. A sale note is no P&L money (only sales receipts are).
-  await expect(region(page, "ตัวเลขของเดือน")).toContainText("−฿230");
-  await expect(line(/^กำไรจากการดำเนินงาน/)).toHaveText("−฿230");
-  // Finance: ฿230 paid in all, ฿150 of it out of น้องฝน's pocket and still owed to her.
+  // ฿230.00 out in all: each counted once. A sale note is no P&L money (only sales receipts are).
+  await expect(region(page, "ตัวเลขของเดือน")).toContainText("−฿230.00");
+  await expect(line(/^กำไรจากการดำเนินงาน/)).toHaveText("−฿230.00");
+  // Finance: ฿230.00 paid in all, ฿150.00 of it out of น้องฝน's pocket and still owed to her.
   await openPage(page, "Finance");
-  await expect(region(page, "เงินของเดือน")).toContainText("−฿230");
+  await expect(region(page, "เงินของเดือน")).toContainText("−฿230.00");
   await expect(
     region(page, "เงินที่พนักงานสำรองจ่าย")
       .getByRole("row", { name: /^น้องฝน/ })
       .getByRole("cell"),
-  ).toHaveText(["น้องฝน", "฿150", "฿0", "฿150", "คืนเงิน"]);
+  ).toHaveText(["น้องฝน", "฿150.00", "฿0.00", "฿150.00", "คืนเงิน"]);
   await expect(region(page, "รายการเงินเข้า–ออกล่าสุด")).toContainText(
     "ยังไม่มีรายการเงินเข้า–ออก",
   );
@@ -278,7 +278,7 @@ test("11 · V2-PG-01 a day the branch jotted something on with no sale is in the
   await fill(page, [/^กล่องมาตรฐาน/, "24"], [/^ยอดขาย LINE MAN/, "8200"]);
   await save(page);
   await openPage(page, "Daily Log");
-  await expect(jotted(page, "sale")).toContainText("+฿8,200");
+  await expect(jotted(page, "sale")).toContainText("+฿8,200.00");
   await nothingDue();
 
   // V2-RUL-04, V2-PG-02: an earlier day is jotted the same way; nothing is closed.
@@ -286,7 +286,7 @@ test("11 · V2-PG-01 a day the branch jotted something on with no sale is in the
   await fill(page, [/^กล่องมาตรฐาน/, "20"], [/^ยอดขาย LINE MAN/, "6900"]);
   await save(page);
   await openPage(page, "Daily Log");
-  await expect(jotted(page, "sale", -1)).toContainText("+฿6,900");
+  await expect(jotted(page, "sale", -1)).toContainText("+฿6,900.00");
   await nothingDue();
 });
 
@@ -447,7 +447,7 @@ test("12 · V2-BR-09 a branch starts empty, takes meat in and saves the day's sh
   await expect(form(page).getByLabel(/^เนื้อที่/)).toHaveCount(0);
   await fill(page, [/^กล่องมาตรฐาน/, "10"], [/^ยอดขาย LINE MAN/, "3500"]);
   await save(page);
-  await expect(rows(page, "sale")).toContainText("+฿3,500");
+  await expect(rows(page, "sale")).toContainText("+฿3,500.00");
   await openPage(page, "Stock");
   await expect(left).toHaveText("14 กก.");
 
@@ -553,7 +553,7 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
   await saveProduct();
   await expect(list.getByRole("row")).toHaveCount(3);
   await expect(list).toContainText("น้ำพริก 2 หลอด");
-  await expect(list).toContainText("55 บาท");
+  await expect(list).toContainText("55.00 บาท");
 
   // The branch's sale form asks for both, and the tubes sold apart have no field of their own.
   await signInAs(page, "saladaeng");
@@ -688,10 +688,10 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   // keeps what was first jotted.
   const edit = logRows(page, "edit");
   await expect(edit).toContainText("ยอดขาย");
-  await expect(edit).toContainText("– → 7,000 บาท");
-  await expect(edit).toContainText("+฿7,000");
+  await expect(edit).toContainText("– → 7,000.00 บาท");
+  await expect(edit).toContainText("+฿7,000.00");
   await expect(sale).toContainText("แก้ไขภายหลัง");
-  await expect(sale).not.toContainText("฿7,000");
+  await expect(sale).not.toContainText("฿7,000.00");
   await expect(
     (await openRow(edit)).getByRole("button", { name: "เลิกทำ", exact: true }),
   ).toBeVisible();
@@ -748,7 +748,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   const foodiva = region(page, "ยอดค้างจ่ายแยกผู้ขาย")
     .getByRole("row", { name: /^Foodiva/ })
     .getByRole("cell");
-  await expect(foodiva.nth(2)).toHaveText("฿70,000");
+  await expect(foodiva.nth(2)).toHaveText("฿70,000.00");
   // Finance's latest 12 rows hold the project's expenses too: the deposit is changed from Daily Log.
   await openPage(page, "Daily Log");
   const deposit = logRows(page, "jot")
@@ -768,7 +768,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
     .getByRole("button", { name: "บันทึก จ่ายเงิน", exact: true })
     .click();
   await openPage(page, "Finance");
-  await expect(foodiva.nth(2)).toHaveText("฿60,000");
+  await expect(foodiva.nth(2)).toHaveText("฿60,000.00");
   await openPage(page, "Daily Log");
   await allRows(page);
   await (
@@ -778,7 +778,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
     .click();
   await confirmDelete(page);
   await openPage(page, "Finance");
-  await expect(foodiva.nth(2)).toHaveText("฿0");
+  await expect(foodiva.nth(2)).toHaveText("฿0.00");
   await openPage(page, "Daily Log");
   // By its text, not its place: the restore becomes the newest row of the log.
   const removal = logRows(page, "void").filter({
@@ -826,7 +826,7 @@ test.describe("phone, 390px wide", () => {
     await fits();
     await openPage(page, "Daily Log");
     await fits();
-    await expect(rows(page, "sale")).toContainText("+฿6,100");
+    await expect(rows(page, "sale")).toContainText("+฿6,100.00");
 
     await openPage(page, "Stock");
     await fits();

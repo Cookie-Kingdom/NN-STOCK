@@ -118,7 +118,7 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
   await expect(listed(page, PO)).toContainText("ฝากไว้ 150 กก.");
   await listed(page, PO).click();
   const po = region(page, PO);
-  await expect(fact(po, "มูลค่า")).toHaveText("฿105,000");
+  await expect(fact(po, "มูลค่า")).toHaveText("฿105,000.00");
   await expect(fact(po, "น้ำหนักที่ส่งไปรมแล้ว")).toHaveText("0 กก.");
   await expect(fact(po, "PO รมควันที่ใช้เนื้อนี้")).toHaveText("ยังไม่มี");
   // The PO รมควัน is as it was: the PO เนื้อ did not join it by itself.
@@ -171,8 +171,8 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   await expect(listed(page, SO)).toHaveAttribute("data-tone", "ok");
   await expect(lot.getByText("จดครบแล้ว", { exact: true })).toBeVisible();
   await expect(fact(lot, "Yield")).toHaveText("50%");
-  await expect(fact(lot, "ค่าเนื้อ")).toHaveText("฿30,000");
-  // (30,000 + 6,000 + 3,000 of the round trip) ÷ 30 กก., × 0.12 กก. per box + ฿25 of packaging.
+  await expect(fact(lot, "ค่าเนื้อ")).toHaveText("฿30,000.00");
+  // (30,000 + 6,000 + 3,000 of the round trip) ÷ 30 กก., × 0.12 กก. per box + ฿25.00 of packaging.
   await expect(fact(lot, "ต้นทุนต่อ กก.")).toHaveText("฿1,300.00");
   await expect(fact(lot, "ต้นทุนต่อกล่อง")).toContainText("฿181.00");
   await expect(listed(page, PO)).toContainText("ฝากไว้ 40 กก.");
@@ -210,8 +210,8 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   await expect(lacks(page, SO)).toHaveCount(0);
   await expect(lot.getByText("จดครบแล้ว", { exact: true })).toBeVisible();
   await expect(lot.locator('[data-tone="warning"]')).toHaveCount(0);
-  await expect(fact(lot, "ค่าเนื้อ")).toHaveText("฿24,000");
-  // (24,000 + 6,000 + 3,000) ÷ 30 กก. × 0.12 กก. per box, then + ฿25 of packaging.
+  await expect(fact(lot, "ค่าเนื้อ")).toHaveText("฿24,000.00");
+  // (24,000 + 6,000 + 3,000) ÷ 30 กก. × 0.12 กก. per box, then + ฿25.00 of packaging.
   await expect(fact(lot, "ต้นทุนต่อกล่อง")).toContainText("฿157.00");
   await expect(listed(page, PO2)).toContainText("ฝากไว้ 40 กก.");
 });
@@ -312,9 +312,9 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   await openPage(page, "Finance");
   await expect(foodiva.getByRole("cell")).toHaveText([
     "Foodiva",
-    "฿50,000",
-    "฿0",
-    "฿50,000",
+    "฿50,000.00",
+    "฿0.00",
+    "฿50,000.00",
   ]);
   await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
     "data-tone",
@@ -336,9 +336,9 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   await pay("20000");
   await expect(foodiva.getByRole("cell")).toHaveText([
     "Foodiva",
-    "฿50,000",
-    "฿20,000",
-    "฿30,000",
+    "฿50,000.00",
+    "฿20,000.00",
+    "฿30,000.00",
   ]);
   await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
     "data-tone",
@@ -348,7 +348,7 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   // is left, and its badge follows what was paid.
   await openPage(page, "Lots");
   const po = region(page, PO);
-  await expect(po).toContainText("จ่ายแล้ว ฿20,000 ค้างจ่าย ฿30,000");
+  await expect(po).toContainText("จ่ายแล้ว ฿20,000.00 ค้างจ่าย ฿30,000.00");
   await po.getByRole("button", { name: "จ่ายเงิน", exact: true }).click();
   await expect(popupTitle(page)).toHaveText("จ่ายเงิน");
   await expect(form(page).getByLabel(/^หมวด/)).toHaveValue("เนื้อ");
@@ -364,8 +364,8 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   await openPage(page, "Finance");
   await expect(foodiva.getByRole("cell")).toHaveText([
     "Foodiva",
-    "฿50,000",
-    "฿50,000",
+    "฿50,000.00",
+    "฿50,000.00",
     "จ่ายครบแล้ว",
   ]);
   await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
@@ -441,5 +441,5 @@ test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; กลั�
   await check.getByRole("button", { name: "บันทึก", exact: true }).click();
   await expect(form(page)).toHaveCount(0);
   await expect(toast(page, "จดแล้ว: PO เนื้อ")).toBeVisible();
-  await expect(fact(region(page, PO), "มูลค่า")).toHaveText("฿120,000");
+  await expect(fact(region(page, PO), "มูลค่า")).toHaveText("฿120,000.00");
 });

@@ -10,9 +10,9 @@ export const fmt = (x: number) =>
 export const qty = (x: number) =>
   x.toLocaleString("th-TH", { maximumFractionDigits: 2 });
 
-/** Whole baht: "฿24,000", "−฿150". */
+/** Baht to the satang: "฿24,000.00", "−฿150.50". */
 export const baht = (x: number) =>
-  `${x < 0 ? "−" : ""}฿${qty(Math.abs(Math.round(x)))}`;
+  `${x <= -0.005 ? "−" : ""}฿${fmt(Math.abs(x))}`;
 
 /** `YYYY-MM-DD` as a Thai date in the given shape; day and short month ("2 ต.ค.") by default. */
 export const thaiDay = (
