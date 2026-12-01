@@ -49,10 +49,10 @@ import {
 /** A column per place: the central warehouse, then the branches. */
 const heads = places.map(placeLabel);
 const transit = "ระหว่างส่ง";
-// What it is, where it is, what it cost.
+// What it is, where it is, its purchase details.
 const what = ["SKU", "รายการ", "ประเภท", "รายละเอียด / สเปก"];
 const where = [...heads, transit, "รวม", "สถานะ"];
-const cost = ["ผู้ขาย", "วันที่ซื้อล่าสุด", "จำนวนซื้อ", "มูลค่า"];
+const cost = ["ผู้ขาย", "วันที่ซื้อล่าสุด", "จำนวนซื้อ"];
 const action = "แก้ไข";
 const all = { value: "", label: "ทั้งหมด" };
 /** The สถานะ filter: whether a material is left anywhere (or was never set), and a balance
@@ -296,7 +296,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       >
         <StockTable
           columns={columns}
-          right={[...heads, transit, "รวม", "จำนวนซื้อ", "มูลค่า", action]}
+          right={[...heads, transit, "รวม", "จำนวนซื้อ", action]}
           wideOnly={wideOnly}
           foot={
             shown.length > 0 && (
@@ -304,17 +304,9 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                 {columns.map((column) => (
                   <td
                     key={column}
-                    className={cn(
-                      td,
-                      tf,
-                      "whitespace-nowrap",
-                      wide(column),
-                      column === "มูลค่า" && "text-right",
-                    )}
+                    className={cn(td, tf, "whitespace-nowrap", wide(column))}
                   >
-                    {column === "รายการ"
-                      ? `รวม ${shown.length} รายการ`
-                      : column === "มูลค่า" && baht(sum(shown))}
+                    {column === "รายการ" && `รวม ${shown.length} รายการ`}
                   </td>
                 ))}
               </tr>
@@ -421,9 +413,6 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                 </Cell>
                 <Cell right className="max-md:hidden">
                   {row.qty === null ? none : qty(row.qty)}
-                </Cell>
-                <Cell right className={cn(wide("มูลค่า"))}>
-                  {row.times ? baht(row.paid) : none}
                 </Cell>
                 <Cell right className="py-1.5">
                   {row.sku ? (
