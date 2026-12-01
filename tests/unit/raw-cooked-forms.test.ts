@@ -25,6 +25,27 @@ const options = (kind: Parameters<typeof fields>[0], key: string, kept = {}) =>
   )!;
 
 describe("raw/cooked form boundaries", () => {
+  it("a name may repeat across raw and cooked, never within one stage", () => {
+    const before = meatTypes(seed.config);
+    const add = (stage: string) =>
+      mutate(
+        seed,
+        owner,
+        "config",
+        {
+          meatTypes: JSON.stringify([
+            ...before,
+            { id: "meat-same", name: "เนื้อรมควัน", stage },
+          ]),
+        },
+        "",
+        day,
+      );
+    expect(
+      meatTypes(add("raw").config).find((row) => row.id === "meat-same"),
+    ).toMatchObject({ stage: "raw", code: "RM-0002" });
+    expect(() => add("cooked")).toThrow("มีรายการนี้อยู่แล้ว");
+  });
   it("a new cooked Settings row receives the next CM code without changing existing RM codes", () => {
     const before = meatTypes(seed.config);
     const db = mutate(

@@ -65,6 +65,7 @@ export {
   isMeatItem,
   meatTypes,
   rawMeatTypes,
+  meatStage,
   cookedMeatTypes,
   rawMeatTypeOf,
   live,

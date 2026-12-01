@@ -54,6 +54,7 @@ import {
   suppliers,
   mutate,
   nameTaken,
+  meatStage,
   payCategories,
   purgeBlock,
   purgeConfigRow,
@@ -237,6 +238,13 @@ const openingDraft = (config: Values): Values[] =>
         note: "",
       },
   );
+/** A kind of meat's stage, coloured so raw and cooked rows read apart at a glance. */
+const StageBadge = ({ stage }: { stage: "raw" | "cooked" }) =>
+  stage === "cooked" ? (
+    <Badge tone="success">เนื้อปรุงสุก (CM)</Badge>
+  ) : (
+    <Badge tone="warning">เนื้อดิบ (RM)</Badge>
+  );
 /** The rows of a list as stored, the deleted ones too. */
 const allRows = (db: Database, list: OrderedList): Values[] =>
   list === "products"
@@ -305,6 +313,8 @@ export function SettingsPage({
   >(null);
   /** The product whose popup is open. */
   const [product, setProduct] = useState<ProductDraft | null>(null);
+  /** A new kind of meat waiting on its popup: its stage can never change once saved. */
+  const [confirmMeat, setConfirmMeat] = useState(false);
   /** The row whose 「ลบ」 was pressed: a popup asks once before it is deleted. */
   const [removing, setRemoving] = useState<{
     list: OrderedList;
@@ -369,16 +379,30 @@ export function SettingsPage({
       const list = at.slice(0, split) as Section | "products";
       if (list === "opening" || !(list === "products" || list in lists))
         return "";
+      const meats = list === "meats";
       const rows = allRows(latestDatabase(), list as OrderedList).map(
         (row) => ({
           id: idOf(list as OrderedList, row),
           name: row.name,
           removed: row.removed,
+          ...(meats && { group: meatStage(row) }),
         }),
       );
-      return nameTaken(rows, at.slice(split + 1), typed.name ?? "");
+      return nameTaken(
+        rows,
+        at.slice(split + 1),
+        typed.name ?? "",
+        false,
+        meats ? meatStage(typed) : "",
+      );
     },
   );
+  /** A new kind of meat that would save: a popup asks before its stage is fixed for good. */
+  const askMeat = (section: ListSection) =>
+    section === "meats" &&
+    !!rowEdit.draft.name?.trim() &&
+    !rowEdit.error &&
+    !rowEdit.saving;
   /** Another row open, a section open or a save in flight: a row's actions wait. */
   const busy = () =>
     editing !== null || saving || rowEdit.saving || rowEdit.id !== null;
@@ -720,10 +744,8 @@ export function SettingsPage({
                   ]}
                   onChange={(value) => rowEdit.set("stage", value)}
                 />
-              ) : row.stage === "cooked" ? (
-                "เนื้อปรุงสุก (CM)"
               ) : (
-                "เนื้อดิบ (RM)"
+                <StageBadge stage={meatStage(row)} />
               )}
             </Cell>
           )}
@@ -785,7 +807,20 @@ export function SettingsPage({
             );
           })}
           {adding !== null && (
-            <tr {...rowEdit.rowProps(prefix + adding)}>
+            <tr
+              {...rowEdit.rowProps(prefix + adding)}
+              // Enter asks first too, as the ✓ does.
+              onKeyDownCapture={(event) => {
+                if (
+                  askMeat(section) &&
+                  event.key === "Enter" &&
+                  event.target instanceof HTMLInputElement
+                ) {
+                  event.preventDefault();
+                  setConfirmMeat(true);
+                }
+              }}
+            >
               {code && (
                 <Cell>
                   <Muted as="span">รอบันทึก</Muted>
@@ -798,7 +833,9 @@ export function SettingsPage({
                   editing
                   saving={rowEdit.saving}
                   error={rowEdit.error}
-                  onSave={rowEdit.save}
+                  onSave={
+                    askMeat(section) ? () => setConfirmMeat(true) : rowEdit.save
+                  }
                   onCancel={rowEdit.cancel}
                 />
               </Cell>
@@ -1176,6 +1213,22 @@ export function SettingsPage({
         >
           ลบ「{removing.name}」? จะหายจากรายการและฟอร์มใหม่
           ส่วนยอดที่เคยจดยังนับตามเดิม
+        </ConfirmDialog>
+      )}
+      {confirmMeat && (
+        <ConfirmDialog
+          title="เพิ่มชนิดเนื้อ"
+          confirmLabel="ยืนยันเพิ่ม"
+          cancelLabel="กลับไปแก้"
+          onConfirm={() => {
+            setConfirmMeat(false);
+            rowEdit.save();
+          }}
+          onClose={() => setConfirmMeat(false)}
+        >
+          เพิ่ม「{rowEdit.draft.name?.trim()}」เป็น{" "}
+          <StageBadge stage={meatStage(rowEdit.draft)} />?
+          บันทึกแล้วเปลี่ยนประเภทและรหัสไม่ได้
         </ConfirmDialog>
       )}
       {skusOpen && <SkuDialog ws={ws} onClose={() => setSkusOpen(false)} />}

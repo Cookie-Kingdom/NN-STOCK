@@ -47,7 +47,7 @@ export const RawCookedMeats: Story = {
 };
 export const AddCookedMeat: Story = {
   ...RawCookedMeats,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, canvasElement, userEvent }) => {
     await userEvent.click(
       await canvas.findByRole("button", { name: "เพิ่มชนิดเนื้อ" }),
     );
@@ -63,6 +63,11 @@ export const AddCookedMeat: Story = {
     );
     await userEvent.click(
       await canvas.findByRole("button", { name: "บันทึก เนื้อปรุงสุกใหม่" }),
+    );
+    // The stage is fixed once saved: a popup asks first.
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "ยืนยันเพิ่ม" }),
     );
     await expect(
       await canvas.findByText("CM-0002", { exact: true }),

@@ -587,6 +587,13 @@ export const meatTypes = (config: Values): MeatType[] => {
         ...rows,
       ];
 };
+/** A stored meat row's stage: as saved, else a CM- code is cooked and anything else raw. */
+export const meatStage = (row: Values): MeatType["stage"] =>
+  row.stage === "raw" || row.stage === "cooked"
+    ? row.stage
+    : String(row.code ?? "").startsWith("CM-")
+      ? "cooked"
+      : "raw";
 export const rawMeatTypes = (config: Values) =>
   meatTypes(config).filter((type) => type.stage === "raw");
 export const cookedMeatTypes = (config: Values) =>
@@ -905,21 +912,26 @@ export const lastCode = (
     ].map((code) => codeNumber(prefix, code)),
   );
 /** A row of a Settings list, as the name checks read it. */
-type NamedRow = { id: string; name: string; removed?: unknown };
+type NamedRow = { id: string; name: string; removed?: unknown; group?: string };
 const normName = (name = "") => name.trim().toLowerCase();
 /** Why row `id` of `rows` may not go by `name`: another row of the list already does
  *  (trimmed, any case), a deleted one too, which can be restored instead; "" when none.
- *  `liveOnly`: only a live row counts (a row being restored). */
+ *  `liveOnly`: only a live row counts (a row being restored). `group`: only rows of the
+ *  same group clash (a raw and a cooked meat may share a name). */
 export function nameTaken(
   rows: NamedRow[],
   id: string,
   name: string,
   liveOnly = false,
+  group = "",
 ) {
   const key = normName(name);
   const same = rows.filter(
     (row) =>
-      row.id !== id && normName(row.name) === key && !(liveOnly && row.removed),
+      row.id !== id &&
+      normName(row.name) === key &&
+      (row.group ?? "") === group &&
+      !(liveOnly && row.removed),
   );
   return !key || !same.length
     ? ""
@@ -936,7 +948,7 @@ export function listNameError(rows: NamedRow[], before: NamedRow[]) {
     const old = was.get(row.id);
     const renamed = !old || normName(old.name) !== normName(row.name);
     if (!renamed && !(old.removed && !row.removed)) continue;
-    const taken = nameTaken(rows, row.id, row.name, !renamed);
+    const taken = nameTaken(rows, row.id, row.name, !renamed, row.group);
     if (taken) return `「${row.name.trim()}」${taken}`;
   }
   return "";

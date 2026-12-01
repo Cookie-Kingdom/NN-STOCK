@@ -30,6 +30,7 @@ import {
   isRoundKind,
   meatItem,
   meatTypes,
+  meatStage,
   rawMeatTypeOf,
   meatTypeOf,
   live,
@@ -612,6 +613,7 @@ function checkConfig(v: Values, before: Values) {
         id: String(row?.[id]),
         name: String(row?.name ?? ""),
         removed: row?.removed,
+        ...(key === "meatTypes" && { group: meatStage(row ?? {}) }),
       }));
     const taken = listNameError(named(rows), named(storedList(before, key)));
     assert(!taken, `${label}: ${taken}`);
