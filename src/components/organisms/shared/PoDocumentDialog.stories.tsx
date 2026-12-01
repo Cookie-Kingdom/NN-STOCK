@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { rawCookedDb } from "../../../../.storybook/fixtures";
+import { today } from "@/lib/format";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
@@ -77,6 +79,28 @@ export const PurchaseDraft: Story = {
  *  (1,200 กก. ใช้ราคาขั้น 1,000 กก.) */
 export const SmokeOrderDraft: Story = {
   args: { kind: "smokeOrder", values: { rawKg: "1200" } },
+};
+
+export const RawCookedSmokeOrder: Story = {
+  args: { kind: "smokeOrder", values: { rawKg: "1200" } },
+  parameters: { db: rawCookedDb(today()) },
+  play: async () => {
+    const preview = within(
+      await within(document.body).findByRole("region", {
+        name: "Preview เอกสาร PO",
+      }),
+    );
+    await expect(
+      preview.getByText("RM-0001 · เนื้อ", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview.getByText("CM-0001 · เนื้อรมควัน", { exact: true }),
+    ).toBeVisible();
+  },
+};
+export const RawCookedSmokeOrderDark: Story = {
+  ...RawCookedSmokeOrder,
+  globals: { theme: "dark" },
 };
 
 /** PO เนื้อที่บันทึกแล้ว: จุดเขียว บันทึกแล้ว เลข PO จริง · แก้ช่องใดก็เปลี่ยนเป็น ยังไม่ได้บันทึกการแก้ไข แล้วบันทึกเป็นการแก้ไข */

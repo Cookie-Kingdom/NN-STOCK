@@ -1,4 +1,4 @@
-// `pnpm dev:local [-p 3200]`: `next dev` against the local SQLite backend
+// `pnpm dev [-p 3200]` (or `pnpm dev:local`): `next dev` against local SQLite
 // (NEXT_PUBLIC_LOCAL_DB=1, file .local/app.db) on any OS, without cross-env.
 // Load the sample data with: curl -X PUT "http://localhost:3000/api/local-db?state=sample"
 import { spawn } from "node:child_process";

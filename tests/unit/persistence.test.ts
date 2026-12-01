@@ -8,11 +8,14 @@ import {
 } from "@/lib/persistence";
 import {
   seed,
+  meatTypes,
+  products,
   type Database,
   type Entry,
   type Values,
   type EntryKind,
 } from "@/lib/store";
+import { productMeatKg } from "@/lib/store/model";
 
 const mocks = vi.hoisted(() => ({
   maybeSingle: vi.fn(),
@@ -98,7 +101,50 @@ test("loading a v9 payload keeps its history and fills missing settings from the
   expect(db.version).toBe(9);
   expect(db.entries).toEqual([sale]);
   expect(db.lots[0].kind).toBe("shipment");
-  expect(db.config).toEqual({ ...seed.config, boxPrice: "999" });
+  expect(db.config).toEqual({
+    ...seed.config,
+    boxPrice: "999",
+    boxRecipe: "[]",
+    meatTypes: JSON.stringify([
+      { id: "meat", code: "RM-0001", name: "เนื้อ", stage: "raw" },
+    ]),
+  });
+});
+
+test("legacy v9 missing recipe and meat types keeps raw packKg fallback, while an explicit new seed stays cooked", async () => {
+  await signInWithRow({
+    revision: 1,
+    payload: { version: 9, lots: [], entries: [], config: { packKg: "0.25" } },
+  });
+  const legacy = latestDatabase();
+  expect(meatTypes(legacy.config).map((row) => [row.id, row.stage])).toEqual([
+    ["meat", "raw"],
+  ]);
+  expect(productMeatKg(legacy.config, products(legacy.config)[0], "meat")).toBe(
+    0.25,
+  );
+  expect(
+    productMeatKg(legacy.config, products(legacy.config)[0], "meat-cooked"),
+  ).toBe(0);
+
+  await signInWithRow({
+    revision: 2,
+    payload: { version: 9, lots: [], entries: [] },
+  });
+  expect(meatTypes(latestDatabase().config).map((row) => row.stage)).toEqual([
+    "raw",
+  ]);
+  expect(latestDatabase().config.boxRecipe).toBe("[]");
+
+  await signInWithRow({ revision: 3, payload: seed });
+  const fresh = latestDatabase();
+  expect(fresh.config).toEqual(seed.config);
+  expect(
+    productMeatKg(fresh.config, products(fresh.config)[0], "meat-cooked"),
+  ).toBe(0.12);
+  expect(productMeatKg(fresh.config, products(fresh.config)[0], "meat")).toBe(
+    0,
+  );
 });
 
 test("a payload from before v9 falls back to the seed", async () => {
@@ -177,7 +223,14 @@ test("saving sends the stored history back untouched and appends only the new en
   const payload = { version: 9, lots: [], entries: [smoke], config };
   await signInWithRow({ revision: 4, payload });
   const db = latestDatabase();
-  expect(db.config).toEqual({ ...seed.config, boxPrice: "999" });
+  expect(db.config).toEqual({
+    ...seed.config,
+    boxPrice: "999",
+    boxRecipe: "[]",
+    meatTypes: JSON.stringify([
+      { id: "meat", code: "RM-0001", name: "เนื้อ", stage: "raw" },
+    ]),
+  });
   mocks.rpc.mockResolvedValueOnce({ data: [{ revision: 5 }], error: null });
   const added = entry({ boxes: "1", attachmentData: "data:x" });
   await expect(

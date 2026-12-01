@@ -64,6 +64,7 @@ import {
   poTerms,
   prefillLineKg,
   purchaseLots,
+  rawMeatTypeOf,
   remainingKg,
   roundsOf,
   salePreview,
@@ -280,6 +281,18 @@ function NoteForm({
     setLotId(next);
     setValues((last) => {
       const v = { ...last };
+      if (kind === "dispatch") {
+        const raw = rawMeatTypeOf(db.lots.find((lot) => lot.id === next));
+        v.poLines = JSON.stringify(
+          formLines(v.poLines).filter(
+            (line) =>
+              !line.poLotId ||
+              rawMeatTypeOf(db.lots.find((lot) => lot.id === line.poLotId)) ===
+                raw,
+          ),
+        );
+        delete v.poLotId;
+      }
       // A round belongs to its lot: always the new lot's.
       for (const [key, value] of Object.entries(prefill(next)))
         if (key === "dispatchId" || !typed.current.has(key)) v[key] = value;

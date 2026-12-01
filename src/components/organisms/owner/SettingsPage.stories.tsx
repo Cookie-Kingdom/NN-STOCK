@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { within } from "storybook/test";
+import { rawCookedDb } from "../../../../.storybook/fixtures";
+import { expect, within } from "storybook/test";
 import { Caption } from "@/components/atoms/Text";
 import {
   WithWorkspace,
@@ -38,6 +39,42 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+/** Stable RM/CM codes and explicit stages; new product components offer cooked meat. */
+export const RawCookedMeats: Story = {
+  args: { project: true },
+  parameters: { db: rawCookedDb(today()) },
+};
+export const AddCookedMeat: Story = {
+  ...RawCookedMeats,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "เพิ่มชนิดเนื้อ" }),
+    );
+    await userEvent.type(
+      await canvas.findByRole("textbox", { name: "ชนิดเนื้อ ใหม่" }),
+      "เนื้อปรุงสุกใหม่",
+    );
+    await userEvent.click(
+      await canvas.findByRole("combobox", { name: "ประเภทเนื้อใหม่" }),
+    );
+    await userEvent.click(
+      await canvas.findByRole("option", { name: "เนื้อปรุงสุก (CM)" }),
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "บันทึก เนื้อปรุงสุกใหม่" }),
+    );
+    await expect(
+      await canvas.findByText("CM-0002", { exact: true }),
+    ).toBeVisible();
+  },
+};
+
+export const AddCookedProduct: Story = {
+  ...RawCookedMeats,
+  play: async ({ canvas, userEvent }) =>
+    userEvent.click(await canvas.findByRole("button", { name: "เพิ่มสินค้า" })),
+};
 
 /** หน้า Settings ของร้าน (/owner/settings): ช่องทางขาย หมวดจ่ายเงิน รายการสินค้า (SKU) และ
  *  ข้อมูลหัวเอกสาร · ส่วนของโปรเจกต์อยู่ที่ story「Project」

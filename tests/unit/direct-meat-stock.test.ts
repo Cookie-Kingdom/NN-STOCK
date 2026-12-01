@@ -34,7 +34,7 @@ const add = (db: Database, qty = "100", date = day) =>
     db,
     owner,
     "meatStock",
-    { meatType: "meat", qty, note: "นับสต๊อกจริง" },
+    { meatType: "meat-cooked", qty, note: "นับสต๊อกจริง" },
     "",
     date,
   );
@@ -43,11 +43,41 @@ const send = (db: Database, receive = "now") =>
     db,
     owner,
     "transfer",
-    { meatType: "meat", qty: "20", to: branch.branch!, receive },
+    { meatType: "meat-cooked", qty: "20", to: branch.branch!, receive },
     "",
     day,
   );
 const last = (db: Database) => db.entries.at(-1)!;
+// Explicitly select the cooked output; historical sample SOs have no output mapping.
+const cookedSample = () => {
+  let db = sampleData(day);
+  db = mutate(
+    db,
+    owner,
+    "config",
+    {
+      meatTypes: JSON.stringify([
+        ...meatTypes(db.config),
+        ...meatTypes(seed.config).filter((type) => type.stage === "cooked"),
+      ]),
+    },
+    "",
+    day,
+  );
+  for (const order of entries(db, "smokeOrder"))
+    db = mutate(
+      db,
+      owner,
+      "entryEdit",
+      {
+        targetId: order.id,
+        values: JSON.stringify({ outputMeatType: "meat-cooked" }),
+      },
+      "",
+      day,
+    );
+  return db;
+};
 
 describe("direct meat stock", () => {
   it("persists owner stock and accepts the branch receipt through the existing server boundary", () => {
@@ -78,7 +108,8 @@ describe("direct meat stock", () => {
         saved.revision,
       );
       expect(
-        branchItem(persisted.payload, branch.branch!, "meat", day).remaining,
+        branchItem(persisted.payload, branch.branch!, "meat-cooked", day)
+          .remaining,
       ).toBe(20);
       expect(() =>
         appendState(
@@ -96,11 +127,11 @@ describe("direct meat stock", () => {
 
   it("adds and reduces stock without a PO, money or changes to PO stock", () => {
     const db = add(add(fresh()), "-12.5");
-    expect(directMeatStock(db, "meat")).toBe(87.5);
+    expect(directMeatStock(db, "meat-cooked")).toBe(87.5);
     expect(db.lots).toEqual([]);
     expect(ledgerRows(db)).toEqual([]);
     expect(meatStock(db)).toEqual(meatStock(fresh()));
-    expect(directMeatStock(db, "meat", "2026-09-08")).toBe(0);
+    expect(directMeatStock(db, "meat-cooked", "2026-09-08")).toBe(0);
     expect(directMeatStock(db, "meat-cut")).toBe(0);
   });
 
@@ -115,9 +146,9 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(directMeatStock(edited, "meat")).toBe(80);
+    expect(directMeatStock(edited, "meat-cooked")).toBe(80);
     const deleted = mutate(edited, owner, "void", { targetId: id }, "", day);
-    expect(directMeatStock(deleted, "meat")).toBe(0);
+    expect(directMeatStock(deleted, "meat-cooked")).toBe(0);
     const restored = mutate(
       deleted,
       owner,
@@ -126,7 +157,7 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(directMeatStock(restored, "meat")).toBe(80);
+    expect(directMeatStock(restored, "meat-cooked")).toBe(80);
     expect(restored.entries[0].values.qty).toBe("100");
   });
 
@@ -138,7 +169,7 @@ describe("direct meat stock", () => {
   );
 
   it("requires a reason, an existing kind of meat and an owner", () => {
-    const v = { meatType: "meat", qty: "10", note: "รับเข้า" };
+    const v = { meatType: "meat-cooked", qty: "10", note: "รับเข้า" };
     expect(() => mutate(fresh(), branch, "meatStock", v, "", day)).toThrow();
     expect(() =>
       mutate(
@@ -160,18 +191,24 @@ describe("direct meat stock", () => {
 
   it("moves direct stock immediately and preserves branch scoping", () => {
     const db = send(add(fresh()));
-    expect(directMeatStock(db, "meat")).toBe(80);
-    expect(branchItem(db, branch.branch!, "meat", day).remaining).toBe(20);
+    expect(directMeatStock(db, "meat-cooked")).toBe(80);
+    expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
+      20,
+    );
     const scoped = scopeDatabase(db, [branch.branch!]);
     expect(entries(scoped, "meatStock")).toHaveLength(0);
-    expect(entries(scoped, "transfer")[0].values.meatType).toBe("meat");
-    expect(branchItem(scoped, branch.branch!, "meat", day).remaining).toBe(20);
+    expect(entries(scoped, "transfer")[0].values.meatType).toBe("meat-cooked");
+    expect(
+      branchItem(scoped, branch.branch!, "meat-cooked", day).remaining,
+    ).toBe(20);
   });
 
   it("waits for confirmation and applies on the receipt date", () => {
     const db = send(add(fresh()), "confirm");
-    expect(directMeatStock(db, "meat")).toBe(80);
-    expect(branchItem(db, branch.branch!, "meat", day).remaining).toBe(0);
+    expect(directMeatStock(db, "meat-cooked")).toBe(80);
+    expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
+      0,
+    );
     expect(pendingTransfers(db, branch.branch!)).toHaveLength(1);
     const received = mutate(
       db,
@@ -181,15 +218,18 @@ describe("direct meat stock", () => {
       "",
       "2026-09-10",
     );
-    expect(branchItem(received, branch.branch!, "meat", day).remaining).toBe(0);
     expect(
-      branchItem(received, branch.branch!, "meat", "2026-09-10").remaining,
+      branchItem(received, branch.branch!, "meat-cooked", day).remaining,
+    ).toBe(0);
+    expect(
+      branchItem(received, branch.branch!, "meat-cooked", "2026-09-10")
+        .remaining,
     ).toBe(20);
     expect(
       branchItem(
         scopeDatabase(received, [branch.branch!]),
         branch.branch!,
-        "meat",
+        "meat-cooked",
         "2026-09-10",
       ).remaining,
     ).toBe(20);
@@ -203,8 +243,8 @@ describe("direct meat stock", () => {
       "config",
       {
         meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ" },
-          { id: "meat-cut", name: "สันคอ" },
+          ...meatTypes(seed.config),
+          { id: "meat-cut", name: "สันคอ", stage: "cooked" },
         ]),
       },
       "",
@@ -224,14 +264,14 @@ describe("direct meat stock", () => {
       "config",
       {
         meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ" },
-          { id: "meat-cut", name: "สันคอใหม่" },
+          ...meatTypes(seed.config),
+          { id: "meat-cut", name: "สันคอใหม่", stage: "cooked" },
         ]),
       },
       "",
       day,
     );
-    expect(directMeatStock(renamed, "meat")).toBe(100);
+    expect(directMeatStock(renamed, "meat-cooked")).toBe(100);
     expect(directMeatStock(renamed, "meat-cut")).toBe(30);
     const sent = mutate(
       renamed,
@@ -244,7 +284,9 @@ describe("direct meat stock", () => {
     expect(branchItem(sent, branch.branch!, "meat-cut", day).remaining).toBe(
       10,
     );
-    expect(branchItem(sent, branch.branch!, "meat", day).remaining).toBe(0);
+    expect(branchItem(sent, branch.branch!, "meat-cooked", day).remaining).toBe(
+      0,
+    );
   });
 
   it("rejects direct transfers with no destination or quantity", () => {
@@ -253,7 +295,7 @@ describe("direct meat stock", () => {
         fresh(),
         owner,
         "transfer",
-        { meatType: "meat", qty: "10", to: "central" },
+        { meatType: "meat-cooked", qty: "10", to: "central" },
         "",
         day,
       ),
@@ -263,7 +305,7 @@ describe("direct meat stock", () => {
         fresh(),
         owner,
         "transfer",
-        { meatType: "meat", qty: "0", to: branch.branch! },
+        { meatType: "meat-cooked", qty: "0", to: branch.branch! },
         "",
         day,
       ),
@@ -275,11 +317,12 @@ const rowInput = (
   db: Database,
   changes: Partial<Parameters<typeof editMeatStock>[3]> = {},
 ) => ({
-  name: meatTypes(db.config)[0].name,
-  kg: String(centralMeatStock(db, "meat")),
+  name: meatTypes(db.config).find((type) => type.id === "meat-cooked")!.name,
+  kg: String(centralMeatStock(db, "meat-cooked")),
   note: "",
-  previousName: meatTypes(db.config)[0].name,
-  previousKg: String(centralMeatStock(db, "meat")),
+  previousName: meatTypes(db.config).find((type) => type.id === "meat-cooked")!
+    .name,
+  previousKg: String(centralMeatStock(db, "meat-cooked")),
   ...changes,
 });
 
@@ -288,9 +331,11 @@ describe("edit a meat stock row", () => {
     const opened = add(fresh());
     const input = rowInput(opened, { name: "เนื้อชื่อใหม่" });
     const latest = add(opened, "20");
-    const changed = editMeatStock(latest, owner, "meat", input, day);
-    expect(meatTypes(changed.config)[0].name).toBe("เนื้อชื่อใหม่");
-    expect(centralMeatStock(changed, "meat")).toBe(120);
+    const changed = editMeatStock(latest, owner, "meat-cooked", input, day);
+    expect(
+      meatTypes(changed.config).find((type) => type.id === "meat-cooked")!.name,
+    ).toBe("เนื้อชื่อใหม่");
+    expect(centralMeatStock(changed, "meat-cooked")).toBe(120);
     expect(
       changed.entries.slice(latest.entries.length).map((entry) => entry.kind),
     ).toEqual(["config"]);
@@ -302,11 +347,11 @@ describe("edit a meat stock row", () => {
     const changed = editMeatStock(
       latest,
       owner,
-      "meat",
+      "meat-cooked",
       rowInput(opened, { kg: "80", note: "นับจริง" }),
       day,
     );
-    expect(centralMeatStock(changed, "meat")).toBe(80);
+    expect(centralMeatStock(changed, "meat-cooked")).toBe(80);
     expect(changed.config).toEqual(latest.config);
     expect(
       changed.entries.slice(latest.entries.length).map((entry) => entry.kind),
@@ -320,41 +365,48 @@ describe("edit a meat stock row", () => {
     const changed = editMeatStock(
       db,
       owner,
-      "meat",
+      "meat-cooked",
       rowInput(db, { name: "ชื่อใหม่", kg: "0", note: "ปรับตามชั่ง" }),
       day,
     );
     expect(db).toEqual(before);
-    expect(meatTypes(changed.config)[0].name).toBe("ชื่อใหม่");
-    expect(centralMeatStock(changed, "meat")).toBe(0);
+    expect(
+      meatTypes(changed.config).find((type) => type.id === "meat-cooked")!.name,
+    ).toBe("ชื่อใหม่");
+    expect(centralMeatStock(changed, "meat-cooked")).toBe(0);
     expect(
       changed.entries.slice(db.entries.length).map((entry) => entry.kind),
     ).toEqual(["config", "meatStock"]);
   });
 
   it("adjusts the aggregate of PO and direct stock without changing PO quantities or costs", () => {
-    const db = add(sampleData(day), "10");
+    const db = add(cookedSample(), "10");
+    expect(
+      centralMeatStock(db, "meat-cooked") - directMeatStock(db, "meat-cooked"),
+    ).toBeGreaterThan(0);
     const before = meatStock(db);
     const changed = editMeatStock(
       db,
       owner,
-      "meat",
+      "meat-cooked",
       rowInput(db, { kg: "5", note: "ตรวจนับ" }),
       day,
     );
-    expect(centralMeatStock(changed, "meat")).toBeCloseTo(5);
+    expect(centralMeatStock(changed, "meat-cooked")).toBeCloseTo(5);
     expect(meatStock(changed)).toEqual(before);
     expect(ledgerRows(changed)).toEqual(ledgerRows(db));
   });
 
   it("adjusts the direct row alone while keeping the separate PO balance intact", () => {
-    const db = add(sampleData(day), "10");
-    const poKg = centralMeatStock(db, "meat") - directMeatStock(db, "meat");
+    const db = add(cookedSample(), "10");
+    const poKg =
+      centralMeatStock(db, "meat-cooked") - directMeatStock(db, "meat-cooked");
+    expect(poKg).toBeGreaterThan(0);
     const before = meatStock(db);
     const changed = editMeatStock(
       db,
       owner,
-      "meat",
+      "meat-cooked",
       rowInput(db, {
         kg: "5",
         previousKg: "10",
@@ -363,8 +415,8 @@ describe("edit a meat stock row", () => {
       }),
       day,
     );
-    expect(directMeatStock(changed, "meat")).toBe(5);
-    expect(centralMeatStock(changed, "meat")).toBeCloseTo(poKg + 5);
+    expect(directMeatStock(changed, "meat-cooked")).toBe(5);
+    expect(centralMeatStock(changed, "meat-cooked")).toBeCloseTo(poKg + 5);
     expect(meatStock(changed)).toEqual(before);
   });
 
@@ -373,14 +425,14 @@ describe("edit a meat stock row", () => {
     const changed = editMeatStock(
       db,
       owner,
-      "meat",
+      "meat-cooked",
       rowInput(db, {
         name: "ชื่อใหม่",
         scope: "direct",
       }),
       day,
     );
-    expect(directMeatStock(changed, "meat")).toBe(-10);
+    expect(directMeatStock(changed, "meat-cooked")).toBe(-10);
     expect(
       changed.entries.slice(db.entries.length).map((entry) => entry.kind),
     ).toEqual(["config"]);
@@ -404,7 +456,7 @@ describe("edit a meat stock row", () => {
     const changed = editMeatStock(
       latest,
       owner,
-      "meat",
+      "meat-cooked",
       rowInput(opened, { name: "ชื่อใหม่" }),
       day,
     );
@@ -416,11 +468,11 @@ describe("edit a meat stock row", () => {
       editMeatStock(
         latest,
         owner,
-        "meat",
+        "meat-cooked",
         rowInput(opened, { name: "สันคอ", kg: "80", note: "นับใหม่" }),
         day,
       ),
-    ).toThrow("ซ้ำ");
+    ).toThrow("รายการเนื้อ: 「สันคอ」มีรายการนี้อยู่แล้ว");
     expect(latest).toEqual(before);
   });
 
@@ -429,7 +481,7 @@ describe("edit a meat stock row", () => {
     const latest = editMeatStock(
       opened,
       owner,
-      "meat",
+      "meat-cooked",
       rowInput(opened, { name: "ชื่อจากเครื่องอื่น" }),
       day,
     );
@@ -437,7 +489,7 @@ describe("edit a meat stock row", () => {
       editMeatStock(
         latest,
         owner,
-        "meat",
+        "meat-cooked",
         rowInput(opened, { name: "ชื่อของฉัน" }),
         day,
       ),
@@ -452,7 +504,7 @@ describe("edit a meat stock row", () => {
         editMeatStock(
           db,
           owner,
-          "meat",
+          "meat-cooked",
           rowInput(db, { kg, note: "นับจริง" }),
           day,
         ),
@@ -463,16 +515,16 @@ describe("edit a meat stock row", () => {
   it("requires a reason for changed stock, rejects unchanged rows and branch accounts", () => {
     const db = add(fresh());
     expect(() =>
-      editMeatStock(db, owner, "meat", rowInput(db, { kg: "80" }), day),
+      editMeatStock(db, owner, "meat-cooked", rowInput(db, { kg: "80" }), day),
     ).toThrow("เหตุผล");
-    expect(() => editMeatStock(db, owner, "meat", rowInput(db), day)).toThrow(
-      "ไม่มีข้อมูลเปลี่ยนแปลง",
-    );
+    expect(() =>
+      editMeatStock(db, owner, "meat-cooked", rowInput(db), day),
+    ).toThrow("ไม่มีข้อมูลเปลี่ยนแปลง");
     expect(() =>
       editMeatStock(
         db,
         branch,
-        "meat",
+        "meat-cooked",
         rowInput(db, { name: "ชื่อใหม่" }),
         day,
       ),
@@ -488,7 +540,7 @@ describe("edit a meat stock row", () => {
       {
         meatTypes: JSON.stringify([
           ...meatTypes(db.config),
-          { id: "meat-new", name: "เนื้อใหม่" },
+          { id: "meat-new", name: "เนื้อใหม่", stage: "cooked" },
         ]),
       },
       "",

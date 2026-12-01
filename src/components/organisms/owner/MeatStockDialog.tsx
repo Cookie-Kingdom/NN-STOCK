@@ -14,7 +14,13 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { qty } from "@/lib/format";
 import { newId } from "@/lib/id";
 import { latestDatabase } from "@/lib/persistence";
-import { centralMeatStock, live, meatTypes, mutate } from "@/lib/store";
+import {
+  centralMeatStock,
+  cookedMeatTypes,
+  live,
+  meatTypes,
+  mutate,
+} from "@/lib/store";
 
 /** 「เพิ่มเนื้อ」: meat added straight to the central warehouse (`meatStock`), of a kind of
  *  the list or a new one. A dialog, not a row: it makes a row (and maybe a kind). A row's name
@@ -26,7 +32,7 @@ export function MeatStockDialog({
   ws: Workspace;
   onClose: () => void;
 }) {
-  const types = live(meatTypes(ws.db.config));
+  const types = live(cookedMeatTypes(ws.db.config));
   const [selected, setSelected] = useState(types[0]?.id || "");
   const [date, setDate] = useState(ws.today);
   const [kg, setKg] = useState("");
@@ -56,7 +62,7 @@ export function MeatStockDialog({
           {
             meatTypes: JSON.stringify([
               ...meatTypes(db.config),
-              { id: newTypeId, name: name.trim() },
+              { id: newTypeId, name: name.trim(), stage: "cooked" },
             ]),
           },
           "",
@@ -101,7 +107,7 @@ export function MeatStockDialog({
               options={[
                 ...types.map((type) => ({
                   value: type.id,
-                  label: type.name,
+                  label: `${type.code} · ${type.name}`,
                 })),
                 { value: "new", label: "เพิ่มชนิดเนื้อใหม่…" },
               ]}

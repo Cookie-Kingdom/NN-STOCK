@@ -16,6 +16,10 @@ import { unitOptions } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   isGramItem,
+  isMeatItem,
+  cookedMeatTypes,
+  meatTypes,
+  ingredientList,
   lastProductCode,
   live,
   materialList,
@@ -26,7 +30,6 @@ import {
   productUnit,
   products,
   salesChannels,
-  sheetItems,
   type Database,
   type Values,
 } from "@/lib/store";
@@ -53,11 +56,18 @@ export type ProductDraft = {
  *  every material, each with the unit its quantity is typed in (one deleted in Settings too,
  *  `removed`, to name it). */
 export const productItems = (db: Database) =>
-  [...sheetItems(db, "meat"), ...materialList(db)].map((item) => ({
+  [
+    ...meatTypes(db.config).map((type) => ({ ...type, unit: "กก." })),
+    ...ingredientList(db.config),
+    ...materialList(db),
+  ].map((item) => ({
     id: item.id,
     name: item.name,
     unit: isGramItem(item.id) ? "กรัม" : item.unit,
     removed: item.removed,
+    offered:
+      !isMeatItem(item.id) ||
+      cookedMeatTypes(db.config).some((type) => type.id === item.id),
   }));
 
 /** 「รายการสินค้า」 as it stands, a draft per product. */
@@ -205,7 +215,10 @@ export function ProductDialog({
   // The unit as typed words the popup; left empty it is the product's default.
   const unit = draft.unit.trim() || productUnit(draft.id);
   const left = all.filter(
-    (item) => !item.removed && !draft.items.some((used) => used.id === item.id),
+    (item) =>
+      item.offered &&
+      !item.removed &&
+      !draft.items.some((used) => used.id === item.id),
   );
 
   /** Saves the list as it stands now with this product put in, or with `remove` deleted. */

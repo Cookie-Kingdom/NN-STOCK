@@ -31,6 +31,7 @@ import { baht } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   mutate,
+  meatItem,
   nextNumberPreview,
   smokeServiceRate,
   titles,
@@ -80,6 +81,11 @@ export function PoDocumentDialog({
   const [date, setDate] = useState(saved?.date ?? presetDate ?? today);
   // Changed since the last save (or since it opened on a saved note).
   const [dirty, setDirty] = useState(false);
+  const legacyOutput =
+    kind === "smokeOrder" && saved && !saved.values.outputMeatType
+      ? saved.values.meatType || meatItem
+      : "";
+  const [outputTouched, setOutputTouched] = useState(false);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   // A price per kg past 1,000 baht is most likely a slip of the keyboard: asked once more.
   const price = Number(values[kind === "purchase" ? "price" : "serviceRate"]);
@@ -91,7 +97,13 @@ export function PoDocumentDialog({
     (f) => !f.when || f.when(values),
   );
   const set = (key: string, value: string) => {
-    setValues((last) => ({ ...last, [key]: value }));
+    if (key === "outputMeatType") setOutputTouched(true);
+    setValues((last) => {
+      const next = { ...last, [key]: value };
+      if (key === "outputMeatType" && value === legacyOutput)
+        delete next.outputMeatType;
+      return next;
+    });
     setDirty(true);
     setError("");
   };
@@ -211,7 +223,11 @@ export function PoDocumentDialog({
                   key={f.key}
                   field={f}
                   autoFocus={first && !saved}
-                  values={values}
+                  values={
+                    legacyOutput && !outputTouched
+                      ? { ...values, outputMeatType: legacyOutput }
+                      : values
+                  }
                   set={set}
                   onFile={() => {}}
                   onFileError={setError}

@@ -1,4 +1,7 @@
-import { directMeatDb } from "../../../../.storybook/fixtures";
+import {
+  directMeatDb,
+  rawCookedStockDb,
+} from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import {
   WithWorkspace,
@@ -11,12 +14,14 @@ import { accountById } from "@/lib/accounts";
 import { today } from "@/lib/format";
 import {
   ingredientList,
+  purchaseLots,
+  shipments,
   mutate,
   seed,
   type Database,
   type Values,
 } from "@/lib/store";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { OwnerMeatStock } from "./OwnerMeatStock";
 import { Composer } from "@/components/organisms/workspace/Composer";
 
@@ -143,6 +148,114 @@ export const Phone: Story = { ...phone };
 /** จอ 1920px: กล่องเรียงลงมา เต็มความกว้างของหน้า ไม่วางเคียงกัน */
 export const Wide: Story = { ...wide };
 
+/** Two SOs share one cooked code; direct cooked stock is included once. */
+export const RawAndCooked: Story = {
+  parameters: { db: rawCookedStockDb(today()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("region", { name: "เนื้อดิบ (กก.)" }),
+    ).toBeVisible();
+    const cooked = within(
+      canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+    );
+    const codes = cooked.getAllByText("CM-0001", { exact: true });
+    await expect(codes).toHaveLength(1);
+    const row = within(codes[0].closest("tr")!);
+    const cells = row.getAllByRole("cell", { hidden: true });
+    // 70 kg + 80 kg from two SOs + 25 kg direct, counted once.
+    await expect(cells[2]).toHaveTextContent(/^175 กก\.$/);
+    await expect(cells[6]).toHaveTextContent(/^175 กก\.$/);
+    const summary = cooked.getByText("รายละเอียด Lot และจัดสรร");
+    const details = summary.closest("details")!;
+    await expect(details).not.toHaveAttribute("open");
+    const raw = within(canvas.getByRole("region", { name: "เนื้อดิบ (กก.)" }));
+    await expect(raw.getByText("100 กก.", { exact: true })).toBeVisible();
+    await userEvent.click(summary);
+    await waitFor(async () => {
+      await expect(details).toHaveAttribute("open");
+      await expect(
+        cooked.getByRole("button", { name: /จัดสรร .*ที่เพิ่มโดยตรง/ }),
+      ).toBeVisible();
+      const transfers = cooked.getAllByRole("button", { name: /จัดสรร SO-/ });
+      await expect(transfers.length).toBeGreaterThanOrEqual(2);
+      for (const button of transfers) await expect(button).toBeVisible();
+    });
+  },
+};
+
+export const RawAndCookedDark: Story = {
+  ...RawAndCooked,
+  globals: { theme: "dark" },
+};
+export const RawAndCookedPhone: Story = {
+  ...RawAndCooked,
+  ...phone,
+  parameters: { ...phone.parameters, db: rawCookedStockDb(today()) },
+};
+
+export const RawAndCookedPendingTransfer: Story = {
+  parameters: {
+    db: (() => {
+      const db = rawCookedStockDb(today());
+      return mutate(
+        db,
+        { role: "owner" },
+        "transfer",
+        {
+          to: "ศาลาแดง",
+          qty: "10",
+          receive: "confirm",
+        },
+        shipments(db)[0].id,
+        today(),
+      );
+    })(),
+  },
+  play: async ({ canvasElement }) => {
+    const cooked = within(
+      within(canvasElement).getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+    );
+    const row = within(
+      cooked.getByText("CM-0001", { exact: true }).closest("tr")!,
+    );
+    const cells = row.getAllByRole("cell", { hidden: true });
+    await expect(cells[2]).toHaveTextContent(/^165 กก\.$/);
+    await expect(cells[5]).toHaveTextContent(/^10$/);
+    await expect(cells[6]).toHaveTextContent(/^175 กก\.$/);
+  },
+};
+
+export const NegativeRawStock: Story = {
+  parameters: {
+    db: (() => {
+      const db = rawCookedStockDb(today());
+      return mutate(
+        db,
+        { role: "owner" },
+        "dispatch",
+        {
+          dispatchKg: "120",
+          poLines: JSON.stringify([
+            { poLotId: purchaseLots(db)[0].id, kg: "120" },
+          ]),
+        },
+        shipments(db)[0].id,
+        today(),
+      );
+    })(),
+  },
+  play: async ({ canvasElement }) => {
+    const raw = within(
+      within(canvasElement).getByRole("region", { name: "เนื้อดิบ (กก.)" }),
+    );
+    await expect(raw.getByRole("cell", { name: /^-20 กก\.$/ })).toHaveAttribute(
+      "data-tone",
+      "danger",
+    );
+  },
+};
+
 /** เนื้อที่ส่งไปรมควันแล้วแต่ยังไม่ได้จดหลังรมควัน: แถว「Chef House (รอจดหลังรมควัน)」คงเหลือเป็น
  *  「ยังไม่ได้จด」 ปุ่ม「+ จดหลังรมควัน」เปิดฟอร์มหลังรมควันของรอบนั้น · จดแล้วแถวนี้หายไป
  *  และเนื้อขึ้นเป็น Foodiva (รมควันแล้ว) ให้จัดสรรได้ */
@@ -182,28 +295,37 @@ export const DirectStockPhone: Story = {
 
 const ingredient = ingredientList(sampleDb.config)[0];
 export const AdjustBranchMeat: Story = {
+  parameters: { db: rawCookedStockDb(today()) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const table = within(canvas.getByRole("region", { name: "สต๊อกของสาขา" }));
-    await userEvent.click(table.getByRole("button", { name: "แก้ไข เนื้อ" }));
+    const table = within(
+      canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+    );
+    await userEvent.click(
+      table.getByRole("button", { name: "แก้ไข เนื้อรมควัน" }),
+    );
     await expect(
-      table.queryByLabelText("วันที่ตั้งยอด เนื้อ"),
+      table.queryByLabelText("วันที่ตั้งยอด เนื้อรมควัน"),
     ).not.toBeInTheDocument();
     await expect(
-      table.queryByLabelText("เหตุผล เนื้อ"),
+      table.queryByLabelText("เหตุผล เนื้อรมควัน"),
     ).not.toBeInTheDocument();
     for (const branch of ["ศาลาแดง", "มีนบุรี"])
       await expect(
-        table.getByRole("textbox", { name: `ยอดคงเหลือสาขา${branch} เนื้อ` }),
+        table.getByRole("textbox", {
+          name: `ยอดคงเหลือสาขา${branch} เนื้อรมควัน`,
+        }),
       ).toBeVisible();
     const balance = table.getByRole("textbox", {
-      name: "ยอดคงเหลือสาขาศาลาแดง เนื้อ",
+      name: "ยอดคงเหลือสาขาศาลาแดง เนื้อรมควัน",
     });
     await userEvent.clear(balance);
     await userEvent.type(balance, "12.5");
-    await userEvent.click(table.getByRole("button", { name: "บันทึก เนื้อ" }));
+    await userEvent.click(
+      table.getByRole("button", { name: "บันทึก เนื้อรมควัน" }),
+    );
     await expect(
-      table.getByRole("button", { name: "แก้ไข เนื้อ" }),
+      table.getByRole("button", { name: "แก้ไข เนื้อรมควัน" }),
     ).toBeVisible();
     await expect(canvas.getByText(/ปรับยอดจากตาราง/)).toBeVisible();
   },

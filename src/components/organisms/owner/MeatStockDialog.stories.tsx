@@ -1,4 +1,4 @@
-import { directMeatDb } from "../../../../.storybook/fixtures";
+import { directMeatDb, rawCookedDb } from "../../../../.storybook/fixtures";
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { today } from "@/lib/format";
@@ -30,4 +30,5 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Add: Story = {};
+export const CookedOnly: Story = { parameters: { db: rawCookedDb(today()) } };
 export const Phone: Story = { ...phone };

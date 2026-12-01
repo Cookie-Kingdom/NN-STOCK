@@ -5,6 +5,8 @@ import { dateLabel, fmt } from "@/lib/format";
 import {
   dispatchLines,
   entries,
+  meatTypes,
+  meatItem,
   type Database,
   type Entry,
   type Lot,
@@ -93,6 +95,10 @@ export function smokeOrderPrintRows(
   const v = order.values;
   const list = lot && entries(db, "packingList", lot.id).at(-1);
   const money = (value = "") => (value ? `฿${fmt(Number(value))}` : "—");
+  const meat = (id: string) => {
+    const row = meatTypes(db.config).find((type) => type.id === id);
+    return row ? `${row.code} · ${row.name}` : id || "—";
+  };
   return [
     ...company(db),
     // Settings holds a contact and an address for Chef House only.
@@ -112,6 +118,8 @@ export function smokeOrderPrintRows(
     ["เลขที่การส่ง", lot?.poId || v.orderNumber || "—"],
     ["Packing List", packingSummary(list) || "—"],
     ["สินค้า", "บริการรมควันเนื้อ"],
+    ["เนื้อที่ส่งไปรมควัน", meat(v.meatType || meatItem)],
+    ["เนื้อที่จะได้รับกลับ", meat(v.outputMeatType || v.meatType || meatItem)],
     [
       "ขนาดบรรจุ",
       list?.values.boxCount ? `${list.values.boxCount} กล่องรับเข้า` : "—",

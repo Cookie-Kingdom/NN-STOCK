@@ -987,14 +987,35 @@ export const sheetOf = (itemId: string): Sheet =>
  *  (raw rice, chili) are gone: nothing brought stock into them. */
 export function sheetItems(db: Database, sheet: Sheet): Material[] {
   if (sheet === "materials") return materialList(db);
+  const referenced = new Set<string>();
+  for (const lot of shipments(db))
+    if (!lot.values.outputMeatType) referenced.add(meatTypeOf(lot));
+  for (const e of liveEntries(db)) {
+    if (e.kind === "config") continue;
+    if (
+      e.role === "branch" ||
+      (e.kind === "stockAdjust" && e.branch) ||
+      (e.kind === "transfer" && branches.includes(e.values.to))
+    ) {
+      if (e.values.meatType) referenced.add(e.values.meatType);
+      if (e.values.item) referenced.add(e.values.item);
+      if (e.lotId)
+        referenced.add(meatTypeOf(db.lots.find((lot) => lot.id === e.lotId)));
+      for (const key of Object.keys(e.values))
+        if (/^(received|used|waste|reason)\./.test(key))
+          referenced.add(key.slice(key.indexOf(".") + 1));
+    }
+  }
   return [
-    ...meatTypes(db.config).map((type) => ({
-      id: type.id,
-      sku: "",
-      name: type.name,
-      unit: "กก.",
-      removed: type.removed,
-    })),
+    ...meatTypes(db.config)
+      .filter((type) => type.stage === "cooked" || referenced.has(type.id))
+      .map((type) => ({
+        id: type.id,
+        sku: "",
+        name: type.name,
+        unit: "กก.",
+        removed: type.removed,
+      })),
     ...ingredientList(db.config),
   ];
 }

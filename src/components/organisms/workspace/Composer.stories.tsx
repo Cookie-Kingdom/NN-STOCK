@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { rawCookedDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Button } from "@/components/atoms/Button";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
@@ -162,6 +163,37 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+/** Both selectors remain visible with only one raw and one cooked option. */
+export const SmokeOrderSingleInputOutput: Story = {
+  args: { open: { kind: "smokeOrder" } },
+  parameters: { db: seed },
+};
+
+export const SmokeOrderRawCooked: Story = {
+  args: { open: { kind: "smokeOrder" } },
+  parameters: { db: rawCookedDb(today()) },
+};
+
+/** Editing the quantity of a legacy order must not fill its cooked output. */
+export const LegacySmokeOrder: Story = (() => {
+  const db = mutate(
+    rawCookedDb(today()),
+    accountById("owner")!,
+    "smokeOrder",
+    {
+      meatType: "meat",
+      rawKg: "100",
+    },
+    "",
+    today(),
+  );
+  const entry = liveEntries(db).find((e) => e.kind === "smokeOrder")!;
+  return {
+    args: { open: { kind: "smokeOrder", editId: entry.id } },
+    parameters: { db },
+  };
+})();
 
 /** Project preset stays on Paragon when saving and jotting another expense. */
 export const ParagonExpense: Story = {

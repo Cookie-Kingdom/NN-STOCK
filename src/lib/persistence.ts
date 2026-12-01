@@ -1,6 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
-import { seed, type Database, type Entry } from "./store";
+import { rawMeatTypes, seed, type Database, type Entry } from "./store";
 import { LOCAL_DB, localAccountId } from "./local-db";
 import { createClient } from "./supabase/browser";
 import { appendDelta, type AppendDelta } from "./app-state-delta";
@@ -51,7 +51,7 @@ function normalize(
     !Array.isArray(parsed.lots)
   )
     return fallback;
-  const config = parsed.config || seed.config;
+  const config = parsed.config || {};
   const entries = parsed.entries.filter(wellFormed);
   if (entries.length !== parsed.entries.length)
     reportError(
@@ -61,7 +61,13 @@ function normalize(
     version: 9,
     lots: parsed.lots,
     entries,
-    config: { ...seed.config, ...config },
+    config: {
+      ...seed.config,
+      // Missing v9 lists predate the split; only an explicit seed carries cooked defaults.
+      boxRecipe: "[]",
+      meatTypes: JSON.stringify(rawMeatTypes({})),
+      ...config,
+    },
   };
 }
 

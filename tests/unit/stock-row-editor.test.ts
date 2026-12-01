@@ -53,12 +53,12 @@ it("sets meat branch balances without changing central stock or an untouched bra
   cache.db = adjustStock(
     ws.db,
     ws.account,
-    { sku: "RM-0001", place: "มีนบุรี", qty: "7", note: "count" },
+    { sku: "CM-0001", place: "มีนบุรี", qty: "7", note: "count" },
     today,
   );
   const draft = {
-    name: "เนื้อ",
-    previousName: "เนื้อ",
+    name: "เนื้อรมควัน",
+    previousName: "เนื้อรมควัน",
     kg: "0",
     previousKg: "0",
     ศาลาแดง: "12.5",
@@ -68,19 +68,23 @@ it("sets meat branch balances without changing central stock or an untouched bra
     date: today,
     note: "count",
   };
-  const saved = setMeatBalances(ws, "meat", draft);
+  const saved = setMeatBalances(ws, "meat-cooked", draft);
   expect(saved.entries.slice(cache.db.entries.length)).toHaveLength(1);
   expect(saved.entries.at(-1)?.kind).toBe("stockAdjust");
-  expect(branchItem(saved, "ศาลาแดง", "meat", today).remaining).toBe(12.5);
-  expect(branchItem(saved, "มีนบุรี", "meat", today).remaining).toBe(7);
+  expect(branchItem(saved, "ศาลาแดง", "meat-cooked", today).remaining).toBe(
+    12.5,
+  );
+  expect(branchItem(saved, "มีนบุรี", "meat-cooked", today).remaining).toBe(7);
   const backdated = adjustStock(
     saved,
     ws.account,
-    { sku: "RM-0001", place: "ศาลาแดง", qty: "99", note: "earlier count" },
+    { sku: "CM-0001", place: "ศาลาแดง", qty: "99", note: "earlier count" },
     "2026-09-08",
   );
-  expect(branchItem(backdated, "ศาลาแดง", "meat", today).remaining).toBe(12.5);
-  expect(() => setMeatBalances(ws, "meat", { ...draft, note: "" })).toThrow(
-    "ใส่เหตุผล",
+  expect(branchItem(backdated, "ศาลาแดง", "meat-cooked", today).remaining).toBe(
+    12.5,
   );
+  expect(() =>
+    setMeatBalances(ws, "meat-cooked", { ...draft, note: "" }),
+  ).toThrow("ใส่เหตุผล");
 });

@@ -41,6 +41,9 @@ import {
   kindsForPage,
   ledgerRows,
   lotInfo,
+  meatTypeName,
+  meatTypeOf,
+  rawMeatTypeOf,
   missingKeys,
   missingText,
   mutate,
@@ -184,7 +187,9 @@ export function LotsPage({ ws }: { ws: Workspace }) {
             </strong>
             {lotMeat(db, item.id) && (
               <span className="text-caption text-text-secondary min-[1000px]:basis-full">
-                {lotMeat(db, item.id)}
+                {item.kind === "shipment"
+                  ? `${meatTypeName(db.config, rawMeatTypeOf(item))} → ${meatTypeName(db.config, meatTypeOf(item))}`
+                  : lotMeat(db, item.id)}
               </span>
             )}
           </span>
@@ -834,6 +839,17 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
         <LotActions ws={ws} lot={lot} />
         {archivedLots(db).has(lot.id) && <Badge>Archived</Badge>}
       </div>
+      <dl className={facts}>
+        <Fact label="เนื้อดิบที่ใช้">
+          {meatTypeName(db.config, rawMeatTypeOf(lot))}
+        </Fact>
+        <Fact label="เนื้อปรุงสุกที่ได้">
+          {meatTypeName(db.config, meatTypeOf(lot))}
+          {!lot.values.outputMeatType && (
+            <Small> · ใช้ชนิดเนื้อเดิม (ยังไม่ได้ระบุผลผลิต)</Small>
+          )}
+        </Fact>
+      </dl>
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-body-sm tabular-nums">
           ส่งแล้ว <strong>{qty(info.sentKg)}</strong> / {qty(info.capacityKg)}{" "}

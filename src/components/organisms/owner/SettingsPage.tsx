@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
+import { Select } from "@/components/atoms/Select";
 import { ReadOnlyValue } from "@/components/atoms/ReadOnlyValue";
 import { Muted } from "@/components/atoms/Text";
 import { Textarea } from "@/components/atoms/Textarea";
@@ -195,6 +196,7 @@ const rowsOf = (db: Database, section: ListSection): Values[] =>
 /** The values a row of `section` is edited by: its name and its extras. */
 const editable = (section: ListSection, row: Values): Values => ({
   name: row.name ?? "",
+  ...(section === "meats" ? { stage: row.stage || "raw" } : {}),
   ...Object.fromEntries(
     (lists[section].extras ?? []).map((extra) => [
       extra.key,
@@ -706,6 +708,25 @@ export function SettingsPage({
               {removedMark(row)}
             </EditCell>
           </Cell>
+          {section === "meats" && (
+            <Cell>
+              {open && !stored.some((saved) => saved[id] === row[id]) ? (
+                <Select
+                  aria-label="ประเภทเนื้อใหม่"
+                  value={values.stage}
+                  options={[
+                    { value: "raw", label: "เนื้อดิบ (RM)" },
+                    { value: "cooked", label: "เนื้อปรุงสุก (CM)" },
+                  ]}
+                  onChange={(value) => rowEdit.set("stage", value)}
+                />
+              ) : row.stage === "cooked" ? (
+                "เนื้อปรุงสุก (CM)"
+              ) : (
+                "เนื้อดิบ (RM)"
+              )}
+            </Cell>
+          )}
           {extras.map((extra) => (
             <Cell
               key={extra.key}
@@ -738,6 +759,7 @@ export function SettingsPage({
           columns={[
             ...(code ? [code] : []),
             name,
+            ...(section === "meats" ? ["ประเภท"] : []),
             ...extras.map((extra) => extra.label),
             "",
           ]}
@@ -896,7 +918,7 @@ export function SettingsPage({
             )}
             {card(
               "meats",
-              'เนื้อแต่ละชนิด (พันธุ์ / ส่วน) มี PO, Lot รมควัน และสต๊อกแยกกัน มีมากกว่า 1 ชนิดแล้ว ฟอร์ม PO เนื้อ, PO รมควัน และรับเนื้อเข้าสาขาจะมีช่อง "ชนิดเนื้อ" ชนิดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดและสต๊อกที่เคยจดยังนับตามเดิม และกู้คืนได้',
+              "เนื้อดิบใช้รหัส RM และเนื้อปรุงสุกใช้รหัส CM เลือกประเภทตอนเพิ่มรายการ รหัสและประเภทเดิมเปลี่ยนไม่ได้ PO รมควันเลือกเนื้อดิบที่ใช้และเนื้อปรุงสุกที่ได้รับกลับ สต๊อกรวมตามรหัสและเก็บรายละเอียด Lot ชนิดที่ลบแล้วยังเก็บประวัติและกู้คืนได้",
               list("meats"),
             )}
             <DayCard

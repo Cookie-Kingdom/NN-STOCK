@@ -30,6 +30,8 @@ import {
   isRoundKind,
   meatItem,
   meatTypes,
+  rawMeatTypeOf,
+  meatTypeOf,
   live,
   kindInfo,
   kindsFor,
@@ -62,6 +64,7 @@ import {
   liveEntries,
   liveLots,
   materialList,
+  sheetItems,
   nextNumberPreview,
   pendingTransfers,
   poInfo,
@@ -158,6 +161,14 @@ function noteValues(
 ): Values {
   const v: Values = {};
   const missing: string[] = [];
+  if (kind === "daily") {
+    const allowed = new Set(sheetItems(db, "meat").map((row) => row.id));
+    for (const [key, value] of Object.entries(input)) {
+      const id = /^(received|used|waste|reason)\.(.+)$/.exec(key)?.[2];
+      if (id && isMeatItem(id) && value && value !== kept[key])
+        assert(allowed.has(id), "เลือกเนื้อปรุงสุก");
+    }
+  }
   // A round step left with no round goes on the newest one still missing it (defaultRound).
   if (isRoundKind(kind) && !input.dispatchId && lotId)
     input = { ...input, dispatchId: defaultRound(db, lotId, kind)?.id ?? "" };
@@ -240,6 +251,15 @@ function noteValues(
     }
     // V2-LOT-03: the meat is from POs เนื้อ that add up to the weight sent, every kg typed.
     const rows: Values[] = v.poLines ? JSON.parse(v.poLines) : [];
+    const inputType = rawMeatTypeOf(db.lots.find((lot) => lot.id === lotId));
+    assert(
+      rows.every(
+        (row) =>
+          rawMeatTypeOf(db.lots.find((lot) => lot.id === row.poLotId)) ===
+          inputType,
+      ),
+      "เลือก PO เนื้อชนิดเดียวกับเนื้อดิบใน PO รมควัน",
+    );
     assert(rows.length, "เลือก PO เนื้อที่ส่งไปรม");
     assert(
       rows.every((row) => row.kg !== ""),
@@ -252,6 +272,44 @@ function noteValues(
     );
   }
   if (kind === "daily") assert(v.sheet, "เลือกใบสต๊อก");
+  const types = meatTypes(db.config);
+  const checkStage = (
+    id: string,
+    stage: "raw" | "cooked",
+    previous?: string,
+  ) => {
+    if (!id || id === previous) return;
+    assert(
+      types.some(
+        (type) => type.id === id && type.stage === stage && !type.removed,
+      ),
+      stage === "raw" ? "เลือกเนื้อดิบ" : "เลือกเนื้อปรุงสุก",
+    );
+  };
+  if (kind === "purchase" || kind === "smokeOrder")
+    checkStage(
+      v.meatType || meatItem,
+      "raw",
+      kept.meatType || (Object.keys(kept).length ? meatItem : ""),
+    );
+  if (kind === "smokeOrder")
+    checkStage(v.outputMeatType ?? "", "cooked", kept.outputMeatType);
+  if (
+    kind === "meatStock" ||
+    (kind === "transfer" && !lotId) ||
+    (kind === "receive" && !lotId)
+  )
+    checkStage(v.meatType ?? "", "cooked", kept.meatType);
+  if (kind === "receive" && lotId) {
+    const lot = db.lots.find((lot) => lot.id === lotId);
+    // A legacy SO without an output remains receivable under its historical kind.
+    if (lot?.values.outputMeatType)
+      checkStage(
+        meatTypeOf(lot),
+        "cooked",
+        Object.keys(kept).length ? meatTypeOf(lot) : "",
+      );
+  }
   // A sales receipt goes by its channel (ledgerRows): its item may stay empty.
   if (kind === "income" && v.channel && missing.includes("item"))
     missing.splice(missing.indexOf("item"), 1);
@@ -310,6 +368,8 @@ function noteValues(
     const meat = meatTypes(db.config).find(
       (type) => type.id === v.item || type.code === kept.sku,
     );
+    if (meat)
+      checkStage(meat.id, "cooked", kept.sku === meat.code ? meat.id : "");
     const item = meat
       ? { name: meat.name, sku: meat.code }
       : skuItem(db, v.item, kept);
@@ -386,8 +446,10 @@ function cachedOn(db: Database, entry: Entry, ...more: (string | undefined)[]) {
   ].filter((id): id is string => !!id);
 }
 /** What a Lot รมควัน caches of its PO รมควัน: the kind of meat, for a branch. */
-const lotCache = (v: Values): Values =>
-  v.meatType ? { meatType: v.meatType } : {};
+const lotCache = (v: Values): Values => ({
+  ...(v.meatType && { meatType: v.meatType }),
+  ...(v.outputMeatType && { outputMeatType: v.outputMeatType }),
+});
 /** `lot` with its cache rebuilt from the live entries of `db`, the log after an edit, a
  *  delete or an undo. A PO: its live `purchase` entry's values. A Lot: its live `smokeOrder`'s
  *  `lotCache`. With no live entry left on it either is `deleted` (liveLots). */
@@ -561,8 +623,39 @@ function checkConfig(v: Values, before: Values) {
     /* Rows old notes name by id stay in their list, deleted (`removed`) or not, in any order:
      * `meat` (every note saved before the list), `foodiva`, `lineMan` (a sale's money key) and
      * the seed's ten categories (the rules hang on their ids). */
-    if (key === "meatTypes")
+    if (key === "meatTypes") {
       assert(ids.includes(meatItem) && ids.every(isMeatItem), broken);
+      const old = new Map(meatTypes(before).map((row) => [row.id, row]));
+      const codes = rows.map((row) => row.code).filter(Boolean);
+      assert(new Set(codes).size === codes.length, "รหัสเนื้อซ้ำกัน");
+      for (const row of rows) {
+        assert(
+          !row.stage || row.stage === "raw" || row.stage === "cooked",
+          "เลือกประเภทเนื้อดิบหรือเนื้อปรุงสุก",
+        );
+        const was = old.get(row.id);
+        const stage =
+          row.stage ||
+          was?.stage ||
+          (row.code?.startsWith("CM-") ? "cooked" : "raw");
+        assert(
+          !was || stage === was.stage,
+          "เปลี่ยนประเภทเนื้อที่บันทึกแล้วไม่ได้ ให้ใช้การย้ายข้อมูล",
+        );
+        assert(
+          !row.code || /^((RM)|(CM))-\d{4,}$/.test(row.code),
+          "รหัสเนื้อไม่ถูกต้อง",
+        );
+        assert(
+          !row.code || row.code.startsWith(stage === "cooked" ? "CM-" : "RM-"),
+          "รหัสเนื้อไม่ตรงกับประเภทเนื้อ",
+        );
+        assert(
+          !was?.code || !row.code || row.code === was.code,
+          "เปลี่ยนรหัสเนื้อที่บันทึกแล้วไม่ได้",
+        );
+      }
+    }
     if (key === "ingredientList") assert(ids.every(isIngredientItem), broken);
     if (key === "suppliers") assert(ids.includes("foodiva"), broken);
     if (key === "salesChannels") {
@@ -612,14 +705,29 @@ function withCodes(
   had: { id: string; code: string }[],
 ): Values[] {
   const codes = new Map(had.map((row) => [row.id, row.code]));
-  let high = Math.max(
-    lastCode(db, key, prefix),
-    ...had.map((row) => codeNumber(prefix, row.code)),
+  const rows = JSON.parse(json) as Values[];
+  const highs = new Map(
+    [prefix, ...(key === "meatTypes" ? ["RM", "CM"] : [])].map((p) => [
+      p,
+      Math.max(
+        lastCode(db, key, p),
+        ...rows.map((row) => codeNumber(p, row.code)),
+      ),
+    ]),
   );
-  return (JSON.parse(json) as Values[]).map((row) => ({
-    ...row,
-    code: codes.get(row.id) || codeText(prefix, ++high),
-  }));
+  return rows.map((row) => {
+    const stage =
+      row.stage ||
+      (key === "meatTypes"
+        ? meatTypes(db.config).find((type) => type.id === row.id)?.stage
+        : "") ||
+      (row.code?.startsWith("CM-") ? "cooked" : "raw");
+    const p = key === "meatTypes" ? (stage === "cooked" ? "CM" : "RM") : prefix;
+    const high = (highs.get(p) ?? 0) + 1;
+    const code = codes.get(row.id) || codeText(p, high);
+    if (!codes.get(row.id)) highs.set(p, high);
+    return { ...row, ...(key === "meatTypes" && { stage }), code };
+  });
 }
 export function mutate(
   db: Database,

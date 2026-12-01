@@ -12,6 +12,9 @@ import {
 } from "@/lib/local-db.server";
 import { branchScope, scopeDatabase } from "@/lib/role-scope";
 import {
+  branchItem,
+  meatTypeOf,
+  rawMeatTypeOf,
   mutate,
   type Database,
   type Entry,
@@ -34,6 +37,33 @@ const stored = (payload: Database) => {
 const tagged = (file: string, tag: string) =>
   JSON.parse(readFileSync(file, "utf8").split(`$${tag}$`)[1]);
 const sqlTest = "supabase/tests/v2_app_state_test.sql";
+
+test("branch projection keeps cooked output, aggregates SO receipts and preserves legacy balances", () => {
+  const state: Database = tagged(
+    "supabase/tests/raw_cooked_scope_test.sql",
+    "raw_cooked_state",
+  );
+  const projected = scopeDatabase(state, ["มีนบุรี"]);
+  expect(projected.lots[0].values).toEqual({
+    meatType: "meat",
+    outputMeatType: "meat-cooked",
+  });
+  expect(projected.lots[1].values).toEqual({
+    meatType: "meat",
+    outputMeatType: "meat-cooked",
+  });
+  expect(projected.lots[2].values).toEqual({ meatType: "meat" });
+  expect(rawMeatTypeOf(projected.lots[0])).toBe("meat");
+  expect(meatTypeOf(projected.lots[0])).toBe("meat-cooked");
+  expect(meatTypeOf(projected.lots[2])).toBe("meat");
+  for (const db of [state, projected]) {
+    expect(
+      branchItem(db, "มีนบุรี", "meat-cooked", "2026-09-01").remaining,
+    ).toBe(25);
+    expect(branchItem(db, "มีนบุรี", "meat", "2026-09-01").remaining).toBe(3);
+  }
+  expect(scopeDatabase(state, ["ศาลาแดง"]).entries).toEqual([]);
+});
 
 test("branchScope equals the rule JSON in the migration", () => {
   expect(branchScope).toEqual(

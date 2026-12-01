@@ -21,6 +21,8 @@ import {
   twoRoundsDb,
 } from "./LotsPage.fixtures";
 import { LotsPage } from "./LotsPage";
+import { rawCookedStockDb } from "../../../../.storybook/fixtures";
+import { today } from "@/lib/format";
 
 /** The page with the composer's two openers spied on: the composer itself is the shell's. */
 const Page = ({
@@ -47,6 +49,26 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const RawAndCooked: Story = {
+  parameters: { db: rawCookedStockDb(today()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText("เนื้อดิบที่ใช้", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("เนื้อปรุงสุกที่ได้", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("เนื้อรมควัน", { exact: true }),
+    ).toBeVisible();
+  },
+};
+export const RawAndCookedDark: Story = {
+  ...RawAndCooked,
+  globals: { theme: "dark" },
+};
 
 /** Presses the card of a Lot or a PO, by its number (not its 「Archive」, named after it too). */
 const pick =

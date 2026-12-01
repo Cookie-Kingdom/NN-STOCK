@@ -4,6 +4,7 @@ import { defaults } from "../forms";
 import {
   branches,
   companyPayer as company,
+  rawMeatTypes,
   seed,
   type Actor,
   type Database,
@@ -58,6 +59,9 @@ export function sampleData(endDate: string): Database {
     owner,
     "config",
     {
+      // This sample predates cooked types and their product recipe.
+      meatTypes: JSON.stringify(rawMeatTypes(seed.config)),
+      boxRecipe: "[]",
       ingredientList: JSON.stringify([
         { id: rice, name: "ข้าวเหนียวดิบ", unit: "กก." },
         { id: chili, name: "น้ำพริก", unit: "หลอด" },

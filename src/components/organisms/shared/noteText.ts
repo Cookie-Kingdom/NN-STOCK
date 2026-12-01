@@ -262,6 +262,8 @@ export function noteLine(db: Database, e: Entry): string {
       return join(
         v.smoker,
         meatLabel(db, v.meatType),
+        v.outputMeatType &&
+          `ได้รับกลับ ${meatTypeName(db.config, v.outputMeatType)}`,
         has("serviceRate") && `${fmt(Number(v.serviceRate))} บาท / กก.`,
         has("estimatedCost") && `ประมาณ ${baht(Number(v.estimatedCost))}`,
         has("expectedFinishedDate") &&

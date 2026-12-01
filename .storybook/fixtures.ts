@@ -4,6 +4,7 @@ import { accountById } from "@/lib/accounts";
 import {
   legacySale,
   materialList,
+  meatTypes,
   mutate,
   seed,
   type Actor,
@@ -49,6 +50,82 @@ export function legacyDb(on = day): Database {
 
 /** A new system: the settings, and nothing jotted yet. */
 export const emptyDb: Database = structuredClone(seed);
+
+/** Raw input and cooked output stay separate; all story state uses the real writer. */
+export function rawCookedDb(on = day): Database {
+  return mutate(
+    structuredClone(seed),
+    { role: "owner" },
+    "config",
+    {
+      meatTypes: JSON.stringify([
+        ...meatTypes(seed.config),
+        { id: "meat-wagyu", name: "วากิว · ใบพาย", stage: "raw" },
+      ]),
+    },
+    "",
+    on,
+  );
+}
+
+/** Two traced SOs share one cooked code, alongside directly added cooked stock. */
+export function rawCookedStockDb(on = day): Database {
+  const owner: Actor = { role: "owner" };
+  let db = mutate(
+    rawCookedDb(on),
+    owner,
+    "purchase",
+    {
+      meatType: "meat",
+      supplier: "Foodiva",
+      orderedKg: "300",
+      price: "300",
+    },
+    "",
+    on,
+  );
+  const poId = db.entries.at(-1)!.lotId;
+  for (const kg of ["70", "80"]) {
+    db = mutate(
+      db,
+      owner,
+      "smokeOrder",
+      {
+        meatType: "meat",
+        outputMeatType: "meat-cooked",
+        rawKg: "100",
+      },
+      "",
+      on,
+    );
+    const lotId = db.entries.at(-1)!.lotId;
+    for (const [kind, values] of [
+      [
+        "dispatch",
+        {
+          dispatchKg: "100",
+          poLines: JSON.stringify([{ poLotId: poId, kg: "100" }]),
+        },
+      ],
+      ["cmReceive", { receivedKg: "100" }],
+      ["smoked", { smokedKg: kg }],
+      ["return", { returnKg: kg }],
+    ] as [NoteKind, Values][])
+      db = mutate(db, owner, kind, values, lotId, on);
+  }
+  return mutate(
+    db,
+    owner,
+    "meatStock",
+    {
+      meatType: "meat-cooked",
+      qty: "25",
+      note: "เนื้อปรุงสุกที่เพิ่มโดยตรง",
+    },
+    "",
+    on,
+  );
+}
 
 /** Imported display values keep original labels and intentional empty cells. */
 export function importedAccountingDb(on = day): Database {
@@ -325,7 +402,11 @@ export function directMeatDb(on = day, pending = false): Database {
     structuredClone(seed),
     owner,
     "meatStock",
-    { meatType: "meat", qty: "100", note: "ยอดเนื้อพร้อมใช้ที่คลังกลาง" },
+    {
+      meatType: "meat-cooked",
+      qty: "100",
+      note: "ยอดเนื้อพร้อมใช้ที่คลังกลาง",
+    },
     "",
     on,
   );
@@ -334,7 +415,7 @@ export function directMeatDb(on = day, pending = false): Database {
       db,
       owner,
       "transfer",
-      { meatType: "meat", qty: "20", to: "ศาลาแดง", receive: "confirm" },
+      { meatType: "meat-cooked", qty: "20", to: "ศาลาแดง", receive: "confirm" },
       "",
       on,
     );
@@ -347,7 +428,7 @@ export const negativeDirectMeatDb = (on: string) =>
     directMeatDb(on),
     { role: "owner" },
     "meatStock",
-    { meatType: "meat", qty: "-120", note: "ปรับยอดตรวจนับ" },
+    { meatType: "meat-cooked", qty: "-120", note: "ปรับยอดตรวจนับ" },
     "",
     on,
   );

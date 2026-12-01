@@ -64,9 +64,9 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
   it("a row a live note names stays; once the note is deleted it goes, with its code", () => {
     let d = mutate(
       withWagyu,
-      saladaeng,
-      "receive",
-      { kg: "5", meatType: wagyu.id },
+      owner,
+      "purchase",
+      { orderedKg: "5", meatType: wagyu.id },
       "",
       day,
     );

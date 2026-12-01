@@ -553,7 +553,12 @@ export const codeText = (prefix: string, n: number) =>
  *  saved before the list is of (it stays in the list, deleted or not); one added later is
  *  `meat-<id>`. A deleted one is `removed`, still read. `code` (`RM-0001` up) is only the code people
  *  read, issued by `mutate` when the list is saved ("" until then); `meat`'s is RM-0001. */
-export type MeatType = { id: string; code: string; name: string } & Removed;
+export type MeatType = {
+  id: string;
+  code: string;
+  name: string;
+  stage: "raw" | "cooked";
+} & Removed;
 export const meatItem = "meat";
 const firstMeatCode = "RM-0001";
 export const isMeatItem = (id: string) =>
@@ -568,12 +573,24 @@ export const meatTypes = (config: Values): MeatType[] => {
       code:
         String(row.code ?? "") || (row.id === meatItem ? firstMeatCode : ""),
       name: String(row.name ?? "").trim() || "เนื้อ",
+      stage: (row.stage === "raw" || row.stage === "cooked"
+        ? row.stage
+        : String(row.code ?? "").startsWith("CM-")
+          ? "cooked"
+          : "raw") as MeatType["stage"],
       ...removedOf(row),
     }));
   return rows.some((row) => row.id === meatItem)
     ? rows
-    : [{ id: meatItem, code: firstMeatCode, name: "เนื้อ" }, ...rows];
+    : [
+        { id: meatItem, code: firstMeatCode, name: "เนื้อ", stage: "raw" },
+        ...rows,
+      ];
 };
+export const rawMeatTypes = (config: Values) =>
+  meatTypes(config).filter((type) => type.stage === "raw");
+export const cookedMeatTypes = (config: Values) =>
+  meatTypes(config).filter((type) => type.stage === "cooked");
 /** A seller of 「รายชื่อผู้ขาย」 (`config.suppliers`): a PO เนื้อ's `supplier` picks one by
  *  `name`, and its PO document prints the `contact` and `address`. `foodiva` stays in the
  *  list (deleted or not, renamable); one added later is `sup-<id>`. */
@@ -619,8 +636,11 @@ export const suppliers = (config: Values): Supplier[] => {
 };
 /** The kind of meat of a PO เนื้อ or a Lot รมควัน (`values.meatType`); one saved before the
  *  list is of `meat`. */
-export const meatTypeOf = (lot?: Pick<Lot, "values">) =>
+export const rawMeatTypeOf = (lot?: Pick<Lot, "values">) =>
   lot?.values.meatType || meatItem;
+/** Stock follows an explicit output only; historical shipments keep their original kind. */
+export const meatTypeOf = (lot?: Pick<Lot, "values" | "kind">) =>
+  (lot?.kind === "shipment" && lot.values.outputMeatType) || rawMeatTypeOf(lot);
 /** A kind of meat's name; an id no longer in the list reads as itself. */
 export const meatTypeName = (config: Values, id: string) =>
   meatTypes(config).find((type) => type.id === id)?.name ?? id;
@@ -822,6 +842,16 @@ export const seed: Database = {
     smokeRate1000: "200",
     smokeRate1500: "180",
     ...listDefaults,
+    meatTypes: JSON.stringify([
+      { id: "meat", code: "RM-0001", name: "เนื้อ", stage: "raw" },
+      {
+        id: "meat-cooked",
+        code: "CM-0001",
+        name: "เนื้อรมควัน",
+        stage: "cooked",
+      },
+    ]),
+    boxRecipe: JSON.stringify([{ id: "meat-cooked", qty: "120" }]),
     // The old ERP's split: ศาลาแดง steams its rice, มีนบุรี buys it cooked.
     rawRiceBranches: JSON.stringify(["ศาลาแดง"]),
     /* The last `stockItem` entry the saved materialList already holds ("" = none): only the

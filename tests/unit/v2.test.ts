@@ -40,7 +40,7 @@ import {
   saleMoney,
   salePreview,
   salesChannels,
-  seed,
+  seed as currentSeed,
   sheetNote,
   shipments,
   sheetItems,
@@ -72,11 +72,37 @@ import { outflows } from "@/lib/store/derived";
 
 // Smoke checks of the domain on the approved sample. The figures do not depend on the date.
 const day = "2026-09-09";
+// These scenarios describe the pre-split ledger; new cooked behavior has its own suite.
+const seed: Database = {
+  ...currentSeed,
+  config: {
+    ...currentSeed.config,
+    meatTypes: '[{"id":"meat","code":"RM-0001","name":"เนื้อ"}]',
+    boxRecipe: "[]",
+  },
+};
 const db = sampleData(day);
 const owner: Actor = { role: "owner" };
 const saladaeng: Actor = { role: "branch", branch: "ศาลาแดง" };
 const minburi: Actor = { role: "branch", branch: "มีนบุรี" };
 const last = (d: Database) => d.entries.at(-1)!;
+// Imported historical notes bypass today's cooked-only creation boundary.
+const historicalReceive = (d: Database, meatType: string): Database => ({
+  ...d,
+  entries: [
+    ...d.entries,
+    {
+      id: `legacy-receive-${d.entries.length}`,
+      kind: "receive",
+      role: "branch",
+      branch: "มีนบุรี",
+      lotId: "",
+      date: day,
+      at: `${day}T00:00:00Z`,
+      values: { kg: "5", meatType },
+    },
+  ],
+});
 
 describe("sample: Lots", () => {
   const [lot1, lot2] = shipments(db).map((lot) => lotInfo(db, lot.id));
@@ -2021,7 +2047,6 @@ describe("figures (V2-CAL)", () => {
     expect(skuFor(d, "ของใหม่").sku).toBe("SKU-0025");
     // On a branch's Stock sheet after the meat; moved there from the central warehouse.
     expect(sheetItems(d, "meat").map((row) => row.id)).toEqual([
-      "meat",
       rice.id,
       ingredientList(d.config)[1].id,
     ]);
@@ -2056,6 +2081,7 @@ describe("figures (V2-CAL)", () => {
       id: "meat",
       code: "RM-0001",
       name: "เนื้อ",
+      stage: "raw",
     });
     const save = (d: Database, rows: Values[]) =>
       mutate(d, owner, "config", { meatTypes: JSON.stringify(rows) }, "", day);
@@ -3607,8 +3633,8 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
       type: "select",
       search: true,
       options: [
-        { value: "meat", label: "เนื้อ" },
-        { value: "meat-wagyu", label: "วากิว · ใบพาย" },
+        { value: "meat", label: "RM-0001 · เนื้อ" },
+        { value: "meat-wagyu", label: "RM-0002 · วากิว · ใบพาย" },
       ],
     });
     expect(defaults("purchase", listed.config).meatType).toBe("meat");
@@ -3626,7 +3652,7 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
   it("stocks a branch per kind, and a product's meat is costed per kind", () => {
     let s = send(wagyu);
     s = mutate(s, owner, "transfer", { to: "มีนบุรี", qty: "20" }, lot, day);
-    s = mutate(s, minburi, "receive", { kg: "5", meatType: "meat" }, "", day);
+    s = historicalReceive(s, "meat");
     expect(sheetItems(s, "meat").map((i) => i.id)).toEqual([
       "meat",
       "meat-wagyu",
@@ -3744,7 +3770,7 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     let d = save(seed, {
       meatTypes: JSON.stringify([{ id: "meat", name: "เนื้อ" }, wagyu]),
     });
-    d = mutate(d, minburi, "receive", { kg: "5", meatType: wagyu.id }, "", day);
+    d = historicalReceive(d, wagyu.id);
     d = save(d, {
       meatTypes: JSON.stringify([
         { id: "meat", name: "เนื้อ" },

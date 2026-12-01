@@ -8,7 +8,9 @@ import {
   ingredientList,
   live,
   meatItem,
-  meatTypeOf,
+  rawMeatTypeOf,
+  rawMeatTypes,
+  cookedMeatTypes,
   meatTypes,
   suppliers,
   payCategories,
@@ -262,11 +264,27 @@ const sheetFields = (
     ),
   );
 /** A `poLines` field: the live POs เนื้อ to pick from, each with the kg its seller still holds. */
-/** PO เนื้อ always shows a searchable choice; other notes keep the implicit `meat`. */
-const meatTypeField = (db: Database, kept: Values, always = false): Field[] => {
+/** A saved choice stays available even if it predates the raw/cooked split. */
+const meatTypeField = (
+  db: Database,
+  kept: Values,
+  always = false,
+  stage: "raw" | "cooked" = "raw",
+  key = "meatType",
+  label = "ชนิดเนื้อ",
+): Field[] => {
   // One deleted in Settings only on a note of it.
+  const offered =
+    stage === "raw" ? rawMeatTypes(db.config) : cookedMeatTypes(db.config);
+  const legacyOutput =
+    key === "outputMeatType" &&
+    Object.keys(kept).length > 0 &&
+    !kept.outputMeatType;
+  const selected = kept[key] || (legacyOutput ? kept.meatType || meatItem : "");
   const types = meatTypes(db.config).filter(
-    (type) => !type.removed || type.id === kept.meatType,
+    (type) =>
+      type.id === selected ||
+      (!type.removed && offered.some((row) => row.id === type.id)),
   );
   const implicit =
     types.length === 1 && types[0].id === meatItem && !kept.meatType;
@@ -274,10 +292,20 @@ const meatTypeField = (db: Database, kept: Values, always = false): Field[] => {
     ? []
     : [
         select(
-          "meatType",
-          "ชนิดเนื้อ",
-          Object.fromEntries(types.map((type) => [type.id, type.name])),
-          { search: always, core: !implicit },
+          key,
+          label,
+          Object.fromEntries(
+            types.map((type) => [type.id, `${type.code} · ${type.name}`]),
+          ),
+          {
+            search: always,
+            core: !implicit && !legacyOutput && types.length > 0,
+            ...(legacyOutput
+              ? {
+                  hint: "รายการเดิมยังใช้ชนิดเนื้อเดิม จนกว่าจะเลือกเนื้อที่จะได้รับกลับ",
+                }
+              : {}),
+          },
         ),
       ];
 };
@@ -297,8 +325,8 @@ const poLinesField = (
     .filter(
       (lot) =>
         !lotId ||
-        meatTypeOf(lot) ===
-          meatTypeOf(db.lots.find((shipment) => shipment.id === lotId)),
+        rawMeatTypeOf(lot) ===
+          rawMeatTypeOf(db.lots.find((shipment) => shipment.id === lotId)),
     )
     .map((lot) => ({
       value: lot.id,
@@ -338,17 +366,7 @@ export function fields(
   switch (kind) {
     case "meatStock":
       return [
-        core(
-          select(
-            "meatType",
-            "ชนิดเนื้อ",
-            Object.fromEntries(
-              meatTypes(db.config)
-                .filter((type) => !type.removed || type.id === kept.meatType)
-                .map((type) => [type.id, type.name]),
-            ),
-          ),
-        ),
+        ...meatTypeField(db, kept, true, "cooked"),
         core(
           number("qty", "น้ำหนักที่เปลี่ยนแปลง", "กก.", {
             signed: true,
@@ -367,7 +385,11 @@ export function fields(
             options: [
               ...skuOptions(db, kept),
               ...meatTypes(db.config)
-                .filter((item) => !item.removed || item.code === kept.sku)
+                .filter(
+                  (item) =>
+                    item.code === kept.sku ||
+                    (!item.removed && item.stage === "cooked"),
+                )
                 .map((item) => ({ value: item.id, label: item.code })),
             ],
           }),
@@ -447,7 +469,22 @@ export function fields(
     case "smokeOrder": {
       const rate = (key: string) => baht(Number(db.config[key]) || 0);
       return [
-        ...meatTypeField(db, kept),
+        ...meatTypeField(
+          db,
+          kept,
+          true,
+          "raw",
+          "meatType",
+          "เนื้อที่ส่งไปรมควัน",
+        ),
+        ...meatTypeField(
+          db,
+          kept,
+          true,
+          "cooked",
+          "outputMeatType",
+          "เนื้อที่จะได้รับกลับ",
+        ),
         core(number("rawKg", "น้ำหนักที่สั่งรมควัน", "กก.")),
         ...more(
           number("serviceRate", "ราคาค่ารม / กก.", "บาท", {
@@ -631,7 +668,7 @@ export function fields(
     case "receive":
       return [
         // On a Lot รมควัน the meat is the Lot's kind.
-        ...(lotId ? [] : meatTypeField(db, kept)),
+        ...(lotId ? [] : meatTypeField(db, kept, true, "cooked")),
         core(number("kg", "น้ำหนักรับเข้าสาขา", "กก.")),
         weightReason,
         note,
@@ -765,8 +802,15 @@ export function fields(
           "ชนิดเนื้อ (ไม่ผ่าน PO)",
           Object.fromEntries(
             meatTypes(db.config)
-              .filter((type) => !type.removed || type.id === kept.meatType)
-              .map((type) => [type.id, type.name]),
+              .filter(
+                (type) =>
+                  type.id === kept.meatType ||
+                  (!type.removed &&
+                    cookedMeatTypes(db.config).some(
+                      (row) => row.id === type.id,
+                    )),
+              )
+              .map((type) => [type.id, `${type.code} · ${type.name}`]),
           ),
         ),
         core(
@@ -828,7 +872,7 @@ export const attachmentFolder = (kind: NoteKind, values: Values) =>
  *  return's shippingFee starts at the Settings round trip (mutate fills it in when left empty). */
 export function defaults(kind: NoteKind, config?: Values): Values {
   // A new PO or receipt starts at the first kind of meat, once there is a choice.
-  const kinds = config ? live(meatTypes(config)) : [];
+  const kinds = config ? live(rawMeatTypes(config)) : [];
   const meatType = kinds.length > 1 ? kinds[0].id : "";
   if (kind === "purchase") {
     // The buyer as Settings has it, there to change for this PO.
@@ -846,8 +890,17 @@ export function defaults(kind: NoteKind, config?: Values): Values {
     } as Values;
   }
   if (kind === "smokeOrder")
-    return { smoker: "Chef House", ...(meatType ? { meatType } : {}) };
-  if (kind === "receive" && meatType) return { meatType };
+    return {
+      smoker: "Chef House",
+      ...(kinds[0] ? { meatType: kinds[0].id } : {}),
+      ...(config && live(cookedMeatTypes(config))[0]
+        ? { outputMeatType: live(cookedMeatTypes(config))[0].id }
+        : {}),
+    };
+  if (kind === "receive" && config) {
+    const cooked = live(cookedMeatTypes(config))[0];
+    return cooked ? { meatType: cooked.id } : {};
+  }
   if (kind === "pay") return { source: "transfer" };
   if (kind === "expense")
     return { source: "transfer", purpose: "company", warehouse: "central" };
