@@ -8,7 +8,15 @@ const meta = {
   argTypes: {
     tone: {
       control: "inline-radio",
-      options: ["neutral", "success", "warning", "danger", "inverse"],
+      options: [
+        "neutral",
+        "success",
+        "warning",
+        "danger",
+        "inverse",
+        "meatRaw",
+        "meatCooked",
+      ],
     },
     children: { control: "text" },
   },
@@ -29,6 +37,8 @@ export const AllTones: Story = {
       <Badge tone="warning">ใกล้หมด</Badge>
       <Badge tone="danger">ติดลบ</Badge>
       <Badge tone="inverse">บันทึกแล้ว</Badge>
+      <Badge tone="meatRaw">เนื้อดิบ (RM)</Badge>
+      <Badge tone="meatCooked">เนื้อปรุงสุก (CM)</Badge>
     </div>
   ),
 };

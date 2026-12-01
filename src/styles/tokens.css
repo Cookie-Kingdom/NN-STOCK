@@ -106,6 +106,12 @@
   --jade: #58c98a;
   --jade-deep: #14291d;
 
+  /* Raw meat's colour, a pale red-pink chip; cooked meat uses the amber of `warning`. */
+  --flesh-fill: #fde4e7;
+  --flesh-ink: #be123c;
+  --flesh-ink-dark: #f49aa6;
+  --flesh-fill-dark: #3b1a20;
+
   /* Motion. Theme-independent, so they sit with the primitives, but unlike the
    * primitives components DO reference these: `duration-(--motion-base)`,
    * `ease-(--ease-enter)`. Plain :root (not @theme) so they are always emitted
@@ -158,6 +164,10 @@
   --color-warning-subtle: var(--amber-50);
   --color-success: var(--green-600);
   --color-success-subtle: var(--green-50);
+  --color-meat-raw: var(--flesh-ink);
+  --color-meat-raw-subtle: var(--flesh-fill);
+  --color-meat-cooked: var(--amber-600);
+  --color-meat-cooked-subtle: var(--amber-50);
 
   --color-focus-ring: var(--blue-600);
 
@@ -309,6 +319,10 @@
   --color-warning-subtle: var(--honey-deep);
   --color-success: var(--jade);
   --color-success-subtle: var(--jade-deep);
+  --color-meat-raw: var(--flesh-ink-dark);
+  --color-meat-raw-subtle: var(--flesh-fill-dark);
+  --color-meat-cooked: var(--honey);
+  --color-meat-cooked-subtle: var(--honey-deep);
 
   --color-focus-ring: var(--azure-lift);
 

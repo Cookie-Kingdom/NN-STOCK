@@ -241,9 +241,9 @@ const openingDraft = (config: Values): Values[] =>
 /** A kind of meat's stage, coloured so raw and cooked rows read apart at a glance. */
 const StageBadge = ({ stage }: { stage: "raw" | "cooked" }) =>
   stage === "cooked" ? (
-    <Badge tone="success">เนื้อปรุงสุก (CM)</Badge>
+    <Badge tone="meatCooked">เนื้อปรุงสุก (CM)</Badge>
   ) : (
-    <Badge tone="warning">เนื้อดิบ (RM)</Badge>
+    <Badge tone="meatRaw">เนื้อดิบ (RM)</Badge>
   );
 /** The rows of a list as stored, the deleted ones too. */
 const allRows = (db: Database, list: OrderedList): Values[] =>

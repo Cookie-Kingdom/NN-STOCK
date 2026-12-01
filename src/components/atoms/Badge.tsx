@@ -11,6 +11,9 @@ const badgeVariants = cva(
         success: "bg-success-subtle text-success",
         warning: "bg-warning-subtle text-warning",
         danger: "bg-danger-subtle text-danger",
+        /** Kinds of meat: raw a red-pink, cooked an amber. */
+        meatRaw: "bg-meat-raw-subtle text-meat-raw",
+        meatCooked: "bg-meat-cooked-subtle text-meat-cooked",
         /** Inverted — a transient confirmation ("saved") that must outrank the panel. */
         inverse: "bg-text-primary px-3 py-2 text-text-inverse",
       },
