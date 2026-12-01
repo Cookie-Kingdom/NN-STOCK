@@ -54,6 +54,7 @@ describe("Accounting source cells", () => {
     const db = start();
     expect(ledgerRows(db)[0]).toMatchObject({
       ...original,
+      statusLabel: "จ่ายแล้ว",
       item: "ค่าแรง",
       detail: "ต้นฉบับ",
       vendor: "พี่หญิง",
@@ -91,7 +92,7 @@ describe("Accounting source cells", () => {
       item: "ต้นฉบับรายรับ",
       sourceLabel: "ยอดจาก Statement",
       itemType: "รายรับรอตรวจ",
-      statusLabel: "รอยืนยันเหตุผลการโอน",
+      statusLabel: "รับแล้ว",
       sku: "",
       purposeLabel: "",
     });
@@ -100,17 +101,20 @@ describe("Accounting source cells", () => {
     expect(ledgerRows(changedIncome)[0]).toMatchObject({
       itemType: "รายได้อื่น",
       sourceLabel: "ยอดจาก Statement",
-      statusLabel: "รอยืนยันเหตุผลการโอน",
+      statusLabel: "รับแล้ว",
     });
   });
 
   it("keeps unaffected original cells on manual edits and replaces only changed cells", () => {
     let db = edit(start(), { note: "เพิ่มหมายเหตุ" });
-    expect(ledgerRows(db)[0]).toMatchObject(original);
+    expect(ledgerRows(db)[0]).toMatchObject({
+      ...original,
+      statusLabel: "จ่ายแล้ว",
+    });
     db = edit(db, { source: "transfer" });
     expect(ledgerRows(db)[0]).toMatchObject({
       sourceLabel: "เงินโอน",
-      statusLabel: original.statusLabel,
+      statusLabel: "จ่ายแล้ว",
       purposeLabel: "",
       sku: "",
     });
@@ -125,6 +129,36 @@ describe("Accounting source cells", () => {
     expect(ledgerRows(db)[0].sku).not.toBe("");
     expect(ledgerRows(db)[0].purposeLabel).toBeUndefined();
   });
+
+  it.each([
+    ["expense", "paid", "จ่ายแล้ว"],
+    ["income", "paid", "รับแล้ว"],
+    ["expense", "pending", "รอจ่าย"],
+    ["income", "pending", "รอรับ"],
+    ["expense", "cancelled", "ยกเลิก"],
+    ["income", "cancelled", "ยกเลิก"],
+  ] as const)(
+    "uses native %s status %s despite imported wording",
+    (kind, status, label) => {
+      const db = mutate(
+        seed,
+        owner,
+        kind,
+        {
+          item: "Imported transaction",
+          amount: "730",
+          status,
+          importedAccounting: JSON.stringify(original),
+        },
+        "",
+        date,
+      );
+      expect(ledgerRows(db)[0]).toMatchObject({ status, statusLabel: label });
+      expect(
+        importedAccounting(db.entries.at(-1)!.values.importedAccounting!),
+      ).toEqual(original);
+    },
+  );
 
   it("rejects malformed or unauthorized display overrides", () => {
     for (const value of [

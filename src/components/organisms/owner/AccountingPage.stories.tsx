@@ -55,9 +55,24 @@ type Story = StoryObj<typeof meta>;
  *  .xlsx ของทุกแถวที่ตรงตัวกรอง (ไม่ใช่แค่ 20 แถวที่แสดง) ไม่มีแถวตรงตัวกรองปุ่มกดไม่ได้ */
 export const Owner: Story = {};
 
-/** Original source/status labels, supplier and intentionally blank SKU/purpose. */
+/** Original source cells, with native paid/received statuses and blank SKU/purpose. */
 export const ImportedAccounting: Story = {
   parameters: { db: importedAccountingDb(today()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText("จ่ายแล้ว", { exact: true, selector: "span" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("รับแล้ว", { exact: true, selector: "span" }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByText("รอเคลียร์เงินสำรอง", { exact: true }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByText("รอยืนยันเหตุผลการโอน", { exact: true }),
+    ).toBeNull();
+  },
 };
 
 /** Opening 1,000 + receipts 300 - company spend 100 - staff spend 40 = 1,160; staff is still owed 40. */

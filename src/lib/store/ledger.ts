@@ -548,10 +548,10 @@ export function ledgerRows(db: Database): LedgerRow[] {
         ...(row.entry?.values.importedAccounting && {
           item: row.entry.values.item ?? "",
         }),
+        ...original,
         statusLabel: (row.direction === "in" ? incomeStatuses : ledgerStatuses)[
           row.status
         ],
-        ...original,
       };
     });
 }

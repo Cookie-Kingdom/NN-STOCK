@@ -52,7 +52,7 @@ export const emptyDb: Database = structuredClone(seed);
 
 /** Imported display values keep original labels and intentional empty cells. */
 export function importedAccountingDb(on = day): Database {
-  return mutate(
+  const db = mutate(
     emptyDb,
     { role: "owner" },
     "expense",
@@ -73,6 +73,23 @@ export function importedAccountingDb(on = day): Database {
         sku: "",
         purposeLabel: "",
         statusLabel: "รอเคลียร์เงินสำรอง",
+      }),
+    },
+    "",
+    on,
+  );
+  return mutate(
+    db,
+    { role: "owner" },
+    "income",
+    {
+      item: "เงินโอนต้นฉบับ",
+      amount: "730",
+      status: "paid",
+      purpose: "project",
+      project: "Nerdnuea x LINE MAN",
+      importedAccounting: JSON.stringify({
+        statusLabel: "รอยืนยันเหตุผลการโอน",
       }),
     },
     "",
