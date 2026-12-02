@@ -23,7 +23,10 @@ import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { Notice } from "@/components/molecules/Notice";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
-import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
+import {
+  TablePagination,
+  usePagination,
+} from "@/components/molecules/TablePagination";
 import { grid, td, tf, th } from "@/components/organisms/shared/tableCell";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -245,7 +248,8 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
         ].some((text) => text.toLowerCase().includes(word))),
   );
   // A long ledger draws its first rows; the totals below still count every row found.
-  const { limit, more } = useShowMore(
+  const pagination = usePagination(
+    rows.length,
     [word, ...columns.map((column) => filters[column.name] ?? "")].join("|"),
   );
   const month = today.slice(0, 7);
@@ -640,7 +644,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               </tr>
             </thead>
             <tbody>
-              {rows.slice(0, limit).map(cell)}
+              {rows.slice(pagination.start, pagination.end).map(cell)}
               {!rows.length && (
                 <tr>
                   <td
@@ -683,11 +687,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             )}
           </table>
         </ScrollX>
-        <ShowMore
-          shown={Math.min(limit, rows.length)}
-          total={rows.length}
-          onMore={more}
-        />
+        <TablePagination total={rows.length} {...pagination} />
       </Panel>
       <Caption aria-live="polite">
         {rows.length} จาก {all.length} รายการ

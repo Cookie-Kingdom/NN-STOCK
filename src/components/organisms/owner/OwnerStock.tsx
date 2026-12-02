@@ -9,7 +9,10 @@ import { Select } from "@/components/atoms/Select";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
-import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
+import {
+  TablePagination,
+  usePagination,
+} from "@/components/molecules/TablePagination";
 import { TableFilter } from "@/components/molecules/TableFilter";
 import {
   Cell,
@@ -206,7 +209,10 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           text.toLowerCase().includes(word),
         )),
   );
-  const { limit, more } = useShowMore([type, status, place, word].join("|"));
+  const pagination = usePagination(
+    shown.length,
+    [type, status, place, word].join("|"),
+  );
   const sum = (list: { paid: number }[]) =>
     list.reduce((a, row) => a + row.paid, 0);
   const columns = [...what, ...where, ...cost, action];
@@ -295,6 +301,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         }
       >
         <StockTable
+          paginate={false}
           columns={columns}
           right={[...heads, transit, "รวม", "จำนวนซื้อ", action]}
           wideOnly={wideOnly}
@@ -313,7 +320,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
             )
           }
         >
-          {shown.slice(0, limit).map((row) => {
+          {shown.slice(pagination.start, pagination.end).map((row) => {
             const line = lines.get(row.sku);
             const open = !!row.sku && edit.editing(row.sku);
             const input = (place: string) => (
@@ -443,11 +450,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
             </tr>
           )}
         </StockTable>
-        <ShowMore
-          shown={Math.min(limit, shown.length)}
-          total={shown.length}
-          onMore={more}
-        />
+        <TablePagination total={shown.length} {...pagination} />
       </DayCard>
       <WasteWeekCard db={db} sheet="materials" today={today} />
       <StockNotes ws={ws} title="บันทึกการจัดสรรและปรับยอด" pick={fedBy} />

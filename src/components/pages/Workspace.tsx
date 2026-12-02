@@ -49,7 +49,7 @@ export function Workspace({ account }: { account: Account }) {
   }[ws.tab];
   return (
     <WorkspaceShell ws={ws}>
-      <Page ws={ws} />
+      <Page key={ws.tab} ws={ws} />
     </WorkspaceShell>
   );
 }

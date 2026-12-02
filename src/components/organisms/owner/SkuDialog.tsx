@@ -136,7 +136,10 @@ export function SkuDialog({
         />
       </div>
       <div className="min-h-0 flex-auto overflow-y-auto">
-        <StockTable columns={["SKU", "ชื่อรายการ", "ประเภท", ""]}>
+        <StockTable
+          paginate={false}
+          columns={["SKU", "ชื่อรายการ", "ประเภท", ""]}
+        >
           {found.slice(0, limit).map((item) => (
             <tr key={item.sku} {...edit.rowProps(item.sku)}>
               <Cell className="font-mono whitespace-nowrap text-accent">

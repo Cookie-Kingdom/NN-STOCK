@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { ChevronDown, Table2 } from "lucide-react";
-import { ScrollX } from "@/components/atoms/ScrollX";
+import { PaginatedTable } from "@/components/molecules/PaginatedTable";
 import { Caption } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
@@ -64,11 +64,13 @@ export function FigureCard({
     </DayCard>
   );
 }
-export const FigureTable = (props: ComponentProps<"table">) => (
-  // relative: an sr-only column head scrolls with the table, not the page.
-  <ScrollX className="relative">
+export const FigureTable = ({
+  paginate = false,
+  ...props
+}: ComponentProps<"table"> & { paginate?: boolean }) => (
+  <PaginatedTable paginate={paginate}>
     <table className={grid} {...props} />
-  </ScrollX>
+  </PaginatedTable>
 );
 
 /** The table under a chart, shut until its button is pressed: a figure per month, whatever

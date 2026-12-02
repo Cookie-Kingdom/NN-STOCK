@@ -10,6 +10,7 @@ import { Muted } from "@/components/atoms/Text";
 import { Textarea } from "@/components/atoms/Textarea";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { DayCard } from "@/components/molecules/DayCard";
+import { Dialog } from "@/components/molecules/Dialog";
 import { EditCell } from "@/components/molecules/EditCell";
 import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
@@ -185,6 +186,18 @@ const titles: Record<Section, string> = {
   suppliers: lists.suppliers.title,
   opening: "ยอดเงินยกมา",
 };
+const listNotes: Record<OrderedList, string> = {
+  channels:
+    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
+  categories:
+    "หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
+  meats:
+    "เนื้อดิบใช้รหัส RM และเนื้อปรุงสุกใช้รหัส CM เลือกประเภทตอนเพิ่มรายการ รหัสและประเภทเดิมเปลี่ยนไม่ได้ PO รมควันเลือกเนื้อดิบที่ใช้และเนื้อปรุงสุกที่ได้รับกลับ สต๊อกรวมตามรหัสและเก็บรายละเอียด Lot ชนิดที่ลบแล้วยังเก็บประวัติและกู้คืนได้",
+  suppliers:
+    "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้ แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
+  products:
+    "สินค้าแต่ละรายการมีช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขายหรือแจก 1 ชิ้น เว็บตัดสต๊อกของสาขาตามส่วนประกอบให้เอง แยกจาก “ใช้ไป” ที่สาขาพิมพ์ แก้ส่วนประกอบแล้วยอดย้อนหลังคิดใหม่ตามล่าสุด สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้ รหัสสินค้าออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ กดรูปดินสอเพื่อแก้ไข",
+};
 /** A list as its rows are stored: every value a string, the rows deleted (`removed`) too. */
 const rowsOf = (db: Database, section: ListSection): Values[] =>
   section === "channels"
@@ -308,6 +321,7 @@ export function SettingsPage({
   const [draft, setDraft] = useState<Values>({});
   const [message, setMessage] = useState("");
   const [skusOpen, setSkusOpen] = useState(false);
+  const [listOpen, setListOpen] = useState<OrderedList | null>(null);
   const [materialsOpen, setMaterialsOpen] = useState<
     "materials" | "ingredients" | null
   >(null);
@@ -623,35 +637,49 @@ export function SettingsPage({
   );
   const removedMark = (row: { removed?: unknown }) =>
     row.removed ? <Badge className="ml-2">ลบแล้ว</Badge> : null;
-  const card = (section: Section, note: ReactNode, children: ReactNode) => (
+  const card = (section: Section, note: ReactNode, children?: ReactNode) => (
     <DayCard
       key={section}
       aria-label={titles[section]}
       title={titles[section]}
       aside={
-        (section === "numbers" || section === "header") && (
-          <SectionAction
-            section={section}
-            editing={editing}
-            message={message}
-            error={error}
-            saving={saving}
-            onCancel={() => {
-              setError("");
-              setEditing(null);
-            }}
-            onSave={save}
-            onStartEdit={(open) => {
-              if (!busy()) start(open);
-            }}
-          />
+        section in lists ? (
+          <Button
+            size="sm"
+            disabled={busy()}
+            onClick={() => setListOpen(section as ListSection)}
+          >
+            เปิดรายการ
+          </Button>
+        ) : (
+          (section === "numbers" || section === "header") && (
+            <SectionAction
+              section={section}
+              editing={editing}
+              message={message}
+              error={error}
+              saving={saving}
+              onCancel={() => {
+                setError("");
+                setEditing(null);
+              }}
+              onSave={save}
+              onStartEdit={(open) => {
+                if (!busy()) start(open);
+              }}
+            />
+          )
         )
       }
     >
-      <p className="px-5 pt-3 pb-1 text-caption text-text-secondary max-md:px-4">
+      <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
         {note}
       </p>
-      {children}
+      {section in lists ? (
+        preview(rowsOf(db, section as ListSection))
+      ) : (
+        <div className="max-h-96 overflow-y-auto">{children}</div>
+      )}
     </DayCard>
   );
   /** Plain settings: read as a list of figures, edited as a form. `first` goes above them
@@ -927,21 +955,49 @@ export function SettingsPage({
       })}
     </StockTable>
   );
+  const preview = (rows: { name?: string; removed?: unknown }[]) => {
+    const shown = rows.filter((row) => !row.removed);
+    return (
+      <div className="flex min-h-40 flex-col px-5 py-3 max-md:px-4">
+        <ul className="m-0 flex-1 list-none space-y-2 p-0">
+          {shown.slice(0, 3).map((row, at) => (
+            <li key={at} className="truncate text-body-sm" title={row.name}>
+              {row.name}
+            </li>
+          ))}
+          {!shown.length && (
+            <li className="text-body-sm text-text-secondary">ยังไม่มีรายการ</li>
+          )}
+        </ul>
+        <p className="m-0 pt-3 text-caption text-text-secondary">
+          ทั้งหมด {shown.length} รายการ
+          {shown.length > 3 && (
+            <> · อีก {shown.length - 3} รายการในรายการทั้งหมด</>
+          )}
+        </p>
+      </div>
+    );
+  };
+  const closeList = () => {
+    if (saving || rowEdit.saving) return;
+    rowEdit.cancel();
+    setError("");
+    setListOpen(null);
+  };
   const stockItems = productItems(db);
   const productRows = allRows(db, "products");
   // An ingredient's code is not a SKU of this card: 「รายชื่อวัตถุดิบ」 holds it.
   const skus = skuCatalogue(db).filter(
     (item) => !item.ingredient && !item.removed,
   );
-  const materialSkus = skus.filter((item) => item.material).length;
   const logo = logoOf(editing === "header" ? draft : db.config);
 
   return (
     // A wide screen: two columns of sections, so the forms and tables keep their width.
-    <div className="flex flex-col gap-4 2xl:grid 2xl:grid-cols-2 2xl:items-start">
+    <div className="flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-start">
       {/* A move or a restore refused: no section is open to say it. */}
-      {error && editing === null && !removing && (
-        <p role="alert" className="m-0 text-body-sm text-danger 2xl:col-span-2">
+      {error && editing === null && !removing && !listOpen && (
+        <p role="alert" className="m-0 text-body-sm text-danger xl:col-span-2">
           {error}
         </p>
       )}
@@ -953,11 +1009,7 @@ export function SettingsPage({
               "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
               plain("numbers", numbers),
             )}
-            {card(
-              "meats",
-              "เนื้อดิบใช้รหัส RM และเนื้อปรุงสุกใช้รหัส CM เลือกประเภทตอนเพิ่มรายการ รหัสและประเภทเดิมเปลี่ยนไม่ได้ PO รมควันเลือกเนื้อดิบที่ใช้และเนื้อปรุงสุกที่ได้รับกลับ สต๊อกรวมตามรหัสและเก็บรายละเอียด Lot ชนิดที่ลบแล้วยังเก็บประวัติและกู้คืนได้",
-              list("meats"),
-            )}
+            {card("meats", listNotes.meats)}
             <DayCard
               aria-label={productsTitle}
               title={productsTitle}
@@ -965,86 +1017,16 @@ export function SettingsPage({
                 <Button
                   size="sm"
                   disabled={busy()}
-                  onClick={() => setProduct(newProduct())}
+                  onClick={() => setListOpen("products")}
                 >
-                  เพิ่มสินค้า
+                  เปิดรายการ
                 </Button>
               }
             >
-              <p className="px-5 pt-3 pb-1 text-caption text-text-secondary max-md:px-4">
-                สินค้าแต่ละรายการมีช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขายหรือแจก
-                1 ชิ้น เว็บตัดสต๊อกของสาขาตามส่วนประกอบให้เอง แยกจาก “ใช้ไป”
-                ที่สาขาพิมพ์ แก้ส่วนประกอบแล้วยอดย้อนหลังคิดใหม่ตามล่าสุด
-                สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่
-                แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้
-                รหัสสินค้าออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
-                กดรูปดินสอเพื่อแก้ไข
+              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
+                {listNotes.products}
               </p>
-              <StockTable
-                columns={["สินค้า", "ราคา", "ต้นทุนอื่น", ""]}
-                right={["ราคา", "ต้นทุนอื่น"]}
-              >
-                {productDrafts(db).map((row, at) => {
-                  if (row.removed && !showRemoved.products) return null;
-                  return (
-                    <tr key={row.id}>
-                      <Cell>
-                        <span className="font-semibold">{row.name}</span>
-                        <Muted as="span" className="ml-2 text-caption">
-                          {row.code || "—"}
-                        </Muted>
-                        {row.off && <Badge className="ml-2">หยุดขาย</Badge>}
-                        {removedMark(row)}
-                        <Muted as="span" className="block text-caption">
-                          {row.items
-                            .map((item) => {
-                              const known = stockItems.find(
-                                (x) => x.id === item.id,
-                              );
-                              return `${known?.name ?? item.id} ${item.qty} ${known?.unit ?? ""}`.trim();
-                            })
-                            .join(" · ") || "ยังไม่ตั้งส่วนประกอบ"}
-                        </Muted>
-                      </Cell>
-                      <Cell right>
-                        {row.price
-                          ? `${fmt(Number(row.price))} บาท/${row.unit}`
-                          : "—"}
-                        {/* Only the channels priced apart from the base price. */}
-                        {live(salesChannels(db.config))
-                          .filter(
-                            ({ key }) =>
-                              row.prices[key] &&
-                              (!row.price ||
-                                Number(row.prices[key]) !== Number(row.price)),
-                          )
-                          .map((channel) => (
-                            <Muted
-                              key={channel.key}
-                              as="span"
-                              className="block text-caption"
-                            >
-                              {channel.name}{" "}
-                              {fmt(Number(row.prices[channel.key]))} บาท
-                            </Muted>
-                          ))}
-                      </Cell>
-                      <Cell right>
-                        {row.cost
-                          ? `${fmt(Number(row.cost))} บาท/${row.unit}`
-                          : "—"}
-                      </Cell>
-                      <Cell right className="py-0 whitespace-nowrap">
-                        {/* The whole product is edited in its popup. */}
-                        {rowActions("products", productRows, at, {}, () =>
-                          setProduct(row),
-                        )}
-                      </Cell>
-                    </tr>
-                  );
-                })}
-              </StockTable>
-              <div className={foot}>{removedToggle("products")}</div>
+              {preview(productRows)}
             </DayCard>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
@@ -1061,20 +1043,13 @@ export function SettingsPage({
                 </Button>
               }
             >
-              <p className="px-5 pt-3 pb-1 text-caption text-text-secondary max-md:px-4">
+              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา ต่อจากเนื้อ
                 ค่าใช้จ่ายประเภท &quot;วัตถุดิบ&quot; ในหน้า Accounting
                 ที่ชื่อยังไม่มีในรายการจะถูกเพิ่มให้เอง รหัส (ING)
                 ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
-              <dl className={grid}>
-                <div>
-                  <dt className="text-label text-text-secondary">วัตถุดิบ</dt>
-                  <dd className="m-0 font-semibold">
-                    {live(ingredientList(db.config)).length} รายการ
-                  </dd>
-                </div>
-              </dl>
+              {preview(ingredientList(db.config))}
             </DayCard>
             <DayCard
               aria-label={materialsTitle}
@@ -1089,37 +1064,22 @@ export function SettingsPage({
                 </Button>
               }
             >
-              <p className="px-5 pt-3 pb-1 text-caption text-text-secondary max-md:px-4">
+              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 รายการของใบสต๊อกรายวันหน้า Inventory ของสาขา
                 รวมรายการที่สาขาเพิ่มเอง &quot;หน่วยนับ&quot;
                 คือหน่วยของตัวเลขในใบสต๊อก เว้นว่างจะเป็น &quot;ชิ้น&quot; SKU
                 ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
-              <dl className={grid}>
-                <div>
-                  <dt className="text-label text-text-secondary">วัสดุ</dt>
-                  <dd className="m-0 font-semibold">
-                    {live(materialList(db)).length} รายการ
-                  </dd>
-                </div>
-              </dl>
+              {preview(materialList(db))}
             </DayCard>
           </div>
         </>
       ) : (
         <>
           <div className="flex min-w-0 flex-col gap-4">
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] items-start gap-4">
-              {card(
-                "channels",
-                "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
-                list("channels"),
-              )}
-              {card(
-                "categories",
-                `ทั้งหมด ${live(payCategories(db.config)).length} หมวด หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้`,
-                list("categories"),
-              )}
+            <div className="flex min-w-0 flex-col gap-4">
+              {card("channels", listNotes.channels)}
+              {card("categories", listNotes.categories)}
             </div>
             <DayCard
               aria-label={skuTitle}
@@ -1130,34 +1090,17 @@ export function SettingsPage({
                 </Button>
               }
             >
-              <p className="px-5 pt-3 pb-1 text-caption text-text-secondary max-md:px-4">
+              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 SKU ออกให้อัตโนมัติ หนึ่งรายการมีเลขเดียวและไม่ใช้ซ้ำ
                 รายการจากหน้า Accounting จะได้ SKU ตอนจดค่าใช้จ่ายด้วยชื่อใหม่
                 เมื่อแก้ชื่อในรายการ แถวเดิมในหน้า Accounting จะเปลี่ยนชื่อตาม
                 ส่วน SKU ยังเป็นเลขเดิม
               </p>
-              <dl className={grid}>
-                <div>
-                  <dt className="text-label text-text-secondary">วัสดุ</dt>
-                  <dd className="m-0 font-semibold">{materialSkus} รายการ</dd>
-                </div>
-                <div>
-                  <dt className="text-label text-text-secondary">
-                    รายการจากหน้า Accounting
-                  </dt>
-                  <dd className="m-0 font-semibold">
-                    {skus.length - materialSkus} รายการ
-                  </dd>
-                </div>
-              </dl>
+              {preview(skus)}
             </DayCard>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            {card(
-              "suppliers",
-              "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้ แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
-              list("suppliers"),
-            )}
+            {card("suppliers", listNotes.suppliers)}
             {card(
               "opening",
               `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${shopProject} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
@@ -1195,6 +1138,110 @@ export function SettingsPage({
             )}
           </div>
         </>
+      )}
+      {listOpen && (
+        <Dialog
+          title={listOpen === "products" ? productsTitle : titles[listOpen]}
+          subtitle="ดู เพิ่ม แก้ไข และจัดลำดับรายการ"
+          size="lg"
+          onClose={closeList}
+        >
+          <div className="min-h-0 overflow-y-auto">
+            <p className="m-0 px-5 pt-3 pb-4 text-body-sm text-text-secondary">
+              {listNotes[listOpen]}
+            </p>
+            {error && !removing && (
+              <p
+                role="alert"
+                className="m-0 px-5 pt-3 text-body-sm text-danger"
+              >
+                {error}
+              </p>
+            )}
+            {listOpen === "products" ? (
+              <>
+                <div className="flex justify-end px-5 py-3">
+                  <Button
+                    size="sm"
+                    disabled={busy()}
+                    onClick={() => setProduct(newProduct())}
+                  >
+                    เพิ่มสินค้า
+                  </Button>
+                </div>
+                <StockTable
+                  paginate={false}
+                  columns={["สินค้า", "ราคา", "ต้นทุนอื่น", ""]}
+                  right={["ราคา", "ต้นทุนอื่น"]}
+                >
+                  {productDrafts(db).map((row, at) => {
+                    if (row.removed && !showRemoved.products) return null;
+                    return (
+                      <tr key={row.id}>
+                        <Cell>
+                          <span className="font-semibold">{row.name}</span>
+                          <Muted as="span" className="ml-2 text-caption">
+                            {row.code || "—"}
+                          </Muted>
+                          {row.off && <Badge className="ml-2">หยุดขาย</Badge>}
+                          {removedMark(row)}
+                          <Muted as="span" className="block text-caption">
+                            {row.items
+                              .map((item) => {
+                                const known = stockItems.find(
+                                  (x) => x.id === item.id,
+                                );
+                                return `${known?.name ?? item.id} ${item.qty} ${known?.unit ?? ""}`.trim();
+                              })
+                              .join(" · ") || "ยังไม่ตั้งส่วนประกอบ"}
+                          </Muted>
+                        </Cell>
+                        <Cell right>
+                          {row.price
+                            ? `${fmt(Number(row.price))} บาท/${row.unit}`
+                            : "—"}
+                          {/* Only the channels priced apart from the base price. */}
+                          {live(salesChannels(db.config))
+                            .filter(
+                              ({ key }) =>
+                                row.prices[key] &&
+                                (!row.price ||
+                                  Number(row.prices[key]) !==
+                                    Number(row.price)),
+                            )
+                            .map((channel) => (
+                              <Muted
+                                key={channel.key}
+                                as="span"
+                                className="block text-caption"
+                              >
+                                {channel.name}{" "}
+                                {fmt(Number(row.prices[channel.key]))} บาท
+                              </Muted>
+                            ))}
+                        </Cell>
+                        <Cell right>
+                          {row.cost
+                            ? `${fmt(Number(row.cost))} บาท/${row.unit}`
+                            : "—"}
+                        </Cell>
+                        <Cell right className="py-0 whitespace-nowrap">
+                          {/* The whole product is edited in its popup. */}
+                          {rowActions("products", productRows, at, {}, () =>
+                            setProduct(row),
+                          )}
+                        </Cell>
+                      </tr>
+                    );
+                  })}
+                </StockTable>
+                <div className={foot}>{removedToggle("products")}</div>
+              </>
+            ) : (
+              list(listOpen)
+            )}
+          </div>
+        </Dialog>
       )}
       {removing && (
         <ConfirmDialog

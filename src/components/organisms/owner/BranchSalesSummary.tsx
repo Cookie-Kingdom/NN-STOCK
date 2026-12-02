@@ -6,7 +6,10 @@ import { DatePicker } from "@/components/atoms/DatePicker";
 import { Select } from "@/components/atoms/Select";
 import { Muted } from "@/components/atoms/Text";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
-import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
+import {
+  TablePagination,
+  usePagination,
+} from "@/components/molecules/TablePagination";
 import { TableFilter } from "@/components/molecules/TableFilter";
 import { td, tf, th } from "@/components/organisms/shared/tableCell";
 import { dateLabel, qty } from "@/lib/format";
@@ -76,7 +79,10 @@ export function BranchSalesSummary({
       (!of || r.branch === of) &&
       (!what || r.product.id === what),
   );
-  const { limit, more } = useShowMore(`${period} ${by} ${at} ${of} ${what}`);
+  const pagination = usePagination(
+    rows.length,
+    `${period} ${by} ${at} ${of} ${what}`,
+  );
   return (
     <FigureCard title="สรุปยอดขายสาขา" note="ตามที่สาขาจด">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-border px-3 py-3">
@@ -154,7 +160,7 @@ export function BranchSalesSummary({
       </div>
       {rows.length ? (
         <>
-          <FigureTable>
+          <FigureTable paginate={false}>
             <thead>
               <tr>
                 <th className={th}>{by === "day" ? "วันที่" : "เดือน"}</th>
@@ -164,7 +170,7 @@ export function BranchSalesSummary({
               </tr>
             </thead>
             <tbody>
-              {rows.slice(0, limit).map((row) => (
+              {rows.slice(pagination.start, pagination.end).map((row) => (
                 <tr key={`${row.key} ${row.branch} ${row.product.id}`}>
                   <td className={cn(td, "whitespace-nowrap")}>
                     {label(row.key)}
@@ -192,11 +198,7 @@ export function BranchSalesSummary({
               </tr>
             </tfoot>
           </FigureTable>
-          <ShowMore
-            shown={Math.min(limit, rows.length)}
-            total={rows.length}
-            onMore={more}
-          />
+          <TablePagination total={rows.length} {...pagination} />
         </>
       ) : sales.length ? (
         <Muted className="px-5 py-3 text-body-sm max-md:px-4">

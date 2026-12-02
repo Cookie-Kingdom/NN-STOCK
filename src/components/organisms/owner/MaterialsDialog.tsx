@@ -227,7 +227,7 @@ export function MaterialsDialog({
         </Button>
       </div>
       <div className="min-h-0 flex-auto overflow-y-auto">
-        <StockTable columns={[code, what, "หน่วยนับ", ""]}>
+        <StockTable paginate={false} columns={[code, what, "หน่วยนับ", ""]}>
           {adding !== null && (
             <tr {...edit.rowProps(adding)}>
               {cells({ id: adding, name: "", unit: "" }, true)}

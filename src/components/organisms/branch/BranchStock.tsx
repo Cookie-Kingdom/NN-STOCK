@@ -3,7 +3,7 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
-import { ScrollX } from "@/components/atoms/ScrollX";
+import { PaginatedTable } from "@/components/molecules/PaginatedTable";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
 import { FormError } from "@/components/molecules/FormError";
@@ -60,6 +60,7 @@ export function StockTable({
   wideOnly = [],
   wrap = [],
   foot,
+  paginate = true,
   children,
 }: {
   columns: string[];
@@ -69,11 +70,12 @@ export function StockTable({
   wrap?: string[];
   /** The total row(s), in a `tfoot`. */
   foot?: ReactNode;
+  paginate?: boolean;
   children: ReactNode;
 }) {
   const table = useStableColumns();
   return (
-    <ScrollX>
+    <PaginatedTable paginate={paginate}>
       <table ref={table} className={cn(grid, "tabular-nums")}>
         <thead>
           <tr>
@@ -95,7 +97,7 @@ export function StockTable({
         <tbody>{children}</tbody>
         {foot && <tfoot>{foot}</tfoot>}
       </table>
-    </ScrollX>
+    </PaginatedTable>
   );
 }
 

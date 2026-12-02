@@ -31,7 +31,7 @@ type Story = StoryObj<typeof meta>;
 /** Owner: ตารางเดียว ใหม่สุดอยู่บน เรียงตามเวลาที่บันทึกจริง แถวคั่นบอกวันที่บันทึก
  *  · คอลัมน์「วันที่รายการ」คือวันที่ของบันทึกเอง · กดแถวเพื่อเปิดทุกค่าของบันทึก พร้อม「แก้ไข」「ลบ」
  *  (รวมแถวของสาขา: Owner แก้และลบบันทึกของสาขาได้ ยกเว้นรายการสต็อกรายวัน) · ตัวกรอง ทั้งหมด / Lot / เงิน / สาขา และช่วงวันที่บันทึก
- *  · 50 แถวแรก แล้วมีปุ่ม「ดูเพิ่มเติม」· หน้านี้ไม่มีป้ายเตือนหรือกล่อง「ยังไม่ได้จด」(อยู่ที่กระดิ่ง) */
+ *  · หน้าละ 10 แถว เลือก 10–50 แถวและเปลี่ยนหน้าได้ · หน้านี้ไม่มีป้ายเตือนหรือกล่อง「ยังไม่ได้จด」(อยู่ที่กระดิ่ง) */
 export const Owner: Story = {};
 
 /** สาขา: เฉพาะบันทึกของสาขาตัวเอง ไม่มีคอลัมน์สาขา ไม่มีตัวกรองกลุ่ม */
@@ -67,11 +67,15 @@ export const Empty: Story = { parameters: { db: seed } };
 
 /** The newest jotted expense opened and its 「แก้ไข」 pressed. */
 const editExpense = async (canvasElement: HTMLElement) => {
-  const row = canvasElement.querySelector<HTMLElement>(
-    'tr[data-kind="expense"]',
-  )!;
-  await userEvent.click(row);
   const canvas = within(canvasElement);
+  let row = canvasElement.querySelector<HTMLElement>('tr[data-kind="expense"]');
+  while (!row) {
+    const next = canvas.getByRole("button", { name: "หน้าถัดไป" });
+    await expect(next).toBeEnabled();
+    await userEvent.click(next);
+    row = canvasElement.querySelector<HTMLElement>('tr[data-kind="expense"]');
+  }
+  await userEvent.click(row);
   await userEvent.click(canvas.getByRole("button", { name: "แก้ไข" }));
   return canvas;
 };
@@ -88,6 +92,9 @@ export const EditInPlace: Story = {
     await userEvent.click(
       canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
     );
+    const previous = canvas.queryByRole("button", { name: "หน้าก่อนหน้า" });
+    while (previous && !previous.hasAttribute("disabled"))
+      await userEvent.click(previous);
     await expect(
       canvasElement.querySelector('tr[data-action="edit"]'),
     ).not.toBeNull();
@@ -123,5 +130,19 @@ export const RefusedEdit: Story = {
     await expect(
       canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
     ).toBeVisible();
+  },
+};
+
+/** Pagination counts notes, not the saved-day headings. */
+export const Pagination: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const rows = () => canvasElement.querySelectorAll("tr[data-entry]");
+    await expect(rows().length).toBe(10);
+    const first = rows()[0].getAttribute("data-entry");
+    await userEvent.click(canvas.getByRole("button", { name: "หน้าถัดไป" }));
+    await expect(rows()[0].getAttribute("data-entry")).not.toBe(first);
+    await userEvent.click(canvas.getByRole("button", { name: "หน้าก่อนหน้า" }));
+    await expect(rows()[0].getAttribute("data-entry")).toBe(first);
   },
 };

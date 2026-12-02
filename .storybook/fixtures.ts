@@ -6,7 +6,10 @@ import {
   materialList,
   meatTypes,
   mutate,
+  payCategories,
+  salesChannels,
   seed,
+  suppliers,
   type Actor,
   type Database,
   type NoteKind,
@@ -50,6 +53,68 @@ export function legacyDb(on = day): Database {
 
 /** A new system: the settings, and nothing jotted yet. */
 export const emptyDb: Database = structuredClone(seed);
+
+/** Long settings lists exercise bounded previews without bypassing config validation. */
+export function denseSettingsDb(on = day): Database {
+  const extra = Array.from({ length: 6 }, (_, i) => i + 1);
+  return mutate(
+    structuredClone(seed),
+    { role: "owner" },
+    "config",
+    {
+      meatTypes: JSON.stringify([
+        ...meatTypes(seed.config),
+        ...extra.map((i) => ({
+          id: `meat-preview-${i}`,
+          name: `เนื้อรายการทดสอบ ${i} ชื่อยาวสำหรับตรวจการตัดข้อความในหน้าตั้งค่า`,
+          stage: "raw",
+        })),
+      ]),
+      suppliers: JSON.stringify([
+        ...suppliers(seed.config),
+        ...extra.map((i) => ({
+          id: `sup-preview-${i}`,
+          name: `ผู้ขายรายการทดสอบ ${i}`,
+          contact: `ผู้ติดต่อ ${i}`,
+          address: "ที่อยู่หลายบรรทัด\nสำหรับตรวจรายละเอียดในหน้าต่างรายการ",
+        })),
+      ]),
+      salesChannels: JSON.stringify([
+        ...salesChannels(seed.config),
+        ...extra.map((i) => ({
+          key: `sales.preview-${i}`,
+          name: `ช่องทางทดสอบ ${i}`,
+          gp: "10",
+        })),
+      ]),
+      payCategories: JSON.stringify([
+        ...payCategories(seed.config),
+        ...extra.map((i) => ({
+          id: `category-preview-${i}`,
+          name: `หมวดทดสอบ ${i}`,
+        })),
+      ]),
+      ingredientList: JSON.stringify(
+        extra.map((i) => ({
+          id: `ing-preview-${i}`,
+          name: `วัตถุดิบทดสอบ ${i}`,
+          unit: "กก.",
+        })),
+      ),
+      materialList: JSON.stringify(materialList(seed)),
+      products: JSON.stringify([
+        { id: "box", name: "กล่องมาตรฐาน", items: [] },
+        ...extra.map((i) => ({
+          id: `product-preview-${i}`,
+          name: `สินค้าทดสอบ ${i}`,
+          items: [],
+        })),
+      ]),
+    },
+    "",
+    on,
+  );
+}
 
 /** Raw input and cooked output stay separate; all story state uses the real writer. */
 export function rawCookedDb(on = day): Database {

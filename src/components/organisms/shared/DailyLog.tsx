@@ -11,7 +11,10 @@ import { ScrollX } from "@/components/atoms/ScrollX";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
-import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
+import {
+  TablePagination,
+  usePagination,
+} from "@/components/molecules/TablePagination";
 import { TableFilter } from "@/components/molecules/TableFilter";
 import { Num } from "@/components/organisms/owner/PlTable";
 import {
@@ -55,8 +58,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
 
-/** Rows drawn before 「ดูเพิ่มเติม」. */
-const firstRows = 50;
 const none = <Muted as="span">—</Muted>;
 /** What came after a row, said quietly beside its title. */
 const laterText = {
@@ -319,10 +320,10 @@ export function DailyLog({ ws }: { ws: Workspace }) {
   const rows = all.filter(
     (row) => (!from || row.day >= from) && (!to || row.day <= to),
   );
-  const { limit, more } = useShowMore(`${group}|${from}|${to}`, firstRows);
+  const pagination = usePagination(rows.length, `${group}|${from}|${to}`);
   // The rows drawn, under the day each was saved on.
   const days: [string, LogRow[]][] = [];
-  for (const row of rows.slice(0, limit)) {
+  for (const row of rows.slice(pagination.start, pagination.end)) {
     const last = days.at(-1);
     if (last?.[0] === row.day) last[1].push(row);
     else days.push([row.day, [row]]);
@@ -430,11 +431,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
               ))}
             </table>
           </ScrollX>
-          <ShowMore
-            shown={Math.min(limit, rows.length)}
-            total={rows.length}
-            onMore={more}
-          />
+          <TablePagination total={rows.length} {...pagination} />
         </Panel>
       ) : (
         <EmptyState

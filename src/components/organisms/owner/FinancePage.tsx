@@ -126,16 +126,14 @@ export function FinancePage({
       ? bars
       : rangeBuckets(range.from, range.to, "month").bars.map(flowOf);
   const flowName = `เงินเข้า–ออก${stepName[flow.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
-  const latest = visibleNotes(db, account)
-    .filter(
-      (e) =>
-        (e.kind === "pay" ||
-          e.kind === "reimburse" ||
-          isIncome(e) ||
-          isExpense(e)) &&
-        (show === "all" || show === (isIncome(e) ? "in" : "out")),
-    )
-    .slice(0, 12);
+  const latest = visibleNotes(db, account).filter(
+    (e) =>
+      (e.kind === "pay" ||
+        e.kind === "reimburse" ||
+        isIncome(e) ||
+        isExpense(e)) &&
+      (show === "all" || show === (isIncome(e) ? "in" : "out")),
+  );
   const payFields = fieldsOf(db, "pay", account);
   const payField = (key: string) => payFields.find((f) => f.key === key);
   const payment = (e: Entry) => {
@@ -342,7 +340,7 @@ export function FinancePage({
               note="ยอดขายทั้งหมดหลังหัก GP หักเงินที่รับแล้ว นับถึงวันนี้"
             >
               {due.channels.length ? (
-                <FigureTable>
+                <FigureTable paginate>
                   <thead>
                     <tr>
                       <th className={th}>ช่องทาง</th>
@@ -418,7 +416,7 @@ export function FinancePage({
               note="ยอดตามใบทั้งหมดหักเงินที่จ่ายแล้ว นับถึงวันนี้"
             >
               {balances.length ? (
-                <FigureTable>
+                <FigureTable paginate>
                   <thead>
                     <tr>
                       <th className={th}>ผู้ขาย</th>
@@ -455,7 +453,7 @@ export function FinancePage({
               note="ยอดสำรองจ่ายหักยอดที่คืนแล้ว นับถึงวันนี้"
             >
               {advanced.length ? (
-                <FigureTable>
+                <FigureTable paginate>
                   <thead>
                     <tr>
                       <th className={th}>ผู้จ่าย</th>
@@ -534,7 +532,7 @@ export function FinancePage({
           />
         </div>
         {latest.length ? (
-          <FigureTable>
+          <FigureTable paginate>
             <thead>
               <tr>
                 <th className={th}>วันที่</th>

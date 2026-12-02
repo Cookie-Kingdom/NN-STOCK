@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { rawCookedDb } from "../../../../.storybook/fixtures";
+import { denseSettingsDb, rawCookedDb } from "../../../../.storybook/fixtures";
 import { expect, within } from "storybook/test";
 import { Caption } from "@/components/atoms/Text";
 import {
@@ -34,11 +34,23 @@ const Settings = ({ project = false }: { project?: boolean }) => (
 const meta = {
   title: "Organisms/Owner/SettingsPage",
   component: Settings,
+  tags: ["!autodocs"],
   parameters: { db: sampleDb },
 } satisfies Meta<typeof Settings>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+type PlayContext = Parameters<NonNullable<Story["play"]>>[0];
+const openList = async (
+  canvas: PlayContext["canvas"],
+  userEvent: PlayContext["userEvent"],
+  name: string,
+) =>
+  userEvent.click(
+    within(await canvas.findByRole("region", { name })).getByRole("button", {
+      name: "เปิดรายการ",
+    }),
+  );
 
 /** Stable RM/CM codes and explicit stages; new product components offer cooked meat. */
 export const RawCookedMeats: Story = {
@@ -48,6 +60,7 @@ export const RawCookedMeats: Story = {
 export const AddCookedMeat: Story = {
   ...RawCookedMeats,
   play: async ({ canvas, canvasElement, userEvent }) => {
+    await openList(canvas, userEvent, "รายการเนื้อ");
     await userEvent.click(
       await canvas.findByRole("button", { name: "เพิ่มชนิดเนื้อ" }),
     );
@@ -66,9 +79,7 @@ export const AddCookedMeat: Story = {
     );
     // The stage is fixed once saved: a popup asks first.
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      await body.findByRole("button", { name: "ยืนยัน" }),
-    );
+    await userEvent.click(await body.findByRole("button", { name: "ยืนยัน" }));
     await expect(
       await canvas.findByText("CM-0002", { exact: true }),
     ).toBeVisible();
@@ -77,8 +88,12 @@ export const AddCookedMeat: Story = {
 
 export const AddCookedProduct: Story = {
   ...RawCookedMeats,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(await canvas.findByRole("button", { name: "เพิ่มสินค้า" })),
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "เพิ่มสินค้า" }),
+    );
+  },
 };
 
 /** หน้า Settings ของร้าน (/owner/settings): ช่องทางขาย หมวดจ่ายเงิน รายการสินค้า (SKU) และ
@@ -244,10 +259,12 @@ export const Suppliers: Story = {
  *  「✓ บันทึก」/「✕ ยกเลิก」 แทนปุ่มเลื่อนและ「ลบ」 · ปุ่มของแถวอื่นกดไม่ได้จนกว่าจะบันทึกหรือยกเลิก */
 export const EditSuppliers: Story = {
   ...Suppliers,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข สยามมีท" }),
-    ),
+    );
+  },
 };
 
 /** แก้ชื่อผู้ขายเป็นช่องว่างแล้ว「✓ บันทึก」: ข้อความสีแดงของเว็บขึ้นใต้ปุ่มของแถวนั้น
@@ -255,6 +272,7 @@ export const EditSuppliers: Story = {
 export const RefusedSupplier: Story = {
   ...Suppliers,
   play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
     await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข สยามมีท" }),
     );
@@ -270,8 +288,12 @@ export const RefusedSupplier: Story = {
 /** กด「เพิ่มผู้ขาย」: แถวว่างใหม่ท้ายตาราง พร้อม「✓ บันทึก」/「✕ ยกเลิก」 ยังไม่บันทึกจนกด ✓ */
 export const AddSupplier: Story = {
   ...Suppliers,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(await canvas.findByRole("button", { name: "เพิ่มผู้ขาย" })),
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "เพิ่มผู้ขาย" }),
+    );
+  },
 };
 
 const channelKey = "sales.grab";
@@ -327,20 +349,24 @@ export const StoppedAndChannelPrices: Story = {
  *  ช่องละช่องทาง ช่องที่เว้นว่างขึ้นราคาขายเป็นตัวจาง */
 export const EditChannelPrices: Story = {
   ...StoppedAndChannelPrices,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
-    ),
+    );
+  },
 };
 
 /** popup ของสินค้าที่หยุดขาย:「หยุดขาย」ติ๊กอยู่ เอาออกแล้วบันทึกเพื่อกลับมาขาย ·
  *  กด「ลบสินค้า」ข้อความยืนยันบอกว่าสินค้าจะหายจากรายการและฟอร์มใหม่ แต่ยอดที่เคยจดยังนับ */
 export const EditStoppedProduct: Story = {
   ...StoppedAndChannelPrices,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข น้ำพริกหลอด" }),
-    ),
+    );
+  },
 };
 
 /** ทุกแถวที่ลบได้มีปุ่ม「แก้ไข」ปุ่มเลื่อนขึ้น / ลง และ「ลบ」ท้ายแถว ·
@@ -386,10 +412,12 @@ export const RemovedRows: Story = {
  *  ฟอร์มใหม่ ส่วนยอดที่เคยจดยังนับตามเดิม」พร้อม「ยกเลิก」/「ยืนยัน」 (`ConfirmDialog`) */
 export const ConfirmRemove: Story = {
   ...RemovedRows,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
       await canvas.findByRole("button", { name: "ลบ ข้าวเหนียวกล่อง" }),
-    ),
+    );
+  },
 };
 
 /** 「รายการเนื้อ」กด「แสดงรายการที่ลบ (1)」: วากิว · ใบพาย กลับมาพร้อมป้าย「ลบแล้ว」
@@ -398,13 +426,10 @@ export const ConfirmRemove: Story = {
 export const ShowRemovedRows: Story = {
   ...RemovedRows,
   play: async ({ canvas, userEvent }) => {
-    for (const name of ["รายการเนื้อ", "รายการสินค้า"])
-      await userEvent.click(
-        within(await canvas.findByRole("region", { name })).getByRole(
-          "button",
-          { name: /แสดงรายการที่ลบ/ },
-        ),
-      );
+    await openList(canvas, userEvent, "รายการเนื้อ");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /แสดงรายการที่ลบ/ }),
+    );
   },
 };
 
@@ -428,6 +453,7 @@ export const ConfirmPurge: Story = {
 export const DuplicateName: Story = {
   ...RemovedRows,
   play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการเนื้อ");
     await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข โกเบ · สันใน" }),
     );
@@ -452,27 +478,35 @@ export const PhoneEditChannelPrices: Story = {
  *  「บันทึก」ขึ้นข้อความสีแดงเหนือปุ่ม */
 export const EditProduct: Story = {
   ...Products,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
-    ),
+    );
+  },
 };
 
 /** กดชื่อสินค้าที่เพิ่มเอง: มีปุ่ม「ลบสินค้า」 · หน่วยนับที่พิมพ์ไว้「หลอด」อยู่ในช่อง และป้าย
  *  「ราคาขายต่อหลอด」「ต้นทุนอื่นต่อหลอด」「ส่วนประกอบต่อ 1 หลอด」ใช้หน่วยนั้น */
 export const EditAddedProduct: Story = {
   ...Products,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข น้ำพริกหลอด" }),
-    ),
+    );
+  },
 };
 
 /** กด「เพิ่มสินค้า」: popup ว่าง ยังไม่มีส่วนประกอบ */
 export const AddProduct: Story = {
   args: { project: true },
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(await canvas.findByRole("button", { name: "เพิ่มสินค้า" })),
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "เพิ่มสินค้า" }),
+    );
+  },
 };
 
 /** จอ 390px มีสินค้าสองรายการ */
@@ -481,18 +515,8 @@ export const PhoneProducts: Story = {
   parameters: { ...phone.parameters, ...Products.parameters },
 };
 
-/** RemovedRows แล้วกด「แสดงรายการที่ลบ (1)」ใต้「รายการเนื้อ」และใต้「รายการสินค้า」:
- *  วากิว · ใบพาย และน้ำพริกหลอดกลับมาในตาราง มีป้าย「ลบแล้ว」และปุ่ม「กู้คืน」แทนปุ่มเลื่อนและ「ลบ」 */
-export const ShowRemoved: Story = {
-  ...RemovedRows,
-  play: async ({ canvas, userEvent }) => {
-    for (const toggle of await canvas.findAllByRole("button", {
-      name: /แสดงรายการที่ลบ/,
-    }))
-      await userEvent.click(toggle);
-  },
-};
-
+/** เปิดรายการเนื้อแล้วแสดงแถวที่ลบไว้ พร้อมปุ่มกู้คืนและลบถาวร */
+export const ShowRemoved: Story = { ...ShowRemovedRows };
 const opening = {
   db: mutate(
     sampleDb,
@@ -534,10 +558,12 @@ export const EditCashOpening: Story = {
 /** กด「แก้ไข」ของสินค้า: ชื่อ ราคา และต้นทุนอื่นเป็นช่องพิมพ์ในแถว */
 export const EditProductRow: Story = {
   ...Products,
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
-    ),
+    );
+  },
 };
 
 /** กด「เปิดรายการ」ของ「รายการสินค้า (SKU)」: popup ค้นหาและแก้ชื่อ */
@@ -555,3 +581,74 @@ export const Phone: Story = { ...phone };
 
 /** จอ 1920px: ส่วนต่าง ๆ เรียงสองคอลัมน์ */
 export const Wide: Story = { ...wide };
+
+/** More than three rows in every list; long names stay inside their preview. */
+export const DenseCompany: Story = {
+  parameters: { db: denseSettingsDb(today()) },
+};
+export const DenseProject: Story = {
+  ...DenseCompany,
+  args: { project: true },
+};
+export const PhoneDenseProject: Story = {
+  ...DenseProject,
+  globals: phone.globals,
+  parameters: { ...phone.parameters, ...DenseProject.parameters },
+};
+export const DarkDenseProject: Story = {
+  ...DenseProject,
+  globals: { theme: "dark" },
+};
+export const DarkDenseCompany: Story = {
+  ...DenseCompany,
+  globals: { theme: "dark" },
+};
+
+/** Preview stays at three rows; the modal holds all rows and discards an unsaved edit. */
+export const BoundedPreview: Story = {
+  ...DenseCompany,
+  play: async ({ canvas, userEvent }) => {
+    const card = within(
+      await canvas.findByRole("region", { name: "รายชื่อผู้ขาย" }),
+    );
+    await expect(card.getAllByRole("listitem")).toHaveLength(3);
+    await expect(card.getByText(/ทั้งหมด 7 รายการ/)).toBeVisible();
+    await expect(card.getByText(/อีก 4 รายการ/)).toBeVisible();
+    await expect(
+      card.queryByText("ผู้ขายรายการทดสอบ 6"),
+    ).not.toBeInTheDocument();
+    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    let dialog = within(
+      await canvas.findByRole("dialog", { name: "รายชื่อผู้ขาย" }),
+    );
+    await expect(dialog.getAllByRole("row")).toHaveLength(8);
+    await expect(
+      dialog.getByText("ผู้ขายรายการทดสอบ 6", { exact: true }),
+    ).toBeVisible();
+    await userEvent.click(
+      dialog.getByRole("button", { name: "แก้ไข Foodiva" }),
+    );
+    await userEvent.clear(
+      dialog.getByRole("textbox", { name: "ผู้ขาย Foodiva" }),
+    );
+    await userEvent.type(
+      dialog.getByRole("textbox", { name: "ผู้ขาย Foodiva" }),
+      "ยังไม่บันทึก",
+    );
+    await userEvent.click(
+      dialog.getByRole("button", { name: /^ปิด$/ }),
+    );
+    await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
+    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    dialog = within(
+      await canvas.findByRole("dialog", { name: "รายชื่อผู้ขาย" }),
+    );
+    await expect(dialog.queryByRole("textbox")).not.toBeInTheDocument();
+    await expect(dialog.getByText("Foodiva", { exact: true })).toBeVisible();
+  },
+};
+export const PhoneBoundedPreview: Story = {
+  ...BoundedPreview,
+  globals: phone.globals,
+  parameters: { ...phone.parameters, ...BoundedPreview.parameters },
+};
