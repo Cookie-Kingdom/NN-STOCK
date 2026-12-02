@@ -1,0 +1,69 @@
+# Daily off-site backup of the NN-STOCK Supabase project. Copy this file to
+# .github/workflows/backup.yml in the PRIVATE backup repo (not NN-STOCK): each run commits
+# there, so git history keeps every day, and the daily commit keeps the schedule alive.
+#
+# Repo secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL        Session pooler URI (Connect → Session pooler; runners have no IPv6)
+#   SUPABASE_URL           https://<ref>.supabase.co
+#   SUPABASE_SERVICE_KEY   secret / service_role key, to download the attachment files
+#
+# Copy summary.mjs to the repo root as well. Restore notes: ops/backup/README.md in NN-STOCK.
+name: Daily backup
+
+on:
+  schedule:
+    - cron: "0 20 * * *" # 03:00 Asia/Bangkok
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: backup
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      PG: docker run --rm -i postgres:17
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Dump the database (accounts + app data, no schema)
+        run: |
+          mkdir -p db
+          # Schema comes from NN-STOCK's migrations; files come back through the Storage API.
+          $PG pg_dump "$DB_URL" --data-only --no-owner --no-privileges \
+            --table=auth.users --table=auth.identities --table='public.*' \
+            --exclude-table=public.app_state_history > db/data.sql
+          $PG psql "$DB_URL" -At -c "select payload from public.app_state" | jq . > db/app_state.json
+          n=$(jq '.entries | length' db/app_state.json)
+          echo "entries: $n"
+          test "$n" -gt 0 || { echo "app_state is empty or missing"; exit 1; }
+
+      - name: Download new attachment files
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          mkdir -p attachments
+          $PG psql "$DB_URL" -At -c "select name from storage.objects where bucket_id = 'attachments'" |
+          while IFS= read -r name; do
+            [ -f "attachments/$name" ] && continue # a key is never rewritten
+            path=$(jq -rn --arg n "$name" '$n | split("/") | map(@uri) | join("/")')
+            mkdir -p "attachments/$(dirname "$name")"
+            curl -fsS -H "Authorization: Bearer $KEY" -H "apikey: $KEY" \
+              "$SUPABASE_URL/storage/v1/object/attachments/$path" -o "attachments/$name"
+          done
+
+      - name: Write the summary (db/summary.md)
+        run: node summary.mjs
+
+      - name: Commit
+        run: |
+          git config user.name "nn-stock-backup"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { git commit --allow-empty -qm "backup $(date -u +%F): no change"; } \
+            || git commit -qm "backup $(date -u +%F)"
+          git push
