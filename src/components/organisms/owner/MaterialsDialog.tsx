@@ -337,7 +337,9 @@ export function MaterialsDialog({
             {error}
           </span>
         )}
-        <Button onClick={onClose}>ปิด</Button>
+        <Button tone="danger" onClick={onClose}>
+          ปิด
+        </Button>
       </div>
     </Dialog>
   );

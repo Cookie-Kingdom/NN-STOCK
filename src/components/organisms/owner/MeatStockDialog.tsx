@@ -181,10 +181,11 @@ export function MeatStockDialog({
               {error}
             </span>
           )}
-          <Button type="button" onClick={onClose}>
+          <Button tone="danger" type="button" onClick={onClose}>
             ยกเลิก
           </Button>
           <Button
+            tone="success"
             type="submit"
             variant="primary"
             disabled={!valid || saving}

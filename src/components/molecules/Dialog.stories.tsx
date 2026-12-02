@@ -40,13 +40,14 @@ export const Form: Story = {
         </div>
         <footer className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border bg-bg px-6.5 py-4 max-md:px-4 max-md:py-3">
           <Button
+            tone="danger"
             variant="link"
             className="min-h-11 px-2"
             onClick={args.onClose}
           >
             ยกเลิก
           </Button>
-          <Button type="submit" variant="primary">
+          <Button tone="success" type="submit" variant="primary">
             บันทึก
           </Button>
         </footer>
@@ -70,10 +71,10 @@ export const Confirm: Story = {
           ตัวเลขที่คิดจากบันทึกนี้จะเปลี่ยนตาม บันทึกที่ลบยังดูได้ใน Daily Log
         </p>
         <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
-          <Button data-autofocus onClick={args.onClose}>
+          <Button tone="danger" data-autofocus onClick={args.onClose}>
             ยกเลิก
           </Button>
-          <Button variant="danger" onClick={args.onClose}>
+          <Button tone="success" variant="primary" onClick={args.onClose}>
             ลบ
           </Button>
         </div>

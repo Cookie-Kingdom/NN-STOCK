@@ -13,7 +13,7 @@ type Args = ButtonProps & { busy?: boolean };
 const meta = {
   title: "Atoms/Button",
   component: Button,
-  args: { children: "บันทึก", onClick: fn() },
+  args: { children: "เปิดรายการ", onClick: fn() },
   argTypes: {
     variant: {
       control: "select",
@@ -27,6 +27,7 @@ const meta = {
         "link",
       ],
     },
+    tone: { control: "inline-radio", options: ["accent", "success", "danger"] },
     size: {
       control: "select",
       options: [undefined, "md", "sm", "lg", "inline"],
@@ -104,6 +105,28 @@ export const AllVariants: Story = {
           link
         </Button>
       </div>
+    </div>
+  ),
+};
+
+/** Colour communicates meaning; solid fill communicates priority. */
+export const MeaningAndPriority: Story = {
+  render: () => (
+    <div className="grid gap-4">
+      {(["primary", "secondary"] as const).map((variant) => (
+        <div key={variant} className="flex flex-wrap gap-3">
+          <Button variant={variant}>เปิดรายการ</Button>
+          <Button variant={variant} tone="success">
+            ยืนยัน
+          </Button>
+          <Button variant={variant} tone="danger">
+            ยกเลิก
+          </Button>
+          <Button variant={variant} tone="success" disabled>
+            กำลังบันทึก
+          </Button>
+        </div>
+      ))}
     </div>
   ),
 };

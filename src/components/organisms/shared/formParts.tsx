@@ -232,7 +232,12 @@ export const SaveButton = ({
   saving: boolean;
   disabled?: boolean;
 }) => (
-  <Button type="submit" variant="primary" disabled={saving || disabled}>
+  <Button
+    tone="success"
+    type="submit"
+    variant="primary"
+    disabled={saving || disabled}
+  >
     {saving && <Spinner />}
     {saving ? "กำลังบันทึก" : "บันทึก"}
   </Button>

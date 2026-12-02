@@ -12,7 +12,7 @@ const icon = pick("icon", {
 const meta = {
   title: "Atoms/IconButton",
   component: IconButton,
-  args: { label: "ปิด", icon: <X size={18} />, onClick: fn() },
+  args: { tone: "danger", label: "ปิด", icon: <X size={18} />, onClick: fn() },
 } satisfies Meta<typeof IconButton>;
 
 export default meta;

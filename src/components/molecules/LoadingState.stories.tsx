@@ -33,7 +33,7 @@ export const Screen: StoryObj<typeof LoadingScreen> = {
 export const BusyButtons: StoryObj = {
   render: () => (
     <div className="flex flex-wrap items-center gap-2.5">
-      <Button variant="primary" disabled icon={<Spinner />}>
+      <Button tone="success" variant="primary" disabled icon={<Spinner />}>
         กำลังบันทึก…
       </Button>
       <Button variant="secondary" disabled icon={<Spinner />}>

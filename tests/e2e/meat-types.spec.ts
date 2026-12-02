@@ -43,7 +43,7 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
   await meats
     .getByRole("button", { name: "บันทึก วากิว", exact: true })
     .click();
-  await page.getByRole("button", { name: "ยืนยันเพิ่ม" }).click();
+  await page.getByRole("button", { name: "ยืนยัน" }).click();
   await expect(toast(page, "บันทึกแล้ว: รายการเนื้อ")).toBeVisible();
 
   // A PO เนื้อ of each kind; the first kind is the default.

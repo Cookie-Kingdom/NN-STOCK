@@ -34,7 +34,7 @@ export const Default: Story = {
   args: { context: "standalone", label: "กำลังโหลดข้อมูล", className: "" },
   render: ({ context, ...args }) =>
     context === "button" ? (
-      <Button variant="primary" disabled icon={<Spinner {...args} />}>
+      <Button tone="success" variant="primary" disabled icon={<Spinner {...args} />}>
         กำลังบันทึก…
       </Button>
     ) : (

@@ -3,29 +3,36 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-(--motion-fast) ease-(--ease-standard) outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring not-disabled:not-aria-disabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-(--motion-fast) ease-(--ease-standard) outline-none [--button-color:var(--color-accent)] [--button-hover:var(--color-accent-hover)] [--button-subtle:var(--color-accent-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring not-disabled:not-aria-disabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         /** `.primary` */
         primary:
-          "gap-2 rounded-md border border-accent bg-accent text-body font-medium text-accent-fg hover:bg-accent-hover disabled:hover:bg-accent",
-        /** `.secondary`: a blue tint, not the surface's white, which the page swallowed. */
+          "gap-2 rounded-md border border-(--button-color) bg-(--button-color) text-body font-medium text-accent-fg hover:bg-(--button-hover) disabled:hover:bg-(--button-color)",
+        /** A soft tint keeps secondary actions below solid primary actions. */
         secondary:
-          "gap-2 rounded-md border border-accent/25 bg-accent-subtle text-body font-medium text-accent hover:bg-accent/15 disabled:hover:bg-accent-subtle",
+          "gap-2 rounded-md border border-(--button-color)/25 bg-(--button-subtle) text-body font-medium text-(--button-color) hover:bg-(--button-color)/15 disabled:hover:bg-(--button-subtle)",
         /** `.danger-button` */
         danger:
-          "gap-2 rounded-md border border-danger/30 bg-danger-subtle text-body font-medium text-danger hover:bg-danger/10",
+          "gap-2 rounded-md border border-danger/30 bg-danger-subtle text-body font-medium text-danger-strong hover:bg-danger/10",
         /** `.table-action` */
         table:
-          "min-w-22 gap-1.5 rounded-md border border-border bg-bg px-3 py-1.5 text-body-sm text-accent hover:bg-surface-sunken",
+          "min-w-22 gap-1.5 rounded-md border border-border bg-bg px-3 py-1.5 text-body-sm text-(--button-color) hover:bg-surface-sunken",
         /** `.secondary.table-action` — the table look keeps `.secondary`'s 44px height and weight */
         "table-secondary":
-          "min-h-11 min-w-22 gap-1.5 rounded-md border border-border bg-bg px-3 py-1.5 text-body-sm font-medium text-accent hover:bg-surface-sunken",
+          "min-h-11 min-w-22 gap-1.5 rounded-md border border-border bg-bg px-3 py-1.5 text-body-sm font-medium text-(--button-color) hover:bg-surface-sunken",
         /** `.text-button`: a small bordered button, never bare text. */
-        text: "min-h-9 gap-1 rounded-md border border-accent/25 bg-accent-subtle px-3 py-1.5 text-body-sm font-medium text-accent hover:bg-accent/15",
+        text: "min-h-9 gap-1 rounded-md border border-(--button-color)/25 bg-(--button-subtle) px-3 py-1.5 text-body-sm font-medium text-(--button-color) hover:bg-(--button-color)/15",
         /** A bordered button too; the colour can be overridden (e.g. a red 「ลบ」). */
-        link: "min-h-9 gap-1 rounded-md border border-current/25 px-3 py-1.5 text-accent hover:bg-surface-sunken hover:text-accent-hover",
+        link: "min-h-9 gap-1 rounded-md border border-current/25 px-3 py-1.5 text-(--button-color) hover:bg-surface-sunken hover:text-(--button-hover)",
+      },
+      tone: {
+        accent: "",
+        success:
+          "[--button-color:var(--color-success-strong)] [--button-hover:var(--color-success-strong)] [--button-subtle:var(--color-success-subtle)]",
+        danger:
+          "[--button-color:var(--color-danger-strong)] [--button-hover:var(--color-danger-strong)] [--button-subtle:var(--color-danger-subtle)]",
       },
       size: {
         /** `.primary` / `.secondary` default: 44px */
@@ -54,6 +61,8 @@ export type ButtonProps = ComponentProps<"button"> &
   };
 
 /**
+ * `tone` expresses meaning (accent: general, success: confirm, danger: cancel);
+ * `variant="primary"` gives an action solid emphasis independently of its meaning.
  * The only button in the app. `variant` picks the look: `primary`, `secondary` and
  * `danger` are boxed and default to a 44px touch target, while `table`, `text` and
  * `link` sit inline in a table row or a sentence. `size` overrides the height
@@ -63,6 +72,7 @@ export function Button({
   className,
   variant = "secondary",
   size,
+  tone = "accent",
   icon,
   type,
   children,
@@ -73,7 +83,10 @@ export function Button({
   return (
     <button
       type={type ?? "button"}
-      className={cn(buttonVariants({ variant, size: resolvedSize }), className)}
+      className={cn(
+        buttonVariants({ variant, tone, size: resolvedSize }),
+        className,
+      )}
       {...props}
     >
       {icon}

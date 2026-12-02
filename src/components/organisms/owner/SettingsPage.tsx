@@ -1218,8 +1218,7 @@ export function SettingsPage({
       {confirmMeat && (
         <ConfirmDialog
           title="เพิ่มชนิดเนื้อ"
-          confirmLabel="ยืนยันเพิ่ม"
-          cancelLabel="กลับไปแก้"
+
           onConfirm={() => {
             setConfirmMeat(false);
             rowEdit.save();

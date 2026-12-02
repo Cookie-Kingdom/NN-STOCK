@@ -286,7 +286,12 @@ export function PoDocumentDialog({
           }
           error={error}
         >
-          <Button variant="link" className="min-h-11 px-2" onClick={onClose}>
+          <Button
+            tone="danger"
+            variant="link"
+            className="min-h-11 px-2"
+            onClick={onClose}
+          >
             {clean ? "ปิด" : "ยกเลิก"}
           </Button>
           <DocumentPrintButton
@@ -313,17 +318,22 @@ export function PoDocumentDialog({
               ที่กรอกคือ {baht(price)} ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
             </p>
             <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
-              <Button data-autofocus onClick={() => setChecking(false)}>
-                กลับไปแก้
+              <Button
+                tone="danger"
+                data-autofocus
+                onClick={() => setChecking(false)}
+              >
+                ยกเลิก
               </Button>
               <Button
+                tone="success"
                 variant="primary"
                 onClick={() => {
                   setChecking(false);
                   save();
                 }}
               >
-                บันทึก
+                ยืนยัน
               </Button>
             </div>
           </div>

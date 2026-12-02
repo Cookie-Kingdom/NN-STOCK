@@ -417,7 +417,7 @@ test("PO เนื้อ: เนื้อสไลด์ is what there is to smo
   await expect(await openBell(page)).not.toContainText(`เนื้อรอรับ ${PO}`);
 });
 
-test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; กลับไปแก้ keeps the form, บันทึก saves it", async ({
+test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; ยกเลิก keeps the form, ยืนยัน saves it", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -433,12 +433,12 @@ test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; กลั�
   });
   await submit.click();
   await expect(check).toContainText("1,500");
-  await check.getByRole("button", { name: "กลับไปแก้" }).click();
+  await check.getByRole("button", { name: "ยกเลิก" }).click();
   await expect(check).toHaveCount(0);
   await expect(form(page).getByLabel(/^ราคา \/ กก\./)).toHaveValue("1,500");
   await fill(page, [/^ราคา \/ กก\./, "1200"]);
   await submit.click();
-  await check.getByRole("button", { name: "บันทึก", exact: true }).click();
+  await check.getByRole("button", { name: "ยืนยัน", exact: true }).click();
   await expect(form(page)).toHaveCount(0);
   await expect(toast(page, "จดแล้ว: PO เนื้อ")).toBeVisible();
   await expect(fact(region(page, PO), "มูลค่า")).toHaveText("฿120,000.00");

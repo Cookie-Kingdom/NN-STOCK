@@ -45,10 +45,11 @@ export function SectionAction<Section extends string>({
       )}
       {open ? (
         <>
-          <Button size="sm" onClick={onCancel}>
+          <Button tone="danger" size="sm" onClick={onCancel}>
             ยกเลิก
           </Button>
           <Button
+            tone="success"
             variant="primary"
             size="sm"
             disabled={saving || !!error}

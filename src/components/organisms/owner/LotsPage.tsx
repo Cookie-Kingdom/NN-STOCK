@@ -721,8 +721,7 @@ function ArchiveControl({ ws, lot }: { ws: Workspace; lot: Lot }) {
       {asking && (
         <ConfirmDialog
           title={`${label} ${lot.poId}`}
-          confirmLabel={`ยืนยัน ${label}`}
-          cancelLabel="ยกเลิก"
+
           saving={saving}
           error={error}
           onConfirm={save}
@@ -895,8 +894,6 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
             // Yellow: the invoice is among what the heading counts as not jotted.
             <Button
               variant="secondary"
-              data-tone="warning"
-              className="border-warning/40 bg-warning-subtle text-warning hover:border-warning hover:bg-warning-subtle"
               onClick={() => ws.jot({ kind: "smokingInvoice", lotId: lot.id })}
             >
               + บันทึก Invoice Chef House

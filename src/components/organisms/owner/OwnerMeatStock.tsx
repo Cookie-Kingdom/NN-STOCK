@@ -389,43 +389,47 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   {qty(kg)} กก.
                 </Cell>
                 <Cell>
-                  <details>
-                    <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
-                      รายละเอียด PO และรอบรมควัน
-                    </summary>
-                    <div className="flex flex-col gap-2 py-2 text-caption">
-                      {pos.map(({ lot, kg }) => (
-                        <span key={lot.id}>
-                          {lot.poId} · {lot.values.supplier} · ฝากผู้ขาย{" "}
-                          {qty(kg)} กก.
-                        </span>
-                      ))}
-                      {processing.map(({ lot, round }) => (
-                        <div
-                          key={round.dispatch.id}
-                          className="flex flex-wrap items-center gap-2"
-                        >
-                          <span>
-                            {lot.poId} · {round.number} · Chef House · ส่ง{" "}
-                            {qty(round.sentKg)} กก. · รอจดหลังรมควัน
+                  {pos.length || processing.length ? (
+                    <details>
+                      <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
+                        รายละเอียด PO และรอบรมควัน
+                      </summary>
+                      <div className="flex flex-col gap-2 py-2 text-caption">
+                        {pos.map(({ lot, kg }) => (
+                          <span key={lot.id}>
+                            {lot.poId} · {lot.values.supplier} · ฝากผู้ขาย{" "}
+                            {qty(kg)} กก.
                           </span>
-                          <Button
-                            variant="table-secondary"
-                            aria-label={`จดหลังรมควัน ${lot.poId} ${round.number}`}
-                            onClick={() =>
-                              ws.jot({
-                                kind: "smoked",
-                                lotId: lot.id,
-                                values: { dispatchId: round.dispatch.id },
-                              })
-                            }
+                        ))}
+                        {processing.map(({ lot, round }) => (
+                          <div
+                            key={round.dispatch.id}
+                            className="flex flex-wrap items-center gap-2"
                           >
-                            + จดหลังรมควัน
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
+                            <span>
+                              {lot.poId} · {round.number} · Chef House · ส่ง{" "}
+                              {qty(round.sentKg)} กก. · รอจดหลังรมควัน
+                            </span>
+                            <Button
+                              variant="table-secondary"
+                              aria-label={`จดหลังรมควัน ${lot.poId} ${round.number}`}
+                              onClick={() =>
+                                ws.jot({
+                                  kind: "smoked",
+                                  lotId: lot.id,
+                                  values: { dispatchId: round.dispatch.id },
+                                })
+                              }
+                            >
+                              + จดหลังรมควัน
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ) : (
+                    <Muted as="span">-</Muted>
+                  )}
                 </Cell>
               </tr>
             );
@@ -514,6 +518,12 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   : null;
                 const key = meat ? `central:${item.id}` : `sku:${item.sku}`;
                 const open = edit.editing(key);
+                const meatLots = smoked.filter(
+                  ({ lot }) => meatTypeOf(lot) === item.id,
+                );
+                const directKg = group.legacy
+                  ? 0
+                  : directMeatStock(db, item.id, today);
                 const input = (place: string) => (
                   <BalanceInput
                     key={place}
@@ -529,15 +539,14 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     </Cell>
                     <Cell className="font-semibold">
                       {meat?.name ?? item.name}
-                      {meat && (
-                        <details className="mt-1 text-caption font-normal">
-                          <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
-                            รายละเอียด Lot และจัดสรร
-                          </summary>
-                          <div className="flex flex-col gap-2 py-2">
-                            {smoked
-                              .filter(({ lot }) => meatTypeOf(lot) === item.id)
-                              .map((info) => (
+                      {meat &&
+                        (meatLots.length || directKg !== 0 ? (
+                          <details className="mt-1 text-caption font-normal">
+                            <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
+                              รายละเอียด Lot และจัดสรร
+                            </summary>
+                            <div className="flex flex-col gap-2 py-2">
+                              {meatLots.map((info) => (
                                 <div
                                   key={info.lot.id}
                                   className="flex flex-wrap items-center gap-2"
@@ -569,38 +578,37 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                                   </Button>
                                 </div>
                               ))}
-                            {!group.legacy && (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span>
-                                  เพิ่มโดยตรง{" "}
-                                  {qty(directMeatStock(db, item.id, today))} กก.
-                                </span>
-                                <Button
-                                  variant="table-secondary"
-                                  aria-label={`จัดสรร ${item.name} ที่เพิ่มโดยตรง`}
-                                  disabled={
-                                    directMeatStock(db, item.id, today) <= 0 ||
-                                    !!item.removed
-                                  }
-                                  onClick={() =>
-                                    ws.jot({
-                                      kind: "transfer",
-                                      values: {
-                                        meatType: item.id,
-                                        qty: String(
-                                          directMeatStock(db, item.id, today),
-                                        ),
-                                      },
-                                    })
-                                  }
-                                >
-                                  จัดสรร
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-                        </details>
-                      )}
+                              {!group.legacy && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span>เพิ่มโดยตรง {qty(directKg)} กก.</span>
+                                  <Button
+                                    variant="table-secondary"
+                                    aria-label={`จัดสรร ${item.name} ที่เพิ่มโดยตรง`}
+                                    disabled={directKg <= 0 || !!item.removed}
+                                    onClick={() =>
+                                      ws.jot({
+                                        kind: "transfer",
+                                        values: {
+                                          meatType: item.id,
+                                          qty: String(directKg),
+                                        },
+                                      })
+                                    }
+                                  >
+                                    จัดสรร
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          </details>
+                        ) : (
+                          <Muted
+                            as="span"
+                            className="mt-1 block text-caption font-normal"
+                          >
+                            -
+                          </Muted>
+                        ))}
                     </Cell>
                     {open ? (
                       (meat?.kg ?? input(centralPlace))

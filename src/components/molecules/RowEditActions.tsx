@@ -66,19 +66,21 @@ export function RowEditActions({
           )}
         >
           <IconButton
-            size="sm"
-            label={`บันทึก ${name}`}
-            disabled={!editing || saving}
-            className="bg-accent text-accent-fg hover:bg-accent-hover"
-            icon={saving ? <Spinner /> : <Check size={16} aria-hidden />}
-            onClick={onSave}
-          />
-          <IconButton
+            tone="danger"
             size="sm"
             label={`ยกเลิก ${name}`}
             disabled={!editing || saving}
             icon={<X size={16} aria-hidden />}
             onClick={onCancel}
+          />
+          <IconButton
+            tone="success"
+            size="sm"
+            label={`บันทึก ${name}`}
+            disabled={!editing || saving}
+            className="bg-success-strong text-accent-fg hover:bg-success-strong/90"
+            icon={saving ? <Spinner /> : <Check size={16} aria-hidden />}
+            onClick={onSave}
           />
         </span>
       </span>

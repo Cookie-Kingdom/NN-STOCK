@@ -53,8 +53,12 @@ export const InForm: Story = {
       </FormField>
       <FormError error="น้ำหนักที่รับ: ใส่เป็นตัวเลข 0 ขึ้นไป" />
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary">บันทึก</Button>
-        <Button variant="secondary">ยกเลิก</Button>
+        <Button tone="success" variant="primary">
+          บันทึก
+        </Button>
+        <Button tone="danger" variant="secondary">
+          ยกเลิก
+        </Button>
       </div>
     </form>
   ),

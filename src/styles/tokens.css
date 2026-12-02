@@ -159,10 +159,12 @@
   /* State. These are business rules, not styling preferences — see DESIGN.md
    * "Semantic colour rules that are business rules". */
   --color-danger: var(--red-600);
+  --color-danger-strong: var(--red-700);
   --color-danger-subtle: var(--red-50);
   --color-warning: var(--amber-600);
   --color-warning-subtle: var(--amber-50);
   --color-success: var(--green-600);
+  --color-success-strong: var(--green-700);
   --color-success-subtle: var(--green-50);
   --color-meat-raw: var(--flesh-ink);
   --color-meat-raw-subtle: var(--flesh-fill);
@@ -314,10 +316,12 @@
   --color-accent-fg: var(--charcoal-950);
 
   --color-danger: var(--coral);
+  --color-danger-strong: var(--coral);
   --color-danger-subtle: var(--coral-deep);
   --color-warning: var(--honey);
   --color-warning-subtle: var(--honey-deep);
   --color-success: var(--jade);
+  --color-success-strong: var(--jade);
   --color-success-subtle: var(--jade-deep);
   --color-meat-raw: var(--flesh-ink-dark);
   --color-meat-raw-subtle: var(--flesh-fill-dark);

@@ -165,7 +165,7 @@ function Layer({
       >
         <div className="flex items-center justify-between gap-3 border-b border-border py-1 pr-1 pl-4 panel:hidden">
           <span className="text-h3">{title}</span>
-          <IconButton label="ปิด" icon={<X size={18} />} onClick={onClose} />
+          <IconButton tone="danger" label="ปิด" icon={<X size={18} />} onClick={onClose} />
         </div>
         {children}
       </div>

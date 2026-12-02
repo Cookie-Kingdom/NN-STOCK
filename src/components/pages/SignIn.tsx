@@ -67,6 +67,7 @@ export function SignIn() {
         </FormField>
         <FormError error={message || sessionError} />
         <Button
+          tone="success"
           variant="primary"
           className="w-full"
           type="submit"

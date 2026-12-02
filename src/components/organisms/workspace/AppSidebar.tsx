@@ -334,17 +334,22 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
                     เข้าใช้ครั้งต่อไปต้องใส่รหัสผ่านใหม่
                   </p>
                   <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
-                    <Button data-autofocus onClick={() => setLeaving(false)}>
+                    <Button
+                      tone="danger"
+                      data-autofocus
+                      onClick={() => setLeaving(false)}
+                    >
                       ยกเลิก
                     </Button>
                     <Button
-                      variant="danger"
+                      tone="success"
+                      variant="primary"
                       onClick={async () => {
                         await signOut();
                         router.replace("/");
                       }}
                     >
-                      ออกจากระบบ
+                      ยืนยัน
                     </Button>
                   </div>
                 </div>

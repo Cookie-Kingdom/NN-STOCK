@@ -176,17 +176,18 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
           ตัวเลขที่คิดจากบันทึกนี้จะเปลี่ยนตาม บันทึกที่ลบยังดูได้ใน Daily Log
         </p>
         <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
-          <Button data-autofocus onClick={close}>
+          <Button tone="danger" data-autofocus onClick={close}>
             ยกเลิก
           </Button>
           <Button
-            variant="danger"
+            tone="success"
+            variant="primary"
             onClick={() => {
               close();
               confirmRemove(entry);
             }}
           >
-            ลบ
+            ยืนยัน
           </Button>
         </div>
       </div>
@@ -556,6 +557,7 @@ function NoteForm({
           error={error}
         >
           <Button
+            tone="danger"
             variant="link"
             className="min-h-11 px-2"
             onClick={ws.closeDraft}
@@ -563,7 +565,11 @@ function NoteForm({
             ยกเลิก
           </Button>
           {!target && (
-            <Button disabled={saving || !!gap} onClick={() => save(true)}>
+            <Button
+              tone="success"
+              disabled={saving || !!gap}
+              onClick={() => save(true)}
+            >
               บันทึกและจดต่อ
             </Button>
           )}
@@ -667,6 +673,7 @@ function GiftRowsControl({
             );
           })}
           <IconButton
+            tone="danger"
             label={`ลบคนที่ ${index + 1}`}
             icon={<X size={18} />}
             disabled={rows.length === 1}
@@ -757,6 +764,7 @@ function SaleRowsControl({
               {f.unit}
             </span>
             <IconButton
+              tone="danger"
               label={`ลบบรรทัด ${index + 1}`}
               icon={<X size={18} />}
               disabled={keys.length === 1}
@@ -1123,6 +1131,7 @@ function PoLinesControl({
               }
             />
             <IconButton
+              tone="danger"
               label={`ลบบรรทัด ${index + 1}`}
               icon={<X size={18} />}
               onClick={() => write(rows.filter((_, i) => i !== index))}

@@ -6,11 +6,16 @@ const iconButtonVariants = cva(
   "grid shrink-0 cursor-pointer place-items-center rounded-md transition-[color,background-color,border-color,box-shadow,transform] duration-(--motion-fast) ease-(--ease-standard) outline-none hover:bg-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring not-disabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40",
   {
     variants: {
+      tone: {
+        accent: "text-accent",
+        success: "text-success-strong hover:bg-success-subtle",
+        danger: "text-danger-strong hover:bg-danger-subtle",
+      },
       size: {
         /** `.icon-button`: 44px touch target */
         md: "min-h-11 min-w-11",
         /** `.sidebar-account .icon-button`: 34px, muted; 44px under a finger */
-        sm: "min-h-8.5 min-w-8.5 text-text-secondary pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+        sm: "min-h-8.5 min-w-8.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
       },
     },
     defaultVariants: { size: "md" },
@@ -33,6 +38,7 @@ export function IconButton({
   label,
   icon,
   size,
+  tone = "accent",
   className,
   type = "button",
   ...props
@@ -42,7 +48,7 @@ export function IconButton({
       type={type}
       aria-label={label}
       title={label}
-      className={cn(iconButtonVariants({ size }), className)}
+      className={cn(iconButtonVariants({ size, tone }), className)}
       {...props}
     >
       {icon}

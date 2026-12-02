@@ -140,7 +140,7 @@ export function PurgeButton({
       {open && (
         <ConfirmDialog
           title={`ลบ「${name}」ถาวร?`}
-          confirmLabel="ยืนยันลบถาวร"
+
           saving={saving}
           error={error}
           onClose={() => setOpen(false)}

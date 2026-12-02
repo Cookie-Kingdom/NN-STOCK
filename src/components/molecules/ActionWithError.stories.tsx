@@ -9,7 +9,11 @@ const meta = {
   title: "Molecules/ActionWithError",
   component: ActionWithError,
   args: {
-    children: <Button variant="table">ยืนยันรับ</Button>,
+    children: (
+      <Button tone="success" variant="table">
+        ยืนยันรับ
+      </Button>
+    ),
   },
   decorators: [
     (Story) => (

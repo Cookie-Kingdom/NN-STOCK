@@ -422,8 +422,11 @@ export function ProductDialog({
               ลบสินค้า
             </Button>
           )}
-          <Button onClick={onClose}>ยกเลิก</Button>
+          <Button tone="danger" onClick={onClose}>
+            ยกเลิก
+          </Button>
           <Button
+            tone="success"
             variant="primary"
             disabled={saving || !!error}
             icon={saving ? <Spinner /> : undefined}

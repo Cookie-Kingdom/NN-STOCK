@@ -1,6 +1,7 @@
 import {
   directMeatDb,
   rawCookedStockDb,
+  rawCookedDb,
 } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import {
@@ -350,4 +351,31 @@ export const AdjustIngredient: Story = {
       canvas.getByRole("button", { name: `บันทึก ${ingredient.name}` }),
     ).toBeVisible();
   },
+};
+
+/** Empty detail cells are plain dashes, with no expandable control. */
+export const NoDetails: Story = {
+  parameters: { db: rawCookedDb(today()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const raw = within(canvas.getByRole("region", { name: "เนื้อดิบ (กก.)" }));
+    await expect(
+      raw.queryByText("รายละเอียด PO และรอบรมควัน"),
+    ).not.toBeInTheDocument();
+    for (const row of raw.getAllByRole("row").slice(1))
+      await expect(within(row).getAllByRole("cell").at(-1)!).toHaveTextContent(
+        /^-$/,
+      );
+    const cooked = within(
+      canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+    );
+    await expect(
+      cooked.queryByText("รายละเอียด Lot และจัดสรร"),
+    ).not.toBeInTheDocument();
+    await expect(cooked.getByText("-", { exact: true })).toBeVisible();
+  },
+};
+export const NoDetailsDark: Story = {
+  ...NoDetails,
+  globals: { theme: "dark" },
 };

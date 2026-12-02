@@ -264,6 +264,7 @@ export function TimePicker({
             {shown || "--:--"}
           </span>
           <Button
+            tone="success"
             variant="link"
             size="sm"
             className="justify-self-end"

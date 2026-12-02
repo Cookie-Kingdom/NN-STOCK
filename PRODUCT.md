@@ -33,6 +33,8 @@ A note-taking app for the accounts and stock of a meat supply chain. Accounts jo
 ## Brand Commitments
 
 - Token system in `src/styles/tokens.css`: slate neutrals, blue accent, a hue-neutral charcoal dark theme; Noto Sans Thai Looped.
+- Button colours express meaning: red cancels or removes, green confirms or saves, and blue is a general action. Solid fill marks the primary action; subtle fill and outlines mark secondary actions, independently of colour.
+- Confirmation popups always use 「ยกเลิก」 on the left and 「ยืนยัน」 on the right. Keep action details in the title and message. All cancel/save pairs, including inline row editing, follow the same order.
 - State colours are business rules: green is money in, red is money out, amber is a warning.
 
 ## Evidence on Hand

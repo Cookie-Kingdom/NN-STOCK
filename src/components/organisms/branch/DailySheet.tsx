@@ -112,11 +112,17 @@ function SaveActions({
     // Never the element 「แก้ไขบันทึก」 was: a button its own click turns into a submit submits.
     <span className="flex gap-1.5">
       {onCancel && (
-        <Button size="sm" onClick={onCancel}>
+        <Button tone="danger" size="sm" onClick={onCancel}>
           ยกเลิก
         </Button>
       )}
-      <Button size="sm" type="submit" variant="primary" disabled={saving}>
+      <Button
+        tone="success"
+        size="sm"
+        type="submit"
+        variant="primary"
+        disabled={saving}
+      >
         {save}
       </Button>
     </span>
@@ -545,8 +551,15 @@ function ItemDialog({
               {error}
             </span>
           )}
-          <Button onClick={onClose}>ยกเลิก</Button>
-          <Button type="submit" variant="primary" disabled={saving}>
+          <Button tone="danger" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            tone="success"
+            type="submit"
+            variant="primary"
+            disabled={saving}
+          >
             บันทึก
           </Button>
         </div>

@@ -96,7 +96,7 @@ type Story = StoryObj<typeof meta>;
  *  กดไม่ได้ ชี้ค้างดูเหตุผล */
 export const Default: Story = {};
 
-/** กด「ลบถาวร」ของ Grab: popup ถามยืนยัน บอกว่ากู้คืนไม่ได้ · 「ยืนยันลบถาวร」แถวหาย */
+/** กด「ลบถาวร」ของ Grab: popup ถามยืนยัน บอกว่ากู้คืนไม่ได้ · 「ยืนยัน」แถวหาย */
 export const ConfirmPurge: Story = {
   tags: ["!autodocs"],
   play: async ({ canvas, userEvent }) => {

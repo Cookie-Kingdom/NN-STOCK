@@ -67,7 +67,7 @@ export const AddCookedMeat: Story = {
     // The stage is fixed once saved: a popup asks first.
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(
-      await body.findByRole("button", { name: "ยืนยันเพิ่ม" }),
+      await body.findByRole("button", { name: "ยืนยัน" }),
     );
     await expect(
       await canvas.findByText("CM-0002", { exact: true }),
@@ -383,7 +383,7 @@ export const RemovedRows: Story = {
 };
 
 /** กด「ลบ」ของสินค้า: popup กลางจอถามก่อนหนึ่งครั้ง「ลบ「ข้าวเหนียวกล่อง」? จะหายจากรายการและ
- *  ฟอร์มใหม่ ส่วนยอดที่เคยจดยังนับตามเดิม」พร้อม「ไม่ลบ」/「ยืนยันลบ」 (`ConfirmDialog`) */
+ *  ฟอร์มใหม่ ส่วนยอดที่เคยจดยังนับตามเดิม」พร้อม「ยกเลิก」/「ยืนยัน」 (`ConfirmDialog`) */
 export const ConfirmRemove: Story = {
   ...RemovedRows,
   play: async ({ canvas, userEvent }) =>
@@ -409,7 +409,7 @@ export const ShowRemovedRows: Story = {
 };
 
 /** กด「ลบถาวร」ของวากิว · ใบพาย: popup ถามยืนยัน「รายการนี้จะหายจากรายการไปเลย กู้คืนไม่ได้อีก」
- *  พร้อม「ไม่ลบ」/「ยืนยันลบถาวร」 · ยืนยันแล้วแถวหาย รหัสของแถวว่างให้ชนิดถัดไปใช้ */
+ *  พร้อม「ยกเลิก」/「ยืนยัน」 · ยืนยันแล้วแถวหาย รหัสของแถวว่างให้ชนิดถัดไปใช้ */
 export const ConfirmPurge: Story = {
   ...RemovedRows,
   play: async (context) => {

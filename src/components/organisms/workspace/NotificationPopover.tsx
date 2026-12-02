@@ -65,7 +65,12 @@ export function NotificationPopover({ ws }: { ws: Workspace }) {
                 : "จดครบแล้ว"}
             </span>
           </div>
-          <Button variant="text" popoverTarget={id} popoverTargetAction="hide">
+          <Button
+            tone="danger"
+            variant="text"
+            popoverTarget={id}
+            popoverTargetAction="hide"
+          >
             ปิด
           </Button>
         </div>

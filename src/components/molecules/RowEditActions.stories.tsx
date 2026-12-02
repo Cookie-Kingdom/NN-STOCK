@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
 import { Cell, StockTable } from "@/components/organisms/branch/BranchStock";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
@@ -34,8 +34,17 @@ export const Read: Story = {
   },
 };
 
-/** Being edited: 「✓ บันทึก」 and 「✕ ยกเลิก」. */
-export const Editing: Story = { args: { editing: true } };
+/** Being edited: 「✕ ยกเลิก」 and 「✓ บันทึก」. */
+export const Editing: Story = {
+  args: { editing: true },
+  play: async ({ canvas }) => {
+    const cancel = canvas.getByRole("button", { name: "ยกเลิก LINE MAN" });
+    const save = canvas.getByRole("button", { name: "บันทึก LINE MAN" });
+    await expect(
+      cancel.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  },
+};
 
 /** Saving: both buttons off, a spinner on 「บันทึก」. */
 export const Saving: Story = { args: { editing: true, saving: true } };

@@ -234,6 +234,7 @@ export function FinancePage({
             )}
             {!voidBlock(db, e, account) && (
               <IconButton
+                tone="danger"
                 label="ลบ"
                 icon={<Trash2 size={16} />}
                 className="text-danger"

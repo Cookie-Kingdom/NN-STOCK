@@ -70,6 +70,7 @@ export function Notice({
       {action}
       {onDismiss && (
         <IconButton
+          tone="danger"
           label={dismissLabel}
           icon={<X size={16} />}
           onClick={onDismiss}

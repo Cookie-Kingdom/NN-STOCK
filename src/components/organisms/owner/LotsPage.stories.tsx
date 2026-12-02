@@ -336,7 +336,7 @@ export const DeleteLot: Story = {
     const open = shipments(sampleDb).at(-1)!.id;
     await userEvent.click(canvas.getByRole("button", { name: "ลบ Lot" }));
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(body.getByRole("button", { name: "ยืนยันลบ" }));
+    await userEvent.click(body.getByRole("button", { name: "ยืนยัน" }));
     await waitFor(() => expect(listed(canvasElement)).not.toContain(open));
   },
 };

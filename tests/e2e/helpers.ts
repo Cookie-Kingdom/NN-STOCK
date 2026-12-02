@@ -31,7 +31,7 @@ export async function signInAs(page: Page, account: AccountKey) {
   const signOut = page.getByRole("button", { name: "ออกจากระบบ" });
   if (await signOut.count()) {
     await signOut.click();
-    // It asks first: the confirm's own 「ออกจากระบบ」.
+    // It asks first: the confirm's 「ยืนยัน」.
     await page.getByRole("alertdialog").getByRole("button").last().click();
   }
   await expect(page.getByRole("heading", { name: "เข้าสู่ระบบ" })).toBeVisible({
@@ -94,7 +94,7 @@ export async function jot(page: Page, kind: string) {
 export async function confirmDelete(page: Page) {
   await page
     .getByRole("alertdialog", { name: "ลบบันทึกนี้?" })
-    .getByRole("button", { name: "ลบ", exact: true })
+    .getByRole("button", { name: "ยืนยัน", exact: true })
     .click();
 }
 

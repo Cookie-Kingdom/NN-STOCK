@@ -6,16 +6,14 @@ import { Spinner } from "@/components/atoms/Spinner";
 import { Dialog } from "./Dialog";
 
 /**
- * A centred ask before something is taken out: `title`, the line that says what happens,
- * 「ไม่ลบ」 (or Escape / ✕: `onClose`) and 「ยืนยันลบ」 (`onConfirm`). `saving` turns the
+ * A centred ask before an action: `title`, the line that says what happens,
+ * 「ยกเลิก」 (or Escape / ✕: `onClose`) and 「ยืนยัน」 (`onConfirm`). `saving` turns the
  * buttons off and spins the confirm; an `error` takes the message's place in red and keeps
  * the confirm off until the caller clears it.
  */
 export function ConfirmDialog({
   title,
   children,
-  confirmLabel = "ยืนยันลบ",
-  cancelLabel = "ไม่ลบ",
   saving = false,
   error = "",
   onConfirm,
@@ -23,8 +21,6 @@ export function ConfirmDialog({
 }: {
   title: ReactNode;
   children: ReactNode;
-  confirmLabel?: string;
-  cancelLabel?: string;
   saving?: boolean;
   error?: string;
   onConfirm: () => void;
@@ -42,16 +38,22 @@ export function ConfirmDialog({
         )}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border px-6.5 py-3 max-md:px-4">
-        <Button data-autofocus disabled={saving} onClick={onClose}>
-          {cancelLabel}
+        <Button
+          tone="danger"
+          data-autofocus
+          disabled={saving}
+          onClick={onClose}
+        >
+          ยกเลิก
         </Button>
         <Button
-          variant="danger"
+          tone="success"
+          variant="primary"
           disabled={saving || !!error}
           icon={saving ? <Spinner /> : undefined}
           onClick={onConfirm}
         >
-          {confirmLabel}
+          ยืนยัน
         </Button>
       </div>
     </Dialog>

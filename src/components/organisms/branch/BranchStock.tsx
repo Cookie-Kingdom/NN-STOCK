@@ -259,6 +259,7 @@ function PendingTransfers({ ws, rows }: { ws: Workspace; rows: Entry[] }) {
             </Cell>
             <Cell right className="py-1.5">
               <Button
+                tone="success"
                 variant="primary"
                 aria-label={`ยืนยันรับ ${e.values.itemName}`}
                 disabled={saving}

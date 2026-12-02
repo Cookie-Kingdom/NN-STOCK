@@ -98,7 +98,7 @@ const unused = skuCatalogue(sampleDb)
   }))
   .find(({ item, db }) => !skuPurgeBlock(db, item.sku));
 /** วัสดุที่ลบแล้วและไม่มีบันทึกใช้: 「แสดงรายการที่ลบ」แล้วกด「ลบถาวร」: popup ถามยืนยัน
- *  บอกว่ากู้คืนไม่ได้ · 「ยืนยันลบถาวร」แถวหายจากรายการ SKU ว่างให้รายการถัดไปใช้ */
+ *  บอกว่ากู้คืนไม่ได้ · 「ยืนยัน」แถวหายจากรายการ SKU ว่างให้รายการถัดไปใช้ */
 export const PurgeConfirm: Story = {
   parameters: { db: unused?.db ?? sampleDb },
   play: async ({ canvas, userEvent }) => {

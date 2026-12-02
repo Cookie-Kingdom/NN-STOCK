@@ -101,7 +101,12 @@ export function Dialog({
           )}
         </div>
         {!alert && (
-          <IconButton label="ปิด" icon={<X size={18} />} onClick={onClose} />
+          <IconButton
+            tone="danger"
+            label="ปิด"
+            icon={<X size={18} />}
+            onClick={onClose}
+          />
         )}
       </header>
       {children}
