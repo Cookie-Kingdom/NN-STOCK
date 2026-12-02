@@ -447,7 +447,7 @@ describe("edit a meat stock row", () => {
       {
         meatTypes: JSON.stringify([
           ...meatTypes(opened.config),
-          { id: "meat-cut", name: "สันคอ" },
+          { id: "meat-cut", name: "สันคอ", stage: "cooked" },
         ]),
       },
       "",
