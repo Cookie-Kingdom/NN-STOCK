@@ -9,6 +9,8 @@ import {
 } from "@/components/organisms/workspace/storyWorkspace";
 import type { AccountId } from "@/lib/accounts";
 import { seed } from "@/lib/store";
+import { today } from "@/lib/format";
+import { longLogDb } from "../../../../.storybook/fixtures";
 import { DailyLog } from "./DailyLog";
 
 const Log = ({ account }: { account: AccountId }) => (
@@ -133,16 +135,54 @@ export const RefusedEdit: Story = {
   },
 };
 
-/** Pagination counts notes, not the saved-day headings. */
+/** Pagination shows continuous notes without date separator rows. */
 export const Pagination: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const rows = () => canvasElement.querySelectorAll("tr[data-entry]");
     await expect(rows().length).toBe(10);
+    await expect(canvasElement.querySelectorAll("tbody th").length).toBe(0);
     const first = rows()[0].getAttribute("data-entry");
     await userEvent.click(canvas.getByRole("button", { name: "หน้าถัดไป" }));
     await expect(rows()[0].getAttribute("data-entry")).not.toBe(first);
     await userEvent.click(canvas.getByRole("button", { name: "หน้าก่อนหน้า" }));
     await expect(rows()[0].getAttribute("data-entry")).toBe(first);
   },
+};
+
+/** Long content keeps the table and columns steady; expanded details stay complete. */
+export const StableColumns: Story = {
+  parameters: { db: longLogDb(today()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = canvas.getByRole("table");
+    const widths = () =>
+      [...table.querySelectorAll("thead th")].map(
+        (cell) => cell.getBoundingClientRect().width,
+      );
+    const before = widths();
+    const width = table.getBoundingClientRect().width;
+    const heights = () =>
+      [...table.querySelectorAll("tr[data-entry]")].map(
+        (row) => row.getBoundingClientRect().height,
+      );
+    const beforeHeights = heights();
+    await userEvent.click(canvas.getByRole("button", { name: "หน้าถัดไป" }));
+    await expect(widths()).toEqual(before);
+    await expect(table.getBoundingClientRect().width).toBe(width);
+    await expect(heights()).toEqual(beforeHeights);
+    const summary = table.querySelector<HTMLElement>("[data-summary]")!;
+    await expect(getComputedStyle(summary).webkitLineClamp).toBe("2");
+    await userEvent.click(table.querySelector<HTMLElement>("tr[data-entry]")!);
+    await expect(table.querySelectorAll("tbody tr").length).toBe(11);
+    await expect(widths()).toEqual(before);
+  },
+};
+export const DarkStableColumns: Story = {
+  ...StableColumns,
+  globals: { theme: "dark" },
+};
+export const PhoneLongContent: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: longLogDb(today()) },
 };

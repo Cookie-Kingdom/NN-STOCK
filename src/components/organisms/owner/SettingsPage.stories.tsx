@@ -612,6 +612,9 @@ export const BoundedPreview: Story = {
       await canvas.findByRole("region", { name: "รายชื่อผู้ขาย" }),
     );
     await expect(card.getAllByRole("listitem")).toHaveLength(3);
+    await expect(
+      getComputedStyle(card.getAllByRole("listitem")[0]).webkitLineClamp,
+    ).toBe("2");
     await expect(card.getByText(/ทั้งหมด 7 รายการ/)).toBeVisible();
     await expect(card.getByText(/อีก 4 รายการ/)).toBeVisible();
     await expect(
@@ -635,9 +638,7 @@ export const BoundedPreview: Story = {
       dialog.getByRole("textbox", { name: "ผู้ขาย Foodiva" }),
       "ยังไม่บันทึก",
     );
-    await userEvent.click(
-      dialog.getByRole("button", { name: /^ปิด$/ }),
-    );
+    await userEvent.click(dialog.getByRole("button", { name: /^ปิด$/ }));
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
     await openList(canvas, userEvent, "รายชื่อผู้ขาย");
     dialog = within(

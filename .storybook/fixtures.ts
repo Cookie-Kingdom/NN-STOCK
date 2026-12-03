@@ -54,6 +54,30 @@ export function legacyDb(on = day): Database {
 /** A new system: the settings, and nothing jotted yet. */
 export const emptyDb: Database = structuredClone(seed);
 
+/** Alternating short and long notes exercise pagination without content-driven columns. */
+export function longLogDb(on = day): Database {
+  let db = structuredClone(seed);
+  for (let i = 0; i < 21; i++)
+    db = mutate(
+      db,
+      { role: "owner" },
+      "pay",
+      {
+        category: "transport",
+        amount: String(100 + i),
+        detail:
+          i < 10
+            ? "ค่าส่ง"
+            : "รายละเอียดการขนส่งเนื้อสำหรับตรวจข้อความยาวและการเปิดอ่านข้อมูลทั้งหมด ".repeat(
+                10,
+              ),
+      },
+      "",
+      on,
+    );
+  return db;
+}
+
 /** Long settings lists exercise bounded previews without bypassing config validation. */
 export function denseSettingsDb(on = day): Database {
   const extra = Array.from({ length: 6 }, (_, i) => i + 1);

@@ -121,8 +121,8 @@ export function NoteRow({
             )}
           </span>
           {line && (
-            // The whole line is in the opened note: here it is cut, not wrapped.
-            <span className="mt-0.5 block truncate text-body-sm text-text-secondary">
+            // The opened note retains the full text.
+            <span className="mt-0.5 line-clamp-2 text-body-sm wrap-anywhere text-text-secondary">
               {line}
             </span>
           )}

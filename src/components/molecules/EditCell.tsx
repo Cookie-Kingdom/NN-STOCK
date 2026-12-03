@@ -184,6 +184,7 @@ function Control({
         {type === "select" ? (
           <Select
             aria-label={label}
+            placeholder={placeholder}
             autoFocus={autoFocus}
             className={cn(fit(type), className)}
             options={options}

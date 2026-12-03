@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, userEvent, within } from "storybook/test";
 import { Select } from "./Select";
 
 const meta = {
@@ -7,9 +8,9 @@ const meta = {
   component: Select,
   args: {
     value: "",
+    placeholder: "เลือกสาขา",
     onChange: () => {},
     options: [
-      { value: "", label: "เลือกสาขา" },
       { value: "saladaeng", label: "ศาลาแดง" },
       { value: "minburi", label: "มีนบุรี" },
     ],
@@ -42,7 +43,19 @@ export const Default: Story = {
     variant: "form",
     disabled: false,
   },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("combobox"));
+    await expect(
+      canvas.queryByRole("option", { name: "เลือกสาขา" }),
+    ).toBeNull();
+    await expect(canvas.getAllByRole("option")).toHaveLength(2);
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect(canvas.getByRole("combobox")).toHaveTextContent("มีนบุรี");
+  },
 };
+
+export const Dark: Story = { globals: { theme: "dark" } };
 
 /** A choice is made: its label on the control, and a check beside it in the list. */
 export const Chosen: Story = {
@@ -54,8 +67,8 @@ export const Chosen: Story = {
 export const LongList: Story = {
   args: {
     value: "14:00",
+    placeholder: "เลือกเวลา",
     options: [
-      { value: "", label: "เลือกเวลา" },
       ...Array.from({ length: 24 }, (_, hour) => ({
         value: `${String(hour).padStart(2, "0")}:00`,
       })),
@@ -77,5 +90,12 @@ export const Filter: Story = {
   render: function Render(args) {
     const [value, setValue] = useState(args.value);
     return <Select {...args} value={value} onChange={setValue} />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("combobox"));
+    await expect(
+      canvas.getByRole("option", { name: "ทั้งหมด" }),
+    ).toBeInTheDocument();
   },
 };

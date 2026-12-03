@@ -88,11 +88,9 @@ export function EntryFieldControl({
       {f.type === "select" ? (
         <Pick
           {...control}
+          placeholder={f.core ? `เลือก${f.label}` : "เลือก"}
           onChange={pick}
           options={[
-            ...(options.some((o) => o.value === "")
-              ? []
-              : [{ value: "", label: f.core ? `เลือก${f.label}` : "เลือก" }]),
             // A choice the entry already has stands, even when it is no longer offered.
             ...(value && !options.some((o) => o.value === value)
               ? [{ value }]

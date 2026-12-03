@@ -961,7 +961,11 @@ export function SettingsPage({
       <div className="flex min-h-40 flex-col px-5 py-3 max-md:px-4">
         <ul className="m-0 flex-1 list-none space-y-2 p-0">
           {shown.slice(0, 3).map((row, at) => (
-            <li key={at} className="truncate text-body-sm" title={row.name}>
+            <li
+              key={at}
+              className="line-clamp-2 text-body-sm wrap-anywhere"
+              title={row.name}
+            >
               {row.name}
             </li>
           ))}
@@ -1179,13 +1183,18 @@ export function SettingsPage({
                     return (
                       <tr key={row.id}>
                         <Cell>
-                          <span className="font-semibold">{row.name}</span>
+                          <span className="line-clamp-2 max-w-80 font-semibold wrap-anywhere">
+                            {row.name}
+                          </span>
                           <Muted as="span" className="ml-2 text-caption">
                             {row.code || "—"}
                           </Muted>
                           {row.off && <Badge className="ml-2">หยุดขาย</Badge>}
                           {removedMark(row)}
-                          <Muted as="span" className="block text-caption">
+                          <Muted
+                            as="span"
+                            className="line-clamp-2 max-w-80 text-caption wrap-anywhere"
+                          >
                             {row.items
                               .map((item) => {
                                 const known = stockItems.find(

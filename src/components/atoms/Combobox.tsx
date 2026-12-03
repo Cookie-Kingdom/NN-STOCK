@@ -225,7 +225,7 @@ export function Combobox({
  * `options`, `value` and `onChange` (an option's `value`, never the typed text). Typing
  * narrows the list by label and hint; only a pick, or a typed label on leaving the field,
  * changes the value; any other text is dropped then. The option whose value is `""` is the
- * placeholder too: clearing the text chooses it, as its row does.
+ * an explicit empty choice (e.g. unspecified); clearing the text chooses it, as its row does.
  */
 export function SearchSelect({
   options,

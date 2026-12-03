@@ -134,7 +134,7 @@ function Row({
           setOpen(!open);
         }}
         className={cn(
-          "cursor-pointer transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:bg-surface-sunken",
+          "h-20 cursor-pointer transition-colors duration-(--motion-fast) ease-(--ease-standard) hover:bg-surface-sunken",
           open && "bg-surface-sunken",
         )}
       >
@@ -151,8 +151,10 @@ function Row({
         <td className={cn(td, hidden)}>
           <Badge className="py-0 font-medium">{row.label}</Badge>
         </td>
-        <td className={cn(td, hidden, "whitespace-nowrap")}>
-          <span className="font-semibold">{title}</span>
+        <td className={cn(td, hidden)}>
+          <span className="line-clamp-2 font-semibold wrap-anywhere">
+            {title}
+          </span>
           {later && <Caption as="span"> · {later}</Caption>}
         </td>
         <td
@@ -166,22 +168,21 @@ function Row({
           {dateLabel(note.date)}
         </td>
         {!own && (
-          <td className={cn(td, hidden, "whitespace-nowrap")}>
-            {note.branch || (note.role === "branch" ? noBranch : none)}
+          <td className={cn(td, hidden)}>
+            <span className="line-clamp-2 wrap-anywhere">
+              {note.branch || (note.role === "branch" ? noBranch : none)}
+            </span>
           </td>
         )}
-        <td className={cn(td, hidden, "whitespace-nowrap")}>
-          {note.lotId ? lotLabel(db, note.lotId) : none}
+        <td className={cn(td, hidden)}>
+          <span className="line-clamp-2 wrap-anywhere">
+            {note.lotId ? lotLabel(db, note.lotId) : none}
+          </span>
         </td>
-        {/* max-w-0: the cell takes the room that is left, and cuts its line there. */}
-        <td
-          className={cn(
-            td,
-            hidden,
-            "w-full max-w-0 min-w-48 truncate text-text-secondary",
-          )}
-        >
-          {detail}
+        <td className={cn(td, hidden, "text-text-secondary")}>
+          <span data-summary className="line-clamp-2 wrap-anywhere">
+            {detail}
+          </span>
         </td>
         <Num tone={amount?.tone} className={hidden}>
           {amount?.text}
@@ -190,7 +191,7 @@ function Row({
           <button
             type="button"
             aria-expanded={open}
-            className="grid min-h-11 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 py-3 text-left"
+            className="grid min-h-20 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] content-center items-baseline gap-x-2 py-3 text-left"
           >
             <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
               <span className="text-caption text-text-secondary tabular-nums">
@@ -207,7 +208,7 @@ function Row({
             >
               {amount?.text}
             </span>
-            <span className="col-span-2 mt-0.5 truncate text-caption text-text-secondary">
+            <span className="col-span-2 mt-0.5 line-clamp-2 text-caption wrap-anywhere text-text-secondary">
               {[
                 backdated && `วันที่รายการ ${thaiDay(note.date)}`,
                 later,
@@ -304,8 +305,8 @@ function Row({
 }
 
 /** Everything the account saved or may see saved, as one table, newest first by when it was
- *  saved (`logRows`): a note jotted, an edit, a delete and an undo are each a row, under a
- *  line for each day of saving. วันที่รายการ is the day the note is about, so one jotted for
+ *  saved (`logRows`): a note jotted, an edit, a delete and an undo are each a row.
+ *  วันที่รายการ is the day the note is about, so one jotted for
  *  an earlier day reads as such. A page for looking: nothing here opens a new note, only a
  *  row its edit, delete or undo, and nothing here reminds (the bell does). The Owner filters
  *  by group, every account by the days of saving. */
@@ -321,13 +322,6 @@ export function DailyLog({ ws }: { ws: Workspace }) {
     (row) => (!from || row.day >= from) && (!to || row.day <= to),
   );
   const pagination = usePagination(rows.length, `${group}|${from}|${to}`);
-  // The rows drawn, under the day each was saved on.
-  const days: [string, LogRow[]][] = [];
-  for (const row of rows.slice(pagination.start, pagination.end)) {
-    const last = days.at(-1);
-    if (last?.[0] === row.day) last[1].push(row);
-    else days.push([row.day, [row]]);
-  }
   const columns = own ? 7 : 8;
   const edit = useNoteEdit(ws);
   const filtered = group !== "all" || !!from || !!to;
@@ -378,10 +372,19 @@ export function DailyLog({ ws }: { ws: Workspace }) {
             <table
               ref={table}
               aria-label="บันทึกทั้งหมด เรียงตามเวลาที่บันทึก"
-              // Fixed below md: the one cell of a row is as wide as the table, and cuts its line.
-              // A line between the columns from md up; below md a row is one cell.
-              className="w-full border-collapse max-md:table-fixed md:[&_:is(td,th)+:is(td,th)]:border-l [&_td]:px-3 [&_th]:px-3"
+              // Authored widths keep pagination and expanded notes from resizing columns.
+              className="w-full table-fixed border-collapse md:min-w-296 md:[&_:is(td,th)+:is(td,th)]:border-l [&_td]:px-3 [&_th]:px-3"
             >
+              <colgroup className="max-md:hidden">
+                <col className="w-44" />
+                <col className="w-24" />
+                <col className="w-40" />
+                <col className="w-28" />
+                {!own && <col className="w-24" />}
+                <col className="w-36" />
+                <col />
+                <col className="w-32" />
+              </colgroup>
               <thead className="max-md:hidden">
                 <tr>
                   {[
@@ -402,33 +405,17 @@ export function DailyLog({ ws }: { ws: Workspace }) {
                   </th>
                 </tr>
               </thead>
-              {days.map(([day, list]) => (
-                <tbody key={day}>
-                  <tr>
-                    <th
-                      scope="rowgroup"
-                      colSpan={columns}
-                      className="border-y border-border bg-surface-head py-1.5 text-left text-caption font-semibold text-text-secondary"
-                    >
-                      {thaiDay(day, {
-                        weekday: "long",
-                        day: "numeric",
-                        month: "short",
-                      })}
-                      {day === today && " · วันนี้"}
-                    </th>
-                  </tr>
-                  {list.map((row) => (
-                    <Row
-                      key={row.entry.id}
-                      row={row}
-                      ws={ws}
-                      columns={columns}
-                      edit={edit}
-                    />
-                  ))}
-                </tbody>
-              ))}
+              <tbody>
+                {rows.slice(pagination.start, pagination.end).map((row) => (
+                  <Row
+                    key={row.entry.id}
+                    row={row}
+                    ws={ws}
+                    columns={columns}
+                    edit={edit}
+                  />
+                ))}
+              </tbody>
             </table>
           </ScrollX>
           <TablePagination total={rows.length} {...pagination} />

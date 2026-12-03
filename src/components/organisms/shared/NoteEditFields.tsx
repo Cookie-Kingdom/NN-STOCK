@@ -82,7 +82,15 @@ export function NoteEditCell({
       onChange={(next) => edit.set(f.key, next)}
       max={f.key === "toDate" ? today() : undefined}
       clearable={f.type === "date" && f.key !== "toDate"}
-      placeholder={f.type === "time" ? "HH:MM" : undefined}
+      placeholder={
+        f.type === "time"
+          ? "HH:MM"
+          : f.type === "select"
+            ? f.core
+              ? `เลือก${f.label}`
+              : "เลือก"
+            : undefined
+      }
       type={
         f.type === "number"
           ? "number"
@@ -99,9 +107,6 @@ export function NoteEditCell({
       options={
         f.type === "select"
           ? [
-              ...(options.some((o) => o.value === "")
-                ? []
-                : [{ value: "", label: f.core ? `เลือก${f.label}` : "เลือก" }]),
               // A choice the note already has stands, even when it is no longer offered.
               ...(value && !options.some((o) => o.value === value)
                 ? [{ value }]

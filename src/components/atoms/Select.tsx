@@ -224,7 +224,7 @@ export function OptionList({
 /**
  * A dropdown to pick one of `options`, sharing Input's variants so it lines up with a
  * text field on the same row. `onChange` gets the chosen value. The option whose value
- * is `""` is the "nothing chosen" one and reads as a placeholder. For a field that also
+ * is `""` is a real choice (e.g. all rows); `placeholder` only labels an empty field. For a field that also
  * takes typed text, use `Combobox`.
  *
  * Keyboard: Enter, Space or an arrow opens the list; arrows, Home and End move; Enter
@@ -234,12 +234,14 @@ export function Select({
   variant,
   className,
   options,
+  placeholder,
   value,
   onChange,
   ...props
 }: Omit<ComponentProps<"button">, "value" | "onChange" | "children"> &
   ControlVariantProps & {
     options: Option[];
+    placeholder?: string;
     value: string;
     onChange: (value: string) => void;
   }) {
@@ -333,7 +335,7 @@ export function Select({
         {...props}
       >
         <span className="min-w-0 truncate">
-          {chosen < 0 ? value : labelOf(options[chosen])}
+          {chosen < 0 ? value || placeholder : labelOf(options[chosen])}
         </span>
         <ChevronDown
           size={16}

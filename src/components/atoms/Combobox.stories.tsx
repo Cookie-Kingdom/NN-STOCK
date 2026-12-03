@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, userEvent, within } from "storybook/test";
 import { Combobox, SearchSelect } from "./Combobox";
 
 const meta = {
@@ -68,15 +69,15 @@ export const WithLabels: Story = {
  *  its label; type "ถุง" or "0012" and pick, or type junk and leave: the choice stands. */
 export const Search: Story = {
   render: function Render() {
-    const [value, setValue] = useState("m2");
+    const [value, setValue] = useState("");
     return (
       <div className="w-72">
         <SearchSelect
           aria-label="วัสดุ"
+          placeholder="เลือกวัสดุ"
           value={value}
           onChange={setValue}
           options={[
-            { value: "", label: "เลือกวัสดุ" },
             { value: "m1", label: "ถุงซีลเนื้อ", hint: "SKU-0011" },
             { value: "m2", label: "หมึกพิมพ์", hint: "SKU-0012" },
             { value: "m3", label: "กล่องอินฟลูเอนเซอร์", hint: "SKU-0013" },
@@ -85,4 +86,16 @@ export const Search: Story = {
       </div>
     );
   },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("combobox"));
+    await expect(
+      canvas.queryByRole("option", { name: "เลือกวัสดุ" }),
+    ).toBeNull();
+    await expect(canvas.getAllByRole("option")).toHaveLength(3);
+    await userEvent.click(canvas.getByRole("option", { name: /ถุงซีลเนื้อ/ }));
+    await expect(canvas.getByRole("combobox")).toHaveValue("ถุงซีลเนื้อ");
+  },
 };
+
+export const SearchDark: Story = { ...Search, globals: { theme: "dark" } };

@@ -10,7 +10,7 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { legacySale, visibleNotes } from "@/lib/store";
 import { today } from "@/lib/format";
-import { legacyDb } from "../../../../.storybook/fixtures";
+import { legacyDb, longLogDb } from "../../../../.storybook/fixtures";
 import { NoteRow } from "./NoteRow";
 
 /** The newest note of each kind the account sees, plus every yellow one. */
@@ -66,6 +66,24 @@ export const Dated: Story = { args: { dated: true } };
 
 /** จอ 390px: ยอดอยู่ขวา ข้อความตัดบรรทัดได้ */
 export const Phone: Story = { ...phone };
+
+/** Two-line summaries open to the complete note, including very long detail. */
+export const LongContent: Story = {
+  parameters: { db: longLogDb(today()) },
+  play: async ({ canvasElement }) => {
+    const row = canvasElement.querySelector<HTMLElement>("[data-entry]")!;
+    const summary = row.querySelector<HTMLElement>(".line-clamp-2")!;
+    await expect(getComputedStyle(summary).webkitLineClamp).toBe("2");
+    await userEvent.click(within(row).getAllByRole("button")[0]);
+    await expect(
+      within(row).getByRole("button", { name: "แก้ไข" }),
+    ).toBeVisible();
+  },
+};
+export const DarkLongContent: Story = {
+  ...LongContent,
+  globals: { theme: "dark" },
+};
 
 /** ยอดขายที่นำเข้าจากไฟล์เดิม: ยอดอยู่ใต้ 「ยอดเดิม (หลัง GP แล้ว)」 ไม่ขึ้นว่ายังไม่ได้จดยอด
  *  LINE MAN · แถวที่ไฟล์เดิมไม่บอกสาขา บรรทัดรองเขียน 「ไม่ระบุสาขา」 */

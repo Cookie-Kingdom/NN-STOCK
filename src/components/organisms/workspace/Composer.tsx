@@ -468,18 +468,15 @@ function NoteForm({
                       <SearchSelect
                         value={lotId}
                         onChange={pickLot}
+                        placeholder={
+                          !lots.length
+                            ? `ยังไม่มี ${info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}`
+                            : undefined
+                        }
                         options={[
                           // An edit moves a note to another lot; it never clears one.
                           ...(info.lot === "optional" && !target?.lotId
                             ? [{ value: "", label: "ไม่ระบุ PO รมควัน" }]
-                            : []),
-                          ...(info.lot !== "optional" && !lots.length
-                            ? [
-                                {
-                                  value: "",
-                                  label: `ยังไม่มี ${info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}`,
-                                },
-                              ]
                             : []),
                           ...(lotId && !lots.some((lot) => lot.id === lotId)
                             ? [{ value: lotId, label: lotLabel(db, lotId) }]
@@ -1099,11 +1096,11 @@ function PoLinesControl({
           >
             <SearchSelect
               aria-label={`PO เนื้อ บรรทัด ${index + 1}`}
+              placeholder="เลือก PO เนื้อ"
               value={row.poLotId}
               className={cn(!row.poLotId && empty)}
               onChange={(value) => pick(index, value)}
               options={[
-                { value: "", label: "เลือก PO เนื้อ" },
                 ...(row.poLotId && !pos.some((lot) => lot.id === row.poLotId)
                   ? [{ value: row.poLotId, label: lotLabel(db, row.poLotId) }]
                   : []),
