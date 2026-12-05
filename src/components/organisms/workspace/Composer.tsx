@@ -318,16 +318,16 @@ function NoteForm({
   const visible = fields(kind, db, by, lotId, target?.values)
     .filter((f) => !f.when || f.when(values))
     .map((f) => {
-      // A ledger item: the SKU the name typed gets (V2-LED-03).
+      // A ledger item keeps the SKU selected from Product.
       if (kind !== "expense" || f.key !== "item" || !values.item?.trim())
         return f;
-      const { sku, isNew } = skuFor(
+      const { sku } = skuFor(
         db,
         values.item,
         target?.values,
         values.itemType === ingredientType,
       );
-      return { ...f, hint: isNew ? `ใหม่: ${sku}` : sku };
+      return { ...f, hint: sku };
     });
   /** A sale's count fields, one per product: laid out as rows (`SaleRowsControl`). */
   const counts =
@@ -962,7 +962,7 @@ function noteFigures(
     };
   }
   if (kind === "expense") {
-    const { sku, isNew } = skuFor(
+    const { sku } = skuFor(
       db,
       v.item ?? "",
       target?.values,
@@ -977,7 +977,7 @@ function noteFigures(
         { label: "SKU", value: sku || "—" },
         {
           label: "รายการนี้",
-          value: !sku ? "—" : isNew ? "ใหม่" : "เดิม",
+          value: !sku ? "—" : "จาก Product",
         },
         { label: "สถานะ", value: ledgerStatuses[status] ?? "—", rule: true },
         {
@@ -986,7 +986,7 @@ function noteFigures(
           tone: status === "pending" && amount ? "warning" : undefined,
         },
       ],
-      note: sku ? "" : "SKU จะขึ้นเมื่อพิมพ์ชื่อรายการ",
+      note: sku ? "" : "เลือกรายการที่สร้างไว้ใน Product",
     };
   }
   if (kind === "pay") {

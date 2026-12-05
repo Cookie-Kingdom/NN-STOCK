@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   choices,
+  createSku,
   form,
   jot,
   openPage,
@@ -18,6 +19,7 @@ const list = (page: Page) => page.getByRole("listbox");
 const openExpense = async (page: Page) => {
   await start(page, "seed");
   await signInAs(page, "owner");
+  await createSku(page, "ทดสอบ dropdown");
   await openPage(page, "Accounting");
   await jot(page, "บันทึกค่าใช้จ่าย");
 };
@@ -97,9 +99,14 @@ test("a field with suggestions lists them, narrows as text is typed, and keeps t
   // Text that matches no suggestion shows no list and is saved as typed.
   await type.fill("ของใหม่ไม่เคยจด");
   await expect(list(page)).toHaveCount(0);
-  await form(page)
-    .getByLabel(/^รายการ/)
-    .fill("ทดสอบ dropdown");
+  const item = form(page).getByLabel(/^รายการ/);
+  // Catalogue names are strict even though the separate expense type accepts text.
+  await item.fill("รายการที่ไม่ได้สร้างไว้");
+  await expect(list(page).getByRole("option")).toHaveCount(0);
+  await item.blur();
+  await expect(item).not.toHaveValue("รายการที่ไม่ได้สร้างไว้");
+  await item.fill("ทดสอบ dropdown");
+  await item.blur();
   await pick(form(page).getByLabel(/^สถานะ/), "จ่ายแล้ว");
   await save(page);
   const row = page

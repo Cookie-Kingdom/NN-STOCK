@@ -26,6 +26,13 @@ type Story = StoryObj<typeof meta>;
 /** Owner: แปดหน้า · Lots, Stock, Inventory, Daily Log, Finance อยู่ใต้หัวข้อ "Nerdnuea x LINE MAN" ที่ขนาดเท่าปุ่มหน้าอื่นและกดพับ/กางได้ (หน้าในกลุ่มเยื้องเข้ามาหลังเส้นนำทางใต้ไอคอนหัวข้อ เลื่อนพับลงอย่างนุ่มนวล ลูกศรหมุนตาม) · กระดิ่งเปิดรายการที่ยังไม่ได้จด (รายการเดียวกับกล่องในหน้า Daily Log) */
 export const Owner: Story = {};
 
+/** Product is a shared catalogue outside the project groups. */
+export const Product: Story = {
+  parameters: {
+    nextjs: { navigation: { pathname: "/owner/product" } },
+  },
+};
+
 /** Owner-only Paragon group contains Finance alone; the active page has its own route. */
 export const Paragon: Story = {
   parameters: {

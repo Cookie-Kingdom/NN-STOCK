@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withSku } from "../fixtures/catalogue";
 import {
   adjustStock,
   branchItem,
@@ -264,7 +265,7 @@ describe("a set balance", () => {
 describe("a SKU deleted", () => {
   it("is offered nowhere new, still named, and put back", () => {
     let d = mutate(
-      structuredClone(seed),
+      withSku(seed, "ตู้เย็น", day),
       owner,
       "expense",
       {
@@ -283,7 +284,7 @@ describe("a SKU deleted", () => {
     const offered = (db: Database) =>
       fields("expense", db, owner)
         .find((f) => f.key === "item")!
-        .options!.map((o) => o.label);
+        .options!.map((o) => o.hint);
     expect(offered(d)).toContain(sku);
     d = removeSku(d, owner, sku, true, day);
     expect(skuCatalogue(d).find((i) => i.sku === sku)).toMatchObject({

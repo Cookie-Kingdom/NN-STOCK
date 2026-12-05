@@ -590,7 +590,7 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
   await expect(sheetCell(page, "คงเหลือ", "น้ำพริก")).toHaveText("34 หลอด");
 });
 
-test("13 · V2-CAL-10 V2-BR-11 a day opens on what the day before left, and an item a branch adds is on both branches' sheets", async ({
+test("13 · V2-CAL-10 V2-BR-11 a day opens on what the day before left, and only Product creates shared catalogue rows", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -621,45 +621,43 @@ test("13 · V2-CAL-10 V2-BR-11 a day opens on what the day before left, and an i
   await expect(sheetCell(page, "คงเหลือ", "ซองเนื้อ")).toHaveCount(0);
   await page.getByLabel("ค้นหา").fill("");
 
-  // A new item, with its own unit.
-  await main.getByRole("button", { name: "เพิ่มสินค้า" }).click();
-  const dialog = page.getByRole("dialog", { name: "เพิ่มรายการสินค้า" });
-  await dialog.getByLabel(/^ชื่อสินค้า/).fill("ช้อนไม้");
-  await dialog.getByLabel(/^หน่วยนับ/).fill("แพ็ก");
-  await dialog.getByRole("button", { name: "บันทึก", exact: true }).click();
-  await expect(toast(page, "จดแล้ว: รายการสินค้า · ช้อนไม้")).toBeVisible();
-  await expect(sheetCell(page, "คงเหลือ", "ช้อนไม้")).toHaveText("0 แพ็ก");
-  // A name the list has is refused.
-  await main.getByRole("button", { name: "เพิ่มสินค้า" }).click();
-  await dialog.getByLabel(/^ชื่อสินค้า/).fill("ช้อนไม้");
-  await dialog.getByRole("button", { name: "บันทึก", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toBeVisible();
-  await dialog.getByRole("button", { name: "ยกเลิก" }).click();
-
-  // The other branch has the item, and none of this branch's figures.
-  await signInAs(page, "minburi");
-  await openPage(page, "Inventory");
-  await expect(sheetCell(page, "คงเหลือ", "ช้อนไม้")).toHaveText("0 แพ็ก");
-  const copy = (await (await page.request.get("/api/local-db")).json()).payload;
-  expect(copy.entries.map((e: { kind: string }) => e.kind)).toEqual([
-    "stockItem",
-  ]);
-  // The Owner's Settings lists it with its unit.
+  // Branch sheets cannot create or rename shared catalogue rows.
+  await expect(
+    main.getByRole("button", { name: "เพิ่มสินค้า", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    main.getByRole("button", { name: /^แก้ชื่อ \/ หน่วย/ }),
+  ).toHaveCount(0);
+  // The Owner creates the shared material from Product.
   await signInAs(page, "owner");
-  await openPage(page, "Settings", true);
+  await openPage(page, "Product");
   await region(page, "รายชื่อวัสดุ")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
-  await popup(page).getByRole("searchbox").fill("ช้อนไม้");
-  await popup(page)
-    .getByRole("button", { name: "แก้ไข ช้อนไม้", exact: true })
+  const dialog = popup(page);
+  await dialog.getByRole("button", { name: "เพิ่มวัสดุ" }).click();
+  await dialog.getByRole("textbox", { name: "ชื่อวัสดุ ใหม่" }).fill("ช้อนไม้");
+  await dialog.getByLabel("หน่วยนับ วัสดุใหม่").fill("แพ็ก");
+  await dialog
+    .getByRole("button", { name: "บันทึก ช้อนไม้", exact: true })
     .click();
-  await expect(
-    popup(page).getByRole("textbox", { name: "ชื่อวัสดุ SKU-0024" }),
-  ).toHaveValue("ช้อนไม้");
-  await expect(popup(page).getByLabel("หน่วยนับ ช้อนไม้")).toHaveValue("แพ็ก");
+  await expect(toast(page, "บันทึกแล้ว: ช้อนไม้")).toBeVisible();
+  await dialog.getByRole("button", { name: "ปิด", exact: true }).last().click();
+  for (const branch of ["saladaeng", "minburi"] as const) {
+    await signInAs(page, branch);
+    await openPage(page, "Inventory");
+    await expect(sheetCell(page, "คงเหลือ", "ช้อนไม้")).toHaveText("0 แพ็ก");
+    await expect(
+      page
+        .getByRole("main")
+        .getByRole("button", { name: "เพิ่มสินค้า", exact: true }),
+    ).toHaveCount(0);
+  }
+  const copy = (await (await page.request.get("/api/local-db")).json()).payload;
+  expect(copy.entries.map((e: { kind: string }) => e.kind)).not.toContain(
+    "stockItem",
+  );
 });
-
 test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by 「เลิกทำ」: a sale, a receipt, a Lot's notes, a payment", async ({
   page,
 }) => {

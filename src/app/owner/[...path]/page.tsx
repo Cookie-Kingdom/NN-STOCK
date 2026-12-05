@@ -19,6 +19,9 @@ export default async function OwnerPage({
   params,
 }: PageProps<"/owner/[...path]">) {
   const path = (await params).path.join("/");
+  if (path === "nn-x-lm/settings" || path === "projectSettings") {
+    redirect(pagePath(account, "product"));
+  }
   if (tabAt(account, `/owner/${path}`)) return null;
   // An address from before the pages were named after the menu (/owner/log).
   const old = navFor(account).find((tab) => tab === path);

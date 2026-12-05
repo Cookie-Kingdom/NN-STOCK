@@ -172,8 +172,7 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
     "smokingInvoice",
   ],
   // A branch's Stock and Inventory. It has no Finance, so `pay` stands on both. The Owner's
-  // two pages have none. The daily sheet and a list item (`daily`, `stockItem`) are saved by
-  // the sheet on the page, like `transferReceive`.
+  // two pages have none. The daily sheet (`daily`) is saved on the page, like `transferReceive`.
   meatStock: ["receive", "pay"],
   stock: ["pay"],
   // A branch's Sales (the Owner has no such page, and may jot neither).
@@ -186,10 +185,12 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
  *  `expense` or an `income`: the ledger is the Owner's), the Owner everything but a branch's kinds. `mutate`
  *  refuses the rest. */
 export const kindsFor = (by: Actor): NoteKind[] =>
-  noteKinds.filter((kind) =>
-    by.role === "branch"
-      ? kindInfo[kind].group === "branch" || kind === "pay"
-      : kindInfo[kind].group !== "branch",
+  noteKinds.filter(
+    (kind) =>
+      kind !== "stockItem" &&
+      (by.role === "branch"
+        ? kindInfo[kind].group === "branch" || kind === "pay"
+        : kindInfo[kind].group !== "branch"),
   );
 /** The kinds the picker of `page` offers `by`, in the page's order. Overview, Daily Log,
  *  Settings and any other page: none. */
@@ -341,8 +342,8 @@ export const titles: Record<EntryKind, string> = {
   steakTransfer: "steakTransfer",
 };
 /** Kinds whose values can be corrected after they were saved (V2-PG-03): every note but a
- *  list item, which is saved again (a `stockItem` naming its id; the Owner changes the list in
- *  Settings). A transfer's receipt only by the Owner, its date and note (editBlock, mutate).
+ *  historical list item (`stockItem`; the Owner now changes the list in Product).
+ *  A transfer's receipt only by the Owner, its date and note (editBlock, mutate).
  *  The edit is an `entryEdit` laid over the entry. */
 export const editableKinds: EntryKind[] = noteKinds.filter(
   (kind) => kind !== "stockItem",

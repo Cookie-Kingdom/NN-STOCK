@@ -13,7 +13,7 @@ import { ProjectOverviewPage } from "@/components/organisms/owner/ProjectOvervie
 import { OwnerMeatStock } from "@/components/organisms/owner/OwnerMeatStock";
 import { OwnerStock } from "@/components/organisms/owner/OwnerStock";
 import {
-  ProjectSettingsPage,
+  ProductPage,
   SettingsPage,
 } from "@/components/organisms/owner/SettingsPage";
 import { DailyLog } from "@/components/organisms/shared/DailyLog";
@@ -44,7 +44,7 @@ export function Workspace({ account }: { account: Account }) {
     finance: FinancePage,
     paragonFinance: ParagonFinance,
     accounting: AccountingPage,
-    projectSettings: ProjectSettingsPage,
+    product: ProductPage,
     settings: SettingsPage,
   }[ws.tab];
   return (

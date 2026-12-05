@@ -5,6 +5,7 @@ import {
   branches,
   companyPayer as company,
   rawMeatTypes,
+  configMaterials,
   seed,
   type Actor,
   type Database,
@@ -65,6 +66,42 @@ export function sampleData(endDate: string): Database {
       ingredientList: JSON.stringify([
         { id: rice, name: "ข้าวเหนียวดิบ", unit: "กก." },
         { id: chili, name: "น้ำพริก", unit: "หลอด" },
+        { id: "ing-ground-chili", name: "พริกป่น", unit: "ชิ้น" },
+      ]),
+      skuNames: JSON.stringify(
+        [
+          "กระดาษ A4",
+          "ถุงสูญญากาศ",
+          "เครื่องชั่งดิจิทัล",
+          "ตู้เย็น",
+          "เครื่องซีลสูญญากาศ",
+        ].map((name) => ({ sku: "", name })),
+      ),
+      suppliers: JSON.stringify([
+        { id: "foodiva", name: "Foodiva" },
+        { id: "sup-chef-house", name: "Chef House" },
+        ...[
+          "ร้านเครื่องเขียนสีลม",
+          "แพ็คดี",
+          "ไทยสเกล",
+          "ตลาดไท",
+          "โฮมโปร",
+          "โรงพิมพ์กล่อง",
+        ].map((name, i) => ({ id: `sup-demo-${i}`, name })),
+      ]),
+    },
+    "",
+    new Date(Date.parse(endDate) - 35 * 86400000).toISOString().slice(0, 10),
+  );
+  // Product registers the packaging before any Accounting purchase refers to it.
+  db = mutate(
+    db,
+    owner,
+    "config",
+    {
+      materialList: JSON.stringify([
+        ...configMaterials(db.config),
+        { id: "demo-vacuum-bag", name: "ถุงสูญญากาศ", unit: "ชิ้น" },
       ]),
     },
     "",

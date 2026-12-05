@@ -194,6 +194,8 @@ export function skuCatalogue(db: Database) {
       ...(row?.removed && { removed: row.removed }),
     });
   };
+  for (const [sku, row] of renamed)
+    if (!items.has(sku)) ledgerItem(sku, row.name);
   for (const { values: v } of entries(db, "expense"))
     if (v.sku && !items.has(v.sku)) ledgerItem(v.sku, (v.item ?? "").trim());
   for (const { values: v } of entries(db, "transfer"))
@@ -213,6 +215,7 @@ export function skuHigh(db: Database, saved = true) {
   const issued = [
     saved ? db.config.skuHigh : "",
     ...materialList(db).map((m) => m.sku),
+    ...skuNames(db.config).keys(),
     ...stampedCodes(db),
   ];
   return skuText(Math.max(0, ...issued.map(skuNumber)));

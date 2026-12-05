@@ -169,7 +169,7 @@ const unlock = async ({ canvasElement }: { canvasElement: HTMLElement }) =>
 const meta = {
   title: "Organisms/Branch/BranchStock",
   component: Stock,
-  // 「เพิ่มสินค้า」 opens a modal <dialog>: one per story would stack on a Docs page.
+  // Composer dialogs opened by the stories must not stack on a Docs page.
   tags: ["!autodocs"],
   args: { account: "minburi" },
   argTypes: { account: { control: false }, page: { control: false } },
@@ -182,7 +182,7 @@ type Story = StoryObj<typeof meta>;
 /** Inventory ของมีนบุรี วันนี้ยังไม่บันทึก: ป้าย「ยังไม่บันทึกวันนี้」·
  *  รายการสินค้าเป็นตาราง มีเส้นแบ่งคอลัมน์และเส้นแบ่งแถว หัวตาราง สินค้า · คงเหลือ (คิดให้ทันที)
  *  · ตัดจากยอดขาย (เว็บคิดให้) · รับเพิ่ม · ใช้ไป · Waste / ทิ้ง · ไม่มีบรรทัด「ยกมา」ใต้ชื่อ ·
- *  ปุ่ม「บันทึกการใช้วันนี้」อยู่หัวการ์ดข้าง「เพิ่มสินค้า」· ช่องเปิดให้พิมพ์ ไม่มีปุ่ม「แก้ไขบันทึก」·
+ *  ปุ่ม「บันทึกการใช้วันนี้」อยู่หัวการ์ด · ช่องเปิดให้พิมพ์ ไม่มีปุ่ม「แก้ไขบันทึก」·
  *  พิมพ์แล้วป้ายเป็น「ยังไม่บันทึก」· กด「บันทึกการใช้วันนี้」บันทึกได้แม้เว้นว่าง ·
  *  ช่องค้นหาซ่อนแถว แต่บันทึกครบทุกรายการ */
 export const TodayNotSaved: Story = {};
@@ -195,7 +195,7 @@ export const NewBranch: Story = {
 /** Inventory ของศาลาแดง บันทึกวันนี้แล้ว จึงเปิดมาล็อก: ป้าย「บันทึกวันนี้แล้ว」ตัวเลข ผู้บันทึก
  *  และหมายเหตุเป็นข้อความ พิมพ์ไม่ได้ · ปุ่มที่หัวการ์ดเป็น「แก้ไขบันทึก」·
  *  ถุงกระดาษมี Waste 4 พร้อมสาเหตุ (ถุงเปียกน้ำ) ในช่อง Waste · ถุงซีลรับเพิ่มเอง 50 ·
- *  「เพิ่มสินค้า」และ「แก้ชื่อ / หน่วย」ยังกดได้ · เปลี่ยนวันที่เป็นวันที่ยังไม่บันทึก ช่องเปิดให้พิมพ์ ·
+ *  เปลี่ยนวันที่เป็นวันที่ยังไม่บันทึก ช่องเปิดให้พิมพ์ · รายการจัดการจาก Product เท่านั้น ·
  *  ด้านบนมีกล่อง「รอยืนยันรับสินค้า」ด้านล่างมี「สินทรัพย์อื่นของสาขา」 */
 export const TodaySaved: Story = { ...saved };
 
@@ -318,25 +318,23 @@ export const ConfirmReceipt: Story = {
   },
 };
 
-/** กด「เพิ่มสินค้า」: 「เพิ่มรายการสินค้า」ชื่อสินค้า และหน่วยนับ (พิมพ์เองหรือเลือกจากรายการ) ·
- *  ชื่อว่างหรือซ้ำ ข้อความที่เว็บไม่รับอยู่ข้างปุ่ม */
-export const AddItem: Story = {
-  play: async ({ canvasElement }) =>
-    userEvent.click(
-      await within(canvasElement).findByRole("button", { name: "เพิ่มสินค้า" }),
-    ),
+/** Branch sheets use the catalogue maintained in Product, without catalogue editing. */
+export const ProductCatalogueOnly: Story = {
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.queryByRole("button", { name: "เพิ่มสินค้า" }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("button", { name: /^แก้ชื่อ \/ หน่วย/ }),
+    ).not.toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("button", { name: "บันทึกการใช้วันนี้" }),
+    ).toBeVisible();
+  },
 };
-
-/** กด「แก้ชื่อ / หน่วย」ที่แถว: 「แก้ไขรายการสินค้า」มีชื่อและหน่วยเดิม */
-export const EditItem: Story = {
-  play: async ({ canvasElement }) =>
-    userEvent.click(
-      (
-        await within(canvasElement).findAllByRole("button", {
-          name: /^แก้ชื่อ \/ หน่วย/,
-        })
-      )[0],
-    ),
+export const ProductCatalogueOnlyDark: Story = {
+  ...ProductCatalogueOnly,
+  globals: { theme: "dark" },
 };
 
 /** Stock ของมีนบุรี วันนี้ยังไม่บันทึก: เนื้อ แล้ววัตถุดิบของ「รายชื่อวัตถุดิบ」(ข้าวเหนียวดิบ · กก.,

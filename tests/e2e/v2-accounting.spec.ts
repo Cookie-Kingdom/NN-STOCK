@@ -3,6 +3,8 @@ import {
   bangkokDate,
   choices,
   confirmDelete,
+  createSku,
+  createSupplier,
   fill,
   form,
   jot,
@@ -196,6 +198,9 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
+  for (const name of ["หมึกพิมพ์", "จดผิด", "ค่าโดเมน", "ป้ายไวนิล"])
+    await createSku(page, name);
+  await createSupplier(page, "ร้านกอไก่");
   await openPage(page, "Accounting");
   await expense(
     page,
@@ -304,6 +309,8 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
+  await createSku(page, "หมึกพิมพ์");
+  await createSupplier(page, "ร้านกอไก่");
   await openPage(page, "Lots");
   await createPo(
     page,

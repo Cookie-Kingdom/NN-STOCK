@@ -8,7 +8,6 @@ import {
   Package,
   Receipt,
   Settings,
-  SlidersHorizontal,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -26,7 +25,7 @@ export type Tab =
   | "finance"
   | "paragonFinance"
   | "accounting"
-  | "projectSettings"
+  | "product"
   | "settings";
 
 /** The sidebar section that holds the project's Overview, Lots, Stock, Inventory,
@@ -101,13 +100,11 @@ export const pages: Record<
     icon: Wallet,
     group: paragonProject,
   },
-  // The same name as the shop's, as the Overview is: /owner/nn-x-lm/settings.
-  projectSettings: {
-    label: "Settings",
+  product: {
+    label: "Product",
     description:
-      "ค่าที่ใช้คำนวณ รายการเนื้อ รายชื่อวัตถุดิบ และรายชื่อวัสดุของโปรเจกต์",
-    icon: SlidersHorizontal,
-    group: shopGroup,
+      "รายการสินค้า SKU เนื้อ วัตถุดิบ วัสดุ ผู้ขาย ช่องทางขาย และหมวดจ่ายเงิน",
+    icon: Package,
   },
   // Shop-wide, outside the section: every purchase, of the project or not.
   accounting: {
@@ -117,7 +114,7 @@ export const pages: Record<
   },
   settings: {
     label: "Settings",
-    description: "ช่องทางขาย หมวดจ่ายเงิน รายการสินค้า และข้อมูลหัวเอกสาร",
+    description: "ตัวเลขสำหรับคำนวณ ยอดเงินยกมา และข้อมูลหัวเอกสาร",
     icon: Settings,
   },
 };
@@ -145,9 +142,9 @@ export const navFor = (account: Pick<Account, "role">): Tab[] =>
         "stock",
         "log",
         "finance",
-        "projectSettings",
         "paragonFinance",
         "accounting",
+        "product",
         "settings",
       ];
 

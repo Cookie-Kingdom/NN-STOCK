@@ -65,15 +65,16 @@ export function SkuDialog({
         {
           // Only the ledger items' names: a material's is in รายชื่อวัสดุ. A deleted one
           // keeps its `removed`, so a rename does not bring it back.
-          skuNames: JSON.stringify(
-            catalogue(latest)
+          skuNames: JSON.stringify([
+            ...catalogue(latest)
               .filter((item) => !item.material)
               .map((item) => ({
                 sku: item.sku,
                 name: item.sku === sku ? draft.name.trim() : item.name,
                 ...(item.removed && { removed: item.removed }),
               })),
-          ),
+            ...(sku === "new" ? [{ sku: "", name: draft.name.trim() }] : []),
+          ]),
         },
         "",
         today,
@@ -90,6 +91,7 @@ export function SkuDialog({
   );
   const { error, setError, run, saving } = edit;
   const busy = saving || edit.id !== null;
+  const adding = edit.id === "new";
 
   // Searched by the name as saved: a row does not leave while its name is being typed.
   const found = items.filter(
@@ -123,23 +125,59 @@ export function SkuDialog({
       subtitle={`ทั้งหมด ${live(all).length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อ ส่วน SKU ออกให้อัตโนมัติ`}
       onClose={onClose}
     >
-      <div className="border-b border-border px-6.5 py-3 max-md:px-4">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border px-6.5 py-3 max-md:px-4">
         <Input
           type="search"
           variant="filter"
           data-autofocus
           aria-label="ค้นหา"
           placeholder="ค้นหา SKU หรือชื่อรายการ"
-          className="w-full"
+          className="min-w-0 flex-1"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => edit.start("new", { name: "" })}
+        >
+          เพิ่มรายการ SKU
+        </Button>
       </div>
       <div className="min-h-0 flex-auto overflow-y-auto">
         <StockTable
           paginate={false}
           columns={["SKU", "ชื่อรายการ", "ประเภท", ""]}
         >
+          {adding && (
+            <tr {...edit.rowProps("new")}>
+              <Cell>
+                <Caption>รอบันทึก</Caption>
+              </Cell>
+              <Cell>
+                <EditCell
+                  editing
+                  autoFocus
+                  label="ชื่อรายการใหม่"
+                  value={edit.draft.name ?? ""}
+                  onChange={(name) => edit.set("name", name)}
+                />
+              </Cell>
+              <Cell>
+                <Caption>รายการทั่วไป</Caption>
+              </Cell>
+              <Cell right>
+                <RowEditActions
+                  name={edit.draft.name || "รายการใหม่"}
+                  editing
+                  saving={saving}
+                  error={error}
+                  onSave={edit.save}
+                  onCancel={edit.cancel}
+                />
+              </Cell>
+            </tr>
+          )}
           {found.slice(0, limit).map((item) => (
             <tr key={item.sku} {...edit.rowProps(item.sku)}>
               <Cell className="font-mono whitespace-nowrap text-accent">
@@ -161,8 +199,8 @@ export function SkuDialog({
               <Cell className="min-w-36">
                 <Caption as="span">
                   {item.material
-                    ? 'วัสดุ (แก้ชื่อได้ที่ "รายชื่อวัสดุ" ในหน้า Settings ของโปรเจกต์)'
-                    : "รายการจากหน้า Accounting"}
+                    ? 'วัสดุ (แก้ชื่อได้ที่ "รายชื่อวัสดุ" ใน Product)'
+                    : "รายการทั่วไป"}
                 </Caption>
               </Cell>
               <Cell right className="py-0">
@@ -213,7 +251,7 @@ export function SkuDialog({
               </Cell>
             </tr>
           ))}
-          {found.length === 0 && (
+          {found.length === 0 && !adding && (
             <tr>
               <Cell
                 colSpan={4}

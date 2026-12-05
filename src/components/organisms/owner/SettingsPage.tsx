@@ -302,18 +302,17 @@ const logoOf = (values: Values) =>
 /** What the web reckons with and what the documents print (spec section 8), Owner only.
  *  One section is open at a time; 「บันทึก」 saves that section as its own `config` note, and
  *  a value `mutate` refuses is said beside the buttons. */
-/** The project's own settings (/owner/nn-x-lm/settings): the figures, the kinds of meat, the
- *  product list, the ingredients and the materials. The rest is the shop's (/owner/settings). */
-export const ProjectSettingsPage = ({ ws }: { ws: Workspace }) => (
-  <SettingsPage ws={ws} project />
+/** Shared catalogue lists, outside every project (/owner/product). */
+export const ProductPage = ({ ws }: { ws: Workspace }) => (
+  <SettingsPage ws={ws} catalogue />
 );
 
 export function SettingsPage({
   ws,
-  project = false,
+  catalogue = false,
 }: {
   ws: Workspace;
-  project?: boolean;
+  catalogue?: boolean;
 }) {
   const { db, account, today } = ws;
   const [editing, setEditing] = useState<Section | null>(null);
@@ -1005,14 +1004,28 @@ export function SettingsPage({
           {error}
         </p>
       )}
-      {project ? (
+      {catalogue ? (
         <>
           <div className="flex min-w-0 flex-col gap-4">
-            {card(
-              "numbers",
-              "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
-              plain("numbers", numbers),
-            )}
+            {card("channels", listNotes.channels)}
+            {card("categories", listNotes.categories)}
+            <DayCard
+              aria-label={skuTitle}
+              title={skuTitle}
+              aside={
+                <Button size="sm" onClick={() => setSkusOpen(true)}>
+                  เปิดรายการ
+                </Button>
+              }
+            >
+              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
+                SKU ออกให้อัตโนมัติ หนึ่งรายการมีเลขเดียวและไม่ใช้ซ้ำ
+                เพิ่มรายการใหม่ได้จาก Product เท่านั้น หน้า Accounting
+                เลือกจากรายการที่มีอยู่ เมื่อแก้ชื่อในรายการ แถวเดิมในหน้า
+                Accounting จะเปลี่ยนชื่อตาม ส่วน SKU ยังเป็นเลขเดิม
+              </p>
+              {preview(skus)}
+            </DayCard>
             {card("meats", listNotes.meats)}
             <DayCard
               aria-label={productsTitle}
@@ -1034,6 +1047,7 @@ export function SettingsPage({
             </DayCard>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
+            {card("suppliers", listNotes.suppliers)}
             <DayCard
               aria-label={ingredientsTitle}
               title={ingredientsTitle}
@@ -1049,9 +1063,9 @@ export function SettingsPage({
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา ต่อจากเนื้อ
-                ค่าใช้จ่ายประเภท &quot;วัตถุดิบ&quot; ในหน้า Accounting
-                ที่ชื่อยังไม่มีในรายการจะถูกเพิ่มให้เอง รหัส (ING)
-                ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
+                เพิ่มวัตถุดิบใหม่ได้จาก Product เท่านั้น หน้า Accounting
+                เลือกจากรายการที่มีอยู่ รหัส (ING) ออกให้อัตโนมัติตอนบันทึก
+                และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
               {preview(ingredientList(db.config))}
             </DayCard>
@@ -1070,7 +1084,7 @@ export function SettingsPage({
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 รายการของใบสต๊อกรายวันหน้า Inventory ของสาขา
-                รวมรายการที่สาขาเพิ่มเอง &quot;หน่วยนับ&quot;
+                รายการใหม่เพิ่มได้จาก Product เท่านั้น &quot;หน่วยนับ&quot;
                 คือหน่วยของตัวเลขในใบสต๊อก เว้นว่างจะเป็น &quot;ชิ้น&quot; SKU
                 ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
@@ -1081,30 +1095,13 @@ export function SettingsPage({
       ) : (
         <>
           <div className="flex min-w-0 flex-col gap-4">
-            <div className="flex min-w-0 flex-col gap-4">
-              {card("channels", listNotes.channels)}
-              {card("categories", listNotes.categories)}
-            </div>
-            <DayCard
-              aria-label={skuTitle}
-              title={skuTitle}
-              aside={
-                <Button size="sm" onClick={() => setSkusOpen(true)}>
-                  เปิดรายการ
-                </Button>
-              }
-            >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                SKU ออกให้อัตโนมัติ หนึ่งรายการมีเลขเดียวและไม่ใช้ซ้ำ
-                รายการจากหน้า Accounting จะได้ SKU ตอนจดค่าใช้จ่ายด้วยชื่อใหม่
-                เมื่อแก้ชื่อในรายการ แถวเดิมในหน้า Accounting จะเปลี่ยนชื่อตาม
-                ส่วน SKU ยังเป็นเลขเดิม
-              </p>
-              {preview(skus)}
-            </DayCard>
+            {card(
+              "numbers",
+              "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
+              plain("numbers", numbers),
+            )}
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            {card("suppliers", listNotes.suppliers)}
             {card(
               "opening",
               `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${shopProject} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,

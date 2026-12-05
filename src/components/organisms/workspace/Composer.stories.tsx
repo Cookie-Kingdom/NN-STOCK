@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { rawCookedDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import { accountById, type AccountId } from "@/lib/accounts";
@@ -439,9 +440,8 @@ export const Edit: Story = {
   },
 };
 
-/** บันทึกค่าใช้จ่าย (Accounting, บันทึกยาว lg): ประเภทสินค้า รายการ ผู้ขาย Project พิมพ์ใหม่หรือเลือกจากที่เคยจด ·
- *  ช่องรายการเลือกได้จากทุกรายการที่มี SKU รวมวัสดุ · พิมพ์ 「กระดาษ A4」 เห็น SKU เดิม พิมพ์ 「ถุงซีลเนื้อ」
- *  เห็น SKU ของวัสดุ (SKU-0003) พิมพ์ชื่อใหม่เห็น 「ใหม่: SKU-…」 ทั้งใต้ช่องและในแถบขวา ·
+/** บันทึกค่าใช้จ่าย (Accounting, บันทึกยาว lg): เลือกรายการที่สร้างไว้ใน Product เท่านั้น ·
+ *  ช่องรายการเลือกได้จากรายการที่มี SKU รวมวัสดุ และแสดง SKU ของรายการที่เลือก ·
  *  เลือก โปรเจกต์ แล้วช่อง Project ขึ้นมา (บริษัทส่วนกลาง ไม่มีช่องนี้) ·
  *  ที่มาเริ่มที่ 「เงินโอน」 ไม่มี 「เงินสดย่อย」 */
 export const Expense: Story = {
@@ -449,13 +449,24 @@ export const Expense: Story = {
     open: {
       kind: "expense",
       values: {
-        itemType: "วัสดุบรรจุภัณฑ์",
+        itemType: "อื่นๆ",
         item: "กระดาษ A4",
         qty: "5",
         amount: "1250",
         status: "pending",
       },
     },
+  },
+};
+
+/** Searching cannot create an Accounting item or issue another SKU. */
+export const ExistingExpenseItemsOnly: Story = {
+  ...Expense,
+  play: async ({ canvas, userEvent }) => {
+    const item = await canvas.findByRole("combobox", { name: /^รายการ/ });
+    await userEvent.clear(item);
+    await userEvent.type(item, "ชื่อที่ยังไม่มีใน Product");
+    await expect(canvas.queryByRole("option")).not.toBeInTheDocument();
   },
 };
 

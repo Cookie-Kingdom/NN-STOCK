@@ -8,6 +8,7 @@ import {
   mutate,
   payCategories,
   salesChannels,
+  skuCatalogue,
   seed,
   suppliers,
   type Actor,
@@ -53,6 +54,24 @@ export function legacyDb(on = day): Database {
 
 /** A new system: the settings, and nothing jotted yet. */
 export const emptyDb: Database = structuredClone(seed);
+
+/** Product creates a ledger item before a story records a purchase of it. */
+export const withSku = (db: Database, name: string, on = day): Database =>
+  mutate(
+    db,
+    { role: "owner" },
+    "config",
+    {
+      skuNames: JSON.stringify([
+        ...skuCatalogue(db).filter(
+          (item) => !item.material && !item.ingredient,
+        ),
+        { sku: "", name },
+      ]),
+    },
+    "",
+    on,
+  );
 
 /** Alternating short and long notes exercise pagination without content-driven columns. */
 export function longLogDb(on = day): Database {
@@ -219,7 +238,19 @@ export function rawCookedStockDb(on = day): Database {
 /** Imported display values keep original labels and intentional empty cells. */
 export function importedAccountingDb(on = day): Database {
   const db = mutate(
-    emptyDb,
+    mutate(
+      withSku(emptyDb, "ค่าแรง", on),
+      { role: "owner" },
+      "config",
+      {
+        suppliers: JSON.stringify([
+          { id: "foodiva", name: "Foodiva" },
+          { id: "sup-original", name: "ผู้ขายต้นฉบับ" },
+        ]),
+      },
+      "",
+      on,
+    ),
     { role: "owner" },
     "expense",
     {
@@ -267,7 +298,7 @@ export function importedAccountingDb(on = day): Database {
 export function cashOpeningDb(on = day): Database {
   const owner: Actor = { role: "owner" };
   let db = mutate(
-    emptyDb,
+    withSku(withSku(emptyDb, "ค่ารถ", on), "พนักงานออกค่ารถ", on),
     owner,
     "config",
     {
@@ -370,7 +401,7 @@ export function paragonFinanceDb(on = day): Database {
         "",
         on,
       ),
-    sampleData(on),
+    withSku(sampleData(on), "พื้นที่กิจกรรม Paragon", on),
   );
 }
 

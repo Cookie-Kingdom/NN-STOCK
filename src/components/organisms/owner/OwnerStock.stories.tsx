@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { withSku } from "../../../../.storybook/fixtures";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import {
   WithWorkspace,
@@ -151,7 +152,7 @@ export const ByType: Story = {
 export const PackagingOnly: Story = {
   parameters: {
     db: mutate(
-      sampleDb,
+      withSku(sampleDb, "ค่าแรงพนักงานทดสอบ", today()),
       accountById("owner")!,
       "expense",
       {

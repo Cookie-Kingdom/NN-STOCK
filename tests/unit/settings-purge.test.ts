@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withSku } from "../fixtures/catalogue";
 import {
   materialList,
   meatTypes,
@@ -135,7 +136,7 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
     expect(skuPurgeBlock(d, "SKU-0001")).toBe(used);
     // A ledger item lives on its notes: never deleted for good.
     const ledger = mutate(
-      d,
+      withSku(d, "ตู้", day),
       owner,
       "expense",
       { item: "ตู้", amount: "1" },

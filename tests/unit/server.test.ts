@@ -72,6 +72,57 @@ test("branchScope equals the rule JSON in the migration", () => {
   );
 });
 
+test("branches cannot create or rename catalogue rows, while historical rows still load and undo", () => {
+  const historical: Entry = {
+    id: "historical-stock-item",
+    kind: "stockItem",
+    role: "branch",
+    lotId: "",
+    branch: "ศาลาแดง",
+    date: "2026-09-10",
+    at: "",
+    values: {
+      id: "old-material",
+      name: "ถุงเดิม",
+      unit: "ถุง",
+      sku: "SKU-0999",
+    },
+  };
+  const sample = sampleData(today());
+  const db = stored({ ...sample, entries: [...sample.entries, historical] });
+  expect(loadState(db, minburi).payload.entries).toContainEqual(historical);
+  const append = (entry: Entry) =>
+    appendState(db, saladaeng, [entry], [], readState(db).revision);
+  const before = readState(db);
+  expect(() => append({ ...historical, id: "new-stock-item" })).toThrow(
+    "Entry kind is not allowed for this account",
+  );
+  expect(() =>
+    append({
+      ...historical,
+      id: "rename-stock-item",
+      kind: "entryEdit",
+      values: { targetId: historical.id, "to.name": "ชื่อใหม่" },
+    }),
+  ).toThrow("Edit target is not an entry of this branch");
+  expect(readState(db)).toEqual(before);
+  append({
+    ...historical,
+    id: "delete-stock-item",
+    kind: "void",
+    values: { targetId: historical.id },
+  });
+  append({
+    ...historical,
+    id: "restore-stock-item",
+    kind: "void",
+    values: { targetId: "delete-stock-item" },
+  });
+  expect(
+    loadState(db, minburi).payload.entries.map((entry) => entry.id),
+  ).toContain("restore-stock-item");
+});
+
 test("the Owner's copy is whole, and nobody signed out gets one", () => {
   const sample = sampleData(today());
   const db = stored(sample);
@@ -226,7 +277,7 @@ test("the JS ports give what the SQL test expects on the same state and cases", 
       .payload.entries.map((e) => e.id)
       .join(),
   ).toBe(
-    "s1,r1,r0,ov,m0,ps,pse,psv,pb,oe,mc,xe,xee,t1,t3,t3e,t4,tv,d1,op1,si,siv,a1,a2,a3,a4,e1,e2,v1,v2,v3,a5,a6,a7,a8,a9,e3,e4",
+    "s1,r1,r0,ov,m0,ps,pse,psv,pb,oe,mc,xe,xee,t1,t3,t3e,t4,tv,d1,op1,si,siv,a1,a2,a3,a4,e1,e2,v1,v2,v3,a5,a6,a7,a8,e3,e4",
   );
 
   const log = readState(db).payload.entries;
@@ -236,7 +287,7 @@ test("the JS ports give what the SQL test expects on the same state and cases", 
       .slice(state.entries.length)
       .map((e) => e.id)
       .join(),
-  ).toBe("a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a7,a8,a9,e3,e4");
+  ).toBe("a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a7,a8,e3,e4");
 });
 
 test("a branch appends only its own branch's kinds, the centre jots none of its notes but changes any, and what the centre buys for it reaches it alone", () => {
@@ -259,6 +310,7 @@ test("a branch appends only its own branch's kinds, the centre jots none of its 
     [{ actor: "owner" }, "Entry actor does not match signed-in account"],
     [{ kind: "purchase" }, "Entry kind is not allowed for this account"],
     [{ kind: "config" }, "Entry kind is not allowed for this account"],
+    [{ kind: "stockItem" }, "Entry kind is not allowed for this account"],
     [{ kind: "closeDay" }, "Entry kind is not allowed for this account"],
     // The counts are retired: a branch's stock is its daily sheet.
     [{ kind: "meatCount" }, "Entry kind is not allowed for this account"],

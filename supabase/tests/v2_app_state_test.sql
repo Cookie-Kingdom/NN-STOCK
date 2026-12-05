@@ -155,7 +155,7 @@ declare
     ["x", "void", "", {"targetId": "t1"}, "Void target is not an entry of this branch"],
     ["a7", "daily", "", {"sheet": "meat", "used.meat": "1", "reporter": "A"}, ""],
     ["a8", "opening", "", {"sheet": "materials", "qty.m1": "5"}, ""],
-    ["a9", "stockItem", "", {"id": "n2", "name": "ถุงซีล", "unit": "ถุง", "sku": "SKU-0014"}, ""],
+    ["a9", "stockItem", "", {"id": "n2", "name": "ถุงซีล", "unit": "ถุง", "sku": "SKU-0014"}, "Entry kind is not allowed for this account"],
     ["e3", "entryEdit", "", {"targetId": "a3", "targetKind": "daily", "to.used.meat": "5"}, ""],
     ["e4", "entryEdit", "", {"targetId": "op1", "targetKind": "opening", "to.qty.meat": "12"}, ""],
     ["x", "entryEdit", "", {"targetId": "d2", "to.used.meat": "9"}, "Edit target is not an entry of this branch"],
@@ -242,13 +242,13 @@ begin
   assert v_err = 'Only an owner can change lots', format('branch lot change: got %s', v_err);
   select l.payload into v_seen from public.load_app_state() l;
   assert (select string_agg(e ->> 'id', ',' order by ord) from jsonb_array_elements(v_seen -> 'entries') with ordinality t(e, ord))
-    = 's1,r1,r0,ov,m0,ps,pse,psv,pb,oe,mc,xe,xee,t1,t3,t3e,t4,tv,d1,op1,si,siv,a1,a2,a3,a4,e1,e2,v1,v2,v3,a5,a6,a7,a8,a9,e3,e4', format('branch load after its appends: %s', v_seen -> 'entries');
+    = 's1,r1,r0,ov,m0,ps,pse,psv,pb,oe,mc,xe,xee,t1,t3,t3e,t4,tv,d1,op1,si,siv,a1,a2,a3,a4,e1,e2,v1,v2,v3,a5,a6,a7,a8,e3,e4', format('branch load after its appends: %s', v_seen -> 'entries');
 
   -- save_app_state, as the Owner. Stored history is not to change.
   perform set_config('test.uid', v_owner::text, true);
   select l.payload into v_seen from public.load_app_state() l;
   assert (select string_agg(e ->> 'id', ',' order by ord) from jsonb_array_elements(v_seen -> 'entries') with ordinality t(e, ord))
-    like '%,cf,a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a7,a8,a9,e3,e4', 'the log is not what was appended';
+    like '%,cf,a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a7,a8,e3,e4', 'the log is not what was appended';
   v_err := '';
   begin
     perform public.save_app_state(jsonb_set(v_seen, '{entries,0,values,boxes}', '"9"'), v_rev);

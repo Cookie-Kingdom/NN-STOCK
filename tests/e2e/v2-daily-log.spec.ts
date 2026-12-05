@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   bangkokDate,
+  createSku,
   fill,
   jot,
   logRows,
@@ -126,6 +127,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await sale(page, "3500");
 
   await signInAs(page, "owner");
+  await createSku(page, "หมึกพิมพ์");
   await openPage(page, "Finance");
   await jot(page, "จ่ายเงิน");
   await fill(page, [/^หมวด/, "ขนส่ง"], [/^ยอดค้างชำระ \(บาท\)/, "400"]);

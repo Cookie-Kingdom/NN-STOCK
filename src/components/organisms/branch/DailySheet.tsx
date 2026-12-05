@@ -1,22 +1,18 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Plus } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
-import { Combobox } from "@/components/atoms/Combobox";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { Input } from "@/components/atoms/Input";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { ReadRow } from "@/components/atoms/ReadRow";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
-import { Dialog } from "@/components/molecules/Dialog";
 import { FormError } from "@/components/molecules/FormError";
 import { FormField } from "@/components/molecules/FormField";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { unitOptions } from "@/lib/forms";
 import { dateLabel } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
@@ -143,15 +139,12 @@ function DailyForm({
   sheet,
   items,
   shown,
-  onItem,
 }: {
   ws: Workspace;
   sheet: Sheet;
   items: Material[];
   /** The rows the page's search leaves; every row is saved. */
   shown: Material[];
-  /** Opens the list item dialog (the materials sheet only). */
-  onItem?: (item: Material | "new") => void;
 }) {
   const { db, account, today } = ws;
   const branch = account.branch ?? "";
@@ -266,15 +259,6 @@ function DailyForm({
                 {shown.length} จาก {items.length} รายการ
               </Caption>
             )}
-            {onItem && (
-              <Button
-                size="sm"
-                icon={<Plus aria-hidden />}
-                onClick={() => onItem("new")}
-              >
-                เพิ่มสินค้า
-              </Button>
-            )}
             <SaveActions
               save="บันทึกการใช้วันนี้"
               locked={locked}
@@ -319,15 +303,6 @@ function DailyForm({
               <tr key={id}>
                 <Cell className="min-w-28">
                   <span className="block font-semibold">{name}</span>
-                  {onItem && (
-                    <Button
-                      variant="text"
-                      aria-label={`แก้ชื่อ / หน่วย ${name}`}
-                      onClick={() => onItem(item)}
-                    >
-                      แก้ชื่อ / หน่วย
-                    </Button>
-                  )}
                 </Cell>
                 <Cell
                   right
@@ -478,99 +453,8 @@ function DailyForm({
   );
 }
 
-/** 「เพิ่มรายการสินค้า」 / 「แก้ไขรายการสินค้า」: one row of the material list both branches
- *  read, saved as a `stockItem` note. A name `mutate` refuses (empty, taken) is said beside
- *  the buttons. */
-function ItemDialog({
-  ws,
-  item,
-  onClose,
-}: {
-  ws: Workspace;
-  item: Material | "new";
-  onClose: () => void;
-}) {
-  const { account, today } = ws;
-  const editing = item === "new" ? undefined : item;
-  const [name, setName] = useState(editing?.name ?? "");
-  const [unit, setUnit] = useState(editing?.unit ?? "ชิ้น");
-  const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
-  const title = editing ? "แก้ไขรายการสินค้า" : "เพิ่มรายการสินค้า";
-  const save = async () => {
-    setError("");
-    const next = await run(() =>
-      mutate(
-        latestDatabase(),
-        account,
-        "stockItem",
-        { id: editing?.id ?? "", name, unit },
-        "",
-        today,
-      ),
-    );
-    if (!next) return;
-    ws.setToast(`จดแล้ว: ${titles.stockItem} · ${name.trim()}`);
-    onClose();
-  };
-  return (
-    <Dialog size="sm" title={title} onClose={onClose}>
-      <form
-        noValidate
-        className="flex min-h-0 flex-auto flex-col"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save();
-        }}
-      >
-        <div className="flex flex-col gap-4 overflow-y-auto px-6.5 py-4 max-md:px-4">
-          <FormField label="ชื่อสินค้า">
-            <Input
-              data-autofocus
-              value={name}
-              onChange={(event) => {
-                setError("");
-                setName(event.target.value);
-              }}
-            />
-          </FormField>
-          <FormField label="หน่วยนับ">
-            <Combobox
-              options={unitOptions(ws.db)}
-              value={unit}
-              onChange={setUnit}
-            />
-          </FormField>
-          <Caption>
-            ใช้ร่วมกันทั้งสองสาขา การเปลี่ยนหน่วยเป็นการแก้ชื่อหน่วย
-            ไม่แปลงตัวเลขเดิม
-          </Caption>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border px-6.5 py-3 max-md:px-4">
-          {error && (
-            <span role="alert" className="mr-auto text-body-sm text-danger">
-              {error}
-            </span>
-          )}
-          <Button tone="danger" onClick={onClose}>
-            ยกเลิก
-          </Button>
-          <Button
-            tone="success"
-            type="submit"
-            variant="primary"
-            disabled={saving}
-          >
-            บันทึก
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
 /** A branch's daily stock sheet, of its own branch always: 「ใบสต๊อกรายวัน」 (`DailyForm`).
- *  `sheet` "meat" is the Stock page's (fixed rows), "materials" the Inventory page's, whose list the
- *  branch adds to and renames. `word` is the page's search: it hides rows, never from a save. */
+ *  Both sheets use Product's catalogue. `word` hides rows, never from a save. */
 export function DailySheet({
   ws,
   sheet,
@@ -581,7 +465,6 @@ export function DailySheet({
   word?: string;
 }) {
   const { db, today } = ws;
-  const [dialog, setDialog] = useState<Material | "new">();
   // A row deleted in Settings stays on the sheet while the branch still holds some of it.
   const items = sheetItems(db, sheet).filter(
     (item) =>
@@ -596,20 +479,7 @@ export function DailySheet({
   );
   return (
     <div className="flex flex-col gap-4">
-      <DailyForm
-        ws={ws}
-        sheet={sheet}
-        items={items}
-        shown={shown}
-        onItem={sheet === "materials" ? setDialog : undefined}
-      />
-      {dialog && (
-        <ItemDialog
-          ws={ws}
-          item={dialog}
-          onClose={() => setDialog(undefined)}
-        />
-      )}
+      <DailyForm ws={ws} sheet={sheet} items={items} shown={shown} />
     </div>
   );
 }

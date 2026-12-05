@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withSku } from "../fixtures/catalogue";
 import {
   cashBetween,
   ledgerRows,
@@ -20,7 +21,19 @@ const original = {
 };
 const start = () =>
   mutate(
-    seed,
+    mutate(
+      withSku(seed, "ค่าแรง", date),
+      owner,
+      "config",
+      {
+        suppliers: JSON.stringify([
+          { id: "foodiva", name: "Foodiva" },
+          { id: "sup-staff", name: "พี่หญิง" },
+        ]),
+      },
+      "",
+      date,
+    ),
     owner,
     "expense",
     {
@@ -125,7 +138,11 @@ describe("Accounting source cells", () => {
       purposeLabel: "",
       sku: "",
     });
-    db = edit(db, { item: "รายการใหม่", purpose: "company", project: "" });
+    db = edit(withSku(db, "รายการใหม่", date), {
+      item: "รายการใหม่",
+      purpose: "company",
+      project: "",
+    });
     expect(ledgerRows(db)[0].sku).not.toBe("");
     expect(ledgerRows(db)[0].purposeLabel).toBeUndefined();
   });
@@ -141,7 +158,7 @@ describe("Accounting source cells", () => {
     "uses native %s status %s despite imported wording",
     (kind, status, label) => {
       const db = mutate(
-        seed,
+        withSku(seed, "Imported transaction", date),
         owner,
         kind,
         {

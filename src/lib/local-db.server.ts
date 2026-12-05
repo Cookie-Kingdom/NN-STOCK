@@ -73,7 +73,6 @@ const branchKinds: EntryKind[] = [
   "transferReceive",
   "daily",
   "opening",
-  "stockItem",
   "entryEdit",
   "void",
 ];
@@ -143,7 +142,7 @@ export function saveState(
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** JS port of `append_entries` (latest in supabase/migrations/20261002000005_app_state_rpc.sql):
+/** JS port of `append_entries` (latest in supabase/migrations/20261206000000_product_catalogue_only.sql):
  * a branch save, which sends only its new entries (its lots must be empty).
  * ponytail: duplicated rules, keep in step with that function (and saveState) when they change. */
 export function appendState(

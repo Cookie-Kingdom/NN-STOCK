@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
 import {
   WithWorkspace,
@@ -45,6 +46,27 @@ type Story = StoryObj<typeof meta>;
  *  「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc) · ชื่อซ้ำหรือชื่อว่าง เว็บไม่รับ
  *  ข้อความสีแดงขึ้นใต้ปุ่มของแถว */
 export const Default: Story = {};
+
+/** Product is the only place that creates a standalone SKU. */
+export const AddSku: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "เพิ่มรายการ SKU" }),
+    );
+    await userEvent.type(
+      await canvas.findByRole("textbox", { name: "ชื่อรายการใหม่" }),
+      "กระดาษทดสอบ",
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "บันทึก กระดาษทดสอบ" }),
+    );
+    await userEvent.type(await canvas.findByRole("searchbox"), "กระดาษทดสอบ");
+    await expect(
+      await canvas.findByText("กระดาษทดสอบ", { exact: true }),
+    ).toBeVisible();
+  },
+};
+export const AddSkuDark: Story = { ...AddSku, globals: { theme: "dark" } };
 
 const ledgerItem = skuCatalogue(sampleDb).find(
   (item) => !item.material && !item.ingredient && !item.removed,

@@ -6,6 +6,7 @@ import {
   companyPayer,
   incomeTypes,
   ingredientList,
+  ingredientType,
   live,
   meatItem,
   rawMeatTypeOf,
@@ -67,7 +68,7 @@ export type Field = {
      * from in `options`. A PO is picked once; its kg is a number or "" (not typed yet). */
     | "poLines";
   /** A select's choices (a `poLines` field's POs); on a text field, suggestions (a `<datalist>`). */
-  options?: { value: string; label: string }[];
+  options?: { value: string; label: string; hint?: string }[];
   /** A text field that takes only one of its `options` (searched, not added to). */
   strict?: boolean;
   /** A select over a list that grows: searched by typing. */
@@ -136,10 +137,26 @@ const productFields = (db: Database, kept: Values): Field[] => {
 };
 /** The catalogue's items as the choices of an `item` field: one deleted in Settings only on a
  *  note of it. */
-const skuOptions = (db: Database, kept: Values) =>
-  skuCatalogue(db)
+const skuOptions = (db: Database, kept: Values, ingredient?: boolean) => {
+  const options = skuCatalogue(db)
+    .filter(
+      (item) => ingredient === undefined || !!item.ingredient === ingredient,
+    )
     .filter((item) => !item.removed || item.sku === kept.sku)
-    .map((item) => ({ value: item.name, label: item.sku }));
+    .map((item) => ({ value: item.name, label: item.name, hint: item.sku }));
+  if (
+    kept.item &&
+    (ingredient === undefined ||
+      ingredient === (kept.itemType === ingredientType)) &&
+    !options.some((option) => option.value === kept.item)
+  )
+    options.push({
+      value: kept.item,
+      label: kept.item,
+      hint: kept.sku || "รายการเดิม",
+    });
+  return options;
+};
 /** The units a 「หน่วยนับ」 field suggests (a material's, a product's): the usual ones, then
  *  every material's own. A typed one stands too. */
 export const unitOptions = (db: Database) =>
@@ -602,12 +619,12 @@ export function fields(
           options: branches.map((value) => ({ value, label: value })),
         },
         text("supplier", "ผู้ขาย", {
-          options: known(
-            db,
-            [...liveSuppliers(db.config), "Chef House"],
-            ["purchase", "supplier"],
-            ["smokeOrder", "smoker"],
-            ["pay", "supplier"],
+          type: "select",
+          search: true,
+          options: choices(
+            [
+              ...new Set([...liveSuppliers(db.config), kept.supplier || ""]),
+            ].filter(Boolean),
           ),
         }),
         text("payer", "ผู้จ่าย / ผู้สำรองจ่าย", {
@@ -716,12 +733,28 @@ export function fields(
           }),
         ),
         text("item", "รายการ", {
-          // Every item with a SKU, the materials included: picking one links its SKU.
-          options: skuOptions(db, kept),
+          type: "select",
+          search: true,
+          options: skuOptions(db, kept, false),
+          when: (values) => values.itemType !== ingredientType,
+          hint: "เพิ่มรายการใหม่ที่เมนู Product",
+        }),
+        text("item", "รายการ", {
+          type: "select",
+          search: true,
+          options: skuOptions(db, kept, true),
+          when: (values) => values.itemType === ingredientType,
+          hint: "เพิ่มรายการใหม่ที่เมนู Product",
         }),
         text("detail", "รายละเอียด / สเปก"),
         text("vendor", "ผู้ขาย / ร้านค้า", {
-          options: choices(ledgerChoices(db, "vendor")),
+          type: "select",
+          search: true,
+          options: choices(
+            [
+              ...new Set([...liveSuppliers(db.config), kept.vendor || ""]),
+            ].filter(Boolean),
+          ),
         }),
         number("qty", "จำนวนซื้อ"),
         select("purpose", "ค่าใช้จ่ายของ", ledgerPurposes),

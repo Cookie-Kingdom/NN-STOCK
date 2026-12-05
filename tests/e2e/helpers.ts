@@ -72,6 +72,44 @@ export const region = (page: Page, name: string | RegExp) =>
 /** The popup in view: a note's form, a PO document, or the confirm of a delete. */
 export const popup = (page: Page) => page.locator("dialog[open]");
 
+/** Registers an item in Product before a test chooses it on Accounting. */
+export async function createSku(page: Page, name: string) {
+  await openPage(page, "Product");
+  await region(page, "รายการสินค้า (SKU)")
+    .getByRole("button", { name: "เปิดรายการ" })
+    .click();
+  await popup(page).getByRole("button", { name: "เพิ่มรายการ SKU" }).click();
+  await popup(page).getByRole("textbox", { name: "ชื่อรายการใหม่" }).fill(name);
+  await popup(page)
+    .getByRole("button", { name: `บันทึก ${name}`, exact: true })
+    .click();
+  await expect(toast(page, `บันทึกแล้ว: ${name}`)).toBeVisible();
+  await popup(page)
+    .getByRole("button", { name: "ปิด", exact: true })
+    .last()
+    .click();
+}
+
+/** A new expense vendor is maintained in Product rather than typed into the note. */
+export async function createSupplier(page: Page, name: string) {
+  await openPage(page, "Product");
+  await region(page, "รายชื่อผู้ขาย")
+    .getByRole("button", { name: "เปิดรายการ" })
+    .click();
+  await popup(page).getByRole("button", { name: "เพิ่มผู้ขาย" }).click();
+  await popup(page).getByRole("textbox", { name: "ผู้ขาย ใหม่" }).fill(name);
+  await popup(page)
+    .getByRole("button", { name: `บันทึก ${name}`, exact: true })
+    .click();
+  await expect(
+    popup(page).getByRole("textbox", { name: "ผู้ขาย ใหม่" }),
+  ).toHaveCount(0);
+  await popup(page)
+    .getByRole("button", { name: "ปิด", exact: true })
+    .last()
+    .click();
+}
+
 /** The popup's title: the note's kind, behind 「แก้ไข: 」 on an edit. */
 export const popupTitle = (page: Page) => popup(page).locator("h2");
 

@@ -15,11 +15,11 @@ import { mutate } from "@/lib/store";
 import { SettingsPage } from "./SettingsPage";
 
 /** The page, and under it what the sale form now asks for: a channel added above shows here. */
-const Settings = ({ project = false }: { project?: boolean }) => (
+const Settings = ({ catalogue = false }: { catalogue?: boolean }) => (
   <WithWorkspace account="owner">
     {(ws) => (
       <div className="flex flex-col gap-4">
-        <SettingsPage ws={ws} project={project} />
+        <SettingsPage ws={ws} catalogue={catalogue} />
         <Caption data-testid="sale-fields">
           ช่องของฟอร์มยอดขายตอนนี้:{" "}
           {fields("sale", ws.db, ws.account)
@@ -54,7 +54,7 @@ const openList = async (
 
 /** Stable RM/CM codes and explicit stages; new product components offer cooked meat. */
 export const RawCookedMeats: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   parameters: { db: rawCookedDb(today()) },
 };
 export const AddCookedMeat: Story = {
@@ -96,31 +96,71 @@ export const AddCookedProduct: Story = {
   },
 };
 
-/** หน้า Settings ของร้าน (/owner/settings): ช่องทางขาย หมวดจ่ายเงิน รายการสินค้า (SKU) และ
- *  ข้อมูลหัวเอกสาร · ส่วนของโปรเจกต์อยู่ที่ story「Project」
+/** หน้า Settings ของร้าน (/owner/settings): ตัวเลขคำนวณ ยอดเงินยกมา และหัวเอกสาร
+ *  ส่วนรายการกลางอยู่ที่ story「Product」
  *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน ผู้ขาย ยอดเงินยกมา) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
  *  ข้อความในแถวกลายเป็นช่องพิมพ์ แล้ว「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc)
  *  แก้ได้ทีละแถว ค่าที่เว็บไม่รับ เช่น ชื่อว่างหรือ GP ติดลบ ขึ้นข้อความสีแดงใต้ปุ่มของแถวนั้น ·
  *  ข้อมูลหัวเอกสาร (มีโลโก้) ยังแก้ทั้งส่วนด้วยปุ่ม「แก้ไข」บนหัวส่วน
  *  เพิ่มช่องทางขายแล้วบรรทัดล่างสุดมีช่องยอดขายของช่องทางนั้นเพิ่ม ·
- *  「รายชื่อวัสดุ」(หน้า Settings ของโปรเจกต์): จำนวนวัสดุ กด「เปิดรายการ」เพื่อดูและแก้ใน popup
+ *  「รายชื่อวัสดุ」(หน้า Product): จำนวนวัสดุ กด「เปิดรายการ」เพื่อดูและแก้ใน popup
  *  (MaterialsDialog) ·
  *  「รายการสินค้า (SKU)」: จำนวนรายการ กด「เปิดรายการ」เพื่อดูและแก้ชื่อใน popup (SkuDialog) */
-export const Default: Story = {};
+export const Default: Story = {
+  play: async ({ canvas }) => {
+    for (const name of [
+      "ตัวเลขสำหรับคำนวณ",
+      "ยอดเงินยกมา",
+      "ข้อมูลหัวเอกสาร",
+    ]) {
+      await expect(await canvas.findByRole("region", { name })).toBeVisible();
+    }
+    await expect(
+      canvas.queryByRole("region", { name: "รายการสินค้า" }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("region", { name: "รายชื่อผู้ขาย" }),
+    ).not.toBeInTheDocument();
+  },
+};
 
-/** หน้า Settings ของโปรเจกต์ (/owner/nn-x-lm/settings): ตัวเลขสำหรับคำนวณ
+/** หน้า Product (/owner/product): รายการกลางของทั้งแอป
  *  รายการเนื้อ (คอลัมน์รหัส RM-0001) รายการสินค้า รายชื่อวัตถุดิบ (2 รายการ) และรายชื่อวัสดุ ·
  *  「รายการสินค้า」: แถวละสินค้า ชื่อ ส่วนประกอบในบรรทัดเดียวใต้ชื่อ ราคา และต้นทุนอื่น ·
  *  ไอคอน「แก้ไข」ท้ายแถวเปิด popup (ชื่อ หน่วยนับ ราคาแยกช่องทาง ส่วนประกอบ และหยุดขาย) · ยังไม่เคยตั้งจะมี「กล่องมาตรฐาน」รายการเดียว「ยังไม่ตั้งส่วนประกอบ」
  *  ราคาและต้นทุนอื่นมาจากค่าเดิม (350 / 25 บาท) · บรรทัดล่างสุดคือช่องของฟอร์มยอดขาย:
  *  สินค้าละช่อง */
-export const Project: Story = { args: { project: true } };
+export const Product: Story = {
+  args: { catalogue: true },
+  play: async ({ canvas }) => {
+    for (const name of [
+      "รายการเนื้อ",
+      "รายการสินค้า",
+      "รายชื่อวัตถุดิบ",
+      "รายชื่อวัสดุ",
+      "รายการสินค้า (SKU)",
+      "รายชื่อผู้ขาย",
+      "ช่องทางขาย",
+      "หมวดจ่ายเงิน",
+    ]) {
+      await expect(await canvas.findByRole("region", { name })).toBeVisible();
+    }
+    await expect(
+      canvas.queryByRole("region", { name: "ตัวเลขสำหรับคำนวณ" }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("region", { name: "ข้อมูลหัวเอกสาร" }),
+    ).not.toBeInTheDocument();
+  },
+};
+export const ProductDark: Story = { ...Product, globals: { theme: "dark" } };
+export const ProductPhone: Story = { ...Product, ...phone };
 
 /** 「รายการเนื้อ」มีสองชนิด: เนื้อ (RM-0001) และวากิว · ใบพาย (RM-0002) · ฟอร์ม PO เนื้อ, PO รมควัน
  *  และรับเนื้อเข้าสาขามีช่อง「ชนิดเนื้อ」 ใบสต๊อกหน้า Stock ของสาขามีแถวละชนิด และส่วนประกอบของ
  *  สินค้าเลือกเนื้อแต่ละชนิดเป็นกรัมได้ */
 export const MeatTypes: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   parameters: {
     db: mutate(
       sampleDb,
@@ -141,7 +181,7 @@ export const MeatTypes: Story = {
 /** สาขาเพิ่มรายการในใบสต๊อกของตัวเอง (ถุงซิปล็อก · ห่อ): นับรวมใน「รายชื่อวัสดุ」และอยู่ใน
  *  popup พร้อม SKU และหน่วยนับ */
 export const BranchAddedMaterial: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   parameters: {
     db: mutate(
       sampleDb,
@@ -157,7 +197,7 @@ export const BranchAddedMaterial: Story = {
 /** กด「เปิดรายการ」ของ「รายชื่อวัสดุ」: popup มีช่องค้นหา ปุ่ม「เพิ่มวัสดุ」แถวละช่องชื่อและช่อง
  *  「หน่วยนับ」แสดงทีละ 10 แถว */
 export const EditMaterials: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
       within(
@@ -169,7 +209,7 @@ export const EditMaterials: Story = {
 /** กด「เปิดรายการ」ของ「รายชื่อวัตถุดิบ」: popup แบบเดียวกับรายชื่อวัสดุ คอลัมน์「รหัส」
  *  (ING-0001 ข้าวเหนียวดิบ · กก., ING-0002 น้ำพริก · หลอด) ปุ่ม「เพิ่มวัตถุดิบ」 */
 export const EditIngredients: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
       within(
@@ -183,7 +223,7 @@ export const EditIngredients: Story = {
  *  ต้นทุนอื่น 12 ต่อหลอด) ·
  *  ฟอร์มยอดขายมีช่อง「น้ำพริกหลอด」เพิ่ม */
 export const Products: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   parameters: {
     db: mutate(
       sampleDb,
@@ -222,6 +262,7 @@ export const Products: Story = {
 /** 「รายชื่อผู้ขาย」มีสามราย: Foodiva, สยามมีท (ที่อยู่สองบรรทัด) และ
  *  ฟาร์มเนื้อเหนือ (ยังไม่ใส่ผู้รับออเดอร์และที่อยู่: ขึ้น「—」) · ฟอร์ม PO เนื้อเลือกผู้ขายจากรายชื่อนี้ */
 export const Suppliers: Story = {
+  args: { catalogue: true },
   parameters: {
     db: mutate(
       sampleDb,
@@ -301,7 +342,7 @@ const channelKey = "sales.grab";
  *  น้ำพริกหลอด「หยุดขาย」: มีป้ายข้างชื่อ และไม่มีช่องในฟอร์มยอดขาย (บรรทัดล่างสุด) ·
  *  รหัสสินค้า PRD-0001 / PRD-0002 อยู่ข้างชื่อ · คอลัมน์ราคาบอกเฉพาะช่องทางที่ราคาต่างจากราคาขาย */
 export const StoppedAndChannelPrices: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   parameters: {
     db: mutate(
       Products.parameters!.db,
@@ -373,7 +414,7 @@ export const EditStoppedProduct: Story = {
  *  วากิว · ใบพาย และน้ำพริกหลอดถูกลบแล้ว: ไม่อยู่ในรายการ และไม่มีช่องในฟอร์มยอดขาย
  *  (บรรทัดล่างสุด) แต่ยังอยู่ใน config จึงนับยอดที่เคยจดตามเดิม */
 export const RemovedRows: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   parameters: {
     db: mutate(
       mutate(
@@ -500,7 +541,7 @@ export const EditAddedProduct: Story = {
 
 /** กด「เพิ่มสินค้า」: popup ว่าง ยังไม่มีส่วนประกอบ */
 export const AddProduct: Story = {
-  args: { project: true },
+  args: { catalogue: true },
   play: async ({ canvas, userEvent }) => {
     await openList(canvas, userEvent, "รายการสินค้า");
     await userEvent.click(
@@ -568,6 +609,7 @@ export const EditProductRow: Story = {
 
 /** กด「เปิดรายการ」ของ「รายการสินค้า (SKU)」: popup ค้นหาและแก้ชื่อ */
 export const OpenSkus: Story = {
+  args: { catalogue: true },
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
       within(
@@ -586,17 +628,17 @@ export const Wide: Story = { ...wide };
 export const DenseCompany: Story = {
   parameters: { db: denseSettingsDb(today()) },
 };
-export const DenseProject: Story = {
+export const DenseProduct: Story = {
   ...DenseCompany,
-  args: { project: true },
+  args: { catalogue: true },
 };
-export const PhoneDenseProject: Story = {
-  ...DenseProject,
+export const PhoneDenseProduct: Story = {
+  ...DenseProduct,
   globals: phone.globals,
-  parameters: { ...phone.parameters, ...DenseProject.parameters },
+  parameters: { ...phone.parameters, ...DenseProduct.parameters },
 };
-export const DarkDenseProject: Story = {
-  ...DenseProject,
+export const DarkDenseProduct: Story = {
+  ...DenseProduct,
   globals: { theme: "dark" },
 };
 export const DarkDenseCompany: Story = {
@@ -606,7 +648,7 @@ export const DarkDenseCompany: Story = {
 
 /** Preview stays at three rows; the modal holds all rows and discards an unsaved edit. */
 export const BoundedPreview: Story = {
-  ...DenseCompany,
+  ...DenseProduct,
   play: async ({ canvas, userEvent }) => {
     const card = within(
       await canvas.findByRole("region", { name: "รายชื่อผู้ขาย" }),
