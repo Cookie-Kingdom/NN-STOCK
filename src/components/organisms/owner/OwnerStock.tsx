@@ -53,7 +53,7 @@ import {
 const heads = places.map(placeLabel);
 const transit = "ระหว่างส่ง";
 // What it is, where it is, its purchase details.
-const what = ["SKU", "รายการ", "ประเภท", "รายละเอียด / สเปก"];
+const what = ["SKU", "รายการ", "รายละเอียด / สเปก"];
 const where = [...heads, transit, "รวม", "สถานะ"];
 const cost = ["ผู้ขาย", "วันที่ซื้อล่าสุด", "จำนวนซื้อ"];
 const action = "แก้ไข";
@@ -217,7 +217,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     list.reduce((a, row) => a + row.paid, 0);
   const columns = [...what, ...where, ...cost, action];
   // A phone keeps the name and where it is.
-  const wideOnly = ["SKU", "ประเภท", "รายละเอียด / สเปก", ...cost];
+  const wideOnly = ["SKU", "รายละเอียด / สเปก", ...cost];
   const wide = (column: string) => wideOnly.includes(column) && "max-md:hidden";
 
   return (
@@ -289,7 +289,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       <DayCard
         aria-label="รายการทั้งหมด"
         title="รายการทั้งหมด"
-        // Up to fourteen columns: tighter cells, and a light rule between them.
+        // Up to thirteen columns: tighter cells, and a light rule between them.
         className="md:[&_:is(td,th)]:px-2 [&_:is(td,th)+:is(td,th)]:border-l"
         aside={
           <>
@@ -343,9 +343,6 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                 </Cell>
                 <Cell className="font-semibold md:min-w-32">
                   {row.item || none}
-                </Cell>
-                <Cell className={cn("whitespace-nowrap", wide("ประเภท"))}>
-                  {row.type}
                 </Cell>
                 <Cell className="min-w-24 max-md:hidden">
                   {row.detail || none}

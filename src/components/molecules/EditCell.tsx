@@ -84,6 +84,22 @@ export function EditCell({
       <span className={cn(editing && "invisible")} aria-hidden={editing}>
         {read}
       </span>
+      {(type === "select" || type === "combo") && (
+        // Reserve every choice plus the chevron before useStableColumns locks the widths.
+        <span
+          aria-hidden
+          className="invisible grid min-w-28 pr-10 pl-2 text-body-sm whitespace-nowrap max-md:text-body [&>*]:col-start-1 [&>*]:row-start-1"
+        >
+          <span>{readValue || placeholder}</span>
+          {options.map((option) => (
+            <span key={option.value}>
+              {type === "select"
+                ? (option.label ?? option.value)
+                : option.value}
+            </span>
+          ))}
+        </span>
+      )}
       {control && (
         <span className="flex items-center [td_&:not([data-panel]_*)]:h-0">
           {control}
@@ -180,7 +196,7 @@ function Control({
   // The wrapper's top margin is a form's; a cell has none.
   if (type === "select" || type === "combo")
     return (
-      <div className="[&>span]:mt-0">
+      <div className="w-full min-w-0 [&>span]:mt-0">
         {type === "select" ? (
           <Select
             aria-label={label}
