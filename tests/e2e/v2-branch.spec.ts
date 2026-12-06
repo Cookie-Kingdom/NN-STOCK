@@ -470,12 +470,12 @@ test("12 · V2-BR-09 a branch starts empty, takes meat in and saves the day's sh
   await expect(page.getByRole("main").getByRole("spinbutton")).toHaveCount(0);
 });
 
-test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of the sale form, and a sale takes the branch's stock by each product's components", async ({
+test("12b · V2-CAL-10 a product the Owner adds in Product is a count field of the sale form, and a sale takes the branch's stock by each product's components", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Settings", true);
+  await openPage(page, "Product");
   // The chili first: an ingredient of 「รายชื่อวัตถุดิบ」, counted in tubes, issued ING-0001.
   await region(page, "รายชื่อวัตถุดิบ")
     .getByRole("button", { name: "เปิดรายการ" })

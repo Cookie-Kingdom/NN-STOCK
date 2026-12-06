@@ -71,7 +71,7 @@ test("stock adjustments keep same-name material and ingredient balances separate
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Settings", true);
+  await openPage(page, "Product");
   await region(page, "รายชื่อวัตถุดิบ")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();

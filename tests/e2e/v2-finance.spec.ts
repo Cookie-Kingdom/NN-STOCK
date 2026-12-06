@@ -262,12 +262,12 @@ test("17 · V2-PAY-04 a month with no ค่าเช่า/น้ำไฟ jott
   ]);
 });
 
-test("18 · Q28 V2-CAL-01 a sales channel added in Settings is a money field of the sale form, with its own GP, and Finance sets its receipts against what it sold", async ({
+test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of the sale form, with its own GP, and Finance sets its receipts against what it sold", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Settings");
+  await openPage(page, "Product");
   await region(page, "ช่องทางขาย")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
