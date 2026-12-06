@@ -1,29 +1,14 @@
 # Codex project context
 
-Reading notes recorded on 2026-11-27. This is a navigation guide, not a second specification. Re-read the linked sources when working on the affected area.
+A navigation guide, not a second specification. Re-read the linked sources when working on the affected area.
 
 ## Start here
 
-1. `AGENTS.md`: work directly on `main`; Storybook-first applies to atoms, molecules and organisms. Check templates and pages in the app.
-2. `CLAUDE.md`: shared architecture, development commands, persistence/auth constraints and production cautions. It is locally available but gitignored; a new clone may not include it.
-3. `PRODUCT.md`: product purpose, users, vocabulary and design principles.
-4. Vault `C:\Web Documents\NN-Stock`: read the relevant task and specification before implementation. This vault is outside the repository and is not supplied by a clone.
+1. `AGENTS.md`: Storybook-first applies to atoms, molecules and organisms; check templates and pages in the app. No fixed branch; Phase 2 work is on `feature/phase-2`.
+2. `CLAUDE.md`: the vault map, the Phase 2 workflow, commands, architecture and production cautions. It is gitignored; a new clone may not include it.
+3. Vault `C:\Web Documents\NN-Stock` (outside the repo): `System/Pages/` describes each page, `System/Shared code.md` lists the components, hooks and functions to reuse, and `New Features/Implement/<round>/` holds the decisions of each round. Never read `env.md`, `Text Holder.md` or images there.
 
-If a local source is unavailable, report the missing path rather than assuming its contents. Use `package.json`, current code and migrations to verify implementation details; distinguish intended behavior in the vault from behavior actually present on the current branch.
-
-## Vault map
-
-Paths below are relative to `C:\Web Documents\NN-Stock`.
-
-| When                                             | Read                                                                                                                                                       |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Selecting work and checking acceptance           | `Tasks.md`; cards include branch names and may still be pending review after merge                                                                         |
-| Changing behavior, permissions or calculations   | `Spec/Account Stocking v2/Spec v2.md`; read its changelog and affected `V2-*` rules, and keep the specification in sync with behavior changes              |
-| Looking for supporting product or design context | Relevant notes under `Features/`, `Design/`, `Client/`, `Feedback/` and `Reference/`                                                                       |
-| Investigating previous decisions                 | Relevant dated entries in `Log, <Month> <Year>.md`; historical context, not proof a branch was merged                                                      |
-| Using the existing knowledge graph               | `Reference/Graphify False Call Edges.md`; the graph is in the repository's gitignored `graphify-out/`, and inferred call edges require import verification |
-
-Read only documents needed for the task. Configuration and credential notes are not onboarding material; do not copy secrets into this guide, agent instructions or the vault.
+If a local source is unavailable, report the missing path rather than assuming its contents. Use `package.json`, current code and migrations to verify implementation details.
 
 ## Product and code map
 
@@ -44,8 +29,6 @@ NN-STOCK is a Thai note-taking application for meat supply-chain stock and accou
 
 ## Caveats to carry forward
 
-- At onboarding, the checkout was on `fix/quiet-bell` with existing changes in domain, forms, composer, SQL and tests. The spec changelog also describes that work. This is historical context: inspect git status afresh each session.
-- `CLAUDE.md` mentions Next.js 16.3 and ten migrations, including backup/history migrations. At onboarding, `package.json` specified Next.js 16.4.6 and this checkout had eight migration files. Verify the current files and branch before relying on those descriptions or assuming backup tooling exists.
-- `CLAUDE.md` warns that production migration history differs from the squashed repository history: do not run `supabase db push` against production. Investigate migration history before proposing a deployment.
-- Keep runtime versions and commands sourced from `package.json`, the lockfile and installed documentation. Before writing Next.js code, read the relevant bundled guide under `node_modules/next/dist/docs/`.
-- Daily work logs are separate from these onboarding notes. Write them only on request, to the current month's file under `C:\Web Documents\sunny-system-doc\Sunny-Working-Records`, following that file's front matter.
+- Inspect git status afresh each session; do not assume the branch from these notes.
+- Do not run `supabase db push` against production: its migration history differs from the squashed files in the repo.
+- Before writing Next.js code, read the relevant bundled guide under `node_modules/next/dist/docs/`.
