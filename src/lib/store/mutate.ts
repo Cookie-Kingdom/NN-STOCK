@@ -385,14 +385,20 @@ function noteValues(
   if (kind === "stockAdjust") {
     // One item of the catalogue, at one place, set to a balance, with a reason.
     assert(places.includes(v.warehouse), "เลือกคลัง");
-    const meat = meatTypes(db.config).find(
-      (type) => type.id === v.item || type.code === kept.sku,
-    );
+    // The item picked now; the kept code only when the item did not change (a renamed meat).
+    const meat =
+      types.find((type) => type.id === v.item) ??
+      (norm(v.item) === norm(kept.item)
+        ? types.find((type) => type.code === kept.sku)
+        : undefined);
     if (meat)
       checkStage(meat.id, "cooked", kept.sku === meat.code ? meat.id : "");
+    // `input.sku` (adjustStock) tells apart items of one name in different lists.
     const item = meat
       ? { name: meat.name, sku: meat.code }
-      : skuItem(db, v.item, kept);
+      : (skuCatalogue(db).find(
+          (i) => i.sku === input.sku && norm(i.name) === norm(v.item),
+        ) ?? skuItem(db, v.item, kept));
     assert(item, "ไม่พบรายการนี้ ให้เลือกจากรายการที่มีอยู่");
     assert(v.qty?.trim(), "ใส่ยอดคงเหลือ");
     assert(v.note, "ใส่เหตุผลการปรับยอด");
@@ -702,10 +708,22 @@ function checkConfig(v: Values, before: Values) {
   }
 }
 /** The first document number from `count` up that no lot goes by (`prefix` + 4 digits): a PO
- *  renumbered by hand (`lotEdit`) may hold the one the count gives. */
-function freeCount(db: Database, prefix: string, count: number) {
+ *  renumbered by hand (`lotEdit`) may hold the one the count gives. With `idPrefix`, the lot id
+ *  `idPrefix` + 3 digits must be free too. */
+function freeCount(
+  db: Database,
+  prefix: string,
+  count: number,
+  idPrefix?: string,
+) {
   const taken = new Set(db.lots.map((lot) => norm(lot.poId)));
-  while (taken.has(norm(`${prefix}${String(count).padStart(4, "0")}`))) count++;
+  const ids = new Set(db.lots.map((lot) => lot.id));
+  while (
+    taken.has(norm(`${prefix}${String(count).padStart(4, "0")}`)) ||
+    (idPrefix !== undefined &&
+      ids.has(`${idPrefix}${String(count).padStart(3, "0")}`))
+  )
+    count++;
   return count;
 }
 /** The settings a `config` note is saved over: the material list as it stands (the branches'
@@ -1089,6 +1107,7 @@ export function mutate(
         next,
         `PO-${date.slice(0, 4)}-`,
         next.lots.filter((lot) => !lot.kind).length + 1,
+        `F${day}-`,
       );
       lotId = `F${day}-${String(count).padStart(3, "0")}`;
       next.lots.push({
@@ -1244,6 +1263,7 @@ export function adjustStock(
     "stockAdjust",
     {
       item: item.name,
+      sku: input.sku,
       warehouse: input.place,
       qty: input.qty.trim(),
       note: input.note,
@@ -1430,7 +1450,7 @@ const inUse = (n: number) =>
   `ลบถาวรไม่ได้: มีบันทึก ${n} รายการที่ใช้รายการนี้อยู่`;
 /** Why row `id` of Settings list `key` cannot be deleted for good, or undefined: it must be
  *  deleted (`removed`) first, not a row old rules hang on, named on no live note (a seller by
- *  its name, on a note's `supplier`), and no product's component. */
+ *  its name, on a note's `supplier` or an expense's `vendor`), and no product's component. */
 export function purgeBlock(
   db: Database,
   key: ConfigList,
@@ -1444,7 +1464,10 @@ export function purgeBlock(
     key === "suppliers"
       ? liveEntries(db).filter(
           (e) =>
-            e.kind !== "config" && norm(e.values.supplier) === norm(row.name),
+            e.kind !== "config" &&
+            (norm(e.values.supplier) === norm(row.name) ||
+              (e.kind === "expense" &&
+                norm(e.values.vendor) === norm(row.name))),
         ).length
       : notesNaming(
           db,

@@ -888,9 +888,9 @@ export function fields(
 }
 /** The storage folder a file of a `kind` note goes to (attachment-store.ts): the kind, but a
  *  payroll receipt goes to `payroll` (Owner only), a Foodiva invoice to `foodivaConfirm`, a
- *  ledger expense's or income's document to `purchase` and a sale's proof to `pay`, the one
- *  folder a branch may write to (folders the storage policies already take, so no SQL
- *  change: a folder they do not list is refused with a 400). */
+ *  ledger expense's or income's document to `purchase` and a sale's or reimbursement's proof
+ *  to `pay`, the one folder a branch may write to (folders the storage policies already take,
+ *  so no SQL change: a folder they do not list is refused with a 400). */
 export const attachmentFolder = (kind: NoteKind, values: Values) =>
   kind === "pay" && values.category === payrollCategory
     ? "payroll"
@@ -898,7 +898,7 @@ export const attachmentFolder = (kind: NoteKind, values: Values) =>
       ? "foodivaConfirm"
       : kind === "expense" || kind === "income"
         ? "purchase"
-        : kind === "sale"
+        : kind === "sale" || kind === "reimburse"
           ? "pay"
           : kind;
 /** What a new form of `kind` starts with; every other field starts empty. With `config`, a

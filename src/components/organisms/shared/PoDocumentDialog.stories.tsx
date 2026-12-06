@@ -2,7 +2,8 @@ import { useState } from "react";
 import { rawCookedDb } from "../../../../.storybook/fixtures";
 import { today } from "@/lib/format";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import { latestDatabase } from "@/lib/persistence";
 import { Button } from "@/components/atoms/Button";
 import {
   WithWorkspace,
@@ -79,6 +80,30 @@ export const PurchaseDraft: Story = {
  *  (1,200 กก. ใช้ราคาขั้น 1,000 กก.) */
 export const SmokeOrderDraft: Story = {
   args: { kind: "smokeOrder", values: { rawKg: "1200" } },
+};
+
+/** Two synchronous submit events must append exactly one purchase. */
+export const SinglePurchaseSubmission: Story = {
+  ...PurchaseDraft,
+  play: async ({ canvas }) => {
+    const dialog = await canvas.findByRole("dialog");
+    const form = within(dialog).getByRole("form");
+    const before = latestDatabase().entries.length;
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitFor(async () =>
+      expect(canvas.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await expect(latestDatabase().entries).toHaveLength(before + 1);
+  },
+};
+export const SinglePurchaseSubmissionDark: Story = {
+  ...SinglePurchaseSubmission,
+  globals: { theme: "dark" },
 };
 
 export const RawCookedSmokeOrder: Story = {

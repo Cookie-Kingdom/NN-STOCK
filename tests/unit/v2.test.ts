@@ -2692,7 +2692,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
 });
 
 describe("ledger: summary", () => {
-  it("holds the pending POs' amounts, and sums what was paid per month", () => {
+  it("holds the pending POs' unpaid remainders, and sums what was paid per month", () => {
     const rows = ledgerRows(db);
     const waiting = rows.filter(
       (row) => row.source === "po" && row.status === "pending",
@@ -2700,7 +2700,7 @@ describe("ledger: summary", () => {
     expect(waiting.length).toBeGreaterThan(0);
     expect(ledgerSummary(rows, "2026-09")).toMatchObject({
       waiting: waiting.length,
-      reserved: waiting.reduce((a, row) => a + row.poAmount!, 0),
+      reserved: 322000 - 70000,
     });
 
     const jot = (d: Database, date: string, values: Record<string, string>) =>

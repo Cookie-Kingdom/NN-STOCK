@@ -55,6 +55,22 @@ type Story = StoryObj<typeof meta>;
  *  .xlsx ของทุกแถวที่ตรงตัวกรอง (ไม่ใช่แค่แถวที่แสดงในหน้าปัจจุบัน) ไม่มีแถวตรงตัวกรองปุ่มกดไม่ได้ */
 export const Owner: Story = {};
 
+/** The memoized chart keeps its heading in step with its controls. */
+export const ChartSteps: Story = {
+  play: async ({ canvas }) => {
+    for (const name of ["รายวัน", "รายเดือน", "รายปี"]) {
+      await userEvent.click(canvas.getByRole("radio", { name }));
+      await expect(
+        canvas.getByRole("heading", { name: `เงินเข้า–ออก${name}` }),
+      ).toBeVisible();
+    }
+  },
+};
+export const ChartStepsDark: Story = {
+  ...ChartSteps,
+  globals: { theme: "dark" },
+};
+
 /** Original source cells, with native paid/received statuses and blank SKU/purpose. */
 export const ImportedAccounting: Story = {
   parameters: { db: importedAccountingDb(today()) },

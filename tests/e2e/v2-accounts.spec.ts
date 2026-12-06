@@ -48,7 +48,7 @@ const confirmButtons = (page: Page) =>
 const serverCopy = async (page: Page) =>
   (await (await page.request.get("/api/local-db")).json()).payload;
 
-test("1 · V2-ACC-09 Owner has 10 pages, Branch 4, all named in English", async ({
+test("1 · V2-ACC-09 Owner has 11 pages, Branch 4, all named in English", async ({
   page,
 }) => {
   await start(page, "sample");
@@ -100,6 +100,7 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   await signInAs(page, "saladaeng");
   // Daily Log is for looking: a branch jots from its Stock and its Inventory, a payment
   // from either (it has no Finance), and its sale and gift boxes from its Sales.
+  await openPage(page, "Daily Log");
   await expect(jotButtons(page)).toHaveCount(0);
   await openPage(page, "Sales");
   await expect(jotButtons(page)).toHaveText(["ยอดขาย", "กล่องแจก"]);
@@ -109,8 +110,11 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   await expect(jotButtons(page)).toHaveText(["จ่ายเงิน"]);
   await expect(confirmButtons(page).first()).toBeVisible();
   await jot(page, "จ่ายเงิน");
-  expect(await optionsOf(page, /^หมวด/)).toEqual([
+  await expect(form(page).getByLabel(/^หมวด/)).toHaveAttribute(
+    "placeholder",
     "เลือกหมวด",
+  );
+  expect(await optionsOf(page, /^หมวด/)).toEqual([
     "แพ็กเกจ/วัสดุ",
     "วัตถุดิบ",
     "ขนส่ง",
@@ -223,6 +227,96 @@ test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญช
   );
   await page.getByRole("button", { name: /^Owner/ }).click();
   await expect(h1(page)).toHaveText("Overview");
+});
+
+test("V2-ACC a delayed Owner load cannot replace the branch cache after switching back", async ({
+  page,
+}) => {
+  await start(page, "sample");
+  await signInAs(page, "owner");
+  const panel = region(page, "สลับบัญชี");
+  const switchTo = async (name: string) => {
+    await page.getByRole("button", { name: "สลับบัญชี", exact: true }).click();
+    await panel.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  };
+  await page.getByRole("button", { name: "สลับบัญชี", exact: true }).click();
+  await panel.getByRole("button", { name: "เพิ่มบัญชี" }).click();
+  await page.getByLabel("อีเมล").fill("saladaeng@local.test");
+  await page.getByLabel("รหัสผ่าน").fill("local-test");
+  await page.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).click();
+  await expect(h1(page)).toHaveText("Stock");
+  await openPage(page, "Daily Log");
+  await allRows(page);
+  const entries = page.locator("tr[data-entry]");
+  await expect(entries.first()).toBeVisible();
+  const branchIds = await entries.evaluateAll((list) =>
+    list.map((row) => row.getAttribute("data-entry")),
+  );
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let captured!: () => void;
+  const ownerRead = new Promise<void>((resolve) => {
+    captured = resolve;
+  });
+  await page.route("**/api/local-db", async (route) => {
+    if (
+      route.request().method() !== "GET" ||
+      !route.request().headers().cookie?.includes("local-account=owner")
+    ) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const copy = await response.json();
+    expect(
+      copy.payload.entries.some(
+        (entry: { branch: string }) => entry.branch === "มีนบุรี",
+      ),
+    ).toBe(true);
+    captured();
+    await held;
+    await route.fulfill({ response });
+  });
+  try {
+    await switchTo("Owner");
+    await ownerRead;
+    await expect(page.locator('main [aria-busy="true"]')).toBeVisible();
+    await switchTo("สาขาศาลาแดง");
+    await openPage(page, "Daily Log");
+    await allRows(page);
+    await expect(entries).toHaveCount(branchIds.length);
+    const completed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/local-db") &&
+        response.request().headers().cookie?.includes("local-account=owner") ===
+          true,
+    );
+    release();
+    await (await completed).finished();
+    // Flush fetch continuations and React's render before checking the cache's consumers.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect
+      .poll(() =>
+        entries.evaluateAll((list) =>
+          list.map((row) => row.getAttribute("data-entry")),
+        ),
+      )
+      .toEqual(branchIds);
+    await expect(page.getByRole("main")).not.toContainText("มีนบุรี");
+    await expect(pageButtons(page)).toHaveText([...pagesOf.saladaeng]);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  }
 });
 
 test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or review-invoice control on any page", async ({

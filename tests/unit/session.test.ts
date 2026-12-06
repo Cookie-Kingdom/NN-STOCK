@@ -1,5 +1,10 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { signIn, switchAccount, type SavedAccount } from "@/lib/session";
+import {
+  signIn,
+  signOut,
+  switchAccount,
+  type SavedAccount,
+} from "@/lib/session";
 
 /* The Supabase path of the saved accounts. A user's id is its email; its tokens are
  * `access-<id>` / `refresh-<id>`. session.ts reads `window` at import, so the stand-ins for it
@@ -140,4 +145,10 @@ test("a saved session that no longer works is forgotten, with a message", async 
   mocks.setSession.mockResolvedValue({ error: new Error("expired") });
   expect(await switchAccount("owner")).toMatch("หมดอายุ");
   expect(saved().map((a) => a.id)).toEqual(["minburi"]);
+});
+
+test("explicit sign out revokes only the current session and keeps other saved accounts", async () => {
+  await signOut();
+  expect(mocks.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+  expect(saved().map((account) => account.id)).toEqual(["owner"]);
 });

@@ -7,6 +7,7 @@ import { today as bangkokToday } from "@/lib/format";
 import { pagePath, paragonProject, tabAt, type Tab } from "@/lib/nav";
 import { useDatabase, useDatabaseLoaded } from "@/lib/persistence";
 import {
+  shopProject,
   todos,
   type Entry,
   type NoteKind,
@@ -58,11 +59,14 @@ export function useWorkspace(account: Account) {
   const jot = (preset: Draft) =>
     setDraft((last) => ({
       ...preset,
+      // Paragon Finance is that project's money; Finance's income is the shop project's.
       values:
         tab === "paragonFinance" &&
         (preset.kind === "expense" || preset.kind === "income")
           ? { purpose: "project", project: paragonProject, ...preset.values }
-          : preset.values,
+          : tab === "finance" && preset.kind === "income"
+            ? { purpose: "project", project: shopProject, ...preset.values }
+            : preset.values,
       seq: (last?.seq ?? 0) + 1,
     }));
   const setTab = (next: Tab) => {

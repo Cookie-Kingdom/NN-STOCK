@@ -176,7 +176,8 @@ export function PoDocumentDialog({
   return (
     <Dialog
       size="xl"
-      onClose={onClose}
+      // Not while saving: the save closes the document itself when it lands.
+      onClose={saving ? () => {} : onClose}
       title={titles[kind]}
       subtitle={
         <>
@@ -290,6 +291,7 @@ export function PoDocumentDialog({
             tone="danger"
             variant="link"
             className="min-h-11 px-2"
+            disabled={saving}
             onClick={onClose}
           >
             {clean ? "ปิด" : "ยกเลิก"}

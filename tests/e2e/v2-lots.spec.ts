@@ -153,11 +153,10 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   });
   await expect(saveButton).toBeDisabled();
   await form(page).getByRole("button", { name: "เพิ่ม PO เนื้อ" }).click();
-  expect(await choices(line(page))).toEqual([
-    "เลือก PO เนื้อ",
-    `${PO} · 100 กก.`,
-  ]);
-  await pick(line(page), 1);
+  // The empty line asks for its PO เนื้อ in the box; the list holds only the PO เนื้อ to pick.
+  await expect(line(page)).toHaveAttribute("placeholder", "เลือก PO เนื้อ");
+  expect(await choices(line(page))).toEqual([`${PO} · 100 กก.`]);
+  await pick(line(page), 0);
   await expect(form(page).getByLabel("กก. บรรทัด 1")).toHaveValue("60");
   await expect(saveButton).toBeEnabled();
   await save(page);
@@ -242,7 +241,7 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
   await expect(form(page).getByLabel(/^PO รมควัน/)).toHaveValue(SO);
   await expect(form(page).getByLabel(/^น้ำหนักที่ส่ง/)).toHaveValue("200");
   await form(page).getByRole("button", { name: "เพิ่ม PO เนื้อ" }).click();
-  await pick(line(page), 1);
+  await pick(line(page), 0);
   await save(page);
   await left(4, "รับที่ Chef House", "หลังรมควัน", "ส่งกลับ");
   // The round has no after-smoking weight yet: a banner above its steps asks for it.

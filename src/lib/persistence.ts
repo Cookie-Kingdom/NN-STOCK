@@ -26,6 +26,12 @@ let pendingWrites = 0;
  * drops the result: adopting it would swap the optimistic change out of the cache and the
  * pending save's base (revision, stored history) out from under it (review COR-02). */
 let writeCount = 0;
+/* Bumped by resetDatabase (account change): a load or queued save begun under the previous
+ * account is dropped, so it cannot fill this account's cache or go out with its token. */
+let generation = 0;
+/* Bumped whenever the base a save builds on (stored history, revision) is replaced. A queued
+ * save built on an older base would resend a failed save's entries on the new revision. */
+let epoch = 0;
 
 /* One malformed entry (`values: null`, a missing id) would throw in every helper that walks
  * the log, for every role, and the log is append-only. Such entries stay out of the cache
@@ -103,6 +109,7 @@ function adopt(payload: StoredDatabase, rev: number) {
       : null;
   revision = rev;
   loaded = true;
+  epoch++;
   notify();
 }
 /* The cache starts on the seed database, so anything derived from it before the
@@ -211,7 +218,9 @@ function appendRow(
  * poll) give way to any save made while they were reading; a save's own reload does not. */
 async function loadDatabase(background = false): Promise<boolean> {
   const writesBefore = writeCount;
+  const gen = generation;
   const { data, error } = await readRow();
+  if (gen !== generation) return false;
   if (background && (pendingWrites || writeCount !== writesBefore))
     return false;
   if (error) {
@@ -225,6 +234,7 @@ async function loadDatabase(background = false): Promise<boolean> {
       return false;
     }
     const created = await saveRow(seed, null);
+    if (gen !== generation) return false;
     const row = created.data;
     if (created.error) {
       reportError(
@@ -242,6 +252,10 @@ async function loadDatabase(background = false): Promise<boolean> {
 
 /** Back to nothing loaded: whoever signs in next must not see this account's copy. */
 export function resetDatabase() {
+  generation++;
+  epoch++;
+  writeQueue = Promise.resolve();
+  pendingWrites = 0;
   cached = seed;
   stored = null;
   revision = null;
@@ -388,16 +402,30 @@ function writeDatabase(
     lastId: db.entries.at(-1)?.id,
     config: db.config,
   };
-  const mine = cached;
+  const gen = generation;
+  const base = epoch;
   notify();
   pendingWrites++;
   const saved = writeQueue
     .then(async () => {
+      // Begun under the account just left: drop it quietly, the new workspace never saw it.
+      if (gen !== generation) return "failed" as const;
+      // An earlier queued save failed and reloaded: this one carries its entries, so it is not sent.
+      if (base !== epoch) {
+        if (quietConflict) return "conflict" as const;
+        reportError(
+          "ข้อมูลที่ใช้บันทึกเปลี่ยนแล้ว กรุณาตรวจสอบแล้วบันทึกอีกครั้ง",
+        );
+        return "failed" as const;
+      }
       const { data: row, error } = delta
         ? await appendRow(delta, revision)
         : await saveRow(portable, revision);
+      if (gen !== generation) return "failed" as const;
       if (error) {
-        if (await loadDatabase()) {
+        const reloaded = await loadDatabase();
+        if (gen !== generation) return "failed" as const;
+        if (reloaded) {
           /* A timeout or dropped connection says nothing about the server: the save may
            * have committed after we stopped waiting. If every entry it added is in the log
            * just reloaded, it did, and reporting a failure would get it entered twice. */
@@ -416,12 +444,10 @@ function writeDatabase(
           );
           return "failed" as const;
         }
-        // The server copy could not be read (offline): drop the unsaved change so a retry
-        // does not send it twice. ponytail: skipped when a later save already built on it.
-        if (cached === mine) {
-          ({ cached, stored } = before);
-          notify();
-        }
+        // Later queued saves include this failed change: discard that optimistic chain too.
+        epoch++;
+        ({ cached, stored } = before);
+        notify();
         reportError(
           `บันทึกไม่สำเร็จ ยังไม่ได้บันทึกรายการนี้ กรุณาลองใหม่ (${error.message})`,
         );
@@ -431,7 +457,7 @@ function writeDatabase(
       return "saved" as const;
     })
     .finally(() => {
-      pendingWrites--;
+      if (gen === generation) pendingWrites--;
     });
   writeQueue = saved.then(() => undefined);
   return saved;

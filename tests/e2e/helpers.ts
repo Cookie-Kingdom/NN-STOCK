@@ -49,11 +49,11 @@ export async function signInAs(page: Page, account: AccountKey) {
 
 /** The page list: the sidebar, or the bottom tabs on a phone. */
 export const nav = (page: Page) =>
-  page.getByRole("navigation", { name: "หน้า" });
+  page.getByRole("navigation", { name: "หน้า", exact: true });
 
 /** The pages of the menu, without the button that folds their section. */
 export const pageButtons = (page: Page) =>
-  nav(page).locator("button:not([aria-expanded])");
+  nav(page).locator("button:not([aria-expanded])").filter({ visible: true });
 
 /** Opens a page by its (English) name and waits for its heading. */
 export async function openPage(page: Page, name: string, project = false) {
@@ -235,6 +235,29 @@ export const allRows = async (page: Page) => {
     .getByRole("button", { name: /^ดูเพิ่มเติม/ });
   while (await more.count()) await more.click();
 };
+
+/** A paged table (「แบ่งหน้าตาราง」): turns from its first page to the page that holds `row`
+ *  (the first one, when the locator matches several), and gives the row back. A table of one
+ *  page, or none, is left as it is. */
+export async function pageTo(row: Locator) {
+  const nav = row
+    .page()
+    .getByRole("main")
+    .getByRole("navigation", { name: "แบ่งหน้าตาราง" });
+  if (!(await nav.count())) return row;
+  const first = nav.getByRole("button", { name: "ไปหน้า 1", exact: true });
+  if ((await first.getAttribute("aria-current")) !== "page")
+    await first.click();
+  await expect(first).toHaveAttribute("aria-current", "page");
+  const range = nav.locator("span").first();
+  const next = nav.getByRole("button", { name: "หน้าถัดไป" });
+  while (!(await row.count()) && (await next.isEnabled())) {
+    const shown = await range.innerText();
+    await next.click();
+    await expect(range).not.toHaveText(shown);
+  }
+  return row;
+}
 
 /** The rows of one kind (`data-kind`) on the page: Daily Log, a Lot, Finance. In the Daily Log
  *  these are the rows of notes jotted, each as it was first jotted: one stays after its note

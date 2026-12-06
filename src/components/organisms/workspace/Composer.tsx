@@ -406,14 +406,15 @@ function NoteForm({
     ws.setToast(
       `${target ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}${notes.length > 1 ? ` ${notes.length} รายการ` : ""}${missing ? ` · ${missingText} ${missing} ช่อง` : ""}`,
     );
-    if (again) ws.jot({ kind, lotId: saved.at(-1)?.lotId });
+    if (again) ws.jot({ kind, lotId: saved.at(-1)?.lotId, date });
     else ws.closeDraft();
   };
 
   return (
     <Dialog
       size={size}
-      onClose={ws.closeDraft}
+      // Not while saving: the save closes (or reopens) the form itself when it lands.
+      onClose={saving ? () => {} : ws.closeDraft}
       title={`${target ? "แก้ไข: " : ""}${titles[kind]}${
         // A meat transfer has no lot picker: the title says which PO รมควัน.
         kind === "transfer" && lotId
@@ -557,6 +558,7 @@ function NoteForm({
             tone="danger"
             variant="link"
             className="min-h-11 px-2"
+            disabled={saving}
             onClick={ws.closeDraft}
           >
             ยกเลิก
@@ -717,6 +719,9 @@ function SaleRowsControl({
     const held = counts.filter((f) => values[f.key]).map((f) => f.key);
     return held.length ? held : [counts[0].key];
   });
+  // A product removed meanwhile (the poll) drops its row; none left falls back to the first.
+  const kept = keys.filter((key) => counts.some((f) => f.key === key));
+  const rows = kept.length ? kept : [counts[0].key];
   const none = !counts.some((f) => values[f.key]);
   const grid =
     "grid grid-cols-[minmax(0,1fr)_6rem_2.75rem_auto] gap-2 max-md:grid-cols-[minmax(0,1fr)_4.5rem_2.5rem_auto]";
@@ -728,7 +733,7 @@ function SaleRowsControl({
         <span>สินค้า</span>
         <span>จำนวน</span>
       </div>
-      {keys.map((key, index) => {
+      {rows.map((key, index) => {
         const f = counts.find((x) => x.key === key)!;
         return (
           <div key={key} className={cn(grid, "items-end")}>
@@ -738,10 +743,10 @@ function SaleRowsControl({
               onChange={(next) => {
                 set(next, values[key] ?? "");
                 set(key, "");
-                setKeys(keys.map((k) => (k === key ? next : k)));
+                setKeys(rows.map((k) => (k === key ? next : k)));
               }}
               options={counts
-                .filter((x) => x.key === key || !keys.includes(x.key))
+                .filter((x) => x.key === key || !rows.includes(x.key))
                 .map((x) => ({ value: x.key, label: x.label }))}
             />
             <Input
@@ -764,21 +769,21 @@ function SaleRowsControl({
               tone="danger"
               label={`ลบบรรทัด ${index + 1}`}
               icon={<X size={18} />}
-              disabled={keys.length === 1}
+              disabled={rows.length === 1}
               onClick={() => {
                 set(key, "");
-                setKeys(keys.filter((k) => k !== key));
+                setKeys(rows.filter((k) => k !== key));
               }}
             />
           </div>
         );
       })}
-      {keys.length < counts.length && (
+      {rows.length < counts.length && (
         <Button
           icon={<Plus />}
           className="mt-1 w-fit"
           onClick={() =>
-            setKeys([...keys, counts.find((f) => !keys.includes(f.key))!.key])
+            setKeys([...rows, counts.find((f) => !rows.includes(f.key))!.key])
           }
         >
           เพิ่มรายการ

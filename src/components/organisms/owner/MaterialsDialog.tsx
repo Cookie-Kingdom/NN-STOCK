@@ -6,6 +6,7 @@ import { Badge } from "@/components/atoms/Badge";
 import { Input } from "@/components/atoms/Input";
 import { Muted } from "@/components/atoms/Text";
 import { Dialog } from "@/components/molecules/Dialog";
+import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { EditCell } from "@/components/molecules/EditCell";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import {
@@ -64,7 +65,7 @@ const lists = {
  *  with them), ten rows at a time, under a search by SKU or name. A row's name and unit are
  *  edited in place (「แก้ไข」, then ✓ saves the list with that row changed as one `config`
  *  note; what `mutate` refuses is said on the row), its SKU never (`mutate` issues it on the
- *  save). 「เพิ่มวัสดุ」 opens a new row on top, saved by its ✓. 「ลบ」 deletes a row at once
+ *  save). 「เพิ่มวัสดุ」 opens a new row on top, saved by its ✓. 「ลบ」 asks before deleting a row
  *  (kept in the list as `removed`, so what was jotted of it still counts; 「แสดงรายการที่ลบ」
  *  shows it with 「กู้คืน」 and 「ลบถาวร」, off while a note still names it), the arrows move a row up or down, each saved as it is pressed. */
 export function MaterialsDialog({
@@ -79,6 +80,7 @@ export function MaterialsDialog({
   const { account, today } = ws;
   const { title, key, what, code, read } = lists[list];
   const rows = read(ws.db);
+  const [removing, setRemoving] = useState<Values | null>(null);
   const shown = live(rows);
   /** 「แสดงรายการที่ลบ」: the deleted rows in view too, each with 「กู้คืน」. */
   const [showRemoved, setShowRemoved] = useState(false);
@@ -153,7 +155,10 @@ export function MaterialsDialog({
         ),
       ),
     );
-    if (next) ws.setToast(`${back ? "กู้คืนแล้ว" : "ลบแล้ว"}: ${row.name}`);
+    if (next) {
+      setRemoving(null);
+      ws.setToast(`${back ? "กู้คืนแล้ว" : "ลบแล้ว"}: ${row.name}`);
+    }
   };
   /** Takes deleted row `row` out of the list for good (`purgeConfigRow`). */
   const purge = async (row: Values) => {
@@ -296,7 +301,10 @@ export function MaterialsDialog({
                         className="min-h-11 px-2 text-label text-danger hover:text-danger"
                         aria-label={`ลบ ${name}`}
                         disabled={busy}
-                        onClick={() => remove(row)}
+                        onClick={() => {
+                          setError("");
+                          setRemoving(row);
+                        }}
                       >
                         ลบ
                       </Button>
@@ -341,6 +349,22 @@ export function MaterialsDialog({
           ปิด
         </Button>
       </div>
+      {removing && (
+        <ConfirmDialog
+          title={`ลบ${what}`}
+          saving={saving}
+          error={error}
+          onConfirm={() => remove(removing)}
+          onClose={() => {
+            if (saving) return;
+            setError("");
+            setRemoving(null);
+          }}
+        >
+          ลบ「{removing.name}」? จะหายจากรายการและฟอร์มใหม่
+          ส่วนยอดที่เคยจดยังนับตามเดิม
+        </ConfirmDialog>
+      )}
     </Dialog>
   );
 }

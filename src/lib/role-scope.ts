@@ -206,7 +206,11 @@ export function scopeDatabase(db: Database, branches: string[] = []): Database {
       .map((lot) => ({
         ...lot,
         values: hide(lot.values ?? {}, rule.hiddenKeys),
-        config: ownRice(pick(lot.config, rule.configKeys), []),
+        // No rawRiceBranches in a lot's config at all, as scope_app_state drops the key.
+        config: pick(
+          lot.config,
+          rule.configKeys.filter((key) => key !== "rawRiceBranches"),
+        ),
       })),
     entries,
     config: ownRice(pick(db.config, rule.configKeys), branches),

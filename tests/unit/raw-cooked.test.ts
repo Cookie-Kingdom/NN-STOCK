@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   adjustStock,
+  boxCost,
   branchItem,
   centralMeatStock,
   cookedMeatTypes,
@@ -59,6 +60,17 @@ const pipeline = (
   d = mutate(d, owner, "smokingInvoice", { netPayable: "200" }, so, day);
   return { db: d, po, so };
 };
+
+it("a newer SO whose output is absent from the box does not replace its box cost", () => {
+  const first = pipeline(seed);
+  const withOther = save(first.db, [
+    ...meatTypes(first.db.config),
+    { id: "meat-other-cooked", name: "Other cooked", stage: "cooked" },
+  ]);
+  const second = pipeline(withOther, "meat", "meat-other-cooked");
+  expect(lotInfo(second.db, second.so).meatPerBox).toBeNull();
+  expect(boxCost(second.db)).toEqual(boxCost(first.db));
+});
 
 describe("raw and cooked meat", () => {
   it("infers legacy stages without inserting cooked rows and keeps the new seed recipe cooked", () => {

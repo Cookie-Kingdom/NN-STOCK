@@ -248,7 +248,17 @@ export function SearchSelect({
     if (hit && hit.value !== value) onChange(hit.value);
   };
   return (
-    <span className="contents" onBlur={() => typed !== null && commit(typed)}>
+    <span
+      className="contents"
+      onBlur={() => typed !== null && commit(typed)}
+      onKeyDown={(event) => {
+        // Enter with no row picked: commit the typed text, rather than submit the old value.
+        if (event.key !== "Enter" || event.defaultPrevented || typed === null)
+          return;
+        event.preventDefault();
+        commit(typed);
+      }}
+    >
       <Combobox
         {...props}
         data-value={value}
