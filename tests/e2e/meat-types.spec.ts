@@ -19,7 +19,7 @@ import {
 const year = bangkokDate().slice(0, 4);
 const SO = `SO-${year}-0001`;
 
-test("a kind of meat added in Settings is chosen on its PO เนื้อ and PO รมควัน, sent only with its own PO เนื้อ, and stocked apart at Foodiva and the branch", async ({
+test("a kind of meat added in Product is chosen on its PO เนื้อ and PO รมควัน, sent only with its own PO เนื้อ, and stocked apart at Foodiva and the branch", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -31,7 +31,7 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
   await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(1);
   await page.keyboard.press("Escape");
 
-  await openPage(page, "Settings", true);
+  await openPage(page, "Product");
   const meats = region(page, "รายการเนื้อ");
   await meats.getByRole("button", { name: "เปิดรายการ" }).click();
   const catalogue = page.getByRole("dialog", {
