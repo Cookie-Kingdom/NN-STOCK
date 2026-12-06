@@ -131,9 +131,9 @@ describe("Accounting source cells", () => {
       purposeLabel: "",
       sku: "",
     });
-    db = edit(db, { status: "cancelled", itemType: "ขนส่ง" });
+    db = edit(db, { status: "pending", itemType: "ขนส่ง" });
     expect(ledgerRows(db)[0]).toMatchObject({
-      statusLabel: "ยกเลิก",
+      statusLabel: "รอจ่าย",
       itemType: "ขนส่ง",
       purposeLabel: "",
       sku: "",
@@ -151,9 +151,6 @@ describe("Accounting source cells", () => {
     ["expense", "paid", "จ่ายแล้ว"],
     ["income", "paid", "รับแล้ว"],
     ["expense", "pending", "รอจ่าย"],
-    ["income", "pending", "รอรับ"],
-    ["expense", "cancelled", "ยกเลิก"],
-    ["income", "cancelled", "ยกเลิก"],
   ] as const)(
     "uses native %s status %s despite imported wording",
     (kind, status, label) => {

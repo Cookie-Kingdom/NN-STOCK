@@ -69,6 +69,8 @@ const categoryTypes: Record<string, string> = {
   capex: "สินทรัพย์",
   other: "อื่นๆ",
 };
+/** The ประเภทสินค้า of an asset (capex): the `expense` form asks where it stands (`location`). */
+export const assetType = categoryTypes.capex;
 /** The suggested types: those four, then the other pay categories of the seed. */
 export const defaultLedgerTypes = [
   ...Object.values(categoryTypes),
@@ -111,6 +113,9 @@ export type LedgerRow = {
   /** An imported blank is distinct from the native project/company calculation scope. */
   purposeLabel?: string;
   project: string;
+  /** Where it is (a place id, `placeLabel` names it): a hand-jotted expense's สถานที่, else
+   *  the คลัง a project's one was bought into; a Finance `pay` note's branch; else "". */
+  location: string;
   qty: number | null;
   unit: string;
   /** What the PO holds the budget for; null on a hand-jotted row. */
@@ -343,6 +348,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
     vendor,
     purpose: "project",
     project: shopProject,
+    location: "",
     qty,
     unit: "กก.",
     poAmount: amount,
@@ -469,6 +475,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       // Finance is the shop project's book: every line of it is the project's.
       purpose: "project",
       project: shopProject,
+      location: pay ? v.branch || e.branch || "" : "",
       qty: pay ? numberOr(v, "qty") : null,
       unit: "",
       poAmount: null,
@@ -502,6 +509,8 @@ export function ledgerRows(db: Database): LedgerRow[] {
       vendor: v.vendor ?? "",
       purpose: v.purpose === "project" ? "project" : "company",
       project: v.purpose === "project" ? (v.project ?? "") : "",
+      location:
+        v.location || (v.purpose === "project" ? v.warehouse || "" : ""),
       qty: numberOr(v, "qty"),
       unit: "",
       poAmount: null,
@@ -535,6 +544,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       vendor: v.customer ?? "",
       purpose: v.purpose === "project" ? "project" : "company",
       project: v.purpose === "project" ? (v.project ?? "") : "",
+      location: "",
       qty: null,
       unit: "",
       poAmount: null,
@@ -736,3 +746,88 @@ export function broughtForward(rows: LedgerRow[], month: string) {
   );
   return received - paid;
 }
+
+/** The figure a row shows (V2 Accounting book): the real money once any moved, the planned
+ *  one until then. A paid row: what was paid. A pending PO: its PO amount (a part paid still
+ *  owes it), or what was paid if more. A pending hand-jotted row: the amount jotted on it.
+ *  A cancelled row, or one with nothing known: null. */
+const bookAmount = (row: LedgerRow) =>
+  row.status === "cancelled"
+    ? null
+    : row.status === "paid"
+      ? row.paid
+      : row.poAmount === null
+        ? row.paid || null
+        : Math.max(row.poAmount, row.paid ?? 0);
+/** The book: each of `rows` (newest first, as `ledgerRows` gives them) with its money in or
+ *  out and the running balance after it, counted oldest first from `opening`. Every row but a
+ *  cancelled one moves it, pending ones included. `opening` is Settings' ยอดเงินยกมา:
+ *  `cashOpening(db, `${today}~`)` (every opening dated up to today, all scopes). */
+export function ledgerBook(rows: LedgerRow[], opening: number) {
+  let balance = opening;
+  return rows
+    .toReversed()
+    .map((row) => {
+      const amount = bookAmount(row);
+      balance += (row.direction === "in" ? 1 : -1) * (amount ?? 0);
+      const value = amount === null ? null : Math.abs(amount);
+      return {
+        row,
+        amountIn: row.direction === "in" ? value : null,
+        amountOut: row.direction === "out" ? value : null,
+        balance,
+      };
+    })
+    .reverse();
+}
+
+export type Payable = {
+  kind: "po" | "expense";
+  /** The row's id (a PO's lot, an expense's entry). */
+  id: string;
+  date: string;
+  /** Who is paid: the vendor. */
+  to: string;
+  label: string;
+  /** What is still to pay; null on a pending expense with no amount jotted yet. */
+  amount: number | null;
+  row?: LedgerRow;
+  lotId?: string;
+  entry?: Entry;
+};
+/** The money still to pay (Accounting 「ค้างชำระ」): the pending POs' remainder and the pending
+ *  hand-jotted expenses. */
+export function ledgerPayables(rows: LedgerRow[]): Payable[] {
+  const items: Payable[] = [];
+  for (const row of rows) {
+    if (row.status !== "pending" || row.direction !== "out") continue;
+    const base = {
+      id: row.id,
+      date: row.date,
+      to: row.vendor,
+      label: row.reference || row.item,
+      row,
+    };
+    if (row.origin === "po") {
+      const left = Math.max((row.poAmount ?? 0) - (row.paid ?? 0), 0);
+      if (left >= 0.005)
+        items.push({ ...base, kind: "po", amount: left, lotId: row.lotId });
+    } else if (row.origin === "manual")
+      items.push({
+        ...base,
+        kind: "expense",
+        amount: row.paid,
+        entry: row.entry,
+      });
+  }
+  return items;
+}
+
+/** The assets bought (Accounting 「สินทรัพย์」): rows of `assetType` not cancelled, newest first. */
+export const ledgerAssets = (rows: LedgerRow[]) =>
+  rows.filter(
+    (row) =>
+      row.direction === "out" &&
+      row.status !== "cancelled" &&
+      row.itemType.trim() === assetType,
+  );

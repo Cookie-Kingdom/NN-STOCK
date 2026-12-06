@@ -41,13 +41,13 @@ import {
   sheetItems,
 } from "./store/derived";
 import {
+  assetType,
   defaultLedgerTypes,
   ledgerChoices,
   skuCatalogue,
   ledgerPurposes,
   jotSources,
   ledgerStatuses,
-  incomeStatuses,
   shopProject,
 } from "./store/ledger";
 export type Field = {
@@ -767,8 +767,17 @@ export function fields(
         placeField("warehouse", "คลัง", {
           when: (values) => values.purpose === "project",
         }),
+        // Where an asset stands, for the books only: not `warehouse`, which stamps a branch on
+        // the note (it would reach that branch with its cost) and moves stock.
+        placeField("location", "สถานที่", {
+          when: (values) => values.itemType === assetType,
+        }),
         number("amount", "ยอดจ่ายจริง", "บาท"),
-        select("status", "สถานะ", ledgerStatuses),
+        // No ยกเลิก any more: a row not wanted is deleted (an old one keeps it, `kept`).
+        select("status", "สถานะ", {
+          pending: ledgerStatuses.pending,
+          paid: ledgerStatuses.paid,
+        }),
         file("เอกสารแนบ"),
         ...more(linkField, note),
       ];
@@ -809,8 +818,8 @@ export function fields(
             ]),
           ]),
         }),
+        // No สถานะ: money in is jotted once it is in hand (nothing is awaited, nothing cancelled).
         core(number("amount", "ยอดรับจริง", "บาท")),
-        select("status", "สถานะ", incomeStatuses),
         file("เอกสารแนบ"),
         ...more(linkField, note),
       ];

@@ -2714,7 +2714,6 @@ describe("ledger: summary", () => {
       );
     let d = jot(seed, "2026-01-05", { amount: "100" });
     d = jot(d, "2025-12-20", { amount: "50" });
-    d = jot(d, "2026-01-06", { amount: "900", status: "cancelled" });
     // The month before January is December of the year before.
     expect(ledgerSummary(ledgerRows(d), "2026-01")).toEqual({
       reserved: 0,
@@ -2789,10 +2788,9 @@ describe("Inventory: what the project owns", () => {
       qty: "30",
       amount: "300",
     });
-    // Not the project's: the office's, another project's, a cancelled one.
+    // Not the project's: the office's, another project's.
     d = buy(d, { itemType: "สินทรัพย์", item: "โต๊ะ", purpose: "company" });
     d = buy(d, { itemType: "สินทรัพย์", item: "ป้าย", project: "งานอื่น" });
-    d = buy(d, { itemType: "สินทรัพย์", item: "พัดลม", status: "cancelled" });
     for (const itemType of [
       "ค่าแรง",
       "ค่ารม",
@@ -2869,11 +2867,10 @@ describe("central warehouse: stock per place", () => {
     d = buy(d, { item: "ตู้เย็น", qty: "2", warehouse: "มีนบุรี" });
     // Stamped with the branch, so its stock line reaches that branch's copy.
     expect(last(d).branch).toBe("มีนบุรี");
-    // Not stock: the office's, another project's, a cancelled one, one with no quantity.
+    // Not stock: the office's, another project's, one with no quantity.
     d = buy(d, { item: "ตู้เย็น", qty: "9", purpose: "company" });
     expect(last(d).values.warehouse).toBeUndefined();
     d = buy(d, { item: "ตู้เย็น", qty: "9", project: "งานอื่น" });
-    d = buy(d, { item: "ตู้เย็น", qty: "9", status: "cancelled" });
     d = buy(d, { item: "ตู้เย็น" });
     expect(line(d, fridge)).toEqual({
       sku: fridge,
@@ -2891,7 +2888,7 @@ describe("central warehouse: stock per place", () => {
     });
   });
 
-  it("an edited, cancelled or deleted expense moves the balance with it", () => {
+  it("an edited or deleted expense moves the balance with it", () => {
     let d = buy(seed, { item: "ตู้เย็น", qty: "3" });
     const id = last(d).id;
     d = edit(d, id, { qty: "5" });
@@ -2900,8 +2897,6 @@ describe("central warehouse: stock per place", () => {
     expect(() => edit(d, id, { warehouse: "มีนบุรี" })).toThrow(
       "แก้เป็นคลังของสาขาอื่นไม่ได้",
     );
-    // A cancelled one bought nothing: no line is left of it.
-    expect(line(edit(d, id, { status: "cancelled" }), fridge)).toBeUndefined();
     d = mutate(d, owner, "void", { targetId: id }, "", day);
     // Nothing names the SKU any more.
     expect(line(d, fridge)).toBeUndefined();
@@ -3408,25 +3403,14 @@ describe("income (V2-PAY-09)", () => {
     expect(lineMan(old).sold).toBe(900);
   });
 
-  it("a pending one is only awaited, a cancelled one counts nowhere", () => {
+  it("has no สถานะ: one saved without an amount is missing and holds no money", () => {
+    // A status typed in is not a field of the form: it is not saved.
     let d = income({ item: "x", amount: "70", status: "pending" });
-    d = income(
-      {
-        incomeType: "sales",
-        channel: "lineMan",
-        amount: "30",
-        status: "pending",
-      },
-      d,
-    );
-    d = income({ item: "y", amount: "999", status: "cancelled" }, d);
-    // No amount typed: saved, listed as missing, and no money yet.
-    d = income({ item: "z" }, d);
+    expect(last(d).values.status).toBeUndefined();
+    d = income({ item: "z" }, sold);
     expect(last(d).values.missing).toBe("amount");
     expect(monthPl(d, month)).toEqual(monthPl(sold, month));
     expect(cashBetween(d, ...span)).toEqual(cashBetween(sold, ...span));
-    expect(receivables(d).pending).toEqual({ count: 2, amount: 100 });
-    expect(lineMan(d)).toMatchObject({ received: 0, left: 900, jotted: true });
   });
 
   it("a project's P&L leaves out the office's income", () => {
@@ -3470,7 +3454,6 @@ describe("income (V2-PAY-09)", () => {
     );
     d = expense({ itemType: "อื่นๆ", amount: "70" }, d); // บริษัทส่วนกลาง
     d = expense({ ...project, amount: "999", status: "pending" }, d);
-    d = expense({ ...project, amount: "888", status: "cancelled" }, d);
     expect(monthPl(d, month, shopProject)).toMatchObject({
       byCategory: { packaging: 300, capex: 1000, payroll: 50 },
       opex: 350,
@@ -3521,11 +3504,9 @@ describe("income (V2-PAY-09)", () => {
     );
     d = income({ item: "ค่าสปอนเซอร์", customer: "ช้าง", amount: "500" }, d);
     d = income({ incomeType: "sales", channel: "lineMan", amount: "600" }, d);
-    d = income({ item: "รอ", amount: "70", status: "pending" }, d);
     d = income({ item: "เดือนก่อน", amount: "5" }, d, "2026-08-31");
     const rows = ledgerRows(d);
     expect(rows.filter((row) => row.direction === "in")).toMatchObject([
-      { item: "รอ", status: "pending", statusLabel: "รอรับ" },
       { itemType: "ค่าขาย (หลังหัก GP)", item: "LINE MAN", paid: 600 },
       {
         origin: "manual",
@@ -3546,20 +3527,20 @@ describe("income (V2-PAY-09)", () => {
       paid: 80,
       received: 1100,
       receivedBefore: 5,
-      pendingIn: { count: 1, amount: 70 },
+      pendingIn: { count: 0, amount: 0 },
     });
     expect(projectAssets(d)).toEqual([]);
   });
 
-  it("the sample: LINE MAN has paid all but the last week, one income is awaited", () => {
+  it("the sample: LINE MAN has paid all but the last week", () => {
     const { channels, pending } = receivables(db);
     expect(channels).toHaveLength(1);
     expect(channels[0].jotted).toBe(true);
     expect(channels[0].received).toBeCloseTo(469917, 0);
     expect(channels[0].left).toBeCloseTo(103701.6, 1);
-    expect(pending).toEqual({ count: 1, amount: 2400 });
-    expect(plBetween(db, "2026", "2026~").otherIncome).toBeCloseTo(32262.35, 2);
-    expect(plBetween(db, "2026", "2026~", shopProject).otherIncome).toBe(31850);
+    expect(pending).toEqual({ count: 0, amount: 0 });
+    expect(plBetween(db, "2026", "2026~").otherIncome).toBeCloseTo(34662.35, 2);
+    expect(plBetween(db, "2026", "2026~", shopProject).otherIncome).toBe(34250);
   });
 });
 
