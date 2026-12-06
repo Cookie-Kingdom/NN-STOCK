@@ -35,8 +35,10 @@ export function BranchSales({ ws }: { ws: Workspace }) {
   // Newest first already (`visibleNotes`).
   const dates = [...new Set(notes.map((e) => e.date))];
   const { limit, more } = useShowMore("", dayStep);
-  // A branch holds its own notes only, so the day's P&L is its own sale.
+  // A branch holds its own notes only. Its sales are its `sale` notes (`byBranch`), not the
+  // money received (`sales`): the `income` notes never reach a branch.
   const sold = plBetween(db, today, today);
+  const sales = sold.byBranch[account.branch ?? ""] ?? 0;
   // Pieces of every product; they are boxes while the box is the only one.
   const unit = pieceUnit(products(db.config));
   const boxes = unit === "กล่อง";
@@ -48,7 +50,7 @@ export function BranchSales({ ws }: { ws: Workspace }) {
           label={boxes ? "กล่องที่ขาย" : `สินค้าที่ขาย (${unit})`}
           value={qty(sold.boxes)}
         />
-        <ReadRow label="ยอดขาย" value={baht(sold.sales)} />
+        <ReadRow label="ยอดขาย" value={baht(sales)} />
         {/* The helper takes a date prefix: a whole date is that one day. */}
         <ReadRow
           label={boxes ? "กล่องแจก" : `สินค้าแจก (${unit})`}
