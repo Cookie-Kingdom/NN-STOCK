@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { navFor, pagePath, tabAt } from "@/lib/nav";
+import { movedTo, navFor, pagePath, tabAt } from "@/lib/nav";
 
 const account = { path: "/branch", role: "branch" } as const;
 
@@ -20,8 +20,8 @@ export default async function BranchPage({
 }: PageProps<"/branch/[...path]">) {
   const path = (await params).path.join("/");
   if (tabAt(account, `/branch/${path}`)) return null;
-  // An address from before the pages were named after the menu (/branch/log).
-  const old = navFor(account).find((tab) => tab === path);
+  // An address from before the Phase 2 menu (/branch/log, /branch/sales).
+  const old = movedTo(account, path);
   if (old) redirect(pagePath(account, old));
   notFound();
 }

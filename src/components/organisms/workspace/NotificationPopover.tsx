@@ -18,9 +18,8 @@ import { useId, useRef, useSyncExternalStore } from "react";
  *  its form (or the edit, or the Stock or Inventory page), and a line that opens nothing is
  *  plain. A native `popover`: the browser owns
  *  open/close, Escape, click-outside and the button's expanded state; CSS anchor positioning
- *  hangs the panel on the bell. In the sidebar the bell sits at the bottom left, so the panel
- *  opens upwards from its left edge; in the phone's top bar it opens downwards and keeps to
- *  the screen's gutter. It grows out of the bell and shrinks back faster than it came:
+ *  hangs the panel on the bell. The bell sits in the top bar, so the panel opens downwards,
+ *  under the bell's right edge (a phone: the screen's gutter). It grows out of the bell and shrinks back faster than it came:
  *  `transition-discrete` keeps it on screen (display, top layer) until the fade is done. */
 export function NotificationPopover({ ws }: { ws: Workspace }) {
   const id = useId();
@@ -53,7 +52,7 @@ export function NotificationPopover({ ws }: { ws: Workspace }) {
           if (event.newState === "open")
             markNotificationsRead(ws.account.id, list);
         }}
-        className="inset-auto m-0 w-[min(390px,calc(100vw-32px))] scale-96 rounded-lg border border-border bg-surface p-3.5 text-text-primary opacity-0 shadow-lg transition-[opacity,scale,display,overlay] transition-discrete duration-(--motion-fast) ease-(--ease-exit) [position-anchor:--notifications] open:scale-100 open:opacity-100 open:duration-(--motion-base) open:ease-(--ease-enter) max-md:[top:anchor(bottom)] max-md:right-4 max-md:mt-2.5 max-md:origin-top-right md:[bottom:anchor(top)] md:[left:anchor(left)] md:mb-2.5 md:origin-bottom-left starting:open:scale-96 starting:open:opacity-0"
+        className="inset-auto [top:anchor(bottom)] m-0 mt-2.5 w-[min(390px,calc(100vw-32px))] origin-top-right scale-96 rounded-lg border border-border bg-surface p-3.5 text-text-primary opacity-0 shadow-lg transition-[opacity,scale,display,overlay] transition-discrete duration-(--motion-fast) ease-(--ease-exit) [position-anchor:--notifications] open:scale-100 open:opacity-100 open:duration-(--motion-base) open:ease-(--ease-enter) max-md:right-4 md:[right:anchor(right)] starting:open:scale-96 starting:open:opacity-0"
         aria-label="การแจ้งเตือน"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-0.75 pt-0.5 pb-3">

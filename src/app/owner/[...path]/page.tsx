@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { navFor, pagePath, tabAt } from "@/lib/nav";
+import { movedTo, navFor, pagePath, tabAt } from "@/lib/nav";
 
 const account = { path: "/owner", role: "owner" } as const;
 
@@ -19,12 +19,9 @@ export default async function OwnerPage({
   params,
 }: PageProps<"/owner/[...path]">) {
   const path = (await params).path.join("/");
-  if (path === "nn-x-lm/settings" || path === "projectSettings") {
-    redirect(pagePath(account, "product"));
-  }
   if (tabAt(account, `/owner/${path}`)) return null;
-  // An address from before the pages were named after the menu (/owner/log).
-  const old = navFor(account).find((tab) => tab === path);
+  // An address from before the Phase 2 menu (/owner/log, /owner/nn-x-lm/lots).
+  const old = movedTo(account, path);
   if (old) redirect(pagePath(account, old));
   notFound();
 }

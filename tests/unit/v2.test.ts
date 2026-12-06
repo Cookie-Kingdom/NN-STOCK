@@ -674,8 +674,7 @@ it("kindsForPage: the jot buttons of each page, per account", () => {
   expect(kindsForPage(saladaeng, "meatStock")).toEqual(["receive", "pay"]);
   expect(kindsForPage(saladaeng, "sales")).toEqual(["sale", "influencerBox"]);
   expect(kindsForPage(owner, "sales")).toEqual([]);
-  expect(navFor(saladaeng)).toEqual(["sales", "meatStock", "stock", "log"]);
-  expect(navFor(owner)).not.toContain("sales");
+  expect(navFor(saladaeng)).toEqual(["sales", "meatStock", "projectLog"]);
   // The receipt of a transfer is on no page's buttons; nor are the daily sheet and a list
   // item, which the sheet on the page saves.
   expect(kindsForPage(saladaeng, "stock")).toEqual(["pay"]);
@@ -691,7 +690,8 @@ it("kindsForPage: the jot buttons of each page, per account", () => {
   expect(kindsForPage(owner, "lots")).toHaveLength(9);
   // Daily Log is for looking: no account jots from it.
   for (const by of [owner, saladaeng])
-    expect(kindsForPage(by, "log")).toEqual([]);
+    for (const page of ["log", "projectLog"])
+      expect(kindsForPage(by, page)).toEqual([]);
 });
 
 it("edit, undo, delete and put back: one kind of each group", () => {

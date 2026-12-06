@@ -1,11 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { AccountId } from "@/lib/accounts";
-import { MockSavedAccounts } from "../../../../.storybook/mocks/session";
 import { AppSidebar } from "./AppSidebar";
 import { WithWorkspace, dbFor, phone, sampleDb } from "./storyWorkspace";
 
 const Sidebar = ({ account }: { account: AccountId }) => (
-  <div className="grid grid-cols-[256px_1fr] max-lg:block">
+  <div className="grid h-dvh grid-cols-[264px_1fr] max-lg:block">
     <WithWorkspace account={account}>
       {(ws) => <AppSidebar ws={ws} />}
     </WithWorkspace>
@@ -23,24 +22,24 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: แปดหน้า · Lots, Stock, Inventory, Daily Log, Finance อยู่ใต้หัวข้อ "Nerdnuea x LINE MAN" ที่ขนาดเท่าปุ่มหน้าอื่นและกดพับ/กางได้ (หน้าในกลุ่มเยื้องเข้ามาหลังเส้นนำทางใต้ไอคอนหัวข้อ เลื่อนพับลงอย่างนุ่มนวล ลูกศรหมุนตาม) · กระดิ่งเปิดรายการที่ยังไม่ได้จด (รายการเดียวกับกล่องในหน้า Daily Log) */
+/** Owner (เมนู Phase 2 ตาม mockup): สิบเอ็ดหน้าของทั้งร้าน (Overview … Settings) แล้วป้าย "โปรเจกต์" กับหัวข้อโปรเจกต์ที่กดพับ/กางได้ · เปิดมาโปรเจกต์ที่ไม่มีหน้าที่เปิดอยู่จะพับไว้ */
 export const Owner: Story = {};
 
-/** Product is a shared catalogue outside the project groups. */
-export const Product: Story = {
+/** หน้าใน Nerdnuea x LINE MAN: หัวข้อนั้นกางอยู่ หน้าในโปรเจกต์ (Overview, Sales, Stock, Daily Log, Finance) เยื้องหลังเส้นนำทาง */
+export const Project: Story = {
   parameters: {
-    nextjs: { navigation: { pathname: "/owner/product" } },
+    nextjs: { navigation: { pathname: "/owner/nn-x-lm/finance" } },
   },
 };
 
-/** Owner-only Paragon group contains Finance alone; the active page has its own route. */
+/** Nerdnuea x Paragon: ห้าหน้าเหมือน LINE MAN มีแต่ Finance ที่ใช้งานได้ ที่เหลือ Under Maintenance */
 export const Paragon: Story = {
   parameters: {
     nextjs: { navigation: { pathname: "/owner/nn-x-prg/finance" } },
   },
 };
 
-/** สาขา: สี่หน้า (Sales, Stock, Inventory, Daily Log) ใต้หัวข้อ "Nerdnuea x LINE MAN" */
+/** สาขา: สามหน้า (Sales, Stock, Daily Log) ใต้หัวข้อ "Nerdnuea x LINE MAN" */
 export const Branch: Story = {
   args: { account: "saladaeng" },
   parameters: { db: dbFor("saladaeng") },
@@ -50,52 +49,15 @@ const openMenu: Story["play"] = async ({ canvas, userEvent }) => {
   await userEvent.click(canvas.getByRole("button", { name: "เมนู" }));
 };
 
-/** จอ 390px, Owner (สิบหน้า): แถบบน (ชื่อบัญชี กระดิ่ง ธีม ออกจากระบบ) และแถบติดขอบล่างที่มีสี่แท็บ (Overview, Lots, Daily Log, Finance) กับปุ่ม "เมนู" · ไม่เลื่อนซ้ายขวา */
+/** จอ 390px, Owner: แถบติดขอบล่างที่มีสี่แท็บ (Overview, Lots, Daily Log, Finance) กับปุ่ม "เมนู" · ไม่เลื่อนซ้ายขวา */
 export const Phone: Story = { ...phone };
 
-/** กด "เมนู": แผ่นขึ้นจากเหนือแถบล่าง มีทุกหน้าเรียงเหมือนแถบเมนูของจอกว้าง · หน้าใต้หัวข้อ "Nerdnuea x LINE MAN" เรียงสองคอลัมน์หลังเส้นนำทาง (Overview สองหน้าจึงแยกกันออก) · ปิดด้วย Escape กดพื้นหลัง หรือกด "เมนู" อีกครั้ง */
+/** กด "เมนู": แผ่นขึ้นจากเหนือแถบล่าง มีทุกหน้าเรียงเหมือนแถบเมนูของจอกว้าง สองคอลัมน์ (tablet สามคอลัมน์) · หน้าของแต่ละโปรเจกต์อยู่ใต้ป้าย "โปรเจกต์" หลังเส้นนำทาง · ปิดด้วย Escape กดพื้นหลัง หรือกด "เมนู" อีกครั้ง */
 export const PhoneMenu: Story = { ...phone, play: openMenu };
 
-/** จอ 390px, สาขา: สี่หน้าเป็นสี่แท็บ (Sales, Stock, Inventory, Daily Log) ไม่มีปุ่ม "เมนู" */
+/** จอ 390px, สาขา: สามหน้าเป็นสามแท็บ (Sales, Stock, Daily Log) ไม่มีปุ่ม "เมนู" */
 export const PhoneBranch: Story = {
   ...phone,
   args: { account: "saladaeng" },
   parameters: { ...phone.parameters, db: dbFor("saladaeng") },
 };
-
-const openAccounts: Story = {
-  decorators: [
-    (Story) => (
-      <MockSavedAccounts
-        value={[
-          { id: "owner", name: "Owner" },
-          { id: "saladaeng", name: "สาขาศาลาแดง" },
-          { id: "minburi", name: "สาขามีนบุรี" },
-        ]}
-      >
-        <Story />
-      </MockSavedAccounts>
-    ),
-  ],
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "สลับบัญชี" }));
-  },
-};
-
-/** กด "สลับบัญชี" ข้างปุ่มออกจากระบบ: แผงเปิดขึ้นเหนือปุ่ม มีบัญชีที่เคยเข้าสู่ระบบบนเครื่องนี้ (บัญชีที่เปิดอยู่มีป้าย "ใช้งานอยู่" กดไม่ได้) กดบัญชีอื่นเพื่อสลับโดยไม่ต้องใส่รหัสผ่าน · "เพิ่มบัญชี" ไปหน้าเข้าสู่ระบบ (`/?add`) · ปิดด้วย Escape หรือกดข้างนอก */
-export const Accounts: Story = openAccounts;
-
-/** จอ 390px: ปุ่มอยู่บนแถบบน แผงเปิดลงใต้ปุ่ม ไม่ล้นขอบจอ */
-export const PhoneAccounts: Story = { ...phone, ...openAccounts };
-
-const openSignOut: Story = {
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "ออกจากระบบ" }));
-  },
-};
-
-/** กด "ออกจากระบบ": เว็บถามก่อน「ออกจากระบบ?」บอกว่าบัญชีจะถูกนำออกจากบัญชีที่บันทึกไว้บนเครื่องนี้ · เคอร์เซอร์เริ่มที่「ยกเลิก」·「ยกเลิก」หรือ Escape ปิดโดยไม่ออก · กด「ออกจากระบบ」ใน popup จึงออกจริง */
-export const SignOut: Story = openSignOut;
-
-/** จอ 390px: popup เป็นแผ่นชิดล่างจอ */
-export const PhoneSignOut: Story = { ...phone, ...openSignOut };

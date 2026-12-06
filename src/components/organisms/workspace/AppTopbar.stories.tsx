@@ -1,0 +1,78 @@
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import type { AccountId } from "@/lib/accounts";
+import { MockSavedAccounts } from "../../../../.storybook/mocks/session";
+import { AppTopbar } from "./AppTopbar";
+import { WithWorkspace, dbFor, phone, sampleDb } from "./storyWorkspace";
+
+const Topbar = ({ account }: { account: AccountId }) => (
+  <WithWorkspace account={account}>
+    {(ws) => <AppTopbar ws={ws} />}
+  </WithWorkspace>
+);
+
+const meta = {
+  title: "Organisms/Workspace/AppTopbar",
+  component: Topbar,
+  args: { account: "owner" },
+  argTypes: { account: { control: false } },
+  parameters: { db: sampleDb, layout: "fullscreen" },
+} satisfies Meta<typeof Topbar>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** Owner บนหน้าของทั้งร้าน: ซ้ายบอก "ทุกโปรเจกต์" · ขวา กระดิ่ง ธีม ชื่อบัญชี สลับบัญชี ออกจากระบบ */
+export const Owner: Story = {};
+
+/** หน้าในโปรเจกต์: ซ้ายบอกชื่อโปรเจกต์ */
+export const Project: Story = {
+  parameters: {
+    nextjs: { navigation: { pathname: "/owner/nn-x-lm/finance" } },
+  },
+};
+
+/** สาขา: ซ้ายบอกสาขาของบัญชีและโปรเจกต์ */
+export const Branch: Story = {
+  args: { account: "saladaeng" },
+  parameters: { db: dbFor("saladaeng") },
+};
+
+/** จอ 390px: โลโก้กับขอบเขตของหน้าอยู่ซ้าย ปุ่มอยู่ขวา ไม่มีชื่อบัญชี */
+export const Phone: Story = { ...phone };
+
+const openAccounts: Story = {
+  decorators: [
+    (Story) => (
+      <MockSavedAccounts
+        value={[
+          { id: "owner", name: "Owner" },
+          { id: "saladaeng", name: "สาขาศาลาแดง" },
+          { id: "minburi", name: "สาขามีนบุรี" },
+        ]}
+      >
+        <Story />
+      </MockSavedAccounts>
+    ),
+  ],
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "สลับบัญชี" }));
+  },
+};
+
+/** กด "สลับบัญชี" ข้างปุ่มออกจากระบบ: แผงเปิดลงใต้ปุ่ม มีบัญชีที่เคยเข้าสู่ระบบบนเครื่องนี้ (บัญชีที่เปิดอยู่มีป้าย "ใช้งานอยู่" กดไม่ได้) กดบัญชีอื่นเพื่อสลับโดยไม่ต้องใส่รหัสผ่าน · "เพิ่มบัญชี" ไปหน้าเข้าสู่ระบบ (`/?add`) · ปิดด้วย Escape หรือกดข้างนอก */
+export const Accounts: Story = openAccounts;
+
+/** จอ 390px: ปุ่มอยู่บนแถบบน แผงเปิดลงใต้ปุ่ม ไม่ล้นขอบจอ */
+export const PhoneAccounts: Story = { ...phone, ...openAccounts };
+
+const openSignOut: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "ออกจากระบบ" }));
+  },
+};
+
+/** กด "ออกจากระบบ": เว็บถามก่อน「ออกจากระบบ?」บอกว่าบัญชีจะถูกนำออกจากบัญชีที่บันทึกไว้บนเครื่องนี้ · เคอร์เซอร์เริ่มที่「ยกเลิก」·「ยกเลิก」หรือ Escape ปิดโดยไม่ออก · กด「ออกจากระบบ」ใน popup จึงออกจริง */
+export const SignOut: Story = openSignOut;
+
+/** จอ 390px: popup เป็นแผ่นชิดล่างจอ */
+export const PhoneSignOut: Story = { ...phone, ...openSignOut };

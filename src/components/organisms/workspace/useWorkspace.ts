@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { startTransition, useMemo, useOptimistic, useState } from "react";
 import type { Account } from "@/lib/accounts";
 import { today as bangkokToday } from "@/lib/format";
-import { pagePath, paragonProject, tabAt, type Tab } from "@/lib/nav";
+import { navFor, pagePath, paragonProject, tabAt, type Tab } from "@/lib/nav";
 import { useDatabase, useDatabaseLoaded } from "@/lib/persistence";
 import {
   shopProject,
@@ -40,7 +40,7 @@ export function useWorkspace(account: Account) {
   const loaded = useDatabaseLoaded();
   const router = useRouter();
   const today = bangkokToday();
-  // The page is the one at the URL: /owner/nn-x-lm/lots → "lots". One the account does not
+  // The page is the one at the URL: /owner/nn-x-lm/finance → "finance". One the account does not
   // have (a branch on Overview) is its home page instead.
   const page = tabAt(account, usePathname()) ?? account.homeTab;
   /* The URL stays the source of truth, but the menu and the page switch on the click's own
@@ -116,8 +116,10 @@ export function useWorkspace(account: Account) {
     todos: list,
     /** What selecting a todo does: the form it names, the edit of its entry, or the Stock or Inventory page. */
     openTodo: (todo: Todo) => {
-      if (todo.page) setTab(todo.page);
-      else if (todo.editId) jot({ editId: todo.editId });
+      // A branch's Inventory left its menu in Phase 2: its sheet's line opens nothing.
+      if (todo.page) {
+        if (navFor(account).includes(todo.page)) setTab(todo.page);
+      } else if (todo.editId) jot({ editId: todo.editId });
       else
         jot({
           kind: todo.kind,

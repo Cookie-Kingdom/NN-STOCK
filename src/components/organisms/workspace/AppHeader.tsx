@@ -23,9 +23,18 @@ export function AppBrand({
       </span>
       <div className="min-w-0">
         <strong
-          className={cn("block font-semibold", compact ? "text-h3" : "text-h2")}
+          className={cn(
+            "block font-semibold",
+            compact ? "truncate text-h3" : "text-h2",
+          )}
         >
-          NerdNuea <span className="text-text-secondary">Account</span>
+          NerdNuea{" "}
+          {/* the phone's top bar holds four buttons beside the brand: the name alone fits */}
+          <span
+            className={cn("text-text-secondary", compact && "max-sm:hidden")}
+          >
+            Account
+          </span>
         </strong>
         {compact ? (
           caption
