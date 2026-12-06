@@ -5,6 +5,7 @@ import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
 import { Caption } from "@/components/atoms/Text";
 import { Dialog } from "@/components/molecules/Dialog";
+import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { EditCell } from "@/components/molecules/EditCell";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { Badge } from "@/components/atoms/Badge";
@@ -38,8 +39,8 @@ const catalogue = (db: Database) =>
 /** Settings 「รายการสินค้า (SKU)」 as a popup: every SKU with its name, ten rows at a time,
  *  under a search by SKU or name. A ledger item's name is edited in place (「แก้ไข」, then ✓
  *  saves it as one `config` note, `skuNames`; a name `mutate` refuses is said on the row); a
- *  material's is read-only, it is named in รายชื่อวัสดุ. 「ลบ」 of a row deletes its SKU at
- *  once (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」 and 「ลบถาวร」 (`purgeSku`:
+ *  material's is read-only, it is named in รายชื่อวัสดุ. 「ลบ」 of a row deletes its SKU
+ *  after confirmation (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」 and 「ลบถาวร」 (`purgeSku`:
  *  off, with the reason, while a note still names it). */
 export function SkuDialog({
   ws,
@@ -50,6 +51,7 @@ export function SkuDialog({
 }) {
   const { account, today } = ws;
   const all = catalogue(ws.db);
+  const [removing, setRemoving] = useState<(typeof all)[number] | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
   const items = showRemoved ? all : live(all);
   const [search, setSearch] = useState("");
@@ -104,7 +106,10 @@ export function SkuDialog({
     const next = await run(() =>
       removeSku(latestDatabase(), account, item.sku, removed, today),
     );
-    if (next) ws.setToast(`${removed ? "ลบแล้ว" : "กู้คืนแล้ว"}: ${item.name}`);
+    if (next) {
+      setRemoving(null);
+      ws.setToast(`${removed ? "ลบแล้ว" : "กู้คืนแล้ว"}: ${item.name}`);
+    }
   };
 
   /** Takes a deleted material out of its list for good (`purgeSku`). */
@@ -204,7 +209,10 @@ export function SkuDialog({
                       className="min-h-11 px-2 text-label text-danger hover:text-danger"
                       aria-label={`ลบ ${item.name}`}
                       disabled={busy}
-                      onClick={() => remove(item, true)}
+                      onClick={() => {
+                        setError("");
+                        setRemoving(item);
+                      }}
                     >
                       ลบ
                     </Button>
@@ -250,6 +258,22 @@ export function SkuDialog({
           ปิด
         </Button>
       </div>
+      {removing && (
+        <ConfirmDialog
+          title="ลบรายการ SKU"
+          saving={saving}
+          error={error}
+          onConfirm={() => remove(removing, true)}
+          onClose={() => {
+            if (saving) return;
+            setError("");
+            setRemoving(null);
+          }}
+        >
+          ลบ「{removing.name}」? จะหายจากรายการและฟอร์มใหม่
+          ส่วนยอดที่เคยจดยังนับตามเดิม
+        </ConfirmDialog>
+      )}
     </Dialog>
   );
 }

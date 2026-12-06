@@ -3,7 +3,9 @@ import {
   checkForUpdates,
   databaseLoaded,
   latestDatabase,
+  resetDatabase,
   saveDatabase,
+  saveDatabaseOrConflict,
   setSaveAppendOnly,
 } from "@/lib/persistence";
 import {
@@ -347,6 +349,129 @@ test("a failed save that cannot reload rolls the cache back, so a retry does not
   expect(mocks.rpc.mock.lastCall![1].p_payload.entries).toHaveLength(
     next.entries.length,
   );
+});
+
+test.each([false, true])(
+  "offline failure discards dependent queued saves (append-only: %s)",
+  async (appendOnly) => {
+    await signInWithRow({ revision: 1, payload: seed });
+    setSaveAppendOnly(appendOnly);
+    const before = latestDatabase();
+    const first = { ...before, entries: [entry({ boxes: "1" })] };
+    const second = {
+      ...first,
+      entries: [...first.entries, entry({ boxes: "2" })],
+    };
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: "Failed to fetch" },
+    });
+    mocks.maybeSingle.mockResolvedValueOnce({
+      data: null,
+      error: { message: "Failed to fetch" },
+    });
+    try {
+      const failed = saveDatabase(first);
+      const dependent = saveDatabaseOrConflict(second);
+      await expect(failed).resolves.toBe(false);
+      await expect(dependent).resolves.toBe("conflict");
+      expect(latestDatabase()).toBe(before);
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+      mocks.rpc.mockResolvedValueOnce({
+        data: appendOnly ? 2 : [{ revision: 2 }],
+        error: null,
+      });
+      const retry = { ...before, entries: [entry({ boxes: "3" })] };
+      await expect(saveDatabase(retry)).resolves.toBe(true);
+      const args = mocks.rpc.mock.lastCall![1];
+      expect(appendOnly ? args.p_entries : args.p_payload.entries).toEqual(
+        retry.entries,
+      );
+    } finally {
+      setSaveAppendOnly(false);
+    }
+  },
+);
+
+test("an old account's failed-save reload cannot replace the new account's data", async () => {
+  await signInWithRow({ revision: 1, payload: seed });
+  mocks.rpc.mockResolvedValueOnce({
+    data: null,
+    error: { message: "Failed to fetch" },
+  });
+  let finish!: (row: unknown) => void;
+  mocks.maybeSingle.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const failed = saveDatabase({
+    ...latestDatabase(),
+    entries: [entry({ boxes: "1" })],
+  });
+  await settle();
+  resetDatabase();
+  finish({
+    data: {
+      revision: 2,
+      payload: { ...seed, entries: [entry({ boxes: "9" })] },
+    },
+    error: null,
+  });
+  await expect(failed).resolves.toBe(false);
+  expect(latestDatabase()).toBe(seed);
+  expect(databaseLoaded()).toBe(false);
+});
+
+test("an account switch immediately after a successful reload cannot acknowledge the old save", async () => {
+  await signInWithRow({ revision: 1, payload: seed });
+  const next = { ...latestDatabase(), entries: [entry({ boxes: "1" })] };
+  mocks.rpc.mockResolvedValueOnce({
+    data: null,
+    error: { message: "Failed to fetch" },
+  });
+  mocks.maybeSingle.mockResolvedValueOnce({
+    data: {
+      payload: next,
+      get revision() {
+        // adopt() runs synchronously; switch before writeDatabase resumes after its await.
+        queueMicrotask(resetDatabase);
+        return 2;
+      },
+    },
+    error: null,
+  });
+  await expect(saveDatabase(next)).resolves.toBe(false);
+  expect(latestDatabase()).toBe(seed);
+  expect(databaseLoaded()).toBe(false);
+});
+
+test("switching accounts starts a fresh queue while an old save is still in flight", async () => {
+  await signInWithRow({ revision: 1, payload: seed });
+  let finish!: (result: unknown) => void;
+  mocks.rpc.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const oldSave = saveDatabase({
+    ...latestDatabase(),
+    entries: [entry({ boxes: "1" })],
+  });
+  await settle();
+  resetDatabase();
+  const current = { ...seed, entries: [entry({ boxes: "2" })] };
+  await signInWithRow({ revision: 9, payload: current });
+  expect(databaseLoaded()).toBe(true);
+  expect(latestDatabase().entries).toEqual(current.entries);
+  mocks.rpc.mockResolvedValueOnce({ data: [{ revision: 10 }], error: null });
+  await expect(saveDatabase(latestDatabase())).resolves.toBe(true);
+  expect(mocks.rpc.mock.lastCall![1].p_expected_revision).toBe(9);
+  finish({ data: [{ revision: 2 }], error: null });
+  await expect(oldSave).resolves.toBe(false);
+  expect(latestDatabase().entries).toEqual(current.entries);
 });
 
 test("a failed load reports the error instead of silently showing seed data", async () => {

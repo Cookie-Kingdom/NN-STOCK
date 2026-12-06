@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
 import {
   WithWorkspace,
@@ -7,6 +8,7 @@ import {
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
 import { today } from "@/lib/format";
+import { latestDatabase } from "@/lib/persistence";
 import { removeSku, skuCatalogue, skuPurgeBlock } from "@/lib/store";
 import { SkuDialog } from "./SkuDialog";
 
@@ -49,6 +51,59 @@ export const Default: Story = {};
 const ledgerItem = skuCatalogue(sampleDb).find(
   (item) => !item.material && !item.ingredient && !item.removed,
 );
+/** Opening and cancelling leave the catalogue untouched; only confirmation deletes. */
+export const DeleteConfirm: Story = {
+  play: async ({ canvas, userEvent }) => {
+    const item = ledgerItem!;
+    await userEvent.type(await canvas.findByRole("searchbox"), item.sku);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: `ลบ ${item.name}` }),
+    );
+    await expect(
+      await canvas.findByRole("dialog", { name: "ลบรายการ SKU" }),
+    ).toBeVisible();
+    await expect(latestDatabase()).toEqual(sampleDb);
+  },
+};
+export const DeleteConfirmDark: Story = {
+  ...DeleteConfirm,
+  globals: { theme: "dark" },
+};
+export const CancelThenDelete: Story = {
+  play: async (context) => {
+    const { canvas, userEvent } = context;
+    const item = ledgerItem!;
+    await DeleteConfirm.play!(context);
+    await userEvent.click(
+      within(canvas.getByRole("dialog", { name: "ลบรายการ SKU" })).getByRole(
+        "button",
+        { name: "ยกเลิก" },
+      ),
+    );
+    await expect(latestDatabase()).toEqual(sampleDb);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `ลบ ${item.name}` }),
+    );
+    await userEvent.click(
+      within(
+        await canvas.findByRole("dialog", { name: "ลบรายการ SKU" }),
+      ).getByRole("button", { name: "ยืนยัน" }),
+    );
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      `ลบแล้ว: ${item.name}`,
+    );
+    await expect(
+      skuCatalogue(latestDatabase()).find((row) => row.sku === item.sku)
+        ?.removed,
+    ).toBeTruthy();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /แสดงรายการที่ลบ/ }),
+    );
+    await expect(
+      await canvas.findByRole("button", { name: `กู้คืน ${item.name}` }),
+    ).toBeVisible();
+  },
+};
 /** ค้นหารายการแรกจากหน้า Accounting แล้วกด「แก้ไข」: ช่องชื่อในแถว พร้อม ✓ / ✕ */
 export const EditRow: Story = {
   play: async ({ canvas, userEvent }) => {
@@ -72,7 +127,7 @@ export const Phone: Story = { ...phone };
 const deleted = skuCatalogue(sampleDb).find(
   (item) => !item.material && !item.ingredient,
 );
-/** ทุกแถวมีปุ่ม「ลบ」ท้ายแถว (ลบทันที) · รายการแรกจากหน้า Accounting ถูกลบแล้ว: ไม่อยู่ในตาราง
+/** ทุกแถวมีปุ่ม「ลบ」ท้ายแถว (ถามยืนยันก่อน) · รายการแรกจากหน้า Accounting ถูกลบแล้ว: ไม่อยู่ในตาราง
  *  กด「แสดงรายการที่ลบ (1)」แล้วกลับมาพร้อมป้าย「ลบแล้ว」「กู้คืน」และ「ลบถาวร」ที่กดไม่ได้
  *  (ชี้ค้างดูเหตุผล: ยังมีบันทึกที่ใช้รายการนี้) · แก้ชื่อรายการอื่นแล้ว ✓ บันทึก
  *  รายการที่ลบยังลบอยู่ */

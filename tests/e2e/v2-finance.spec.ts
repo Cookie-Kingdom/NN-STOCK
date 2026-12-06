@@ -268,7 +268,10 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Settings is a money field of 
   await start(page, "seed");
   await signInAs(page, "owner");
   await openPage(page, "Settings");
-  const channels = region(page, "ช่องทางขาย");
+  await region(page, "ช่องทางขาย")
+    .getByRole("button", { name: "เปิดรายการ" })
+    .click();
+  const channels = popup(page);
   await channels.getByRole("button", { name: "เพิ่มช่องทาง" }).click();
   // The row's inputs are named after what is typed in it: take them by place.
   const inputs = channels.getByRole("textbox");
@@ -282,6 +285,7 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Settings is a money field of 
   await expect(channels.getByRole("row", { name: /^Grab/ })).toContainText(
     "30",
   );
+  await channels.getByRole("button", { name: "ปิด", exact: true }).click();
 
   // A note of the branch today with no sale: its sale is due. It is the branch's to jot: to
   // the Owner its line in the bell is a status, not a button.
@@ -476,3 +480,80 @@ test("Finance: money out of pocket counts in paid expenses once, while reimburse
     region(page, "จากรายได้ถึงกำไร").locator("span").last(),
   ).toHaveText("−฿500.00");
 });
+
+for (const { project, paragon, kind } of [
+  { project: "Nerdnuea x LINE MAN", paragon: false, kind: "income" },
+  { project: "Nerdnuea x Paragon", paragon: true, kind: "income" },
+  { project: "Nerdnuea x Paragon", paragon: true, kind: "expense" },
+] as const) {
+  test(`Finance: ${project} ${kind} keeps its project preset and backdated save-and-continue in the saved totals`, async ({
+    page,
+  }) => {
+    await start(page, "seed");
+    await signInAs(page, "owner");
+    await openPage(page, "Finance", paragon);
+    await expect(page).toHaveURL(
+      paragon ? /\/owner\/nn-x-prg\/finance$/ : /\/owner\/nn-x-lm\/finance$/,
+    );
+    await jot(page, kind === "income" ? "บันทึกรายรับ" : "บันทึกค่าใช้จ่าย");
+    const purpose = kind === "income" ? /^รายรับของ/ : /^ค่าใช้จ่ายของ/;
+    const amount = kind === "income" ? /^ยอดรับจริง/ : /^ยอดจ่ายจริง/;
+    for (const value of ["125.25", "74.75"]) {
+      await expect(form(page).getByLabel(purpose)).toHaveAttribute(
+        "data-value",
+        "project",
+      );
+      await expect(form(page).getByLabel(/^Project/)).toHaveValue(project);
+      if (value === "125.25") {
+        await fill(page, [theDate, lastMonth.lastDay]);
+      } else {
+        await expect(form(page).getByLabel(theDate)).toHaveAttribute(
+          "data-value",
+          lastMonth.lastDay,
+        );
+        await expect(form(page).getByLabel(amount)).toHaveValue("");
+      }
+      if (kind === "income") {
+        await fill(
+          page,
+          [/^ประเภทรายรับ/, "รับเงินค่าขาย"],
+          [/^ช่องทางขาย/, "LINE MAN"],
+        );
+      } else {
+        await fill(
+          page,
+          [/^ประเภทสินค้า/, "วัสดุบรรจุภัณฑ์"],
+          [/^รายการ/, "ซองข้าวเหนียว"],
+        );
+      }
+      await fill(page, [amount, value]);
+      if (value === "125.25") {
+        await form(page)
+          .getByRole("button", { name: "บันทึกและจดต่อ", exact: true })
+          .click();
+        await expect(form(page).getByLabel(amount)).toHaveValue("");
+      } else await save(page);
+    }
+
+    // Reload checks persisted notes; this month's cash stays zero for backdated entries.
+    await page.reload();
+    await expect(rows(page, kind)).toHaveCount(2);
+    await expect(money(page, "เงินเข้า")).toHaveText("฿0.00");
+    await expect(money(page, "เงินออก")).toHaveText("฿0.00");
+    await page.getByRole("button", { name: "เดือนก่อนหน้า" }).click();
+    await expect(
+      money(page, kind === "income" ? "เงินเข้า" : "เงินออก"),
+    ).toHaveText(kind === "income" ? "+฿200.00" : "−฿200.00");
+    const date = new Date(`${lastMonth.lastDay}T00:00:00Z`).toLocaleDateString(
+      "th-TH",
+      { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },
+    );
+    for (const row of await rows(page, kind).all())
+      await expect(row.getByRole("cell").first()).toHaveText(date);
+
+    await openPage(page, "Finance", !paragon);
+    await expect(rows(page, kind)).toHaveCount(0);
+    await expect(money(page, "เงินเข้า")).toHaveText("฿0.00");
+    await expect(money(page, "เงินออก")).toHaveText("฿0.00");
+  });
+}

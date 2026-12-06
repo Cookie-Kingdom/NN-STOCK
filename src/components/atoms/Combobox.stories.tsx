@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
+import { Button } from "@/components/atoms/Button";
 import { Combobox, SearchSelect } from "./Combobox";
 
 const meta = {
@@ -99,3 +100,53 @@ export const Search: Story = {
 };
 
 export const SearchDark: Story = { ...Search, globals: { theme: "dark" } };
+
+/** Enter commits a typed label or highlighted row before any form can submit. */
+export const SearchEnter: Story = {
+  render: function Render() {
+    const [value, setValue] = useState("old");
+    const [submitted, setSubmitted] = useState(0);
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSubmitted(submitted + 1);
+        }}
+      >
+        <SearchSelect
+          aria-label="รายการ"
+          value={value}
+          onChange={setValue}
+          options={[
+            { value: "old", label: "Old item" },
+            { value: "new", label: "New item" },
+          ]}
+        />
+        <output aria-label="ส่งแล้ว">{submitted}</output>
+        <Button type="submit">Save</Button>
+      </form>
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const input = canvas.getByRole("combobox");
+    await userEvent.clear(input);
+    await userEvent.type(input, "New item{Enter}");
+    await expect(input).toHaveAttribute("data-value", "new");
+    await expect(canvas.getByLabelText("ส่งแล้ว")).toHaveTextContent("0");
+    await userEvent.clear(input);
+    await userEvent.type(input, "unlisted{Enter}");
+    await expect(input).toHaveValue("New item");
+    await expect(input).toHaveAttribute("data-value", "new");
+    await expect(canvas.getByLabelText("ส่งแล้ว")).toHaveTextContent("0");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Old{ArrowDown}{Enter}");
+    await expect(input).toHaveAttribute("data-value", "old");
+    await expect(canvas.getByLabelText("ส่งแล้ว")).toHaveTextContent("0");
+    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+    await expect(canvas.getByLabelText("ส่งแล้ว")).toHaveTextContent("1");
+  },
+};
+export const SearchEnterDark: Story = {
+  ...SearchEnter,
+  globals: { theme: "dark" },
+};

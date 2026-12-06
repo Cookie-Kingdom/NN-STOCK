@@ -2,5 +2,6 @@ import { redirect } from "next/navigation";
 import { pagePath } from "@/lib/nav";
 
 export default function BranchIndex() {
-  redirect(pagePath({ path: "/branch" }, "log"));
+  // A branch signs in to its Stock page (`homeTab` in lib/accounts.ts).
+  redirect(pagePath({ path: "/branch" }, "meatStock"));
 }

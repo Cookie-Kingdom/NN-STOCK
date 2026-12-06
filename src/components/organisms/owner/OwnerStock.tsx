@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
@@ -105,84 +105,90 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     (sku, draft) => setBalances(ws, sku, draft),
     () => ws.setToast("บันทึกแล้ว: ตั้งยอด"),
   );
-  const lines = new Map(stockLines(db, today).map((line) => [line.sku, line]));
-  const bought = new Map<string, Omit<Row, "held" | "unset">>();
-  // An ingredient's row is on the Stock page, with the meat; its money still counts here.
-  const ingredients = new Set(ingredientList(db.config).map((i) => i.sku));
+  // The whole log is read here: worked out once per db and day, not per keystroke.
+  const { lines, bought, ingredients, rows } = useMemo(() => {
+    const lines = new Map(
+      stockLines(db, today).map((line) => [line.sku, line]),
+    );
+    const bought = new Map<string, Omit<Row, "held" | "unset">>();
+    // An ingredient's row is on the Stock page, with the meat; its money still counts here.
+    const ingredients = new Set(ingredientList(db.config).map((i) => i.sku));
+    for (const group of projectAssets(db))
+      for (const asset of group.rows) {
+        const row = bought.get(asset.key);
+        // One row per item: bought under a second ประเภท, it adds to the first.
+        if (row) {
+          row.paid += asset.paid;
+          row.times += asset.times;
+          if (asset.qty !== null) row.qty = (row.qty ?? 0) + asset.qty;
+        } else
+          bought.set(asset.key, {
+            ...asset,
+            type: group.type || "ไม่ระบุประเภท",
+          });
+      }
+    const materials = materialList(db);
+    const rows: Row[] = [
+      ...materials.map((m) => ({
+        // "" until the materials list is saved again (a list stored before SKUs): nothing was
+        // bought or moved under it.
+        ...((m.sku && bought.get(m.sku)) || {
+          key: m.id,
+          sku: m.sku,
+          detail: "",
+          vendor: "",
+          lastDate: "",
+          qty: null,
+          paid: 0,
+          times: 0,
+          type: "วัสดุ",
+        }),
+        item: m.name,
+        material: m,
+      })),
+      ...[...bought.values()].filter(
+        (row) =>
+          !ingredients.has(row.sku) &&
+          (!row.sku || materials.every((m) => m.sku !== row.sku)),
+      ),
+    ]
+      .map((row) => {
+        // None for a row without a SKU, or one with no quantity ever typed.
+        const line = lines.get(row.sku);
+        const { material } = row;
+        // A material: each branch's daily sheet.
+        const sheets = new Map(
+          material
+            ? branches.map((b) => [b, branchItem(db, b, material.id, today)])
+            : [],
+        );
+        const held = {
+          ...Object.fromEntries(
+            places.map((p) => [
+              placeLabel(p),
+              sheets.get(p)?.remaining ?? line?.at[p] ?? 0,
+            ]),
+          ),
+          [transit]: line?.inTransit ?? 0,
+        };
+        return {
+          ...row,
+          held,
+          unset:
+            !!material &&
+            [...sheets.values()].every((sheet) => !sheet.set) &&
+            Object.values(held).every((n) => n === 0),
+        };
+      })
+      // A material deleted in Settings only while it has a figure or a purchase.
+      .filter((row) => !(row.material?.removed && row.unset && !row.times));
+    return { lines, bought, ingredients, rows };
+  }, [db, today]);
   /** The moves of a SKU the Stock page does not list (an ingredient's are there). */
   const fedBy = (e: Entry) =>
     (e.kind === "transfer" || e.kind === "stockAdjust") &&
     !!e.values.sku &&
     !ingredients.has(e.values.sku);
-  for (const group of projectAssets(db))
-    for (const asset of group.rows) {
-      const row = bought.get(asset.key);
-      // One row per item: bought under a second ประเภท, it adds to the first.
-      if (row) {
-        row.paid += asset.paid;
-        row.times += asset.times;
-        if (asset.qty !== null) row.qty = (row.qty ?? 0) + asset.qty;
-      } else
-        bought.set(asset.key, {
-          ...asset,
-          type: group.type || "ไม่ระบุประเภท",
-        });
-    }
-  const materials = materialList(db);
-  const rows: Row[] = [
-    ...materials.map((m) => ({
-      // "" until the materials list is saved again (a list stored before SKUs): nothing was
-      // bought or moved under it.
-      ...((m.sku && bought.get(m.sku)) || {
-        key: m.id,
-        sku: m.sku,
-        detail: "",
-        vendor: "",
-        lastDate: "",
-        qty: null,
-        paid: 0,
-        times: 0,
-        type: "วัสดุ",
-      }),
-      item: m.name,
-      material: m,
-    })),
-    ...[...bought.values()].filter(
-      (row) =>
-        !ingredients.has(row.sku) &&
-        (!row.sku || materials.every((m) => m.sku !== row.sku)),
-    ),
-  ]
-    .map((row) => {
-      // None for a row without a SKU, or one with no quantity ever typed.
-      const line = lines.get(row.sku);
-      const { material } = row;
-      // A material: each branch's daily sheet.
-      const sheets = new Map(
-        material
-          ? branches.map((b) => [b, branchItem(db, b, material.id, today)])
-          : [],
-      );
-      const held = {
-        ...Object.fromEntries(
-          places.map((p) => [
-            placeLabel(p),
-            sheets.get(p)?.remaining ?? line?.at[p] ?? 0,
-          ]),
-        ),
-        [transit]: line?.inTransit ?? 0,
-      };
-      return {
-        ...row,
-        held,
-        unset:
-          !!material &&
-          [...sheets.values()].every((sheet) => !sheet.set) &&
-          Object.values(held).every((n) => n === 0),
-      };
-    })
-    // A material deleted in Settings only while it has a figure or a purchase.
-    .filter((row) => !(row.material?.removed && row.unset && !row.times));
   const totalOf = (row: Row) =>
     Object.values(row.held).reduce((a, n) => a + n, 0);
   /** A material's status; "" for anything else. */

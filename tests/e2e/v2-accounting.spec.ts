@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import {
   bangkokDate,
   choices,
@@ -76,6 +77,45 @@ const press = async (cellsOfRow: Locator, name: "แก้ไข" | "ลบ") =>
   await cellsOfRow.last().getByRole("button", { name, exact: true }).click();
   if (name === "ลบ") await confirmDelete(cellsOfRow.page());
 };
+
+test("Accounting: an uploaded attachment survives reload with its name and bytes, and the ledger exports Excel", async ({
+  page,
+}) => {
+  await start(page, "seed");
+  await signInAs(page, "owner");
+  await openPage(page, "Accounting");
+  await jot(page, "บันทึกรายรับ");
+  await fill(page, [/^รายการ/, "Attachment regression"], [/^ยอดรับจริง/, "50"]);
+  const name = "receipt-e2e.csv";
+  const bytes = Buffer.from("reference,amount\r\nE2E-RECEIPT,50.00\r\n");
+  await form(page)
+    .getByLabel(/^เอกสารแนบ/)
+    .setInputFiles({
+      name,
+      mimeType: "text/csv",
+      buffer: bytes,
+    });
+  await save(page);
+  await page.reload();
+  const receipt = cells(page, "Attachment regression");
+  await expect(receipt.nth(12)).toHaveText("+฿50.00");
+  // CSV uses the real view button's download fallback, backed by local IndexedDB.
+  const attachmentReady = page.waitForEvent("download");
+  await receipt.getByRole("button", { name: "ดูเอกสาร", exact: true }).click();
+  const attachment = await attachmentReady;
+  expect(attachment.suggestedFilename()).toBe(name);
+  expect(await readFile((await attachment.path())!)).toEqual(bytes);
+
+  const exportReady = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download Excel", exact: true })
+    .click();
+  const exported = await exportReady;
+  expect(exported.suggestedFilename()).toBe(`accounting-${bangkokDate()}.xlsx`);
+  const excel = await readFile((await exported.path())!);
+  expect(excel.length).toBeGreaterThan(0);
+  expect(excel.subarray(0, 2).toString()).toBe("PK");
+});
 
 test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller is paid fills the oldest PO first", async ({
   page,
@@ -168,7 +208,8 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(second.nth(12)).toHaveText("฿10,000.00");
   await expect(second.nth(13)).toHaveText("รอจ่าย");
   await expect(smoke.nth(12)).toHaveText("฿0.00");
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿57,000.00");
+  // Only the unpaid ฿25,000 of the second PO plus ฿22,000 for smoking stays reserved.
+  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿47,000.00");
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 2 รายการ");
   await expect(card(page, "เงินออก")).toContainText("฿80,000.00");
   await expect(totals).toHaveText([
@@ -181,6 +222,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await payFoodiva(page, "25000");
   await expect(second.nth(12)).toHaveText("฿35,000.00");
   await expect(second.nth(13)).toHaveText("จ่ายแล้ว");
+  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿22,000.00");
   await expect(
     page.getByRole("button", { name: "PO รอจ่าย (1)" }),
   ).toBeVisible();

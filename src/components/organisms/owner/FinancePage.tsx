@@ -102,12 +102,15 @@ export function FinancePage({
   // Only the channels with a receipt jotted: what another one was paid is not known.
   const known = due.channels.filter((c) => (c.key || c.sold) && c.jotted);
   const unreceived = sumOf(known.map((c) => Math.max(c.left, 0)));
-  /* The chart opens on the month and the five before it, or a year as its twelve months.
+  /* The chart opens on the month and the five before it, or a year as its twelve months,
+   * never past today (a future bar would read as a real ฿0).
    * ponytail: a bar reads the whole log once: one pass that buckets by date if a long log
    * makes the page slow. */
+  const end =
+    view === "year" ? `${key}-12-31` : shiftDays(`${shiftKey(key, 1)}-01`, -1);
   const range = useChartRange(
     view === "year" ? `${key}-01-01` : `${shiftKey(key, -5)}-01`,
-    view === "year" ? `${key}-12-31` : shiftDays(`${shiftKey(key, 1)}-01`, -1),
+    end < today ? end : today,
   );
   const flow = rangeBuckets(range.from, range.to, range.by);
   const flowOf = (bar: (typeof flow.bars)[number]) => {
@@ -323,7 +326,7 @@ export function FinancePage({
           <div>
             <h2 className="m-0 text-label text-text-secondary">{flowName}</h2>
           </div>
-          <ChartRange range={range} />
+          <ChartRange range={range} max={today} />
         </div>
         <CashFlowChart
           label={`กราฟแท่ง${flowName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[flow.by].unit}`}
@@ -392,7 +395,10 @@ export function FinancePage({
                                     channel: x.key,
                                     purpose: "project",
                                     project,
-                                    amount: x.left > 0 ? String(x.left) : "",
+                                    amount:
+                                      x.left > 0
+                                        ? String(+x.left.toFixed(2))
+                                        : "",
                                   },
                                 })
                               }
@@ -492,7 +498,7 @@ export function FinancePage({
                                   kind: "reimburse",
                                   values: {
                                     payer: x.payer,
-                                    amount: String(x.left),
+                                    amount: String(+x.left.toFixed(2)),
                                   },
                                 })
                               }

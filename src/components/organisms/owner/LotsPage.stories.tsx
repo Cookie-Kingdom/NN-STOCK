@@ -8,7 +8,14 @@ import {
 } from "@/components/organisms/workspace/storyWorkspace";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import type { AccountId } from "@/lib/accounts";
-import { purchaseLots, roundsOf, seed, shipments } from "@/lib/store";
+import {
+  liveEntries,
+  purchaseLots,
+  roundsOf,
+  seed,
+  shipments,
+} from "@/lib/store";
+import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLotDb,
   documentsDb,
@@ -297,6 +304,12 @@ export const EditStep: Story = {
     await userEvent.click(
       tile().getByRole("button", { name: "แก้ไข หลังรมควัน" }),
     );
+    const lot = shipments(latestDatabase()).find((item) =>
+      /^SO-\d+-0001$/.test(item.poId),
+    )!;
+    const before = liveEntries(latestDatabase()).find(
+      (entry) => entry.kind === "smoked" && entry.lotId === lot.id,
+    )!;
     const kg = tile().getByRole("textbox", {
       name: "หลังรมควัน · น้ำหนักหลังรมควัน (กก.)",
     });
@@ -306,6 +319,11 @@ export const EditStep: Story = {
       tile().getByRole("button", { name: "บันทึก หลังรมควัน" }),
     );
     await waitFor(() => expect(tile().getByText(/321 กก\./)).toBeVisible());
+    const after = liveEntries(latestDatabase()).find(
+      (entry) => entry.id === before.id,
+    )!;
+    await expect(after.date).toBe(before.date);
+    await expect(after.values.boxes).toBe(before.values.boxes);
   },
 };
 

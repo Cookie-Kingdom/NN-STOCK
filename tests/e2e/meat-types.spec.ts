@@ -33,24 +33,49 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
 
   await openPage(page, "Settings", true);
   const meats = region(page, "รายการเนื้อ");
-  await meats.getByRole("button", { name: "เพิ่มชนิดเนื้อ" }).click();
-  const inputs = meats.getByRole("textbox");
-  await expect(inputs).toHaveCount(1);
+  await meats.getByRole("button", { name: "เปิดรายการ" }).click();
+  const catalogue = page.getByRole("dialog", {
+    name: "รายการเนื้อ",
+    exact: true,
+  });
   await expect(
-    meats.getByRole("button", { name: "ลบ เนื้อ", exact: true }),
+    catalogue.getByRole("button", { name: "ลบ เนื้อ", exact: true }),
   ).toBeVisible();
-  await inputs.fill("วากิว");
-  await meats
-    .getByRole("button", { name: "บันทึก วากิว", exact: true })
-    .click();
-  await page.getByRole("button", { name: "ยืนยัน" }).click();
-  await expect(toast(page, "บันทึกแล้ว: รายการเนื้อ")).toBeVisible();
+  for (const stage of ["เนื้อดิบ (RM)", "เนื้อปรุงสุก (CM)"]) {
+    await catalogue
+      .getByRole("button", { name: "เพิ่มชนิดเนื้อ", exact: true })
+      .click();
+    await expect(catalogue.getByRole("textbox")).toHaveCount(1);
+    await catalogue.getByRole("textbox").fill("วากิว");
+    await pick(catalogue.getByLabel("ประเภทเนื้อใหม่"), stage);
+    await catalogue
+      .getByRole("button", { name: "บันทึก วากิว", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "เพิ่มชนิดเนื้อ", exact: true })
+      .getByRole("button", { name: "ยืนยัน", exact: true })
+      .click();
+    await expect(catalogue.getByRole("textbox")).toHaveCount(0);
+    await expect(toast(page, "บันทึกแล้ว: รายการเนื้อ")).toBeVisible();
+  }
+  await expect(
+    catalogue.getByRole("row").filter({ hasText: "RM-0002" }),
+  ).toContainText("วากิว");
+  await expect(
+    catalogue.getByRole("row").filter({ hasText: "CM-0002" }),
+  ).toContainText("วากิว");
+  await page.keyboard.press("Escape");
+  await expect(catalogue).toHaveCount(0);
 
   // A PO เนื้อ of each kind; the first kind is the default.
   await openPage(page, "Lots");
   const po = async (kind: string | null, kg: string) => {
     await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
     await expect(popupTitle(page)).toHaveText("PO เนื้อ");
+    expect(await choices(form(page).getByLabel(/^ชนิดเนื้อ/))).toEqual([
+      "RM-0001 · เนื้อ",
+      "RM-0002 · วากิว",
+    ]);
     if (kind) await fill(page, [/^ชนิดเนื้อ/, kind]);
     await fill(
       page,
@@ -59,10 +84,22 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
     );
     await save(page);
   };
-  await po("วากิว", "200");
+  await po("RM-0002 · วากิว", "200");
   await po(null, "100");
   await page.getByRole("button", { name: "+ สร้าง PO รมควัน" }).click();
-  await fill(page, [/^ชนิดเนื้อ/, "วากิว"], [/^น้ำหนักที่สั่งรมควัน/, "200"]);
+  expect(await choices(form(page).getByLabel(/^เนื้อที่ส่งไปรมควัน/))).toEqual([
+    "RM-0001 · เนื้อ",
+    "RM-0002 · วากิว",
+  ]);
+  expect(await choices(form(page).getByLabel(/^เนื้อที่จะได้รับกลับ/))).toEqual(
+    ["CM-0001 · เนื้อรมควัน", "CM-0002 · วากิว"],
+  );
+  await fill(
+    page,
+    [/^เนื้อที่ส่งไปรมควัน/, "RM-0002 · วากิว"],
+    [/^เนื้อที่จะได้รับกลับ/, "CM-0002 · วากิว"],
+    [/^น้ำหนักที่สั่งรมควัน/, "200"],
+  );
   await save(page);
   const lot = region(page, SO);
   await expect(lot).toContainText("PO รมควัน · Chef House · วากิว");
@@ -72,8 +109,8 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
   await form(page).getByRole("button", { name: "เพิ่ม PO เนื้อ" }).click();
   const line = form(page).getByLabel("PO เนื้อ บรรทัด 1");
   const offered = await choices(line);
-  expect(offered).toEqual(["เลือก PO เนื้อ", `PO-${year}-0001 · 200 กก.`]);
-  await pick(line, 1);
+  expect(offered).toEqual([`PO-${year}-0001 · 200 กก.`]);
+  await pick(line, `PO-${year}-0001 · 200 กก.`);
   await save(page);
   await lot.getByRole("button", { name: /^หลังรมควัน/ }).click();
   await fill(page, [/^น้ำหนักหลังรมควัน/, "120"]);
@@ -81,14 +118,41 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
 
   // Foodiva holds it by kind, ready to allocate.
   await openPage(page, "Stock", true);
-  const meat = region(page, "เนื้อ (กก.)");
-  const smoked = meat
-    .getByRole("row")
-    .filter({ hasText: "Foodiva (รมควันแล้ว)" });
-  await expect(smoked).toContainText(`${SO} · วากิว`);
+  const raw = region(page, "เนื้อดิบ (กก.)");
+  await expect(
+    raw
+      .getByRole("row")
+      .filter({ hasText: "RM-0001" })
+      .getByRole("cell")
+      .nth(2),
+  ).toHaveText("100 กก.");
+  await expect(
+    raw
+      .getByRole("row")
+      .filter({ hasText: "RM-0002" })
+      .getByRole("cell")
+      .nth(2),
+  ).toHaveText("0 กก.");
+  const cooked = region(page, "เนื้อปรุงสุก (กก.)");
+  const smoked = cooked.getByRole("row").filter({ hasText: "CM-0002" });
+  await expect(
+    cooked
+      .getByRole("row")
+      .filter({ hasText: "CM-0001" })
+      .getByRole("cell")
+      .nth(2),
+  ).toHaveText("0 กก.");
+  await expect(smoked.getByRole("cell").nth(2)).toHaveText("120 กก.");
+  await smoked.getByText("รายละเอียด Lot และจัดสรร", { exact: true }).click();
+  await expect(smoked).toContainText(`${SO} · Foodiva 120 กก.`);
   await smoked.getByRole("button", { name: `จัดสรร ${SO}` }).click();
   await fill(page, [/^สาขาปลายทาง/, "สาขามีนบุรี"], [/^น้ำหนัก/, "20"]);
   await save(page);
+  await expect(smoked.getByRole("cell").nth(2)).toHaveText("100 กก.");
+  await expect(smoked.getByRole("cell").nth(3)).toContainText("0 กก.");
+  await expect(smoked.getByRole("cell").nth(4)).toContainText("20 กก.");
+  await expect(smoked.getByRole("cell").nth(5)).toHaveText("—");
+  await expect(smoked.getByRole("cell").nth(6)).toHaveText("120 กก.");
 
   // The branch's sheet has a row per kind: the วากิว came in, the เนื้อ did not. Sent with
   // 「เข้าสต๊อกสาขาทันที」 (the default), it is in by itself: nothing to confirm.
@@ -97,4 +161,6 @@ test("a kind of meat added in Settings is chosen on its PO เนื้อ and P
   await expect(region(page, "รอยืนยันรับสินค้า")).toHaveCount(0);
   await expect(sheetCell(page, "คงเหลือ", "วากิว")).toHaveText(/^20 /);
   await expect(page.getByRole("main")).toContainText("รับเข้าอัตโนมัติ 20");
+  await expect(sheetCell(page, "คงเหลือ", "เนื้อรมควัน")).toHaveText(/^0 /);
+  await expect(sheetCell(page, "คงเหลือ", "เนื้อ")).toHaveCount(0);
 });

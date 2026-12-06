@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Building2,
   Download,
@@ -227,10 +227,25 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   // The chart's span: the last six months until another is picked.
   const range = useChartRange(`${shiftKey(today.slice(0, 7), -5)}-01`, today);
   const { from, to } = range;
-  const all = ledgerRows(db);
-  // A Finance row is of the note it was worked out from (a payment, a branch's sale or gift
-  // box): its 「แก้ไข」 and 「ลบ」 act on that note.
-  const live = new Map(liveEntries(db).map((e) => [e.id, e]));
+  const month = today.slice(0, 7);
+  // Each reads the whole log: worked out once per db and day, not on every keystroke of a filter.
+  const { all, live, summary, cash, before, previous, owed } = useMemo(() => {
+    const all = ledgerRows(db);
+    return {
+      all,
+      // A Finance row is of the note it was worked out from (a payment, a branch's sale or
+      // gift box): its 「แก้ไข」 and 「ลบ」 act on that note.
+      live: new Map(liveEntries(db).map((e) => [e.id, e])),
+      summary: ledgerSummary(all, month),
+      cash: cashBetween(db, month, `${month}~`),
+      before: cashBetween(db, "", month),
+      previous: cashBetween(db, shiftKey(month, -1), `${shiftKey(month, -1)}~`),
+      owed: advances(db).reduce(
+        (total, person) => total + Math.max(person.left, 0),
+        0,
+      ),
+    };
+  }, [db, month]);
   const word = search.trim().toLowerCase();
   const rows = all.filter(
     (row) =>
@@ -252,36 +267,29 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
     rows.length,
     [word, ...columns.map((column) => filters[column.name] ?? "")].join("|"),
   );
-  const month = today.slice(0, 7);
-  const summary = ledgerSummary(all, month);
-  const cash = cashBetween(db, month, `${month}~`);
-  const before = cashBetween(db, "", month);
-  const previous = cashBetween(
-    db,
-    shiftKey(month, -1),
-    `${shiftKey(month, -1)}~`,
-  );
-  const owed = advances(db).reduce(
-    (total, person) => total + Math.max(person.left, 0),
-    0,
-  );
   // The whole ledger, never the rows found: a filter must not redraw the chart.
-  const span = rangeBuckets(from, to, range.by);
-  const flowOf = (bar: (typeof span.bars)[number]) => {
-    const cash = cashBetween(db, bar.from, bar.to);
-    return {
-      label: bar.label,
-      title: bar.title,
-      in: cash.received,
-      out: cash.paid,
+  const by = range.by;
+  const { bars, months } = useMemo(() => {
+    const span = rangeBuckets(from, to, by);
+    const flowOf = (bar: (typeof span.bars)[number]) => {
+      const cash = cashBetween(db, bar.from, bar.to);
+      return {
+        label: bar.label,
+        title: bar.title,
+        in: cash.received,
+        out: cash.paid,
+      };
     };
-  };
-  const bars = span.bars.map(flowOf);
-  // The table under the chart is by month, whatever the bars' step.
-  const months =
-    span.by === "month"
-      ? bars
-      : rangeBuckets(from, to, "month").bars.map(flowOf);
+    const bars = span.bars.map(flowOf);
+    return {
+      bars,
+      // The table under the chart is by month, whatever the bars' step.
+      months:
+        span.by === "month"
+          ? bars
+          : rangeBuckets(from, to, "month").bars.map(flowOf),
+    };
+  }, [db, from, to, by]);
   const spanName = `${dateLabel(from)} – ${dateLabel(to)}`;
   // The quick filter: the POs still to pay, in one click; a second click clears it.
   const poPending =
@@ -482,7 +490,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div>
             <h2 className="m-0 text-label text-text-secondary">
-              เงินเข้า–ออก{stepName[span.by].name}
+              เงินเข้า–ออก{stepName[by].name}
             </h2>
             <Caption>
               คิดจากทุกรายการในบัญชี ไม่เปลี่ยนตามตัวกรองของตาราง
@@ -491,7 +499,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           <ChartRange range={range} max={today} />
         </div>
         <CashFlowChart
-          label={`กราฟแท่งเงินเข้า–ออก${stepName[span.by].name} ${spanName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[span.by].unit}`}
+          label={`กราฟแท่งเงินเข้า–ออก${stepName[by].name} ${spanName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[by].unit}`}
           bars={bars}
           months={months}
         />

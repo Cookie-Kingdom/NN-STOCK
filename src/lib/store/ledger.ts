@@ -28,6 +28,7 @@ import {
   liveEntries,
   materialList,
   outflows,
+  poTerms,
   purchaseLots,
   shipments,
   stockMoves,
@@ -346,16 +347,21 @@ export function ledgerRows(db: Database): LedgerRow[] {
     status: "pending",
   });
   // A deleted PO is gone from the ledger with it (liveLots).
-  for (const lot of purchaseLots(db)) {
+  // A lot from the old workbook (`old`) is on no page.
+  for (const lot of purchaseLots(db).filter((lot) => !lot.old)) {
     const e = entries(db, "purchase", lot.id).at(-1);
     if (!e) continue;
     const v = e.values;
     const invoice = invoiceOf(db, lot.id)?.values;
-    // The Foodiva invoice once there is one (what supplierBalances bills), else kg × price.
+    const terms = poTerms(db, lot.id);
+    const kg = numberOr(invoice ?? {}, "orderedKg") ?? numberOr(v, "orderedKg");
+    const price = numberOr(invoice ?? {}, "price") ?? numberOr(v, "price");
+    // The Foodiva invoice once it has a net payable (what supplierBalances bills), else
+    // kg × price (the invoice's where typed: poTerms).
     const amount = invoice?.netPayable
       ? Number(invoice.netPayable)
-      : v.orderedKg && v.price
-        ? Number(v.orderedKg) * Number(v.price)
+      : kg !== null && price !== null
+        ? terms.meatKg * terms.price
         : null;
     rows.push(
       po(
@@ -371,7 +377,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       ),
     );
   }
-  for (const lot of shipments(db)) {
+  for (const lot of shipments(db).filter((lot) => !lot.old)) {
     const e = entries(db, "smokeOrder", lot.id).at(-1);
     if (!e) continue;
     const v = e.values;
@@ -704,7 +710,11 @@ export function ledgerSummary(rows: LedgerRow[], month: string) {
     (row) => row.direction === "in" && row.status === "pending",
   );
   return {
-    reserved: waiting.reduce((a, row) => a + (row.poAmount ?? 0), 0),
+    // A partly paid PO holds only what is still owed.
+    reserved: waiting.reduce(
+      (a, row) => a + Math.max(0, (row.poAmount ?? 0) - (row.paid ?? 0)),
+      0,
+    ),
     waiting: waiting.length,
     paid: paidIn(month),
     paidBefore: paidIn(before),

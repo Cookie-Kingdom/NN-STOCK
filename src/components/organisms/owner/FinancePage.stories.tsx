@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect } from "storybook/test";
 import {
   WithWorkspace,
   phone,
@@ -7,7 +8,7 @@ import {
 } from "@/components/organisms/workspace/storyWorkspace";
 import type { AccountId } from "@/lib/accounts";
 import { seed } from "@/lib/store";
-import { today } from "@/lib/format";
+import { dateLabel, today } from "@/lib/format";
 import {
   cashOpeningDb,
   paragonFinanceDb,
@@ -47,6 +48,23 @@ type Story = StoryObj<typeof meta>;
  *  (วันที่ รายรับ / รายจ่าย หมวด รายการ คู่รายการ ที่มา / ประเภทบิล จำนวนเงิน เอกสารแนบ และปุ่ม
  *  แก้ไข / ลบท้ายแถว) · Revenue อยู่ที่หน้า Overview ของ Project */
 export const Owner: Story = {};
+
+/** Current month and year stop at today instead of drawing future zeroes. */
+export const ChartThroughToday: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await expect(
+      canvas.getByRole("heading", { name: /^เงินเข้า–ออก/ }),
+    ).toHaveTextContent(dateLabel(today()));
+    await userEvent.click(canvas.getByRole("radio", { name: "ปี" }));
+    await expect(
+      canvas.getByRole("heading", { name: /^เงินเข้า–ออก/ }),
+    ).toHaveTextContent(dateLabel(today()));
+  },
+};
+export const ChartThroughTodayDark: Story = {
+  ...ChartThroughToday,
+  globals: { theme: "dark" },
+};
 
 export const OpeningCash: Story = {
   parameters: { db: cashOpeningDb(today()) },

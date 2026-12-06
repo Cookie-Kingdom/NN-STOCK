@@ -1,10 +1,13 @@
 import { useEffect } from "react";
 import { rawCookedDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, waitFor, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
+import { latestDatabase, saveDatabase } from "@/lib/persistence";
+import { paragonProject } from "@/lib/nav";
 import {
   liveEntries,
   materialList,
@@ -12,6 +15,7 @@ import {
   purchaseLots,
   seed,
   shipments,
+  shopProject,
   type Database,
   type NoteKind,
 } from "@/lib/store";
@@ -50,6 +54,9 @@ const Opened = ({
   <WithWorkspace account={account} open={open}>
     {(ws) => (
       <>
+        {open && !ws.draft && (
+          <Button onClick={() => ws.jot({ kind: open.kind })}>จดใหม่</Button>
+        )}
         {remove && <DeleteButton ws={ws} kind={remove} />}
         <Composer ws={ws} />
         {ws.toast.message && (
@@ -216,6 +223,113 @@ export const AdvancedExpense: Story = {
  *  「ที่มา / ประเภทบิล」 ต่อจากผู้จ่าย ตัวเลือกเดียวกับฟอร์มบันทึกค่าใช้จ่าย เริ่มที่เงินโอน เว้นว่างได้ */
 export const Pay: Story = {};
 
+/** Repeated clicks save once; continue keeps the date, a fresh open uses today. */
+export const ContinueSavedDate: Story = {
+  args: {
+    open: { kind: "pay", date: "2026-01-03", values: { amount: "123" } },
+  },
+  play: async ({ canvas, userEvent }) => {
+    const before = latestDatabase().entries.length;
+    const form = await canvas.findByRole("form", { name: "จดบันทึก" });
+    const again = await canvas.findByRole("button", { name: "บันทึกและจดต่อ" });
+    again.click();
+    again.click();
+    await waitFor(async () => {
+      await expect(latestDatabase().entries).toHaveLength(before + 1);
+      await expect(form).not.toBeInTheDocument();
+      const continued = within(canvas.getByRole("form", { name: "จดบันทึก" }));
+      await expect(continued.getByLabelText("วันที่")).toHaveAttribute(
+        "data-value",
+        "2026-01-03",
+      );
+      await expect(continued.getByLabelText(/^ยอดค้างชำระ/)).toHaveValue("");
+    });
+    await expect(latestDatabase().entries.at(-1)?.date).toBe("2026-01-03");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "ยกเลิก" }),
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "จดใหม่" }),
+    );
+    const reopened = within(
+      await canvas.findByRole("form", { name: "จดบันทึก" }),
+    );
+    await expect(reopened.getByLabelText("วันที่")).toHaveAttribute(
+      "data-value",
+      today(),
+    );
+  },
+};
+export const ContinueSavedDateDark: Story = {
+  ...ContinueSavedDate,
+  globals: { theme: "dark" },
+};
+
+/** Two synchronous submit events must append exactly one note. */
+export const SingleNoteSubmission: Story = {
+  play: async ({ canvas }) => {
+    const form = await canvas.findByRole("form", { name: "จดบันทึก" });
+    const before = latestDatabase().entries.length;
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitFor(async () =>
+      expect(canvas.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await expect(latestDatabase().entries).toHaveLength(before + 1);
+  },
+};
+export const SingleNoteSubmissionDark: Story = {
+  ...SingleNoteSubmission,
+  globals: { theme: "dark" },
+};
+
+export const FinanceIncomeContinue: Story = {
+  args: { open: { kind: "income", date: "2026-01-03" } },
+  parameters: {
+    nextjs: { navigation: { pathname: "/owner/nn-x-lm/finance" } },
+  },
+  play: async ({ canvas, userEvent, parameters }) => {
+    const project = parameters.nextjs.navigation.pathname.includes("nn-x-prg")
+      ? paragonProject
+      : shopProject;
+    const before = latestDatabase().entries.length;
+    for (let count = 1; count <= 2; count++) {
+      const form = await canvas.findByRole("form", { name: "จดบันทึก" });
+      await userEvent.click(
+        await canvas.findByRole("button", { name: "บันทึกและจดต่อ" }),
+      );
+      await waitFor(async () => {
+        await expect(latestDatabase().entries).toHaveLength(before + count);
+        await expect(form).not.toBeInTheDocument();
+      });
+      await canvas.findByRole("form", { name: "จดบันทึก" });
+      await expect(latestDatabase().entries.at(-1)).toMatchObject({
+        kind: "income",
+        date: "2026-01-03",
+        values: { purpose: "project", project },
+      });
+    }
+  },
+};
+export const FinanceIncomeContinueDark: Story = {
+  ...FinanceIncomeContinue,
+  globals: { theme: "dark" },
+};
+export const ParagonIncomeContinue: Story = {
+  ...FinanceIncomeContinue,
+  parameters: {
+    nextjs: { navigation: { pathname: "/owner/nn-x-prg/finance" } },
+  },
+};
+export const ParagonIncomeContinueDark: Story = {
+  ...ParagonIncomeContinue,
+  globals: { theme: "dark" },
+};
+
 /** PO เนื้อ: ช่อง「ผู้ขาย」เป็นรายการให้เลือก (ค้นหาได้) จาก「รายชื่อผู้ขาย」ใน Settings:
  *  Foodiva และสยามมีท เริ่มที่ Foodiva (รายแรก) · ฟาร์มเนื้อเหนือถูกลบแล้ว จึงไม่อยู่ในรายการ */
 export const PurchaseSuppliers: Story = {
@@ -370,6 +484,43 @@ export const SaleSeveral: Story = {
     },
   },
   parameters: productsStory,
+};
+
+/** A catalogue refresh removes an open row without dereferencing a missing field. */
+export const SaleProductRemoved: Story = {
+  ...SaleSeveral,
+  play: async ({ canvas }) => {
+    await canvas.findByRole("combobox", { name: "สินค้า บรรทัด 2" });
+    const db = latestDatabase();
+    await saveDatabase(
+      mutate(
+        db,
+        accountById("owner")!,
+        "config",
+        {
+          products: JSON.stringify(
+            JSON.parse(db.config.products).map((row: { id: string }) =>
+              row.id === "tube" ? { ...row, removed: true } : row,
+            ),
+          ),
+        },
+        "",
+        today(),
+      ),
+    );
+    await waitFor(async () => {
+      await expect(
+        canvas.queryByRole("combobox", { name: "สินค้า บรรทัด 2" }),
+      ).not.toBeInTheDocument();
+      await expect(
+        canvas.getByRole("combobox", { name: "สินค้า บรรทัด 1" }),
+      ).toBeVisible();
+    });
+  },
+};
+export const SaleProductRemovedDark: Story = {
+  ...SaleProductRemoved,
+  globals: { theme: "dark" },
 };
 
 /** แก้ไขยอดขายที่จดไว้: เปิดมาบรรทัดละสินค้าที่บันทึกมีจำนวน · 「เหลือ」ไม่นับยอดขายนี้ซ้ำ

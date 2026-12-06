@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
@@ -258,39 +258,61 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     (e.kind === "stockAdjust" &&
       (ingredients.has(e.values.sku ?? "") ||
         types.some((type) => type.code === e.values.sku)));
-  const { central: smoked, waiting } = meatStock(db);
-  // Over-dispatches remain visible as negative raw stock, too.
-  const held = purchaseLots(db)
-    .filter((lot) => !lot.old)
-    .map((lot) => ({ lot, kg: poInfo(db, lot.id).heldKg }))
-    .filter(({ kg }) => kg !== 0);
   const where = [...places.map(placeLabel), "ระหว่างส่ง", "รวม", "สถานะ"];
-  const lines = new Map(stockLines(db, today).map((line) => [line.sku, line]));
-  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
-  const sent = branches.flatMap((branch) => pendingTransfers(db, branch));
-  /** Where an item is besides the branches: a kind of meat in the smoked meat kept at Foodiva
-   *  (its คลังกลาง) and on its way to a branch, by its meat code; an ingredient in the central
-   *  warehouse and on its way, by its ING code (`stockLines`). */
-  const whereOf = (item: Material) => {
-    if (!isMeatItem(item.id)) {
-      const line = lines.get(item.sku);
+  // Each reads the whole log: worked out once per db and day, not on every keystroke of a row edit.
+  const { smoked, waiting, held, whereOf, legacyHeld } = useMemo(() => {
+    const { central: smoked, waiting } = meatStock(db);
+    // Over-dispatches remain visible as negative raw stock, too.
+    const held = purchaseLots(db)
+      .filter((lot) => !lot.old)
+      .map((lot) => ({ lot, kg: poInfo(db, lot.id).heldKg }))
+      .filter(({ kg }) => kg !== 0);
+    const lines = new Map(
+      stockLines(db, today).map((line) => [line.sku, line]),
+    );
+    const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+    const sent = branches.flatMap((branch) => pendingTransfers(db, branch));
+    /** Where an item is besides the branches: a kind of meat in the smoked meat kept at Foodiva
+     *  (its คลังกลาง) and on its way to a branch, by its meat code; an ingredient in the central
+     *  warehouse and on its way, by its ING code (`stockLines`). */
+    const whereOf = (item: Material) => {
+      if (!isMeatItem(item.id)) {
+        const line = lines.get(item.sku);
+        return {
+          code: item.sku,
+          central: line?.at[centralPlace] ?? 0,
+          transit: line?.inTransit ?? 0,
+        };
+      }
+      const ofKind = (lotId: string) => meatTypeOf(lots.get(lotId)) === item.id;
       return {
-        code: item.sku,
-        central: line?.at[centralPlace] ?? 0,
-        transit: line?.inTransit ?? 0,
+        code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
+        central: centralMeatStock(db, item.id),
+        transit: sent
+          .filter((e) =>
+            e.lotId ? ofKind(e.lotId) : e.values.meatType === item.id,
+          )
+          .reduce((a, e) => a + Number(e.values.qty || 0), 0),
       };
-    }
-    const ofKind = (lotId: string) => meatTypeOf(lots.get(lotId)) === item.id;
-    return {
-      code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
-      central: centralMeatStock(db, item.id),
-      transit: sent
-        .filter((e) =>
-          e.lotId ? ofKind(e.lotId) : e.values.meatType === item.id,
-        )
-        .reduce((a, e) => a + Number(e.values.qty || 0), 0),
     };
-  };
+    /** Whether any kind of meat still holds an old (unsplit) figure somewhere. */
+    const legacyHeld = rawMeatTypes(db.config).some((type) => {
+      const stock = whereOf({
+        id: type.id,
+        sku: type.code,
+        name: type.name,
+        unit: "กก.",
+      });
+      return (
+        stock.central !== 0 ||
+        stock.transit !== 0 ||
+        branches.some(
+          (branch) => branchItem(db, branch, type.id, today).remaining !== 0,
+        )
+      );
+    });
+    return { smoked, waiting, held, whereOf, legacyHeld };
+  }, [db, today]);
   /** A kind of meat's row: its name and its balance (`kg`) in place. */
   const meatEdit = (
     id: string,
@@ -332,14 +354,14 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           disabled={!!types.find((type) => type.id === id)?.removed}
           start={() => ({
             name,
-            kg: String(kg),
+            kg: String(+kg.toFixed(2)),
             previousName: name,
-            previousKg: String(kg),
+            previousKg: String(+kg.toFixed(2)),
             ...(scope === "central"
               ? Object.fromEntries(
                   branches.flatMap((branch) => {
                     const balance = String(
-                      branchItem(db, branch, id, today).remaining,
+                      +branchItem(db, branch, id, today).remaining.toFixed(2),
                     );
                     return [
                       [branch, balance],
@@ -449,26 +471,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         },
         { title: "วัตถุดิบของสาขา", types: null, legacy: false },
       ]
-        .filter(
-          (group) =>
-            !group.legacy ||
-            group.types?.some((type) => {
-              const stock = whereOf({
-                id: type.id,
-                sku: type.code,
-                name: type.name,
-                unit: "กก.",
-              });
-              return (
-                stock.central !== 0 ||
-                stock.transit !== 0 ||
-                branches.some(
-                  (branch) =>
-                    branchItem(db, branch, type.id, today).remaining !== 0,
-                )
-              );
-            }),
-        )
+        .filter((group) => !group.legacy || legacyHeld)
         .map((group) => (
           <DayCard
             key={group.title}
@@ -590,7 +593,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                                         kind: "transfer",
                                         values: {
                                           meatType: item.id,
-                                          qty: String(directKg),
+                                          qty: String(+directKg.toFixed(2)),
                                         },
                                       })
                                     }

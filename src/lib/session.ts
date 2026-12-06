@@ -273,7 +273,7 @@ export async function switchAccount(id: AccountId): Promise<string> {
 export async function signOut() {
   if (state.account) forget(state.account.id);
   if (!supabase) return setLocalAccount(null);
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
   publish({ ready: true, account: null, error: "" });
 }
 export function useSession(): SessionState {

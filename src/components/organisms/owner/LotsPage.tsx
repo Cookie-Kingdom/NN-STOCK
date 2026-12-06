@@ -25,10 +25,8 @@ import {
   transportDocumentTitle,
 } from "@/components/organisms/shared/documentRows";
 import { lotLabel, lotMeat } from "@/components/organisms/shared/noteText";
-import {
-  useRowEdit,
-  type RowEdit,
-} from "@/components/organisms/shared/useRowEdit";
+import { useNoteEdit } from "@/components/organisms/shared/useEntryActions";
+import { type RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { baht, dateLabel, fmt, qty } from "@/lib/format";
@@ -204,7 +202,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
         </span>
         {count}
       </button>
-      <ArchiveControl ws={ws} lot={item} />
+      <ArchiveControl ws={ws} lot={item} archiveId={archived.get(item.id)} />
     </div>
   );
   const notes = visibleNotes(db, account).filter((e) => e.lotId === lot?.id);
@@ -394,28 +392,8 @@ const Documents = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-/** A field of a note edited in place: `date` is the note's own date (`toDate`). */
+/** A field of a note edited in place: `toDate` is the note's own date. */
 type Spot = { key: string; label: string; type?: "number" | "date" };
-
-/** The one note of a PO's head edited in place (a round's step, the waste received, an
- *  invoice): an `entryEdit` of only the fields shown, laid over the rest (`mutate`). */
-function useNoteEdit(ws: Workspace) {
-  return useRowEdit(
-    (id, { date, ...values }) =>
-      mutate(
-        latestDatabase(),
-        ws.account,
-        "entryEdit",
-        { targetId: id, values: JSON.stringify(values), toDate: date },
-        "",
-        ws.today,
-      ),
-    (id) => {
-      const kind = ws.db.entries.find((e) => e.id === id)?.kind;
-      ws.setToast(`แก้แล้ว: ${kind ? titles[kind] : ""}`);
-    },
-  );
-}
 
 /** A jotted note as a green tile: its figures, ✎ turns `spots` into fields with ✓ / ✕ in the
  *  tile, and 「ฟอร์ม」 opens the whole form (its time, note and attachment are not in the tile). */
@@ -441,7 +419,7 @@ function InlineNote({
       Object.fromEntries(
         spots.map(({ key }) => [
           key,
-          key === "date" ? entry.date : (entry.values[key] ?? ""),
+          key === "toDate" ? entry.date : (entry.values[key] ?? ""),
         ]),
       ),
     );
@@ -497,7 +475,7 @@ function InlineNote({
     </div>
   );
 }
-const dateSpot: Spot = { key: "date", label: "วันที่", type: "date" };
+const dateSpot: Spot = { key: "toDate", label: "วันที่", type: "date" };
 const stepSpots: Record<RoundKind, Spot[]> = {
   cmReceive: [
     dateSpot,
@@ -678,10 +656,18 @@ function RoundCard({
  *  one), and 「จ่ายเงิน」 while it is not: the `pay` form with the seller and what is left. */
 /** The Owner's 「Archive」 on a PO's card in the list, or 「Unarchive」 on an archived one; each
  *  asks first, then saves an `archive` entry or its `void`. No figure changes (V2-DOC-05). */
-function ArchiveControl({ ws, lot }: { ws: Workspace; lot: Lot }) {
+function ArchiveControl({
+  ws,
+  lot,
+  archiveId,
+}: {
+  ws: Workspace;
+  lot: Lot;
+  /** The lot's live `archive` entry (`archivedLots`, worked out once by the page). */
+  archiveId?: string;
+}) {
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const [asking, setAsking] = useState(false);
-  const archiveId = archivedLots(ws.db).get(lot.id);
   if (ws.account.role !== "owner") return null;
   const label = archiveId ? "Unarchive" : "Archive";
   const save = async () => {
@@ -764,7 +750,7 @@ function PoPayment({ ws, lot }: { ws: Workspace; lot: Lot }) {
               values: {
                 category: lot.kind === "shipment" ? "smoke" : "meat",
                 supplier: row.vendor,
-                amount: left > 0 ? String(left) : "",
+                amount: left > 0 ? String(+left.toFixed(2)) : "",
               },
             })
           }

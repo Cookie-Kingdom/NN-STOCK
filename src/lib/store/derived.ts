@@ -627,10 +627,9 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
       : null;
   const lot = db.lots.find((lot) => lot.id === lotId)!;
   const box = products(db.config).find((p) => p.id === boxProduct);
-  const meatPerBox =
-    costPerKg === null || !box
-      ? null
-      : costPerKg * productMeatKg(db.config, box, meatTypeOf(lot));
+  // No meat of this lot's output in the box (0 kg): no cost from it, so boxCost looks on.
+  const boxKg = box ? productMeatKg(db.config, box, meatTypeOf(lot)) : 0;
+  const meatPerBox = costPerKg === null || !boxKg ? null : costPerKg * boxKg;
   return {
     lot,
     capacityKg,
@@ -1268,8 +1267,12 @@ export function supplierBalances(db: Database): SupplierBalance[] {
   // A PO เนื้อ's invoice (or, saved before meatInvoice, the PO's own Invoice amount).
   for (const e of entries(db, "purchase")) {
     const invoice = entries(db, "meatInvoice", e.lotId).at(-1);
+    // An invoice with no net payable yet bills its kg × price (poTerms).
+    const terms = poTerms(db, e.lotId);
     const amount = invoice
-      ? num(invoice.values, "netPayable")
+      ? typed(invoice.values, "netPayable")
+        ? num(invoice.values, "netPayable")
+        : terms.meatKg * terms.price
       : num(e.values, "invoiceAmount");
     if (e.values.supplier && (invoice || typed(e.values, "invoiceAmount")))
       bill(e.values.supplier, amount);

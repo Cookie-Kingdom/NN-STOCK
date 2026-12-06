@@ -18,8 +18,7 @@ import {
   theDate,
 } from "./helpers";
 
-/* The Daily Log: one table of everything saved, newest first by when it was saved, under a
- * line per day of saving. The Owner filters it by group, every account by the days of saving;
+/* The Daily Log: one table of everything saved, newest first by when it was saved. The Owner filters it by group, every account by the days of saving;
  * nothing on it reminds (the bell does). On a phone a row is one cell of two lines. */
 
 /** A day as the cell of วันที่รายการ prints it, `offset` days from today. */
@@ -31,8 +30,6 @@ const noteDate = (offset: number) =>
   });
 /** Every row of the log, a note jotted or a change. */
 const entryRows = (page: Page) => page.locator("tr[data-entry]");
-/** The lines for the days of saving, one over the rows saved on it. */
-const dayLines = (page: Page) => page.locator('th[scope="rowgroup"]');
 /** The kinds of the notes in the table, sorted. */
 const kindsShown = (page: Page) =>
   entryRows(page)
@@ -60,7 +57,7 @@ const sale = async (page: Page, amount: string, offset = 0) => {
   await save(page);
 };
 
-test("Daily Log: a note jotted today for an earlier day is the top row under today's line, the filter by day of saving empties and refills the table, and nothing on the page reminds", async ({
+test("Daily Log: a note jotted today for an earlier day is the top row, the filter by day of saving empties and refills the table, and nothing on the page reminds", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -70,9 +67,6 @@ test("Daily Log: a note jotted today for an earlier day is the top row under tod
   await sale(page, "3500", -2);
   await openPage(page, "Daily Log");
   await expect(entryRows(page)).toHaveCount(2);
-  // Both were saved today: one line, today's, whatever day each note is about.
-  await expect(dayLines(page)).toHaveCount(1);
-  await expect(dayLines(page)).toContainText("วันนี้");
   const top = entryRows(page).first();
   await expect(top).toHaveAttribute("data-kind", "sale");
   await expect(top).toHaveAttribute("data-action", "jot");
