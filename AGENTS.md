@@ -13,22 +13,22 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Project Context for Codex
 
 - Talk to the developer in Thai; keep code and documentation in their existing language.
-- At the start of project work, read `CLAUDE.md` for the shared architecture, commands and operational constraints, then `docs/codex-context.md` for the documentation map and checkout caveats. Claude Code is the primary workflow; reuse its sources rather than maintaining a second specification.
-- Before planning or changing behavior, read the relevant notes in the Obsidian vault at `C:\Web Documents\NN-Stock`, especially `Tasks.md` and `Spec/Account Stocking v2/Spec v2.md`. Confirm a card's status against git and the code; vault notes can describe work on other branches.
+- "repo" means this folder; "vault" means the Obsidian vault at `C:\Web Documents\NN-Stock`. In the app and the vault, "Project" is a sales group in the sidebar, never this folder.
+- At the start of work, read `CLAUDE.md`: it holds the vault map, the Phase 2 workflow, commands, architecture and production cautions. It is gitignored, so a new clone may not have it; then report it missing rather than guessing. Claude Code is the primary workflow; reuse its sources rather than keeping a second specification.
+- Before building or changing a page, component, hook or function, read the vault's `System/Pages/<page>.md` and `System/Shared code.md`, and reuse what exists. Before changing behavior, read the decision notes in `New Features/Implement/<round>/`.
+- In the vault, never read `env.md`, `Text Holder.md` or any image; change `Client/` only when asked; never delete a file without naming it to the developer first.
 - Inspect the current branch and working tree before editing. Preserve ongoing Claude Code work; do not switch branches or include unrelated changes when the checkout is dirty.
 
 ---
 
 # Git Workflow
 
-Work directly on `main` for all project work, including card work and fixes.
-Do not create task branches or worktrees, or merge work through `develop`.
+No branch is fixed. Phase 2 work goes on `feature/phase-2` unless the developer says otherwise.
 
 - Inspect the branch and working tree first. Preserve unrelated changes; if a dirty
   checkout is on another branch, report it before switching.
-- Keep each task's changes separate from unrelated work when committing on `main`.
-- Finish only when the card's `Acceptance:` line holds and `pnpm build` and
-  `pnpm lint` pass.
+- Commit only when the developer asks; the developer pushes and merges.
+- Finish only when `pnpm build` and `pnpm lint` pass.
 
 ---
 
