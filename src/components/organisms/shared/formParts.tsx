@@ -28,8 +28,9 @@ const groupOf = (f: Field): Group =>
         ? "extra"
         : "detail";
 
-/** One section: a small heading over a stable two-column grid (one column on phones and
- *  when `narrow`). `quiet` is the lighter look of the optional last section. */
+/** One section: a small heading (none on the first) over a stable grid, three columns from
+ *  lg up, two when `narrow` (a narrow dialog or a half-width form), one on phones. `quiet` is
+ *  the lighter look of the optional last section. */
 function Section({
   title,
   hint,
@@ -37,25 +38,30 @@ function Section({
   narrow,
   children,
 }: {
-  title: string;
+  title?: string;
   hint?: string;
   quiet?: boolean;
   narrow?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3 border-t border-border pt-5 first:border-t-0 first:pt-0">
-      <h3
-        className={cn(
-          "m-0 flex flex-wrap items-baseline gap-x-2 text-h3",
-          quiet && "text-text-secondary",
-        )}
-      >
-        {title}
-        {hint && <Caption className="font-normal">{hint}</Caption>}
-      </h3>
+    <section className="flex flex-col gap-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
+      {title && (
+        <h3
+          className={cn(
+            "m-0 flex flex-wrap items-baseline gap-x-2 text-label text-text-secondary",
+            quiet && "font-normal",
+          )}
+        >
+          {title}
+          {hint && <Caption className="font-normal">{hint}</Caption>}
+        </h3>
+      )}
       <FormGrid
-        className={cn("my-0 items-start gap-4", narrow && "grid-cols-1")}
+        className={cn(
+          "my-0 items-start gap-x-4 gap-y-3.5",
+          !narrow && "lg:grid-cols-3",
+        )}
       >
         {children}
       </FormGrid>
@@ -63,38 +69,32 @@ function Section({
   );
 }
 
-/** The fields of a form as sections: `when` (the date, lot and branch controls) first, then
- *  the details, the money, and the optional fields shown open under a quieter heading.
- *  `render` is told which field is the first one to type in. */
+/** The fields of a form as sections: the date, lot and branch controls (`when`) and the
+ *  details in one grid under no heading, then the money, and the optional fields under a
+ *  quieter heading. `render` is told which field is the first one to type in. */
 export function FieldSections({
-  whenTitle = "เมื่อไร",
   when,
   shown,
   narrow,
   render,
 }: {
-  whenTitle?: string;
   when: ReactNode;
   shown: Field[];
   narrow?: boolean;
   render: (f: Field, first: boolean) => ReactNode;
 }) {
   const of = (group: Group) => shown.filter((f) => groupOf(f) === group);
-  // The first field under the `when` section, in the order the sections show them.
+  // The first field after the `when` controls, in the order the sections show them.
   const first = [...of("detail"), ...of("money"), ...of("extra")][0];
   const list = (group: Group) => of(group).map((f) => render(f, f === first));
   const extra = of("extra");
   return (
     <>
-      <Section title={whenTitle} narrow={narrow}>
+      <Section narrow={narrow}>
         {when}
         {list("when")}
+        {list("detail")}
       </Section>
-      {of("detail").length > 0 && (
-        <Section title="รายละเอียด" narrow={narrow}>
-          {list("detail")}
-        </Section>
-      )}
       {of("money").length > 0 && (
         <Section title="เงิน" narrow={narrow}>
           {list("money")}
@@ -118,6 +118,11 @@ export function FieldSections({
   );
 }
 
+/** A locked form's fieldset (`disabled`): its fields read as plain values in their boxes,
+ *  not greyed out, and a picker shows no arrow it would open with. */
+export const lockedFields =
+  "[&_:is(input,textarea,[role=combobox],[aria-haspopup=dialog]):disabled]:cursor-default [&_:is(input,textarea,[role=combobox],[aria-haspopup=dialog]):disabled]:bg-transparent [&_:is(input,textarea,[role=combobox],[aria-haspopup=dialog]):disabled]:text-text-primary [&_:is([role=combobox],[aria-haspopup=dialog]):disabled_svg]:hidden [&_[role=combobox]:disabled~svg]:hidden";
+
 export type Figure = {
   label: string;
   value: string;
@@ -127,7 +132,8 @@ export type Figure = {
 };
 export type Figures = { rows: Figure[]; note?: string };
 
-/** 「ตัวเลขสรุป」: the figures the web works out from what is typed, as label / value rows. */
+/** 「ตัวเลขสรุป」: the figures the web works out from what is typed, as one strip of label and
+ *  value pairs (a `rule` starts a new group, after a divider). */
 export function FiguresPanel({
   figures,
   className,
@@ -136,21 +142,26 @@ export function FiguresPanel({
   className?: string;
 }) {
   return (
-    <aside aria-label="ตัวเลขสรุป" className={cn("bg-bg", className)}>
-      <h3 className="m-0 text-label text-text-secondary">ตัวเลขสรุป</h3>
-      <dl aria-live="polite" className="m-0 mt-3 flex flex-col gap-2.5">
+    <aside
+      aria-label="ตัวเลขสรุป"
+      className={cn("flex flex-col gap-1.5 bg-bg", className)}
+    >
+      <dl
+        aria-live="polite"
+        className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5"
+      >
         {figures.rows.map((row) => (
           <div
             key={row.label}
             className={cn(
-              "flex items-baseline justify-between gap-3",
-              row.rule && "border-t border-border pt-2.5",
+              "flex items-baseline gap-2",
+              row.rule && "border-l border-border pl-5",
             )}
           >
             <dt className="text-body-sm text-text-secondary">{row.label}</dt>
             <dd
               className={cn(
-                "m-0 text-right font-semibold tabular-nums",
+                "m-0 font-semibold tabular-nums",
                 row.tone === "success" && "text-success",
                 row.tone === "warning" && "text-warning",
               )}
@@ -161,7 +172,7 @@ export function FiguresPanel({
         ))}
       </dl>
       {figures.note && (
-        <p className="m-0 mt-3 text-caption text-warning">{figures.note}</p>
+        <p className="m-0 text-caption text-warning">{figures.note}</p>
       )}
     </aside>
   );

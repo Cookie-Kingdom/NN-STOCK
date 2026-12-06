@@ -31,19 +31,20 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: การ์ดเงินชุดเดียวกับหน้า Finance (`MoneySummary`) คิดจากตารางเสมอ: เดือนนี้ (ยอดยกมา ·
- *  เงินเข้า เขียวมี + · เงินออก แดงมี − · เงินคงเหลือ = ยอดยกมา + เงินเข้า − เงินออก; เงินเข้า/ออกเทียบเดือนก่อน)
- *  และยังค้างอยู่ ณ วันนี้ (ยังไม่ได้รับ · ยังไม่ได้จ่าย = ยอดของ PO ที่ยังรอจ่าย สีเหลืองเมื่อมี) ·
- *  กราฟ 「เงินเข้า–ออก」 (ตารางใต้กราฟเป็นรายเดือนเสมอ) เลือกช่วงวันที่จากปฏิทินสองช่อง (เริ่มที่ 6 เดือนล่าสุด; เลือกรายวัน รายเดือน หรือรายปีได้ 「ค่าเริ่มต้น」 กลับไปค่าเดิม) อ่านทั้งบัญชี ไม่เปลี่ยนตามตัวกรอง · แตะแท่งเพื่อดูตัวเลข แตะนอกกราฟเพื่อปิด ·
- *  คอลัมน์ 「รายรับ / รายจ่าย」 ต่อจากวันที่ และตัวเลือก ทั้งหมด / รายรับ / รายจ่าย ข้างช่องค้นหา
- *  (ตัวกรองเดียวกับช่องใต้หัวคอลัมน์) · แถวรายรับ (ค่าสปอนเซอร์ ดอกเบี้ยรับ เงินโอนจาก LINE MAN)
- *  ยอดเป็น +฿ สีเขียวเมื่อรับแล้ว สถานะ รอรับ / รับแล้ว ไม่มีที่มา จำนวน และยอดตาม PO ·
+/** Owner: การ์ดเงินของเดือนนี้ (ยอดยกมา · เงินเข้า เขียวมี + · เงินออก แดงมี − ·
+ *  เงินคงเหลือ = ยอดยกมา + เงินเข้า − เงินออก มี Badge % ต่างจากเดือนที่แล้ว) ไม่มีคำอธิบายใต้ตัวเลข
+ *  และ 「ค้างจ่าย」 ณ วันนี้ (ยอดของรายการในแท็บค้างชำระ สีเหลืองเมื่อมี ใต้ตัวเลขบอกแค่ n รายการ) ·
+ *  ตารางมีแค่ วันที่ · รายรับ / รายจ่าย · รายการ · เงินเข้า · เงินออก · คงเหลือ (คงเหลือคิดจากทั้งบัญชี ไม่เปลี่ยนตามตัวกรอง;
+ *  รายการรอจ่าย นับยอดที่ตั้งไว้ เป็นตัวเลขสีเหลือง เงินเข้าสีเขียว เงินออกสีแดง ไม่แสดงรายการที่ยกเลิก)
+ *  คอลัมน์ Project ต่อจากรายการ · ช่องในตารางมีแค่ข้อความของหัวคอลัมน์ (ไม่มี SKU ใต้ชื่อรายการ)
+ *  รายละเอียดอื่นอยู่ในปุ่ม 「รายละเอียด」 · คอลัมน์ 「รายรับ / รายจ่าย」 ต่อจากวันที่
+ *  กรองได้จากช่องใต้หัวคอลัมน์เท่านั้น · แถวรายรับ (ค่าสปอนเซอร์ ดอกเบี้ยรับ เงินโอนจาก LINE MAN)
+ *  ยอดเป็น +฿ สีเขียว ไม่มีที่มา จำนวน และยอดตาม PO ·
  *  ค้นหา · แถวตัวกรองใต้หัวตาราง คอลัมน์ละช่อง (เลือกจากค่าที่มี
- *  พิมพ์คำ หรือพิมพ์ยอดขั้นต่ำ) และปุ่ม 「PO รอจ่าย (n)」
- *  ที่ตั้ง ที่มา = PO กับ สถานะ = รอจ่าย ในคลิกเดียว (กดซ้ำเพื่อล้าง) ·
+ *  พิมพ์คำ หรือพิมพ์ยอดขั้นต่ำ) ·
  *  PO เนื้อ และ PO รมควัน ขึ้นเองเป็น 「PO เนื้อ」 กับ 「PO รมควัน」 (ยอดจ่ายจริงจากจ่ายเงินให้ผู้ขาย
  *  ตัดใบเก่าก่อน: PO รมควันแรกจ่ายแล้ว PO เนื้อแรกจ่ายไปครึ่งหนึ่งจึงรอจ่าย) ·
- *  ค่าใช้จ่ายที่จดเองครบทุกสถานะ กระดาษ A4 สองครั้งได้ SKU เดียวกัน (ใต้ชื่อรายการ) ·
+ *  ค่าใช้จ่ายที่จดเองครบทุกสถานะ กระดาษ A4 สองครั้งได้ SKU เดียวกัน (ดูในรายละเอียด) ·
  *  รายการจ่ายเงินจากหน้า Finance ขึ้นเองเป็นแถวของโปรเจกต์ สถานะจ่ายแล้ว มี 「แก้ไข」「ลบ」
  *  ของบันทึกต้นทาง (จ่ายเงิน ค่าใช้จ่ายของยอดขายสาขา ค่าส่งกล่องแจก: Owner แก้ได้ทุกบันทึก) และปุ่ม 「แนบเอกสาร」 เปิดฟอร์มแก้ไขของรายการจ่ายเงินนั้น (มีไฟล์แล้วเป็น 「เปิดเอกสาร」) (ค่าแรงสามคน ค่าเช่า ขนส่ง ค่ากล่องเข้าศาลาแดง ค่าส่งกล่องแจก) · ที่มาคือ
  *  ที่เลือกในฟอร์มจ่ายเงิน (ยิงโฆษณา = บัตรเครดิต · ค่าส่งกล่องของน้องฝน = พนักงานสำรองจ่าย)
@@ -55,33 +56,11 @@ type Story = StoryObj<typeof meta>;
  *  .xlsx ของทุกแถวที่ตรงตัวกรอง (ไม่ใช่แค่แถวที่แสดงในหน้าปัจจุบัน) ไม่มีแถวตรงตัวกรองปุ่มกดไม่ได้ */
 export const Owner: Story = {};
 
-/** The memoized chart keeps its heading in step with its controls. */
-export const ChartSteps: Story = {
-  play: async ({ canvas }) => {
-    for (const name of ["รายวัน", "รายเดือน", "รายปี"]) {
-      await userEvent.click(canvas.getByRole("radio", { name }));
-      await expect(
-        canvas.getByRole("heading", { name: `เงินเข้า–ออก${name}` }),
-      ).toBeVisible();
-    }
-  },
-};
-export const ChartStepsDark: Story = {
-  ...ChartSteps,
-  globals: { theme: "dark" },
-};
-
 /** Original source cells, with native paid/received statuses and blank SKU/purpose. */
 export const ImportedAccounting: Story = {
   parameters: { db: importedAccountingDb(today()) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText("จ่ายแล้ว", { exact: true, selector: "span" }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByText("รับแล้ว", { exact: true, selector: "span" }),
-    ).toBeVisible();
     await expect(
       canvas.queryByText("รอเคลียร์เงินสำรอง", { exact: true }),
     ).toBeNull();
@@ -91,33 +70,17 @@ export const ImportedAccounting: Story = {
   },
 };
 
-/** Opening 1,000 + receipts 300 - company spend 100 - staff spend 40 = 1,160; staff is still owed 40. */
+/** Opening 1,000 + receipts 300 - company spend 100 - staff spend 40 = 1,160. */
 export const OpeningCash: Story = {
   parameters: { db: cashOpeningDb(today()) },
 };
 
-/** กด 「รายรับ」 ข้างช่องค้นหา: เหลือแต่แถวรายรับ ช่องกรองใต้หัว 「รายรับ / รายจ่าย」 เปลี่ยนตาม
- *  รวมจ่ายเป็น ฿0 สุทธิเท่ากับรวมรับ · ตัวเลขและกราฟด้านบนไม่เปลี่ยน */
-export const Income: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("radio", { name: "รายรับ" }));
-    await expect(
-      canvasElement.querySelectorAll('tbody tr[data-direction="in"]').length,
-    ).toBeGreaterThan(0);
-    await expect(
-      canvasElement.querySelector('tbody tr[data-direction="out"]'),
-    ).toBeNull();
-  },
-};
-
-/** กด 「PO รอจ่าย」 แล้วพิมพ์ยอดขั้นต่ำใต้ 「ยอดตาม PO」: ตัวกรองทั้งสามใช้ร่วมกัน ยอดรวมและ
- *  「n จาก m รายการ」 ตามแถวที่เหลือ · มีปุ่ม 「ล้างตัวกรอง」 ข้างช่องค้นหา */
+/** พิมพ์ยอดขั้นต่ำใต้ 「เงินออก」: ยอดรวมและ 「n จาก m รายการ」 ตามแถวที่เหลือ ·
+ *  มีปุ่ม 「ล้างตัวกรอง」 ข้างช่องค้นหา */
 export const Filtered: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: /^PO รอจ่าย/ }));
-    await userEvent.type(canvas.getByLabelText(/^กรอง ยอดตาม PO/), "1");
+    await userEvent.type(canvas.getByLabelText(/^กรอง เงินออก/), "1");
     await expect(
       canvas.getByRole("button", { name: "ล้างตัวกรอง" }),
     ).toBeVisible();
@@ -129,3 +92,26 @@ export const Empty: Story = { parameters: { db: seed } };
 
 /** จอ 390px: ตัวเลขเรียงสองคอลัมน์ (สุทธิเต็มแถว) ตัวกรองขึ้นบรรทัดใหม่ ตารางเลื่อนซ้ายขวา */
 export const Phone: Story = { ...phone };
+
+/** 「รายละเอียด」 ของแถวแรก: ช่องที่ตารางไม่แสดง แยกตามชนิดแถว (PO · ค่าใช้จ่าย · รายรับ · Finance) */
+export const RowDetail: Story = {
+  tags: ["!autodocs"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getAllByRole("button", { name: "รายละเอียด" })[0],
+    );
+  },
+};
+
+const tab = (name: string): Story => ({
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("radio", { name }));
+  },
+});
+/** 「ค้างชำระ」: PO ที่ยังจ่ายไม่ครบ และค่าใช้จ่ายรอจ่าย พร้อมปุ่ม 「จ่ายเงิน」 */
+export const Payables = tab("ค้างชำระ");
+/** 「กำไรขาดทุน」: P&L ของเดือน เลือกโปรเจกต์ได้ เงินเข้าออกจริงช่วงเดียวกัน และแยกตามโปรเจกต์ */
+export const ProfitAndLoss = tab("กำไรขาดทุน");
+/** 「สินทรัพย์」: ค่าใช้จ่ายประเภทสินทรัพย์ ราคาทุนรวมและแยกตามสถานที่ */
+export const Assets = tab("สินทรัพย์");

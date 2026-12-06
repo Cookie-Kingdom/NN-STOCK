@@ -23,6 +23,9 @@ export type Draft = {
   date?: string;
   values?: Values;
   editId?: string;
+  /** The edit opens locked: every field read only until 「แก้ไข」 unlocks it (a PO is never
+   *  unlocked here, it offers 「เปิด PO」). */
+  locked?: boolean;
 };
 
 type ToastState = {
@@ -108,6 +111,8 @@ export function useWorkspace(account: Account) {
     jot,
     /** Opens the composer on the edit of one entry. */
     edit: (editId: string) => jot({ editId }),
+    /** Opens the composer on one entry, locked: its details, 「แก้ไข」 unlocks the fields. */
+    view: (editId: string) => jot({ editId, locked: true }),
     closeDraft: () => setDraft(null),
     /** The note a 「ลบ」 is asking about: the composer shows its confirm. `null` closes it. */
     deleting,

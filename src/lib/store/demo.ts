@@ -3,6 +3,7 @@
 import { defaults } from "../forms";
 import {
   branches,
+  centralPlace,
   companyPayer as company,
   rawMeatTypes,
   configMaterials,
@@ -367,6 +368,7 @@ export function sampleData(endDate: string): Database {
     vendor: "ไทยสเกล",
     qty: 1,
     status: "pending",
+    location: minburi,
   });
   add(owner, "expense", 4, "15:10", {
     source: "advance",
@@ -386,7 +388,6 @@ export function sampleData(endDate: string): Database {
     project: "Nerdnuea x LINE MAN",
     qty: 5,
     amount: 900,
-    status: "cancelled",
   });
   /* The project's stock (Inventory): a Settings material bought into the central warehouse, an
    * asset there and one bought straight into ศาลาแดง; then three transfers to ศาลาแดง: one in
@@ -409,6 +410,7 @@ export function sampleData(endDate: string): Database {
     vendor: "โฮมโปร",
     qty: 2,
     amount: 25800,
+    location: centralPlace,
   });
   add(owner, "expense", 10, "15:40", {
     ...project,
@@ -418,6 +420,7 @@ export function sampleData(endDate: string): Database {
     qty: 1,
     amount: 6900,
     warehouse: saladaeng,
+    location: saladaeng,
   });
   add(owner, "transfer", 8, "09:20", {
     item: "ถุงกระดาษ",
@@ -467,7 +470,6 @@ export function sampleData(endDate: string): Database {
     detail: "คืนค่าถุงที่ส่งผิดขนาด",
     customer: "แพ็คดี",
     amount: 2400,
-    status: "pending",
   });
   for (const [daysAgo, amount] of [
     [27, 114810.3],

@@ -1,13 +1,14 @@
 "use client";
 
 import { useId, useRef, useState, type CSSProperties } from "react";
-import { Plus, X } from "lucide-react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { SearchSelect } from "@/components/atoms/Combobox";
 import { Caption } from "@/components/atoms/Text";
+import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
   FieldHint,
@@ -19,6 +20,7 @@ import { EntryFieldControl } from "@/components/organisms/shared/EntryFieldContr
 import {
   FieldSections,
   FiguresPanel,
+  lockedFields,
   FormFooter,
   SaveButton,
   fullDay,
@@ -49,6 +51,7 @@ import {
   capacityWarning,
   defaultRound,
   dispatchLines,
+  editBlock,
   isProductKey,
   isRoundKind,
   productQty,
@@ -72,6 +75,7 @@ import {
   supplierBalances,
   titles,
   visibleNotes,
+  voidBlock,
   type Actor,
   type Database,
   type Entry,
@@ -118,6 +122,7 @@ function DraftDialog({ ws }: { ws: Workspace }) {
         entryId={draft.editId}
         values={draft.values}
         date={draft.date}
+        locked={draft.locked && !!target}
         onClose={ws.closeDraft}
       />
     );
@@ -301,6 +306,8 @@ function NoteForm({
     });
   };
   const [date, setDate] = useState(target?.date ?? draft.date ?? today);
+  // Opened as a row's details: read only until 「แก้ไข」 (where the account may change it).
+  const [locked, setLocked] = useState(!!(draft.locked && target));
   const files = useRef<Record<string, File>>({});
   /** Storage keys of files already uploaded, so a second attempt does not upload again. */
   const uploaded = useRef<Record<string, string>>({});
@@ -369,6 +376,10 @@ function NoteForm({
       ? salePreview(db, branch, values, date, target)
       : [];
 
+  // A locked form's file field cannot be opened: its file is opened from the footer.
+  const file = target && fields(kind, db, by).find((f) => f.type === "file");
+  const attached = file && target.values[file.key];
+
   const save = async (again: boolean) => {
     setError("");
     const next = await run(async () => {
@@ -415,14 +426,15 @@ function NoteForm({
       size={size}
       // Not while saving: the save closes (or reopens) the form itself when it lands.
       onClose={saving ? () => {} : ws.closeDraft}
-      title={`${target ? "แก้ไข: " : ""}${titles[kind]}${
+      title={`${target && !locked ? "แก้ไข: " : ""}${titles[kind]}${
         // A meat transfer has no lot picker: the title says which PO รมควัน.
         kind === "transfer" && lotId
           ? ` · เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`
           : ""
       }`}
       subtitle={[
-        target && `แก้ไขบันทึกของ ${thaiDay(target.date)}`,
+        target &&
+          `${locked ? "บันทึก" : "แก้ไขบันทึก"}ของ ${thaiDay(target.date)}`,
         lotId && lotLabel(db, lotId),
         !target && date && fullDay(date),
       ]
@@ -438,18 +450,23 @@ function NoteForm({
           save(false);
         }}
       >
-        {/* With a rail the form and the rail scroll on their own from md up; below md they
-            stack in one scroll area, the rail as a box under the form. */}
-        <div
-          className={cn(
-            "min-h-0 flex-auto overflow-auto",
-            figures &&
-              "md:grid md:grid-cols-[minmax(0,1fr)_17.5rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden",
-          )}
-        >
-          <div className="flex flex-col gap-5 p-6.5 max-md:p-4 md:overflow-auto">
+        {/* 「ตัวเลขสรุป」 is a strip over the fields, outside their scroll area: always seen. */}
+        {figures && (
+          <FiguresPanel
+            figures={figures}
+            className="shrink-0 border-b border-border px-6.5 py-3 max-md:px-4"
+          />
+        )}
+        <div className="min-h-0 flex-auto overflow-auto">
+          <fieldset
+            disabled={locked}
+            aria-label={locked ? "ข้อมูลบันทึก (อ่านอย่างเดียว)" : undefined}
+            className={cn(
+              "m-0 flex min-w-0 flex-col gap-4 border-0 p-6 max-md:p-4",
+              locked && lockedFields,
+            )}
+          >
             <FieldSections
-              whenTitle={info.lot ? "เมื่อไร และของ PO ไหน" : undefined}
               shown={shown}
               narrow={size === "md"}
               when={
@@ -531,49 +548,85 @@ function NoteForm({
                 )
               }
             />
-          </div>
-          {figures && (
-            <FiguresPanel
-              figures={figures}
-              className="p-6.5 max-md:m-4 max-md:rounded-lg max-md:border max-md:border-border max-md:p-4 md:overflow-auto md:border-l md:border-border"
-            />
-          )}
+          </fieldset>
         </div>
-        <FormFooter
-          stack={size === "md"}
-          missing={
-            core.length
-              ? notes.reduce(
-                  (a, row) =>
-                    a +
-                    core.filter((f) => !(row[f.key] ?? values[f.key])).length,
-                  0,
-                )
-              : undefined
-          }
-          blocked={gap && `บันทึกไม่ได้ เพราะ${gap}`}
-          error={error}
-        >
-          <Button
-            tone="danger"
-            variant="link"
-            className="min-h-11 px-2"
-            disabled={saving}
-            onClick={ws.closeDraft}
-          >
-            ยกเลิก
-          </Button>
-          {!target && (
+        {locked && target ? (
+          <FormFooter stack={size === "md"}>
             <Button
-              tone="success"
-              disabled={saving || !!gap}
-              onClick={() => save(true)}
+              variant="link"
+              className="min-h-11 px-2"
+              onClick={ws.closeDraft}
             >
-              บันทึกและจดต่อ
+              ปิด
             </Button>
-          )}
-          <SaveButton saving={saving} disabled={!!gap} />
-        </FormFooter>
+            {attached && (
+              <AttachmentButton
+                action="view"
+                label="เปิดเอกสาร"
+                name={attached}
+                data={target.values[`${file.key}Data`]}
+                storageKey={target.values[`${file.key}StorageKey`]}
+              />
+            )}
+            {!voidBlock(db, target, account) && (
+              <Button
+                variant="danger"
+                icon={<Trash2 size={16} />}
+                onClick={() => {
+                  ws.closeDraft();
+                  ws.setDeleting(target);
+                }}
+              >
+                ลบ
+              </Button>
+            )}
+            {!editBlock(db, target, account) && (
+              <Button
+                variant="primary"
+                icon={<Pencil size={16} />}
+                onClick={() => setLocked(false)}
+              >
+                แก้ไข
+              </Button>
+            )}
+          </FormFooter>
+        ) : (
+          <FormFooter
+            stack={size === "md"}
+            missing={
+              core.length
+                ? notes.reduce(
+                    (a, row) =>
+                      a +
+                      core.filter((f) => !(row[f.key] ?? values[f.key])).length,
+                    0,
+                  )
+                : undefined
+            }
+            blocked={gap && `บันทึกไม่ได้ เพราะ${gap}`}
+            error={error}
+          >
+            <Button
+              tone="danger"
+              variant="link"
+              className="min-h-11 px-2"
+              disabled={saving}
+              onClick={ws.closeDraft}
+            >
+              ยกเลิก
+            </Button>
+            {!target && (
+              <Button
+                tone="success"
+                disabled={saving || !!gap}
+                onClick={() => save(true)}
+              >
+                บันทึกและจดต่อ
+              </Button>
+            )}
+            <SaveButton saving={saving} disabled={!!gap} />
+          </FormFooter>
+        )}
       </form>
     </Dialog>
   );

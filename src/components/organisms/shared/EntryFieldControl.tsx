@@ -84,7 +84,7 @@ export function EntryFieldControl({
     autoComplete: "off",
   };
   return (
-    <FormField label={label} hint={f.hint} wide={f.type === "textarea"}>
+    <FormField label={label} hint={f.hint}>
       {f.type === "select" ? (
         <Pick
           {...control}

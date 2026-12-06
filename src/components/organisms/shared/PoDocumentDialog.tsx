@@ -14,6 +14,7 @@ import { EntryFieldControl } from "@/components/organisms/shared/EntryFieldContr
 import {
   FieldSections,
   FiguresPanel,
+  lockedFields,
   FormFooter,
   SaveButton,
   fullDay,
@@ -59,6 +60,7 @@ export function PoDocumentDialog({
   entryId,
   values: preset,
   date: presetDate,
+  locked,
   onClose,
 }: {
   ws: Workspace;
@@ -69,6 +71,8 @@ export function PoDocumentDialog({
   values?: Values;
   /** Starting date of a new draft; today when not given. */
   date?: string;
+  /** A saved PO opened as a ledger row's details: read only, with 「เปิด PO」 to its lot. */
+  locked?: boolean;
   onClose: () => void;
 }) {
   const { db, account, today } = ws;
@@ -203,8 +207,15 @@ export function PoDocumentDialog({
         {/* Below lg the form and its paper stack in one scroll area: two nested scrollers
             in a fixed-height grid each shrink to a sliver on a phone. */}
         <div className="min-h-0 flex-auto overflow-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
-          <div className="flex flex-col gap-5 border-b border-border p-6.5 max-md:p-4 lg:overflow-auto lg:border-r lg:border-b-0">
+          <fieldset
+            disabled={locked}
+            className={cn(
+              "m-0 flex min-w-0 flex-col gap-4 border-0 border-b border-border p-6.5 max-md:p-4 lg:overflow-auto lg:border-r lg:border-b-0",
+              locked && lockedFields,
+            )}
+          >
             <FieldSections
+              narrow
               shown={shown}
               when={
                 <FormField label="วันที่">
@@ -253,7 +264,7 @@ export function PoDocumentDialog({
                     : "",
               }}
             />
-          </div>
+          </fieldset>
           <section
             aria-label="Preview เอกสาร PO"
             className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:overflow-auto max-md:[&_.po-paper]:p-5"
@@ -296,6 +307,17 @@ export function PoDocumentDialog({
           >
             {clean ? "ปิด" : "ยกเลิก"}
           </Button>
+          {locked && saved?.lotId && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                onClose();
+                ws.showLot(saved.lotId);
+              }}
+            >
+              เปิด PO
+            </Button>
+          )}
           <DocumentPrintButton
             size="md"
             title={title}
@@ -304,7 +326,7 @@ export function PoDocumentDialog({
             draft={!clean}
             label="พิมพ์ / ดาวน์โหลด PDF"
           />
-          <SaveButton saving={saving} disabled={clean} />
+          {!locked && <SaveButton saving={saving} disabled={clean} />}
         </FormFooter>
       </form>
       {checking && (
