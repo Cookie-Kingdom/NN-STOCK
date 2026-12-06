@@ -45,6 +45,7 @@ import {
   type Values,
   unpack,
 } from "./model";
+import { cashOpening } from "./cash-opening";
 const num = (v: Values, key: string) => Number(v[key] || 0);
 export const n = num;
 export const sum = (items: Entry[], key: string) =>
@@ -1475,3 +1476,143 @@ export const saleDue = (db: Database, branch: string, date: string) =>
   liveEntries(db).some(
     (e) => e.role === "branch" && e.branch === branch && e.date === date,
   );
+
+/** Overview (005): the branches' `sale` notes dated `from`..`to` (text bounds, as `plBetween`)
+ *  per sales channel: `sales` as jotted, `gpAmount` the channel's GP of it, `net` what is left.
+ *  A row per channel of Settings with any sale, in Settings order (`slot`: its place there,
+ *  which picks its chart colour); then the old books' money (`legacySale`, already after GP:
+ *  no GP) and what a typed 「ยอดขายรวม」 holds beyond the channels (ไม่ระบุช่องทาง, no GP),
+ *  each only when there is some; these two have no slot. */
+export function channelSales(db: Database, from: string, to: string) {
+  const settings = salesChannels(db.config);
+  const raw: Record<string, number> = {};
+  let legacy = 0,
+    loose = 0;
+  for (const sale of entries(db, "sale"))
+    if (sale.date >= from && sale.date <= to) {
+      let held = num(sale.values, legacySale.key);
+      legacy += held;
+      for (const c of settings) {
+        const x = num(sale.values, c.key);
+        raw[c.key] = (raw[c.key] ?? 0) + x;
+        held += x;
+      }
+      if (typed(sale.values, saleTotal.key))
+        loose += Math.max(0, num(sale.values, saleTotal.key) - held);
+    }
+  const row = (
+    key: string,
+    name: string,
+    gp: number,
+    slot: number | null,
+    sales: number,
+  ) => ({
+    key,
+    name,
+    gp,
+    slot,
+    sales,
+    gpAmount: (sales * gp) / 100,
+    net: sales - (sales * gp) / 100,
+  });
+  return [
+    ...settings.flatMap((c, slot) =>
+      raw[c.key] ? [row(c.key, c.name, c.gp, slot, raw[c.key])] : [],
+    ),
+    ...(legacy ? [row(legacySale.key, "ยอดเดิม", 0, null, legacy)] : []),
+    ...(loose ? [row(saleTotal.key, "ไม่ระบุช่องทาง", 0, null, loose)] : []),
+  ];
+}
+/** Overview (005), all estimates: each product sold in the `sale` notes dated `from`..`to`,
+ *  most sales first. `sales` = pieces × its price (0 while none is set), `gp` = `sales` × the
+ *  span's GP share (`channelSales`: GP ÷ sales), `cost` = pieces × its cost per piece
+ *  (`productCosts`; null while it has none), `profit` what is left. */
+export function productSales(db: Database, from: string, to: string) {
+  const list = products(db.config);
+  const costs = productCosts(db);
+  const qty = list.map(() => 0);
+  for (const sale of entries(db, "sale"))
+    if (sale.date >= from && sale.date <= to)
+      list.forEach((p, i) => (qty[i] += productQty(p, sale.values)));
+  const channels = channelSales(db, from, to);
+  const gross = channels.reduce((a, c) => a + c.sales, 0);
+  const share = gross
+    ? channels.reduce((a, c) => a + c.gpAmount, 0) / gross
+    : 0;
+  return list
+    .flatMap((p, i) => {
+      if (!qty[i]) return [];
+      const { price, total } = costs[i];
+      const sales = qty[i] * (price ?? 0);
+      const cost = total === null ? null : qty[i] * total;
+      return [
+        {
+          id: p.id,
+          name: p.name,
+          unit: p.unit,
+          qty: qty[i],
+          price,
+          sales,
+          gp: sales * share,
+          cost,
+          profit: sales - sales * share - (cost ?? 0),
+        },
+      ];
+    })
+    .sort((a, b) => b.sales - a.sales);
+}
+/** Overview (005): the meat stock's worth: what each PO เนื้อ still holds at the seller × its
+ *  price per kg (`poTerms`), and what each PO รมควัน holds in the central warehouse
+ *  (`centralKg`) × its cost per kg (`lotInfo`), as `meatStock` lists them. `complete` is false
+ *  while one of them has no price or cost yet (counted as nothing). */
+export function stockValue(db: Database) {
+  const { held, central } = meatStock(db);
+  let value = 0,
+    complete = true;
+  for (const po of held) {
+    const { price } = poTerms(db, po.lot.id);
+    if (!price) complete = false;
+    value += po.kg * price;
+  }
+  for (const info of central) {
+    const kg = Math.max(0, info.centralKg);
+    if (!kg) continue;
+    if (info.costPerKg === null) complete = false;
+    else value += kg * info.costPerKg;
+  }
+  return { value, complete };
+}
+/** Overview (005): the company's money at the end of each of `days`, as Accounting's
+ *  เงินคงเหลือ reads it (ยอดยกมา + เงินเข้า − เงินออก of `cashBetween`, every project): the
+ *  opening balances dated by then (`cashOpening`), plus the income received, less every
+ *  money-out line and paid `expense` note. */
+export function cashBalances(db: Database, days: string[]) {
+  const moves: [string, number][] = [
+    ...inflows(db)
+      .filter((i) => i.received)
+      .map((i): [string, number] => [i.date, i.amount]),
+    ...outflows(db).map((o): [string, number] => [o.date, -o.amount]),
+    ...expensesPaid(db).map((x): [string, number] => [x.date, -x.amount]),
+  ];
+  return days.map(
+    (day) =>
+      cashOpening(db, day) +
+      moves.reduce((a, [date, x]) => (date <= day ? a + x : a), 0),
+  );
+}
+/** Overview (005): how many branch-days dated `from`..`to` are `saleDue` (the branch was open
+ *  and jotted no sale), in one pass over the log. */
+export function salesDue(db: Database, from: string, to: string) {
+  const within = (date: string) => date >= from && date <= to;
+  const sold = new Set(
+    entries(db, "sale")
+      .filter((e) => within(e.date))
+      .map((e) => `${e.branch} ${e.date}`),
+  );
+  const open = new Set(
+    liveEntries(db)
+      .filter((e) => e.role === "branch" && within(e.date))
+      .map((e) => `${e.branch} ${e.date}`),
+  );
+  return [...open].filter((day) => !sold.has(day)).length;
+}

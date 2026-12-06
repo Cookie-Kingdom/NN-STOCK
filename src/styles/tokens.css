@@ -112,6 +112,26 @@
   --flesh-ink-dark: #f49aa6;
   --flesh-fill-dark: #3b1a20;
 
+  /* Chart series (Overview): one hue per sales channel, slot 1-5 in Settings order, and
+   * slot 6 for profit; two greys for what is no channel's (cost, GP, old sales). The dark
+   * set is lifted so each clears 3:1 against the charcoal surface. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-grey: #8b95a5;
+  --series-grey-light: #b8c0cc;
+  --series-1-dark: #5aa2ff;
+  --series-2-dark: #ff8f57;
+  --series-3-dark: #2fd3a8;
+  --series-4-dark: #f5bd3a;
+  --series-5-dark: #f49ac0;
+  --series-6-dark: #4cc764;
+  --series-grey-dark: #9a9a9a;
+  --series-grey-light-dark: #5e5e5e;
+
   /* Motion. Theme-independent, so they sit with the primitives, but unlike the
    * primitives components DO reference these: `duration-(--motion-base)`,
    * `ease-(--ease-enter)`. Plain :root (not @theme) so they are always emitted
@@ -172,6 +192,15 @@
   --color-meat-cooked-subtle: var(--amber-50);
 
   --color-focus-ring: var(--blue-600);
+
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
+  --color-series-4: var(--series-4);
+  --color-series-5: var(--series-5);
+  --color-series-6: var(--series-6);
+  --color-series-neutral: var(--series-grey);
+  --color-series-neutral-subtle: var(--series-grey-light);
 
   /* Type scale. Line-heights are one step looser than a Latin-only scale
    * because Thai tone marks stack above the baseline. Do not tighten. */
@@ -329,6 +358,15 @@
   --color-meat-cooked-subtle: var(--honey-deep);
 
   --color-focus-ring: var(--azure-lift);
+
+  --color-series-1: var(--series-1-dark);
+  --color-series-2: var(--series-2-dark);
+  --color-series-3: var(--series-3-dark);
+  --color-series-4: var(--series-4-dark);
+  --color-series-5: var(--series-5-dark);
+  --color-series-6: var(--series-6-dark);
+  --color-series-neutral: var(--series-grey-dark);
+  --color-series-neutral-subtle: var(--series-grey-light-dark);
 
   --color-background: var(--charcoal-900);
   --color-foreground: var(--charcoal-50);

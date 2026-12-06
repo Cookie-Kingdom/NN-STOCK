@@ -139,3 +139,15 @@ export function usePeriod(db: Database, today: string) {
     ),
   };
 }
+
+const statuses = {
+  real: { text: "จริง", tone: "success" },
+  est: { text: "ประมาณการ", tone: "neutral" },
+  inc: { text: "ยังไม่ครบ", tone: "warning" },
+} as const;
+/** How far a dashboard figure can be trusted: จริง (all jotted), ประมาณการ (worked out from
+ *  the GP or a product's cost), ยังไม่ครบ (something is not jotted yet: it may read low). */
+export type FigureStatus = keyof typeof statuses;
+export const StatusBadge = ({ status }: { status: FigureStatus }) => (
+  <Badge tone={statuses[status].tone}>{statuses[status].text}</Badge>
+);

@@ -24,7 +24,7 @@ const partTone =
   "bg-[color-mix(in_oklab,var(--color-accent)_45%,var(--color-surface))]";
 
 /** The step of an axis of about four lines over `range`: 1, 2, 2.5 or 5 times a power of ten. */
-function niceStep(range: number) {
+export function niceStep(range: number) {
   const raw = range / 4;
   const pow = 10 ** Math.floor(Math.log10(raw));
   return [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw)!;

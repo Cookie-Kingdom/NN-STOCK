@@ -138,6 +138,11 @@ export {
   giftBoxes,
   hasSale,
   saleDue,
+  channelSales,
+  productSales,
+  stockValue,
+  cashBalances,
+  salesDue,
 } from "./store/derived";
 export {
   visibleEntries,
