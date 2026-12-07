@@ -4,7 +4,15 @@ import { usePathname, useRouter } from "next/navigation";
 import { startTransition, useMemo, useOptimistic, useState } from "react";
 import type { Account } from "@/lib/accounts";
 import { today as bangkokToday } from "@/lib/format";
-import { navFor, pagePath, paragonProject, tabAt, type Tab } from "@/lib/nav";
+import {
+  navFor,
+  pagePath,
+  paragonProject,
+  sectionAt,
+  sectionPath,
+  tabAt,
+  type Tab,
+} from "@/lib/nav";
 import { useDatabase, useDatabaseLoaded } from "@/lib/persistence";
 import {
   shopProject,
@@ -32,7 +40,7 @@ type ToastState = {
   /** Counts up with every toast, so the same message twice is shown twice. */
   id: number;
   message: string;
-  tone?: "danger";
+  tone?: "danger" | "info";
   undo?: () => void;
 };
 
@@ -45,7 +53,8 @@ export function useWorkspace(account: Account) {
   const today = bangkokToday();
   // The page is the one at the URL: /owner/nn-x-lm/finance → "finance". One the account does not
   // have (a branch on Overview) is its home page instead.
-  const page = tabAt(account, usePathname()) ?? account.homeTab;
+  const pathname = usePathname();
+  const page = tabAt(account, pathname) ?? account.homeTab;
   /* The URL stays the source of truth, but the menu and the page switch on the click's own
    * frame instead of waiting for the route payload. The optimistic value reverts when the
    * transition settles, by which time the segment matches. */
@@ -55,10 +64,20 @@ export function useWorkspace(account: Account) {
   const [deleting, setDeleting] = useState<Entry | null>(null);
   // The PO the Lots page opens on when another page links to it (`showLot`).
   const [focusLot, setFocusLot] = useState("");
+  // Accounting's section: here, not in the page, because the shell's buttons follow it. Each
+  // has its own address, so Back steps through the sections; optimistic like `tab`.
+  const [accountingSection, showSection] = useOptimistic(
+    sectionAt(account, "accounting", pathname) ?? "book",
+  );
+  const setAccountingSection = (next: string) =>
+    startTransition(() => {
+      showSection(next);
+      router.push(sectionPath(account, "accounting", next));
+    });
   const say = (next: Omit<ToastState, "id">) =>
     show((last) => ({ ...next, id: last.id + 1 }));
   /** Opens the composer on `preset.kind`'s form (or `preset.editId`'s edit). Each call
-   *  is a fresh form (`seq`), so "save and jot another" starts empty. */
+   *  is a fresh form (`seq`). */
   const jot = (preset: Draft) =>
     setDraft((last) => ({
       ...preset,
@@ -97,6 +116,9 @@ export function useWorkspace(account: Account) {
     tab,
     setTab,
     focusLot,
+    /** The section Accounting shows: book, payables, pl or assets. */
+    accountingSection,
+    setAccountingSection,
     /** Goes to the Lots page with the PO (or Lot) `lotId` picked. */
     showLot: (lotId: string) => {
       setTab("lots");
@@ -107,6 +129,8 @@ export function useWorkspace(account: Account) {
     setToast: (message: string, undo?: () => void) => say({ message, undo }),
     /** The red toast of a change that was refused. */
     fail: (message: string) => say({ message, tone: "danger" }),
+    /** The blue toast of a piece of information. */
+    inform: (message: string) => say({ message, tone: "info" }),
     draft,
     jot,
     /** Opens the composer on the edit of one entry. */

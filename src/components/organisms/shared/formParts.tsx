@@ -1,9 +1,10 @@
 // What the note form (Composer) and the PO document share: fields laid out in named
 // sections, the 「ตัวเลขสรุป」 figures, and the footer that counts what is still not jotted.
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { Spinner } from "@/components/atoms/Spinner";
+import { controlVariants } from "@/components/atoms/Input";
 import { Caption } from "@/components/atoms/Text";
 import { FormError } from "@/components/molecules/FormError";
 import { FormGrid } from "@/components/molecules/FormGrid";
@@ -17,16 +18,18 @@ export const fullDay = (date: string) =>
   thaiDay(date, { day: "numeric", month: "short", year: "numeric" });
 
 type Group = "when" | "detail" | "money" | "extra";
-/** Which section a field sits in. ponytail: a rule over the field itself; a `group` on
- *  `Field` in forms.ts says it outright once a field lands in the wrong section. */
+/** Which section a field sits in: its `group` (forms.ts) when it says, else a rule over the
+ *  field itself. */
 const groupOf = (f: Field): Group =>
-  f.key === "dispatchId"
-    ? "when"
-    : f.unit === "บาท" || f.key === "status" || f.key === "payer"
-      ? "money"
-      : f.more || f.type === "file" || f.type === "textarea"
-        ? "extra"
-        : "detail";
+  f.group
+    ? f.group
+    : f.key === "dispatchId"
+      ? "when"
+      : f.unit === "บาท" || f.key === "status" || f.key === "payer"
+        ? "money"
+        : f.more || f.type === "file" || f.type === "textarea"
+          ? "extra"
+          : "detail";
 
 /** One section: a small heading (none on the first) over a stable grid, three columns from
  *  lg up, two when `narrow` (a narrow dialog or a half-width form), one on phones. `quiet` is
@@ -37,12 +40,15 @@ function Section({
   quiet,
   narrow,
   children,
+  below,
 }: {
   title?: string;
   hint?: string;
   quiet?: boolean;
   narrow?: boolean;
   children: ReactNode;
+  /** Fields one per row under the grid: the attachment and the note of 「เพิ่มเติม」. */
+  below?: ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
@@ -57,14 +63,22 @@ function Section({
           {hint && <Caption className="font-normal">{hint}</Caption>}
         </h3>
       )}
-      <FormGrid
-        className={cn(
-          "my-0 items-start gap-x-4 gap-y-3.5",
-          !narrow && "lg:grid-cols-3",
-        )}
-      >
-        {children}
-      </FormGrid>
+      {Children.toArray(children).length > 0 && (
+        <FormGrid
+          data-cols={narrow ? 2 : 3}
+          className={cn(
+            "group/grid my-0 items-start gap-x-4 gap-y-3.5",
+            !narrow && "lg:grid-cols-3",
+          )}
+        >
+          {children}
+        </FormGrid>
+      )}
+      {below && (
+        <FormGrid data-cols={2} className="my-0 grid-cols-1 gap-y-3.5">
+          {below}
+        </FormGrid>
+      )}
     </section>
   );
 }
@@ -86,8 +100,18 @@ export function FieldSections({
   const of = (group: Group) => shown.filter((f) => groupOf(f) === group);
   // The first field after the `when` controls, in the order the sections show them.
   const first = [...of("detail"), ...of("money"), ...of("extra")][0];
-  const list = (group: Group) => of(group).map((f) => render(f, f === first));
+  const list = (group: Group) =>
+    of(group)
+      // A note (textarea) leads its section: two columns wide, beside the fields after it.
+      .toSorted(
+        (a, b) => Number(b.type === "textarea") - Number(a.type === "textarea"),
+      )
+      .map((f) => render(f, f === first));
   const extra = of("extra");
+  // A form that places its fields itself (an expense): its 「เพิ่มเติม」 holds more than a file
+  // and a note, so the short fields share the grid and the file and the note get a row each.
+  const placed = shown.some((f) => f.group);
+  const long = (f: Field) => f.type === "file" || f.type === "textarea";
   return (
     <>
       <Section narrow={narrow}>
@@ -105,13 +129,28 @@ export function FieldSections({
           quiet
           narrow={narrow}
           title={
-            extra.some((f) => f.type === "file")
-              ? "เอกสารแนบ และหมายเหตุ"
-              : "ข้อมูลเพิ่มเติม และหมายเหตุ"
+            placed
+              ? "เพิ่มเติม"
+              : extra.some((f) => f.type === "file")
+                ? "เอกสารแนบ และหมายเหตุ"
+                : "ข้อมูลเพิ่มเติม และหมายเหตุ"
           }
           hint="ไม่บังคับ จดเพิ่มทีหลังได้"
+          below={
+            placed &&
+            extra.some(long) &&
+            extra
+              .filter(long)
+              .toSorted(
+                (a, b) =>
+                  Number(a.type === "textarea") - Number(b.type === "textarea"),
+              )
+              .map((f) => render(f, f === first))
+          }
         >
-          {list("extra")}
+          {placed
+            ? extra.filter((f) => !long(f)).map((f) => render(f, f === first))
+            : list("extra")}
         </Section>
       )}
     </>
@@ -121,12 +160,42 @@ export function FieldSections({
 /** A locked form's fieldset (`disabled`): its fields read as plain values in their boxes,
  *  not greyed out, and a picker shows no arrow it would open with. */
 export const lockedFields =
-  "[&_:is(input,textarea,[role=combobox],[aria-haspopup=dialog]):disabled]:cursor-default [&_:is(input,textarea,[role=combobox],[aria-haspopup=dialog]):disabled]:bg-transparent [&_:is(input,textarea,[role=combobox],[aria-haspopup=dialog]):disabled]:text-text-primary [&_:is([role=combobox],[aria-haspopup=dialog]):disabled_svg]:hidden [&_[role=combobox]:disabled~svg]:hidden";
+  "[&_:is(input,textarea,[role=combobox],[aria-haspopup=dialog]):disabled]:cursor-default [&_:is([role=combobox],[aria-haspopup=dialog]):disabled_svg]:hidden [&_[role=combobox]:disabled~svg]:hidden";
+
+/** A locked field's value: a grey box the size of the control, plain text, so a click puts
+ *  no caret in it but a drag selects the text to copy. Empty shows a dash. An `<output>`, so
+ *  the `<label>` of the `FormField` around it names it; not a live region. */
+export function LockedValue({
+  children,
+  rows,
+  file,
+}: {
+  children: ReactNode;
+  /** A note: as tall as its `Textarea` of this many rows (lines, the padding and border). */
+  rows?: number;
+  /** A file: as tall as `FileUploadField`'s box, so 「แก้ไข」 does not resize the form. */
+  file?: boolean;
+}) {
+  return (
+    <output
+      aria-live="off"
+      className={cn(
+        controlVariants({ variant: "form" }),
+        "cursor-default bg-bg break-words text-text-secondary select-text",
+        rows && "whitespace-pre-wrap",
+        file && "flex min-h-15.5 items-center",
+      )}
+      style={rows ? { minHeight: `calc(${rows}lh + 22px)` } : undefined}
+    >
+      {children === "" || children == null ? "—" : children}
+    </output>
+  );
+}
 
 export type Figure = {
   label: string;
   value: string;
-  tone?: "success" | "warning";
+  tone?: "success" | "warning" | "danger" | "accent";
   /** Starts a new block: a rule above it. */
   rule?: boolean;
 };
@@ -136,9 +205,12 @@ export type Figures = { rows: Figure[]; note?: string };
  *  value pairs (a `rule` starts a new group, after a divider). */
 export function FiguresPanel({
   figures,
+  rail,
   className,
 }: {
   figures: Figures;
+  /** A column beside the fields (the expense form): one figure a line, not a strip. */
+  rail?: boolean;
   className?: string;
 }) {
   return (
@@ -148,14 +220,23 @@ export function FiguresPanel({
     >
       <dl
         aria-live="polite"
-        className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5"
+        className={cn(
+          "m-0 flex",
+          rail
+            ? "flex-col gap-2.5"
+            : "flex-wrap items-baseline gap-x-5 gap-y-1.5",
+        )}
       >
         {figures.rows.map((row) => (
           <div
             key={row.label}
             className={cn(
               "flex items-baseline gap-2",
-              row.rule && "border-l border-border pl-5",
+              rail && "justify-between gap-3",
+              row.rule &&
+                (rail
+                  ? "border-t border-border pt-2.5"
+                  : "border-l border-border pl-5"),
             )}
           >
             <dt className="text-body-sm text-text-secondary">{row.label}</dt>
@@ -164,6 +245,8 @@ export function FiguresPanel({
                 "m-0 font-semibold tabular-nums",
                 row.tone === "success" && "text-success",
                 row.tone === "warning" && "text-warning",
+                row.tone === "danger" && "text-danger",
+                row.tone === "accent" && "text-accent",
               )}
             >
               {row.value}

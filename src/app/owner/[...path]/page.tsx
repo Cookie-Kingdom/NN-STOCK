@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { movedTo, navFor, pagePath, tabAt } from "@/lib/nav";
+import { movedTo, navFor, pagePath, pathsOf, tabAt } from "@/lib/nav";
 
 const account = { path: "/owner", role: "owner" } as const;
 
@@ -9,9 +9,11 @@ const account = { path: "/owner", role: "owner" } as const;
  * sidebar's concurrent prefetches read it half-written ("Unexpected end of JSON input"). */
 export const generateStaticParams = () =>
   process.env.NODE_ENV === "production"
-    ? navFor(account).map((tab) => ({
-        path: pagePath(account, tab).split("/").slice(2),
-      }))
+    ? navFor(account).flatMap((tab) =>
+        pathsOf(account, tab).map((path) => ({
+          path: path.split("/").slice(2),
+        })),
+      )
     : [];
 
 // ponytail: renders nothing, the layout's workspace reads the page from the URL.

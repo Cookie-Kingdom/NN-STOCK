@@ -15,7 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Talk to the developer in Thai; keep code and documentation in their existing language.
 - "repo" means this folder; "vault" means the Obsidian vault at `C:\Web Documents\NN-Stock`. In the app and the vault, "Project" is a sales group in the sidebar, never this folder.
 - At the start of work, read `CLAUDE.md`: it holds the vault map, the Phase 2 workflow, commands, architecture and production cautions. It is gitignored, so a new clone may not have it; then report it missing rather than guessing. Claude Code is the primary workflow; reuse its sources rather than keeping a second specification.
-- Before building or changing a page, component, hook or function, read the vault's `System/Pages/<page>.md` and `System/Shared code.md`, and reuse what exists. Before changing behavior, read the decision notes in `New Features/Implement/<round>/`.
+- Before building or changing a page, component, hook or function, read the vault's `System/Pages/<page>.md` and `System/Shared code.md`, and reuse what exists. Before changing behavior, read the page's decision note `New Features/Implement/<Page>.md` (shared UI is `Shell.md`).
 - In the vault, never read `env.md`, `Text Holder.md` or any image; change `Client/` only when asked; never delete a file without naming it to the developer first.
 - Inspect the current branch and working tree before editing. Preserve ongoing Claude Code work; do not switch branches or include unrelated changes when the checkout is dirty.
 

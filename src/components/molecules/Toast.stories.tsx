@@ -19,7 +19,7 @@ function Dismissable({
   onClose,
 }: {
   initial: string;
-  tone?: "success" | "danger";
+  tone?: "success" | "danger" | "info";
   onClose: () => void;
 }) {
   const [message, setMessage] = useState(initial);
@@ -39,10 +39,11 @@ function Dismissable({
  *  - `tone` success: บันทึกสำเร็จ
  *  - `tone` danger: ฐานข้อมูลปฏิเสธการบันทึก (ข้อความเดียวกับ DatabaseErrorToast)
  *  - `message` ว่าง: ไม่แสดงอะไรเลย; เปลี่ยนข้อความแล้ว fade-up เล่นใหม่
- *  - ปุ่ม × ปิดข้อความ · ข้อความ success ปิดเองใน 6 วินาที ส่วน danger อยู่จนกดปิด */
+ *  - `tone` info: ข้อมูลสีน้ำเงิน เช่น กดบันทึกโดยไม่ได้เปลี่ยนอะไร
+ *  - ปุ่ม × ปิดข้อความ · success และ info ปิดเองใน 6 วินาที ส่วน danger อยู่จนกดปิด */
 export const Default: Story = {
   argTypes: {
-    tone: { control: "inline-radio", options: ["success", "danger"] },
+    tone: { control: "inline-radio", options: ["success", "danger", "info"] },
     message: { control: "text" },
   },
   render: ({ message, tone, onClose }) => (
@@ -53,6 +54,11 @@ export const Default: Story = {
       onClose={onClose}
     />
   ),
+};
+
+/** ข้อมูล (สีน้ำเงิน): บันทึกที่กดบันทึกโดยไม่ได้เปลี่ยนอะไร · ปิดเองใน 6 วินาที */
+export const Info: Story = {
+  args: { tone: "info", message: "ไม่มีอะไรเปลี่ยน บันทึกยังเหมือนเดิม" },
 };
 
 /** ลบแล้ว: มีปุ่ม「เลิกทำ」 กดแล้วทำงานและปิดข้อความ · ข้อความสีเขียวปิดเองใน 6 วินาที */

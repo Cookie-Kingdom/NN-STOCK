@@ -4,6 +4,8 @@ import {
   navFor,
   pagePath,
   pages,
+  sectionAt,
+  sectionPath,
   tabAt,
   underMaintenance,
 } from "@/lib/nav";
@@ -69,4 +71,19 @@ test("an address from before the Phase 2 menu finds its page", () => {
   expect(movedTo(branch, "daily-log")).toBe("projectLog");
   expect(movedTo(owner, "product")).toBeUndefined();
   expect(movedTo(branch, "inventory")).toBeUndefined();
+});
+
+test("each Accounting section has its own address, all on the Accounting page", () => {
+  expect(sectionPath(owner, "accounting", "book")).toBe("/owner/accounting");
+  for (const section of ["payables", "pl", "assets"]) {
+    const path = `/owner/accounting/${section}`;
+    expect(sectionPath(owner, "accounting", section)).toBe(path);
+    expect(tabAt(owner, path)).toBe("accounting");
+    expect(sectionAt(owner, "accounting", path)).toBe(section);
+  }
+  expect(sectionAt(owner, "accounting", "/owner/accounting")).toBe("book");
+  expect(tabAt(owner, "/owner/accounting/book")).toBeUndefined();
+  expect(tabAt(owner, "/owner/accounting/nothing")).toBeUndefined();
+  expect(tabAt(owner, "/owner/lots/pl")).toBeUndefined();
+  expect(tabAt(branch, "/branch/accounting/pl")).toBeUndefined();
 });

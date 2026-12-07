@@ -5,13 +5,14 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { LoadingPanel } from "@/components/molecules/LoadingState";
 import { PageHeading } from "@/components/molecules/PageHeading";
-import { DatabaseErrorToast, Toast } from "@/components/molecules/Toast";
+import { DatabaseErrorToast } from "@/components/molecules/Toast";
 import { AppSidebar } from "@/components/organisms/workspace/AppSidebar";
 import { AppTopbar } from "@/components/organisms/workspace/AppTopbar";
 import { Composer } from "@/components/organisms/workspace/Composer";
+import { WorkspaceToast } from "@/components/organisms/workspace/WorkspaceToast";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { descriptionFor, pages } from "@/lib/nav";
-import { kindsForPage, titles } from "@/lib/store";
+import { kindsForPage, type NoteKind, titles } from "@/lib/store";
 
 /** The layout of every signed-in page (the Phase 2 mockup): the menu (bottom tabs below lg)
  *  beside one column holding the top bar, the page's head with a button per note kind of the
@@ -25,8 +26,11 @@ export function WorkspaceShell({
   children: ReactNode;
 }) {
   const page = pages[ws.tab];
-  const paragon = ws.tab === "paragonFinance";
-  const kinds = kindsForPage(ws.account, paragon ? "accounting" : ws.tab);
+  // Accounting: income and expense on its 「บัญชี」 section, none on the rest.
+  const kinds: NoteKind[] =
+    ws.tab !== "accounting" || ws.accountingSection === "book"
+      ? kindsForPage(ws.account, ws.tab)
+      : [];
   return (
     <div className="grid min-h-dvh grid-cols-[264px_minmax(0,1fr)] items-start bg-bg text-body text-text-primary tabular-nums max-lg:block">
       <AppSidebar ws={ws} />
@@ -57,7 +61,10 @@ export function WorkspaceShell({
                       // `jot` presets the project of Finance's and Paragon Finance's forms.
                       onClick={() => ws.jot({ kind })}
                     >
-                      {titles[kind]}
+                      {/* A button is an action: the ledger forms' titles are only nouns. */}
+                      {kind === "income" || kind === "expense"
+                        ? `บันทึก${titles[kind]}`
+                        : titles[kind]}
                     </Button>
                   ))}
                 </div>
@@ -74,20 +81,13 @@ export function WorkspaceShell({
           )}
           {/* A modal dialog over the page: it takes no room in the column. */}
           <Composer ws={ws} />
-          {/* Above the bottom tabs on a phone. Only the toasts take clicks, not the strip. */}
-          <div className="pointer-events-none fixed inset-x-4 bottom-6 z-30 mx-auto grid max-w-md gap-2 *:pointer-events-auto max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]">
-            <Toast
-              key={ws.toast.id}
-              className="my-0 shadow-lg"
-              message={ws.toast.message}
-              tone={ws.toast.tone ?? "success"}
-              action={
-                ws.toast.undo && { label: "เลิกทำ", onClick: ws.toast.undo }
-              }
-              onClose={() => ws.setToast("")}
-            />
+          {/* Above the bottom tabs on a phone. The composer shows its own over its dialog. */}
+          <WorkspaceToast
+            ws={ws}
+            className="fixed inset-x-4 bottom-6 z-30 max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
+          >
             <DatabaseErrorToast className="my-0 shadow-lg" />
-          </div>
+          </WorkspaceToast>
         </main>
       </div>
     </div>

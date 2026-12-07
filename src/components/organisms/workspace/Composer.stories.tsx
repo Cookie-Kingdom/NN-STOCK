@@ -17,6 +17,7 @@ import {
   shipments,
   shopProject,
   type Database,
+  type Entry,
   type NoteKind,
 } from "@/lib/store";
 import { Composer } from "./Composer";
@@ -202,7 +203,7 @@ export const LegacySmokeOrder: Story = (() => {
   };
 })();
 
-/** Project preset stays on Paragon when saving and jotting another expense. */
+/** บันทึกรายจ่ายจาก Finance ของ Paragon: รายจ่ายของ เริ่มที่ Nerdnuea x Paragon */
 export const ParagonExpense: Story = {
   args: { open: { kind: "expense" } },
   parameters: {
@@ -210,44 +211,33 @@ export const ParagonExpense: Story = {
   },
 };
 
-/** An Accounting expense may name the person who paid before reimbursement. */
-export const AdvancedExpense: Story = {
-  args: {
-    open: { kind: "expense", values: { source: "advance", payer: "พี่หญิง" } },
-  },
-};
-
-/** จ่ายเงิน (lg): ช่องหลัก (หมวด ยอด) สีเหลืองเมื่อว่าง บันทึกได้ทั้งที่ว่าง ท้าย popup นับช่องที่ยังไม่ได้จด ·
+/** ชำระยอดค้าง (lg) วางแบบฟอร์มรายจ่าย: ประเภทบิล · ประเภท · ยอดจ่าย · … · ผู้ขาย / ร้านค้า ·
+ *  「เพิ่มเติม」 วางแบบรายจ่าย (ยอดบิลเต็ม (จ่ายบางส่วน) ในตาราง เอกสารแนบและหมายเหตุแถวละช่อง) · ช่องหลัก (ประเภท ยอดจ่าย) สีเหลืองเมื่อว่าง บันทึกได้ทั้งที่ว่าง ท้าย popup นับช่องที่ยังไม่ได้จด ·
  *  แถบขวา 「ตัวเลขสรุป」 คิดยอดค้างจ่ายผู้ขายก่อนและหลังจ่ายเมื่อใส่ผู้ขาย ·
  *  ใส่ยอดติดลบแล้วกดบันทึกเพื่อดูข้อความที่เว็บไม่รับ ·
- *  「ที่มา / ประเภทบิล」 ต่อจากผู้จ่าย ตัวเลือกเดียวกับฟอร์มบันทึกค่าใช้จ่าย เริ่มที่เงินโอน เว้นว่างได้ */
+ *  「ประเภทบิล」 ตัวเลือกเดียวกับฟอร์มบันทึกรายจ่าย เริ่มที่เงินโอน เว้นว่างได้ */
 export const Pay: Story = {};
 
-/** Repeated clicks save once; continue keeps the date, a fresh open uses today. */
-export const ContinueSavedDate: Story = {
+/** Repeated clicks save once, on the form's date; a fresh open uses today. No form has
+ *  「บันทึกและจดต่อ」. */
+export const RepeatedSaveOnce: Story = {
   args: {
     open: { kind: "pay", date: "2026-01-03", values: { amount: "123" } },
   },
   play: async ({ canvas, userEvent }) => {
     const before = latestDatabase().entries.length;
     const form = await canvas.findByRole("form", { name: "จดบันทึก" });
-    const again = await canvas.findByRole("button", { name: "บันทึกและจดต่อ" });
-    again.click();
-    again.click();
+    await expect(
+      within(form).queryByRole("button", { name: "บันทึกและจดต่อ" }),
+    ).not.toBeInTheDocument();
+    const save = within(form).getByRole("button", { name: "บันทึก" });
+    save.click();
+    save.click();
     await waitFor(async () => {
       await expect(latestDatabase().entries).toHaveLength(before + 1);
       await expect(form).not.toBeInTheDocument();
-      const continued = within(canvas.getByRole("form", { name: "จดบันทึก" }));
-      await expect(continued.getByLabelText("วันที่")).toHaveAttribute(
-        "data-value",
-        "2026-01-03",
-      );
-      await expect(continued.getByLabelText(/^ยอดค้างชำระ/)).toHaveValue("");
     });
     await expect(latestDatabase().entries.at(-1)?.date).toBe("2026-01-03");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "ยกเลิก" }),
-    );
     await userEvent.click(
       await canvas.findByRole("button", { name: "จดใหม่" }),
     );
@@ -260,8 +250,8 @@ export const ContinueSavedDate: Story = {
     );
   },
 };
-export const ContinueSavedDateDark: Story = {
-  ...ContinueSavedDate,
+export const RepeatedSaveOnceDark: Story = {
+  ...RepeatedSaveOnce,
   globals: { theme: "dark" },
 };
 
@@ -287,8 +277,21 @@ export const SingleNoteSubmissionDark: Story = {
   globals: { theme: "dark" },
 };
 
-export const FinanceIncomeContinue: Story = {
-  args: { open: { kind: "income", date: "2026-01-03" } },
+/** บันทึกรายรับจาก Finance ของโปรเจกต์: รายรับของ เริ่มที่โปรเจกต์นั้น (บริษัทกับโปรเจกต์อยู่ช่องเดียว
+ *  แบบรายจ่ายของ) · ยอดรับอยู่กลุ่มแรก รับจาก และรายละเอียด อยู่ในกลุ่ม เพิ่มเติม */
+export const FinanceIncome: Story = {
+  args: {
+    open: {
+      kind: "income",
+      date: "2026-01-03",
+      values: {
+        incomeType: "other",
+        reference: "INV-SP-0102",
+        item: "ค่าสปอนเซอร์",
+        amount: "5000",
+      },
+    },
+  },
   parameters: {
     nextjs: { navigation: { pathname: "/owner/nn-x-lm/finance" } },
   },
@@ -297,36 +300,31 @@ export const FinanceIncomeContinue: Story = {
       ? paragonProject
       : shopProject;
     const before = latestDatabase().entries.length;
-    for (let count = 1; count <= 2; count++) {
-      const form = await canvas.findByRole("form", { name: "จดบันทึก" });
-      await userEvent.click(
-        await canvas.findByRole("button", { name: "บันทึกและจดต่อ" }),
-      );
-      await waitFor(async () => {
-        await expect(latestDatabase().entries).toHaveLength(before + count);
-        await expect(form).not.toBeInTheDocument();
-      });
-      await canvas.findByRole("form", { name: "จดบันทึก" });
-      await expect(latestDatabase().entries.at(-1)).toMatchObject({
-        kind: "income",
-        date: "2026-01-03",
-        values: { purpose: "project", project },
-      });
-    }
+    const form = await canvas.findByRole("form", { name: "จดบันทึก" });
+    await userEvent.click(within(form).getByRole("button", { name: "บันทึก" }));
+    await waitFor(async () => {
+      await expect(latestDatabase().entries).toHaveLength(before + 1);
+      await expect(form).not.toBeInTheDocument();
+    });
+    await expect(latestDatabase().entries.at(-1)).toMatchObject({
+      kind: "income",
+      date: "2026-01-03",
+      values: { purpose: "project", project },
+    });
   },
 };
-export const FinanceIncomeContinueDark: Story = {
-  ...FinanceIncomeContinue,
+export const FinanceIncomeDark: Story = {
+  ...FinanceIncome,
   globals: { theme: "dark" },
 };
-export const ParagonIncomeContinue: Story = {
-  ...FinanceIncomeContinue,
+export const ParagonIncome: Story = {
+  ...FinanceIncome,
   parameters: {
     nextjs: { navigation: { pathname: "/owner/nn-x-prg/finance" } },
   },
 };
-export const ParagonIncomeContinueDark: Story = {
-  ...ParagonIncomeContinue,
+export const ParagonIncomeDark: Story = {
+  ...ParagonIncome,
   globals: { theme: "dark" },
 };
 
@@ -403,7 +401,67 @@ export const PayEdit: Story = {
   },
 };
 
-/** บันทึกสั้น (md, คอลัมน์เดียว ไม่มีแถบ 「ตัวเลขสรุป」): สาขารับเนื้อเข้าสาขา ·
+/** ชำระยอดค้างของ PO (ปุ่ม「ชำระยอดค้าง」ของแถวในแท็บค้างชำระของ Accounting): ข้อมูลของแถว
+ *  อ่านอย่างเดียว (ยอดค้างเต็มยอดของ PO และคงเหลือ) · กรอกแค่วันที่และยอดชำระ ซึ่งเรียงตรงกัน ·
+ *  เกินคงเหลือหรือไม่เกิน 0 บันทึกไม่ได้ */
+export const PayPo: Story = {
+  args: {
+    open: {
+      kind: "pay",
+      values: {
+        category: "meat",
+        supplier: "Foodiva",
+        poLotId: purchaseLots(sampleDb)[0].id,
+        amount: "10000",
+      },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    const amount = form.getByLabelText("ยอดชำระ");
+    await expect(form.getByText("ใบสั่งซื้อ")).toBeVisible();
+    await expect(form.getByText("คงเหลือ")).toBeVisible();
+    // The date and the amount line up: cells of one grid column, same left edge and width.
+    const cell = (el: HTMLElement) => {
+      let x = el;
+      while (x.parentElement && !x.parentElement.classList.contains("grid"))
+        x = x.parentElement;
+      return x.getBoundingClientRect();
+    };
+    const day = cell(form.getByLabelText("วันที่"));
+    const box = cell(amount);
+    await expect(Math.round(box.left)).toBe(Math.round(day.left));
+    await expect(Math.round(box.width)).toBe(Math.round(day.width));
+    await expect(form.queryByLabelText("ประเภท")).toBeNull();
+    const save = form.getByRole("button", { name: "บันทึก" });
+    await expect(save).toBeEnabled();
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "999999");
+    await expect(save).toBeDisabled();
+  },
+};
+
+/** แก้ไขการชำระของ PO (ปุ่ม「แก้ไข」ในตารางรายการปิดยอด): ฟอร์มเดียวกัน ยอดค้างไม่นับการจ่ายที่กำลังแก้ */
+export const PayPoEdit: Story = {
+  args: {
+    open: {
+      editId: liveEntries(sampleDb).find(
+        (e) => e.kind === "pay" && e.values.poLotId,
+      )!.id,
+    },
+  },
+  play: async ({ canvas }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await expect(form.getByLabelText("ยอดชำระ")).toBeVisible();
+    // คงเหลือ leaves out the payment being edited: the whole PO again.
+    const rows = within(form.getByLabelText("รายการค้างชำระ"));
+    await expect(rows.getByText("คงเหลือ").nextSibling).toHaveTextContent(
+      "24,000.00",
+    );
+  },
+};
+
+/** บันทึกสั้น (md, สองคอลัมน์ ไม่มีแถบ 「ตัวเลขสรุป」): สาขารับเนื้อเข้าสาขา ·
  *  ช่องหลักว่างเป็นสีเหลือง ท้าย popup นับว่า ยังไม่ได้จด 1 ช่อง พิมพ์แล้วเปลี่ยนเป็น จดครบแล้ว */
 export const ShortNote: Story = {
   args: { account: "saladaeng", open: { kind: "receive" } },
@@ -544,7 +602,7 @@ export const SaleBelowZero: Story = {
   parameters: productsStory,
 };
 
-/** สาขา: จ่ายเงินได้เฉพาะหมวดของสาขา */
+/** สาขา: จ่ายเงินได้เฉพาะประเภทของสาขา */
 export const PayBranch: Story = {
   args: { account: "saladaeng" },
   parameters: { db: dbFor("saladaeng") },
@@ -580,7 +638,7 @@ export const GiftBoxes: Story = {
   },
 };
 
-/** แก้ไขการส่งไปรม: ฟอร์มเดิมพร้อมค่าที่จดไว้ บรรทัดใต้ชื่อบอกว่าแก้บันทึกของวันไหน ไม่มีปุ่ม บันทึกและจดต่อ
+/** แก้ไขการส่งไปรม: ฟอร์มเดิมพร้อมค่าที่จดไว้ บรรทัดใต้ชื่อบอกว่าแก้บันทึกของวันไหน
  *  (PO เนื้อ / PO รมควัน เปิดเป็นเอกสาร PO ดู PoDocumentDialog) */
 export const Edit: Story = {
   args: {
@@ -590,20 +648,22 @@ export const Edit: Story = {
   },
 };
 
-/** บันทึกค่าใช้จ่าย (Accounting, บันทึกยาว lg): เลือกรายการที่สร้างไว้ใน Product เท่านั้น ·
- *  ช่องรายการเลือกได้จากรายการที่มี SKU รวมวัสดุ และแสดง SKU ของรายการที่เลือก ·
- *  เลือก โปรเจกต์ แล้วช่อง Project ขึ้นมา (บริษัทส่วนกลาง ไม่มีช่องนี้) ·
- *  ที่มาเริ่มที่ 「เงินโอน」 ไม่มี 「เงินสดย่อย」 */
+/** บันทึกรายจ่าย (Accounting, บันทึกยาว lg) ประเภท วัสดุบรรจุภัณฑ์: รายการเลือกจาก
+ *  「รายการวัสดุบรรจุภัณฑ์」 (วัตถุดิบ / สินทรัพย์ เลือกจากรายการของตัวเองใน Product) แสดง SKU
+ *  ของรายการที่เลือก · ช่อง จำนวน/น้ำหนัก มีหน่วยของรายการชิดซ้ายในช่อง · ไม่มีกลุ่ม 「เงิน」:
+ *  ยอดจ่ายอยู่กับรายละเอียด (ไม่มีสถานะ: รายจ่ายจ่ายแล้วเสมอ เงินค้างจดเป็นค้างชำระ) ผู้ขาย / ร้านค้า และ รายละเอียด / สเปก อยู่ในกลุ่ม 「เพิ่มเติม」 ·
+ *  เปลี่ยนประเภทแล้วรายการว่าง · ประเภทบิลเริ่มที่ 「เงินโอน」 */
 export const Expense: Story = {
   args: {
     open: {
       kind: "expense",
       values: {
-        itemType: "อื่นๆ",
-        item: "กระดาษ A4",
-        qty: "5",
+        itemType: "วัสดุบรรจุภัณฑ์",
+        item: "กล่องบรรจุ",
+        qty: "500",
         amount: "1250",
-        status: "pending",
+        purpose: "company",
+        warehouse: "central",
       },
     },
   },
@@ -617,6 +677,17 @@ export const ExistingExpenseItemsOnly: Story = {
     await userEvent.clear(item);
     await userEvent.type(item, "ชื่อที่ยังไม่มีใน Product");
     await expect(canvas.queryByRole("option")).not.toBeInTheDocument();
+  },
+};
+
+/** ประเภท อื่นๆ: พิมพ์ชื่อรายการเอง ไม่มี SKU · ไม่มีช่อง รายละเอียด / สเปก, จำนวน, ผู้ขาย / ร้านค้า
+ *  (ค่าแรง และ ค่าใช้จ่ายรายเดือน ก็เช่นกัน รายการของสองประเภทนี้ยังว่าง) */
+export const ExpenseOther: Story = {
+  args: {
+    open: {
+      kind: "expense",
+      values: { itemType: "อื่นๆ", item: "กระดาษ A4", amount: "650" },
+    },
   },
 };
 
@@ -653,7 +724,7 @@ export const ConfirmDeleteDispatch: Story = {
   args: { open: undefined, remove: "dispatch" },
 };
 
-/** จอ 390px: ฟอร์มเต็มจอ ช่องเรียงคอลัมน์เดียว 「ตัวเลขสรุป」 เป็นกล่องท้ายฟอร์ม ปุ่มบันทึกอยู่ล่างจอเสมอ */
+/** จอ 390px: ฟอร์มเต็มจอ ช่องเรียงคอลัมน์เดียว แถบ 「ตัวเลขสรุป」 อยู่ใต้หัว ปุ่มบันทึกอยู่ล่างจอเสมอ */
 export const Phone: Story = { ...PaySupplier, ...phone };
 
 /** จอ 390px: บันทึกสั้นเต็มจอ แถบปุ่มอยู่ล่างจอเสมอ */
@@ -663,7 +734,7 @@ export const PhoneShortNote: Story = {
   parameters: { ...ShortNote.parameters, ...phone.parameters },
 };
 
-/** จอ 390px: บรรทัด PO เนื้อของการส่งไปรม · 「ตัวเลขสรุป」 เป็นกล่องท้ายฟอร์มเหนือแถบปุ่ม */
+/** จอ 390px: บรรทัด PO เนื้อของการส่งไปรม · แถบ 「ตัวเลขสรุป」 อยู่ใต้หัว */
 export const PhoneDispatch: Story = {
   ...DispatchShort,
   ...phone,
@@ -679,3 +750,64 @@ export const PhoneSale: Story = {
 
 /** จอ 390px: ถามก่อนลบเป็น bottom sheet ชิดล่างจอ ไม่เต็มจอ ปุ่มกว้างเท่ากัน */
 export const PhoneConfirmDelete: Story = { ...ConfirmDelete, ...phone };
+
+const noteOf = (match: (e: Entry) => boolean) =>
+  liveEntries(sampleDb).findLast(match)!.id;
+
+/** รายละเอียดแบบล็อก (ปุ่มตาในตารางบัญชี, `ws.view`): ค่าใช้จ่ายที่จดเอง · ฟอร์มเดียวกับแก้ไข
+ *  แต่ช่องล็อก แสดงเป็นค่าในกล่องไม่มีลูกศร · ปิดด้วย ✕ · ปุ่ม ลบ / แก้ไข · กดแก้ไขแล้วช่องปลดล็อก
+ *  หัวเปลี่ยนเป็น 「แก้ไข: …」 ปุ่มเปลี่ยนเป็น ยกเลิก / บันทึก ทั้งสองปุ่มกลับมาที่รายละเอียด
+ *  (บันทึกสำเร็จ toast เขียว · ไม่ได้เปลี่ยนอะไร toast น้ำเงิน · ผิดพลาด toast แดง) */
+export const LockedExpense: Story = {
+  args: {
+    open: {
+      editId: noteOf(
+        (e) => e.kind === "expense" && e.values.item === "กระดาษ A4",
+      ),
+      locked: true,
+    },
+  },
+};
+
+export const LockedExpenseDark: Story = {
+  ...LockedExpense,
+  globals: { theme: "dark" },
+};
+
+/** รายละเอียดแบบล็อก: รายรับที่จดเอง (ฟอร์มสั้น md สองคอลัมน์) */
+export const LockedIncome: Story = {
+  args: { open: { editId: noteOf((e) => e.kind === "income"), locked: true } },
+};
+
+/** รายละเอียดแบบล็อก: ชำระยอดค้างให้ผู้ขาย มีแถบ 「ตัวเลขสรุป」 ใต้หัว */
+export const LockedPay: Story = {
+  args: {
+    open: {
+      editId: noteOf((e) => e.kind === "pay" && !!e.values.supplier),
+      locked: true,
+    },
+  },
+};
+
+/** รายละเอียดแบบล็อก: แถว Finance ที่มาจากยอดขายของสาขา (Owner เปิดดู แก้และลบได้) */
+export const LockedBranchSale: Story = {
+  args: { open: { editId: noteOf((e) => e.kind === "sale"), locked: true } },
+};
+
+/** รายละเอียดแบบล็อก: แถว PO เนื้อ · เอกสาร PO ล็อกตลอด ไม่มีปุ่มแก้ไขหรือบันทึก
+ *  มี ปิด / เปิด PO (ไปหน้า Lots) / พิมพ์ */
+export const LockedPurchase: Story = {
+  args: {
+    open: { editId: noteOf((e) => e.kind === "purchase"), locked: true },
+  },
+};
+
+/** รายละเอียดแบบล็อก: แถว PO รมควัน (ล็อกตลอด, เปิด PO) */
+export const LockedSmokeOrder: Story = {
+  args: {
+    open: { editId: noteOf((e) => e.kind === "smokeOrder"), locked: true },
+  },
+};
+
+/** จอ 390px: รายละเอียดแบบล็อกเต็มจอ ช่องคอลัมน์เดียว ปุ่มอยู่ล่างจอ */
+export const PhoneLockedExpense: Story = { ...LockedExpense, ...phone };

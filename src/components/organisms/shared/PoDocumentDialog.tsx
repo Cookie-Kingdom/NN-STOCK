@@ -14,6 +14,7 @@ import { EntryFieldControl } from "@/components/organisms/shared/EntryFieldContr
 import {
   FieldSections,
   FiguresPanel,
+  LockedValue,
   lockedFields,
   FormFooter,
   SaveButton,
@@ -23,12 +24,12 @@ import {
   purchaseOrderRows,
   smokeOrderPrintRows,
 } from "@/components/organisms/shared/documentRows";
+import { balanceBaht } from "@/components/organisms/owner/MoneySummary";
 import { PO_CSS } from "@/components/organisms/shared/printDocumentCss";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { useLogoSrc } from "@/lib/attachment-store";
 import { defaults, fields } from "@/lib/forms";
-import { baht } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   mutate,
@@ -146,6 +147,9 @@ export function PoDocumentDialog({
   const title = documentTitle[kind];
   const row = (label: string) =>
     rows.find(([key]) => key === label)?.[1] || "—";
+  // A price or a total is neither in nor out: blue once there is one.
+  const money = (value: string) =>
+    value === "—" ? {} : { tone: "accent" as const };
   const core = shown.filter((f) => f.core);
   const [dot, status] = clean
     ? ["bg-success", "บันทึกแล้ว"]
@@ -206,11 +210,11 @@ export function PoDocumentDialog({
       >
         {/* Below lg the form and its paper stack in one scroll area: two nested scrollers
             in a fixed-height grid each shrink to a sliver on a phone. */}
-        <div className="min-h-0 flex-auto overflow-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+        <div className="min-h-0 flex-auto scroll-area overflow-auto lg:grid lg:[scrollbar-gutter:auto] lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
           <fieldset
             disabled={locked}
             className={cn(
-              "m-0 flex min-w-0 flex-col gap-4 border-0 border-b border-border p-6.5 max-md:p-4 lg:overflow-auto lg:border-r lg:border-b-0",
+              "m-0 flex min-w-0 flex-col gap-4 border-0 border-b border-border p-6.5 max-md:p-4 lg:scroll-area lg:overflow-auto lg:border-r lg:border-b-0",
               locked && lockedFields,
             )}
           >
@@ -219,21 +223,26 @@ export function PoDocumentDialog({
               shown={shown}
               when={
                 <FormField label="วันที่">
-                  <DatePicker
-                    title="วันที่"
-                    max={today}
-                    value={date}
-                    onChange={(next) => {
-                      setDate(next);
-                      setDirty(true);
-                    }}
-                  />
+                  {locked ? (
+                    <LockedValue>{fullDay(date)}</LockedValue>
+                  ) : (
+                    <DatePicker
+                      title="วันที่"
+                      max={today}
+                      value={date}
+                      onChange={(next) => {
+                        setDate(next);
+                        setDirty(true);
+                      }}
+                    />
+                  )}
                 </FormField>
               }
               render={(f, first) => (
                 <EntryFieldControl
                   key={f.key}
                   field={f}
+                  locked={locked}
                   autoFocus={first && !saved}
                   values={
                     legacyOutput && !outputTouched
@@ -251,11 +260,16 @@ export function PoDocumentDialog({
               figures={{
                 rows: [
                   { label: "จำนวน", value: row("จำนวน") },
-                  { label: "ราคา / กก.", value: row("ราคา / กก.") },
+                  {
+                    label: "ราคา / กก.",
+                    value: row("ราคา / กก."),
+                    ...money(row("ราคา / กก.")),
+                  },
                   {
                     label: "ยอดรวมก่อน VAT",
                     value: row("ยอดรวมก่อน VAT"),
                     rule: true,
+                    ...money(row("ยอดรวมก่อน VAT")),
                   },
                 ],
                 note:
@@ -267,7 +281,7 @@ export function PoDocumentDialog({
           </fieldset>
           <section
             aria-label="Preview เอกสาร PO"
-            className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:overflow-auto max-md:[&_.po-paper]:p-5"
+            className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:scroll-area lg:overflow-auto max-md:[&_.po-paper]:p-5"
           >
             <div>
               <h3 className="m-0 text-label text-text-secondary">Preview</h3>
@@ -298,15 +312,18 @@ export function PoDocumentDialog({
           }
           error={error}
         >
-          <Button
-            tone="danger"
-            variant="link"
-            className="min-h-11 px-2"
-            disabled={saving}
-            onClick={onClose}
-          >
-            {clean ? "ปิด" : "ยกเลิก"}
-          </Button>
+          {/* Locked: the header's ✕ closes it. */}
+          {!locked && (
+            <Button
+              tone="danger"
+              variant="link"
+              className="min-h-11 px-2"
+              disabled={saving}
+              onClick={onClose}
+            >
+              {clean ? "ปิด" : "ยกเลิก"}
+            </Button>
+          )}
           {locked && saved?.lotId && (
             <Button
               variant="secondary"
@@ -339,7 +356,8 @@ export function PoDocumentDialog({
           <div className="flex flex-col gap-4 px-6.5 pt-3 pb-6 max-md:px-4 max-md:pb-4">
             <p id={checkId} className="m-0 text-body-sm text-text-secondary">
               {kind === "purchase" ? "ราคา / กก." : "ราคาค่ารม / กก."}{" "}
-              ที่กรอกคือ {baht(price)} ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
+              ที่กรอกคือ {balanceBaht(price)}{" "}
+              ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
             </p>
             <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
               <Button

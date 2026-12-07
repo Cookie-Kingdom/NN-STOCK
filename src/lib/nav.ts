@@ -17,7 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Account } from "./accounts";
-import { shopProject } from "./store/ledger";
+import { paragonProject, shopProject } from "./store/ledger";
 
 export type Tab =
   // The Owner's shop-wide pages, above the projects.
@@ -47,7 +47,7 @@ export type Tab =
 
 /** The sidebar section that holds the shop project's pages. */
 export const shopGroup = shopProject;
-export const paragonProject = "Nerdnuea x Paragon";
+export { paragonProject };
 
 /** A project's part of a page's address: /owner/nn-x-lm/daily-log. */
 export const groupSlugs: Record<string, string> = {
@@ -158,8 +158,7 @@ export const pages: Record<Tab, Page> = {
   },
   finance: {
     label: "Finance",
-    description:
-      "เงินเข้า–ออกจริงของโปรเจกต์ ยอดค้างรับ ยอดค้างจ่าย และเงินที่ต้องคืนพนักงาน",
+    description: "เงินเข้า–ออกจริงของโปรเจกต์ ยอดค้างรับ และยอดค้างจ่าย",
     icon: Wallet,
     group: shopGroup,
   },
@@ -264,11 +263,42 @@ export const pagePath = (account: Pick<Account, "path">, tab: Tab) => {
   return `${account.path}${group ? `/${groupSlugs[group]}` : ""}/${slug(pages[tab].label)}`;
 };
 
+/** A page's sections, each at its own address so Back walks them: the first at the page's
+ *  own address, the others behind it (`/owner/accounting/pl`). */
+export const sections: Partial<Record<Tab, readonly string[]>> = {
+  accounting: ["book", "payables", "pl", "assets"],
+};
+
+export const sectionPath = (
+  account: Pick<Account, "path">,
+  tab: Tab,
+  section: string,
+) =>
+  section === sections[tab]?.[0]
+    ? pagePath(account, tab)
+    : `${pagePath(account, tab)}/${section}`;
+
+/** Every address of a page: its own, and its sections'. */
+export const pathsOf = (account: Pick<Account, "path">, tab: Tab) =>
+  sections[tab]?.map((section) => sectionPath(account, tab, section)) ?? [
+    pagePath(account, tab),
+  ];
+
 /** The page of the account at `pathname`, if it is one of its pages. */
 export const tabAt = (
   account: Pick<Account, "path" | "role">,
   pathname: string,
-) => navFor(account).find((tab) => pagePath(account, tab) === pathname);
+) => navFor(account).find((tab) => pathsOf(account, tab).includes(pathname));
+
+/** The section of `tab` at `pathname`, if any. */
+export const sectionAt = (
+  account: Pick<Account, "path">,
+  tab: Tab,
+  pathname: string,
+) =>
+  sections[tab]?.find(
+    (section) => sectionPath(account, tab, section) === pathname,
+  );
 
 /** Where an address from before the Phase 2 menu now lives (`/owner/nn-x-lm/lots` →
  *  `/owner/lots`, `/branch/sales` → `/branch/nn-x-lm/sales`, `/owner/log` → `/owner/daily-log`):

@@ -2,13 +2,14 @@
 
 import { Combobox, SearchSelect } from "@/components/atoms/Combobox";
 import { DatePicker } from "@/components/atoms/DatePicker";
-import { Input } from "@/components/atoms/Input";
+import { Input, grouped } from "@/components/atoms/Input";
 import { Select } from "@/components/atoms/Select";
 import { Caption } from "@/components/atoms/Text";
 import { Textarea } from "@/components/atoms/Textarea";
 import { TimePicker } from "@/components/atoms/TimePicker";
 import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
+import { LockedValue, fullDay } from "@/components/organisms/shared/formParts";
 import type { Field } from "@/lib/forms";
 import type { Values } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,7 @@ export function EntryFieldControl({
   onFile,
   onFileError,
   autoFocus = false,
+  locked = false,
 }: {
   field: Field;
   values: Values;
@@ -31,6 +33,8 @@ export function EntryFieldControl({
   onFile: (key: string, file: File | null) => void;
   onFileError: (message: string) => void;
   autoFocus?: boolean;
+  /** Read only: the value as text in a grey box (`LockedValue`), not a control. */
+  locked?: boolean;
 }) {
   const value = values[f.key] ?? "";
   const label = (
@@ -44,6 +48,32 @@ export function EntryFieldControl({
       )}
     </>
   );
+  // A note is two columns wide and two rows tall in a three-column grid, full width else.
+  const note =
+    f.type === "textarea" &&
+    "col-span-full flex flex-col self-stretch lg:group-data-[cols=3]/grid:col-span-2 lg:group-data-[cols=3]/grid:row-span-2 [&>:is(textarea,span)]:flex-1";
+  if (locked) {
+    const option = f.options?.find((o) => o.value === value);
+    return (
+      <FormField label={label} hint={f.hint} className={note || undefined}>
+        <LockedValue
+          rows={f.type === "textarea" ? noteRows(f.key) : undefined}
+          file={f.type === "file"}
+        >
+          {!value
+            ? ""
+            : option
+              ? option.label || value
+              : f.type === "date"
+                ? fullDay(value)
+                : f.type === "number"
+                  ? // The unit on the left, as the control shows it.
+                    `${f.prefix ? `${f.prefix} ` : ""}${grouped(value)}`
+                  : value}
+        </LockedValue>
+      </FormField>
+    );
+  }
   if (f.type === "file")
     return (
       <FileUploadField
@@ -84,7 +114,7 @@ export function EntryFieldControl({
     autoComplete: "off",
   };
   return (
-    <FormField label={label} hint={f.hint}>
+    <FormField label={label} hint={f.hint} className={note || undefined}>
       {f.type === "select" ? (
         <Pick
           {...control}
@@ -103,12 +133,7 @@ export function EntryFieldControl({
       ) : f.type === "date" ? (
         <DatePicker {...control} onChange={pick} title={f.label} clearable />
       ) : f.type === "textarea" ? (
-        <Textarea
-          {...control}
-          onChange={onChange}
-          compact={f.key === "note"}
-          rows={f.key === "packs" ? 5 : f.key === "note" ? 1 : 3}
-        />
+        <Textarea {...control} onChange={onChange} rows={noteRows(f.key)} />
       ) : f.options ? (
         <Combobox
           {...input}
@@ -116,9 +141,28 @@ export function EntryFieldControl({
           options={options}
           strict={f.strict}
         />
+      ) : f.prefix ? (
+        // The unit on the left, inside the box: the padding leaves it room by its length.
+        <span className="relative block">
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-body-sm text-text-secondary"
+          >
+            {f.prefix}
+          </span>
+          <Input
+            {...input}
+            aria-description={`หน่วย ${f.prefix}`}
+            style={{ paddingLeft: `calc(${f.prefix.length}ch + 1.5rem)` }}
+            onChange={onChange}
+          />
+        </span>
       ) : (
         <Input {...input} onChange={onChange} />
       )}
     </FormField>
   );
 }
+
+const noteRows = (key: string) =>
+  key === "packs" ? 5 : key === "note" ? 2 : 3;
