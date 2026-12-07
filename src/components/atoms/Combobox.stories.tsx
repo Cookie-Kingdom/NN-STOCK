@@ -74,8 +74,8 @@ export const Search: Story = {
     return (
       <div className="w-72">
         <SearchSelect
-          aria-label="วัสดุ"
-          placeholder="เลือกวัสดุ"
+          aria-label="วัสดุบรรจุภัณฑ์"
+          placeholder="เลือกวัสดุบรรจุภัณฑ์"
           value={value}
           onChange={setValue}
           options={[
@@ -91,7 +91,7 @@ export const Search: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("combobox"));
     await expect(
-      canvas.queryByRole("option", { name: "เลือกวัสดุ" }),
+      canvas.queryByRole("option", { name: "เลือกวัสดุบรรจุภัณฑ์" }),
     ).toBeNull();
     await expect(canvas.getAllByRole("option")).toHaveLength(3);
     await userEvent.click(canvas.getByRole("option", { name: /ถุงซีลเนื้อ/ }));

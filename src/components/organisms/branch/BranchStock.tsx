@@ -199,7 +199,7 @@ export function BranchMeatStock({ ws }: { ws: Workspace }) {
     <div className="flex flex-col gap-4">
       {pending.length > 0 && <PendingTransfers ws={ws} rows={pending} />}
       <DailySheet ws={ws} sheet="meat" />
-      <Caption>วัสดุอยู่ที่หน้า Inventory</Caption>
+      <Caption>วัสดุบรรจุภัณฑ์อยู่ที่หน้า Inventory</Caption>
     </div>
   );
 }

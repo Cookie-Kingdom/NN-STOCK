@@ -691,7 +691,7 @@ export const ExpenseOther: Story = {
   },
 };
 
-/** ค่าใช้จ่ายของวัสดุ: ชื่อตรงกับวัสดุใน Settings ได้ SKU ของวัสดุนั้น (SKU-0003 · เดิม) ไม่ขยับสต๊อก */
+/** ค่าใช้จ่ายของวัสดุบรรจุภัณฑ์: ชื่อตรงกับวัสดุบรรจุภัณฑ์ใน Settings ได้ SKU ของวัสดุบรรจุภัณฑ์นั้น (SKU-0003 · เดิม) ไม่ขยับสต๊อก */
 export const ExpenseOfMaterial: Story = {
   args: {
     open: {

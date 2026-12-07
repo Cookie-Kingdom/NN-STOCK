@@ -44,7 +44,7 @@ const lists = {
   materials: {
     title: materialsTitle,
     key: "materialList" as const,
-    what: "วัสดุ",
+    what: "วัสดุบรรจุภัณฑ์",
     code: "SKU",
     read: materialList,
     // ponytail: the clock as the short id; one Owner adds one row at a time.
@@ -65,7 +65,7 @@ const lists = {
  *  with them), ten rows at a time, under a search by SKU or name. A row's name and unit are
  *  edited in place (「แก้ไข」, then ✓ saves the list with that row changed as one `config`
  *  note; what `mutate` refuses is said on the row), its SKU never (`mutate` issues it on the
- *  save). 「เพิ่มวัสดุ」 opens a new row on top, saved by its ✓. 「ลบ」 asks before deleting a row
+ *  save). 「เพิ่มวัสดุบรรจุภัณฑ์」 opens a new row on top, saved by its ✓. 「ลบ」 asks before deleting a row
  *  (kept in the list as `removed`, so what was jotted of it still counts; 「แสดงรายการที่ลบ」
  *  shows it with 「กู้คืน」 and 「ลบถาวร」, off while a note still names it), the arrows move a row up or down, each saved as it is pressed. */
 export function MaterialsDialog({

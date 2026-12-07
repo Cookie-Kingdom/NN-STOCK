@@ -210,7 +210,7 @@ export function SkuDialog({
               <Cell className="min-w-36">
                 <Caption as="span">
                   {item.material
-                    ? 'วัสดุ (แก้ชื่อได้ที่ "รายการวัสดุบรรจุภัณฑ์" ใน Product)'
+                    ? 'วัสดุบรรจุภัณฑ์ (แก้ชื่อได้ที่ "รายการวัสดุบรรจุภัณฑ์" ใน Product)'
                     : "รายการทั่วไป"}
                 </Caption>
               </Cell>

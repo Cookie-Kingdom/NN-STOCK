@@ -179,7 +179,7 @@ export const pages: Record<Tab, Page> = {
   },
   paragonStock: {
     label: "Stock",
-    description: "เนื้อ วัตถุดิบ และวัสดุ",
+    description: "เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์",
     icon: Beef,
     group: paragonProject,
     maintenance: true,

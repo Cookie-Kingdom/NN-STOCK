@@ -57,7 +57,7 @@ export const DeleteConfirm: Story = {
     );
     await expect(
       await canvas.findByRole("dialog", {
-        name: args.list === "ingredients" ? "ลบวัตถุดิบ" : "ลบวัสดุ",
+        name: args.list === "ingredients" ? "ลบวัตถุดิบ" : "ลบวัสดุบรรจุภัณฑ์",
       }),
     ).toBeVisible();
     await expect(latestDatabase()).toEqual(sampleDb);
@@ -84,7 +84,8 @@ export const CancelThenDelete: Story = {
         ? ingredientList(latestDatabase().config)
         : materialList(latestDatabase());
     const item = read().find((row) => !row.removed)!;
-    const title = args.list === "ingredients" ? "ลบวัตถุดิบ" : "ลบวัสดุ";
+    const title =
+      args.list === "ingredients" ? "ลบวัตถุดิบ" : "ลบวัสดุบรรจุภัณฑ์";
     await DeleteConfirm.play!(context);
     await userEvent.click(
       within(canvas.getByRole("dialog", { name: title })).getByRole("button", {
