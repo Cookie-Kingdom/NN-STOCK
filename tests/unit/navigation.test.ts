@@ -87,3 +87,14 @@ test("each Accounting section has its own address, all on the Accounting page", 
   expect(tabAt(owner, "/owner/lots/pl")).toBeUndefined();
   expect(tabAt(branch, "/branch/accounting/pl")).toBeUndefined();
 });
+
+test("each Inventory section has its own address, all on the Inventory page", () => {
+  expect(sectionPath(owner, "stock", "overview")).toBe("/owner/inventory");
+  for (const section of ["history", "usage"]) {
+    const path = `/owner/inventory/${section}`;
+    expect(tabAt(owner, path)).toBe("stock");
+    expect(sectionAt(owner, "stock", path)).toBe(section);
+  }
+  expect(tabAt(owner, "/owner/inventory/overview")).toBeUndefined();
+  expect(tabAt(branch, "/branch/inventory/history")).toBeUndefined();
+});

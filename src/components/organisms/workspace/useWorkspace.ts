@@ -44,6 +44,27 @@ type ToastState = {
   undo?: () => void;
 };
 
+/** A page's section (Accounting's, Inventory's): in the workspace, not in the page, because
+ *  the shell's buttons follow Accounting's. Each has its own address, so Back steps through
+ *  the sections; optimistic like the page. */
+function useSection(
+  account: Account,
+  pathname: string,
+  of: Tab,
+  first: string,
+) {
+  const router = useRouter();
+  const [section, show] = useOptimistic(
+    sectionAt(account, of, pathname) ?? first,
+  );
+  const set = (next: string) =>
+    startTransition(() => {
+      show(next);
+      router.push(sectionPath(account, of, next));
+    });
+  return [section, set] as const;
+}
+
 /** State every page of the workspace shares: the signed-in account, the database, the page
  *  in view, the composer's draft and the toast. */
 export function useWorkspace(account: Account) {
@@ -64,16 +85,18 @@ export function useWorkspace(account: Account) {
   const [deleting, setDeleting] = useState<Entry | null>(null);
   // The PO the Lots page opens on when another page links to it (`showLot`).
   const [focusLot, setFocusLot] = useState("");
-  // Accounting's section: here, not in the page, because the shell's buttons follow it. Each
-  // has its own address, so Back steps through the sections; optimistic like `tab`.
-  const [accountingSection, showSection] = useOptimistic(
-    sectionAt(account, "accounting", pathname) ?? "book",
+  const [accountingSection, setAccountingSection] = useSection(
+    account,
+    pathname,
+    "accounting",
+    "book",
   );
-  const setAccountingSection = (next: string) =>
-    startTransition(() => {
-      showSection(next);
-      router.push(sectionPath(account, "accounting", next));
-    });
+  const [stockSection, setStockSection] = useSection(
+    account,
+    pathname,
+    "stock",
+    "overview",
+  );
   const say = (next: Omit<ToastState, "id">) =>
     show((last) => ({ ...next, id: last.id + 1 }));
   /** Opens the composer on `preset.kind`'s form (or `preset.editId`'s edit). Each call
@@ -119,6 +142,9 @@ export function useWorkspace(account: Account) {
     /** The section Accounting shows: book, payables, pl or assets. */
     accountingSection,
     setAccountingSection,
+    /** The section Inventory shows: overview, history or usage. */
+    stockSection,
+    setStockSection,
     /** Goes to the Lots page with the PO (or Lot) `lotId` picked. */
     showLot: (lotId: string) => {
       setTab("lots");

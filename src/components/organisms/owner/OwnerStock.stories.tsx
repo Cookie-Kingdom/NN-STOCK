@@ -13,34 +13,13 @@ import {
   adjustStock,
   branches,
   materialList,
-  mutate,
   seed,
   type Database,
-  type Values,
 } from "@/lib/store";
 import { Composer } from "@/components/organisms/workspace/Composer";
 import { OwnerStock } from "./OwnerStock";
 
 const emptyDb: Database = structuredClone(seed);
-/** `db` with the notes of today's Inventory sheet (`materials`) laid on it, by the real `mutate`. */
-const withNotes = (db: Database, ...notes: [AccountId, "daily", Values][]) =>
-  notes.reduce(
-    (next, [id, kind, values]) =>
-      mutate(
-        next,
-        accountById(id)!,
-        kind,
-        { sheet: "materials", ...values },
-        "",
-        today(),
-      ),
-    db,
-  );
-const saladaengSaved: [AccountId, "daily", Values] = [
-  "saladaeng",
-  "daily",
-  { "used.m1": "24", "used.m2": "24", "used.m4": "10", reporter: "น้องฝน" },
-];
 
 const Stock = ({ account }: { account: AccountId }) => (
   <WithWorkspace account={account}>
@@ -64,49 +43,53 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: บนสุดคือมูลค่าและจำนวนวัสดุบรรจุภัณฑ์ที่ซื้อเข้าโปรเจกต์ ช่องที่สามของแถวเดียวกันคือปุ่ม
- *  「จัดสรรสินค้า」(สูงและกว้างเท่าการ์ดตัวเลข สี accent) เปิดฟอร์มจัดสรร · ถัดมาคือช่องค้นหากับตัวกรอง
- *  ประเภท · สถานะ · ที่เก็บ แล้วตารางเดียว แถวละรายการ (SKU): SKU · รายการ · รายละเอียด / สเปก ·
- *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · แก้ไข ·
- *  หัวตารางมีป้ายสถานะของแต่ละสาขา (บันทึกวันนี้แล้ว · <ผู้บันทึก> / รอบันทึกวันนี้) ·
- *  วัสดุของรายการวัสดุบรรจุภัณฑ์ขึ้นก่อน: ช่องของสาขาคือคงเหลือตามใบสต๊อกรายวัน พร้อมหน่วยของวัสดุนั้น ติดลบเป็นสีแดง
- *  ใต้ตัวเลขคือ Waste วันนี้กับสาเหตุ ·「ยังไม่บันทึกวันนี้」เมื่อเป็นยอดล่าสุดที่ยกมา (ข้อมูลตัวอย่าง: สองสาขา) ·
- *  สถานะ: หมด / พร้อมใช้ / ยังไม่ตั้งยอด (สีเทา: ยังไม่มีสาขาใดตั้งยอดและยังไม่เคยมีรับเข้าหรือใช้ไป) · วัสดุที่ซื้อผ่าน Accounting ด้วยเป็นแถวเดียว มีทั้งคงเหลือและข้อมูลการซื้อ
- *  วัสดุที่ไม่เคยซื้อ ช่องการซื้อเป็น「—」· บรรจุภัณฑ์อื่นที่ซื้อเข้าโปรเจกต์: ยอดของแต่ละที่เป็นตัวเลขธรรมดา
- *  ติดลบเป็นสีแดง สถานะเป็น「—」· รายการที่ยกเลิกและที่ซื้อเข้าบริษัทส่วนกลางไม่ขึ้น ·
- *  ท้ายตาราง: จำนวนแถวที่แสดง · ใต้ตารางคือ「Waste ย้อนหลัง 7 วัน」ของวัสดุ
- *  (ถุงกระดาษ ศาลาแดง 4 ถุง「ถุงเปียกน้ำ」) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ ·
- *  เนื้อและวัตถุดิบอยู่ที่หน้า Stock (OwnerMeatStock) */
-export const Owner: Story = {
+// Each section is its own address; the story's router does not move, so it opens on one.
+const at = (section: string) => ({
+  nextjs: { navigation: { pathname: `/owner/inventory/${section}` } },
+});
+
+/** 「ภาพรวมสต๊อก」: แถบเลือกสามแท็บ · การ์ด มูลค่าสต๊อกทุกที่ (สีน้ำเงิน) · ต้องเติม n รายการ
+ *  (หมด · ต่ำกว่าขั้นต่ำ) · ใช้เกินสูตร (รอบนับล่าสุด) · ปุ่ม「จัดสรรสินค้า」 ·
+ *  ตาราง「ต้องเติม」: ที่ · รายการ + ป้ายสถานะ · คงเหลือ · ขั้นต่ำ (ดินสอเปิดตั้งขั้นต่ำ) · ใช้ต่อวัน ·
+ *  พออีก · กำลังมา · แนะนำ ·「จัดสรร」เฉพาะของที่ไม่ใช่เนื้อที่สาขา ·
+ *  ตาราง「สต๊อกทุกที่」: เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์ ยอดแต่ละที่ (แดง หมด/ติดลบ เหลือง ต่ำกว่าขั้นต่ำ)
+ *  ระหว่างส่ง · รวม · มูลค่า · พออีก · ดินสอแก้ยอด (ไม่มีในแถวเนื้อ) · Waste ย้อนหลัง 7 วัน */
+export const Overview: Story = {
   play: async ({ canvasElement }) => {
-    const table = within(
-      within(canvasElement).getByRole("region", { name: "รายการทั้งหมด" }),
-    );
+    const canvas = within(canvasElement);
     await expect(
-      table.queryByRole("columnheader", { name: /^ประเภท$/ }),
-    ).not.toBeInTheDocument();
+      canvas.getByRole("region", { name: "ต้องเติม" }),
+    ).toBeVisible();
+    const table = within(canvas.getByRole("region", { name: "สต๊อกทุกที่" }));
+    for (const column of ["มูลค่า", "พออีก", "ระหว่างส่ง"])
+      await expect(
+        table.getByRole("columnheader", { name: column }),
+      ).toBeInTheDocument();
     await expect(
-      table.queryByRole("columnheader", { name: /^มูลค่า$/ }),
-    ).not.toBeInTheDocument();
-    await expect(
-      table.getByRole("columnheader", { name: /^จำนวนซื้อ$/ }),
+      within(canvas.getByRole("group", { name: "จดบันทึก" })).getByRole(
+        "button",
+        { name: "จัดสรรสินค้า" },
+      ),
     ).toBeVisible();
   },
 };
 
-/** ค้นหา「sku-000」เหลือ SKU-0001 ถึง SKU-0009 ตัวนับบอกจำนวนแถวที่แสดง */
-export const Filtered: Story = {
+/** 「จัดสรร」ในแถวต้องเติมของสาขา: เปิดฟอร์มจัดสรรสินค้าจากคลังกลางไปสาขานั้น พร้อมจำนวนที่แนะนำ */
+export const RefillTransfer: Story = {
+  // Opens the composer's modal: not on the Docs page.
+  tags: ["!autodocs"],
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.type(canvas.getByLabelText("ค้นหา"), "sku-000");
-    // Without the head and the foot.
-    const rows = within(canvas.getByRole("region", { name: "รายการทั้งหมด" }))
-      .getAllByRole("row")
-      .slice(1, -1);
-    await expect(rows).toHaveLength(9);
-    await expect(
-      canvas.getByText(new RegExp(`^${rows.length} จาก`)),
-    ).toBeVisible();
+    const refill = within(
+      within(canvasElement).getByRole("region", { name: "ต้องเติม" }),
+    );
+    await userEvent.click(
+      refill.getAllByRole("button", { name: /^จัดสรร / })[0],
+    );
+    await waitFor(() =>
+      expect(
+        within(canvasElement.ownerDocument.body).getByRole("dialog"),
+      ).toBeVisible(),
+    );
   },
 };
 
@@ -119,234 +102,55 @@ export const NoMatch: Story = {
   },
 };
 
-/** Picks `option` in the filter list labelled `label` (the app's own Select, not a <select>). */
-const choose = async (
-  canvasElement: HTMLElement,
-  label: string,
-  option: string,
-) => {
-  await userEvent.click(within(canvasElement).getByLabelText(label));
-  await userEvent.click(
-    within(canvasElement.ownerDocument.body).getByRole("option", {
-      name: option,
-    }),
-  );
-};
-
-/** ตัวกรองประเภท「วัสดุบรรจุภัณฑ์」: เฉพาะรายการซื้อบรรจุภัณฑ์ ไม่รวมสินทรัพย์ */
+/** ตัวกรองประเภท「เนื้อ」: เหลือเฉพาะแถวเนื้อ ไม่มีดินสอแก้ยอด */
 export const ByType: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByLabelText("ประเภท"));
     await userEvent.click(
       within(canvasElement.ownerDocument.body).getByRole("option", {
-        name: "วัสดุบรรจุภัณฑ์",
+        name: "เนื้อ",
       }),
     );
-    await expect(canvas.getByText("รวม 2 รายการ")).toBeVisible();
-  },
-};
-
-/** ค่าใช้จ่ายและสินทรัพย์ยังอยู่ใน Accounting แต่ไม่ขึ้นใน Inventory ทั้งสองธีม */
-export const PackagingOnly: Story = {
-  parameters: {
-    db: mutate(
-      sampleDb,
-      accountById("owner")!,
-      "expense",
-      {
-        purpose: "project",
-        project: "Nerdnuea x LINE MAN",
-        itemType: "อื่นๆ",
-        item: "ค่าแรงพนักงานทดสอบ",
-        source: "transfer",
-        amount: "215451",
-        status: "paid",
-        warehouse: "central",
-      },
-      "",
-      today(),
-    ),
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const search = canvas.getByLabelText("ค้นหา");
-    for (const item of [
-      "ค่าแรงพนักงานทดสอบ",
-      "ตู้เย็น",
-      "เครื่องซีลสูญญากาศ",
-    ]) {
-      await userEvent.clear(search);
-      await userEvent.type(search, item);
-      await expect(canvas.getByText("ไม่พบรายการที่ค้นหา")).toBeVisible();
-    }
-    await userEvent.clear(search);
-    await userEvent.type(search, "ถุงสูญญากาศ");
+    const table = within(canvas.getByRole("region", { name: "สต๊อกทุกที่" }));
     await expect(
-      canvas.getByText("ถุงสูญญากาศ", { selector: "td" }),
-    ).toBeVisible();
+      table.queryByRole("button", { name: /^แก้ไข / }),
+    ).not.toBeInTheDocument();
   },
 };
-
-/** ตัวกรองที่เก็บ「ระหว่างส่ง」: เหลือเฉพาะถุงสูญญากาศ (300 รอศาลาแดงยืนยันรับ) */
-export const ByPlace: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await choose(canvasElement, "ที่เก็บ", "ระหว่างส่ง");
-    await expect(canvas.getByText("รวม 1 รายการ")).toBeVisible();
-  },
-};
-
-/** ตัวกรองสถานะ「หมด」: เฉพาะวัสดุที่เคยตั้งยอดหรือเคยเคลื่อนไหว แล้วไม่เหลือเลย */
-export const ByStatus: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await choose(canvasElement, "สถานะ", "หมด");
-    await expect(canvas.queryByText("พร้อมใช้", { selector: "td" })).toBeNull();
-    await expect(
-      canvas.queryByText("ยังไม่ตั้งยอด", { selector: "td" }),
-    ).toBeNull();
-  },
-};
-
-/** ตัวกรองสถานะ「ยังไม่ตั้งยอด」: เฉพาะวัสดุที่ยังไม่เคยมีรับเข้า ใช้ไป
- *  หรือตัดจากยอดขาย ป้ายสีเทา ไม่ใช่สีแดง */
-export const ByStatusUnset: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await choose(canvasElement, "สถานะ", "ยังไม่ตั้งยอด");
-    await expect(canvas.queryByText("หมด", { selector: "td" })).toBeNull();
-    await expect(
-      canvas.getAllByText("ยังไม่ตั้งยอด", { selector: "td" })[0],
-    ).toBeVisible();
-  },
-};
-
-/** ปุ่ม「จัดสรรสินค้า」ในแถวการ์ดตัวเลข: ปุ่มเดียวของกลุ่ม「จดบันทึก」 */
-export const TransferButton: Story = {
-  play: async ({ canvasElement }) => {
-    const group = within(canvasElement).getByRole("group", {
-      name: "จดบันทึก",
-    });
-    await expect(
-      within(group).getByRole("button", { name: "จัดสรรสินค้า" }),
-    ).toBeVisible();
-  },
-};
-
-/** ฐานข้อมูลเปล่า: สองสาขาป้ายเหลือง「รอบันทึกวันนี้」ช่องของสาขาทุกแถว 0 ทุกแถว「ยังไม่ตั้งยอด」·
- *  「Waste ย้อนหลัง 7 วัน」บอก「ยังไม่มี waste ที่บันทึกในช่วงนี้」และ「บันทึกแล้ว 0 จาก 14 ใบ」 */
-export const Empty: Story = { parameters: { db: emptyDb } };
-
-/** สองสาขาบันทึกวันนี้แล้ว: ป้ายเขียว「บันทึกวันนี้แล้ว · <ผู้บันทึก>」ช่องของสาขาไม่มี「ยังไม่บันทึกวันนี้」 */
-export const BothSavedToday: Story = {
-  parameters: {
-    db: withNotes(sampleDb, saladaengSaved, [
-      "minburi",
-      "daily",
-      { "used.m1": "20", "used.m2": "20", reporter: "พี่เอ" },
-    ]),
-  },
-};
-
-/** ศาลาแดงบันทึกแล้ว มีนบุรียังไม่บันทึก: มีนบุรีป้ายเหลือง「รอบันทึกวันนี้」ช่องของมีนบุรีเป็นยอดล่าสุด
- *  มี「ยังไม่บันทึกวันนี้」ใต้ตัวเลข */
-export const OneNotSavedToday: Story = {
-  parameters: { db: withNotes(sampleDb, saladaengSaved) },
-};
-
-/** สาขาใหม่: ศาลาแดงรับของเข้าวันนี้และบันทึกแล้ว · แถวที่มีของเข้า「พร้อมใช้」แถวอื่น
- *  「ยังไม่ตั้งยอด」· มีนบุรียังไม่มีอะไรเข้า ป้ายเหลือง「รอบันทึกวันนี้」ช่องของมีนบุรีทุกแถว 0 */
-export const NewBranches: Story = {
-  parameters: {
-    db: withNotes(emptyDb, [
-      "saladaeng",
-      "daily",
-      {
-        "received.m1": "500",
-        "received.m2": "900",
-        "received.m4": "240",
-        "used.m1": "24",
-        "used.m2": "24",
-        "used.m4": "10",
-        reporter: "น้องฝน",
-      },
-    ]),
-  },
-};
-
-/** Waste วันนี้พร้อมสาเหตุ: ศาลาแดง ถุงกระดาษ ใต้คงเหลือ「Waste 4 ถุง」「ถุงเปียกน้ำ」·
- *  มีนบุรี กล่องบรรจุ「Waste 3 กล่อง」ไม่ได้จดสาเหตุ ขึ้นป้ายเหลือง「ยังไม่ได้จดสาเหตุ」·
- *  สองบรรทัดนี้อยู่ใน「Waste ย้อนหลัง 7 วัน」ด้วย */
-export const WasteWithReason: Story = {
-  parameters: {
-    db: withNotes(
-      sampleDb,
-      [
-        "saladaeng",
-        "daily",
-        {
-          "used.m4": "14",
-          "waste.m4": "4",
-          "reason.m4": "ถุงเปียกน้ำ",
-          reporter: "น้องฝน",
-        },
-      ],
-      [
-        "minburi",
-        "daily",
-        { "used.m1": "23", "waste.m1": "3", reporter: "พี่เอ" },
-      ],
-    ),
-  },
-};
-
-/** ใช้ไปมากกว่าที่มี: ช่องกล่องบรรจุของมีนบุรีติดลบ เป็นสีแดง ตัวกรองสถานะ「ติดลบ」เหลือแถวนี้ */
-export const NegativeRemaining: Story = {
-  parameters: {
-    db: withNotes(sampleDb, [
-      "minburi",
-      "daily",
-      { "used.m1": "9000", reporter: "พี่เอ" },
-    ]),
-  },
-};
-
-/** จอ 390px: ตารางเหลือ รายการ ยอดของแต่ละที่ ระหว่างส่ง รวม และสถานะ (ไม่มี SKU ประเภท รายละเอียด
- *  และคอลัมน์การซื้อ) · ปุ่มจัดสรรเต็มความกว้างใต้การ์ดตัวเลข · ตารางเลื่อนในกรอบของตัวเอง หน้าไม่เลื่อนข้าง */
-export const Phone: Story = { ...phone };
-
-/** จอ 1920px: ตารางเต็มความกว้างของหน้า */
-export const Wide: Story = { ...wide };
 
 const material = materialList(sampleDb).find((m) => m.sku)!;
 /** ดินสอท้ายแถวเปลี่ยนยอดแต่ละคลังเป็นช่องกรอก พร้อมบันทึกและยกเลิก */
 export const AdjustBalance: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByLabelText("ค้นหา"), material.sku);
     await userEvent.click(
       canvas.getByRole("button", { name: `แก้ไข ${material.name}` }),
     );
-    await expect(
-      canvas.queryByLabelText(`วันที่ตั้งยอด ${material.name}`),
-    ).not.toBeInTheDocument();
-    await expect(
-      canvas.queryByLabelText(`เหตุผล ${material.name}`),
-    ).not.toBeInTheDocument();
     await expect(
       canvas.getByRole("textbox", {
         name: `ยอดคงเหลือคลังกลาง ${material.name}`,
       }),
     ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: `บันทึก ${material.name}` }),
-    ).toBeVisible();
   },
 };
 
-/** ท้ายหน้า「บันทึกการจัดสรรและปรับยอด」: การตั้งยอดที่สาขา กดที่แถวแล้ว「แก้ไข」/「ลบ」 */
-export const Notes: Story = {
+/** ฐานข้อมูลเปล่า: ไม่มีรายการ ·「ต้องเติม」บอก「ทุกที่มีของพอ」 */
+export const Empty: Story = { parameters: { db: emptyDb } };
+
+/** จอ 390px: ตารางซ่อน SKU มูลค่า ใช้ต่อวัน กำลังมา · ตารางเลื่อนในกรอบของตัวเอง */
+export const Phone: Story = { ...phone };
+
+/** จอ 1920px */
+export const Wide: Story = { ...wide };
+
+/** 「ประวัติรายการ」: เลือกรายการและที่ · การ์ดของแต่ละที่ (คงเหลือ ขั้นต่ำ พออีก สถานะ「ตั้งขั้นต่ำ」) ·
+ *  ทั้งหมด: การ์ด ระหว่างส่ง และรวมทุกที่ ด้วย · ตาราง วันที่ · สถานที่ · ประเภท · อ้างอิง · เข้า (เขียว) · ออก (แดง) · คงเหลือ ใหม่สุดก่อน แถว「ยกมา」ท้ายหน้าสุดท้าย · จอแคบซ่อนอ้างอิง ·
+ *  บันทึกการจัดสรรและปรับยอดของรายการนั้น (ไม่ใช่เนื้อ) */
+export const History: Story = {
   parameters: {
+    ...at("history"),
     db: adjustStock(
       sampleDb,
       accountById("owner")!,
@@ -355,16 +159,67 @@ export const Notes: Story = {
     ),
   },
   play: async ({ canvasElement }) => {
-    const notes = within(
-      within(canvasElement).getByRole("region", {
-        name: "บันทึกการจัดสรรและปรับยอด",
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("region", { name: "ประวัติรายการ" }),
+    ).toBeVisible();
+    // ยกมา closes the last page.
+    await userEvent.click(
+      canvas.getAllByRole("button", { name: /^ไปหน้า / }).at(-1)!,
+    );
+    await expect(canvas.getByText("ยกมา")).toBeInTheDocument();
+  },
+};
+
+/** ประวัติรายการของคลังเดียว: ไม่มีคอลัมน์「สถานที่」 การ์ดเหลือใบเดียว ไม่มีการ์ดระหว่างส่ง */
+export const HistoryOnePlace: Story = {
+  parameters: at("history"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByLabelText("สถานที่"));
+    await userEvent.click(
+      within(canvasElement.ownerDocument.body).getByRole("option", {
+        name: "คลังกลาง",
       }),
     );
-    await userEvent.click(notes.getAllByRole("button", { expanded: false })[0]);
-    // The row's detail fades in.
-    await waitFor(() =>
-      expect(notes.getByRole("button", { name: "แก้ไข" })).toBeVisible(),
-    );
-    await expect(notes.getByRole("button", { name: "ลบ" })).toBeVisible();
+    await expect(
+      within(canvas.getByRole("region", { name: "ประวัติรายการ" })).queryByRole(
+        "columnheader",
+        { name: "สถานที่" },
+      ),
+    ).not.toBeInTheDocument();
   },
+};
+
+/** 「ใช้จริงเทียบสูตร」: ตารางทุกสาขา (รอบนับ · เนื้อเกินสูตร · มูลค่า) กดชื่อสาขาเพื่อเลือก ·
+ *  การ์ดรายการที่ใช้เกินสูตรเกิน 5% (แดง) หรือ「ทุกรายการใช้ไม่เกินสูตร 5%」(เขียว) ·
+ *  ตารางรายการ: นับตั้งต้น · รับเข้า · ส่งออก · นับปิด · ใช้จริง · ตามสูตร · ส่วนต่างพร้อม %
+ *  (เกิน 5% แดง 2–5% เหลือง) · Waste ที่จด · มูลค่าส่วนต่าง */
+export const Usage: Story = {
+  parameters: at("usage"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("region", { name: "ทุกสาขา" })).toBeVisible();
+    await expect(
+      canvas.getByRole("region", { name: "รายการใช้จริงเทียบสูตร" }),
+    ).toBeVisible();
+  },
+};
+
+/** ยังไม่มีสาขาใดนับสองครั้ง: บอกให้ตั้งยอด/นับอย่างน้อย 2 ครั้งก่อน */
+export const UsageEmpty: Story = {
+  parameters: { ...at("usage"), db: emptyDb },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText(
+        "ต้องตั้งยอด/นับอย่างน้อย 2 ครั้งที่สาขาเดียวกันก่อน",
+      ),
+    ).toBeVisible();
+  },
+};
+
+/** ใช้จริงเทียบสูตรบนจอ 390px: ตารางรายการเหลือ รายการ ใช้จริง ตามสูตร ส่วนต่าง มูลค่า */
+export const UsagePhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, ...at("usage") },
 };
