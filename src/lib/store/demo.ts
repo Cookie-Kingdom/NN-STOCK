@@ -6,12 +6,14 @@ import {
   centralPlace,
   rawMeatTypes,
   configMaterials,
+  ingredientList,
   seed,
+  stockMinimumKey,
   type Actor,
   type Database,
   type NoteKind,
 } from "./model";
-import { mutate } from "./mutate";
+import { adjustStock, mutate } from "./mutate";
 const owner: Actor = { role: "owner" };
 /** 35 days that end on `endDate` (today at most: `mutate` takes no future date). Three POs
  *  รมควัน: one complete (one round, its invoice), one with a first round received at Chef
@@ -496,6 +498,52 @@ export function sampleData(endDate: string): Database {
       amount,
     });
   add(owner, "smokeOrder", 1, "09:00", { rawKg: 50 });
+  /* Inventory: the Owner counted a few materials and the chili at each branch a week ago and yesterday (a
+   * little short of the sheets: 「ใช้จริงเทียบสูตร」), and set four minimums, so 「ต้องเติม」
+   * has an item out and one low at each kind of place. */
+  const dayAgo = (days: number) =>
+    new Date(Date.parse(endDate) - days * 86400000).toISOString().slice(0, 10);
+  const codeOf = (id: string) =>
+    [...configMaterials(db.config), ...ingredientList(db.config)].find(
+      (item) => item.id === id,
+    )!.sku;
+  for (const [daysAgo, branch, id, qty] of [
+    [7, saladaeng, "m2", 816],
+    [7, saladaeng, chili, 108],
+    [7, minburi, "m2", 335],
+    [7, minburi, chili, 48],
+    [7, minburi, "m1", 295],
+    [1, saladaeng, "m2", 630],
+    [1, saladaeng, chili, 80],
+    [1, minburi, "m2", 190],
+    [1, minburi, chili, 220],
+    [1, minburi, "m1", 150],
+  ] as const) {
+    db = adjustStock(
+      db,
+      owner,
+      { sku: codeOf(id), place: branch, qty: String(qty), note: "นับสต็อก" },
+      dayAgo(daysAgo),
+    );
+    db.entries.at(-1)!.at = new Date(
+      `${dayAgo(daysAgo)}T22:00:00+07:00`,
+    ).toISOString();
+  }
+  db = mutate(
+    db,
+    owner,
+    "config",
+    {
+      stockMinimums: JSON.stringify({
+        [stockMinimumKey(centralPlace, "m1")]: "500",
+        [stockMinimumKey(minburi, "m4")]: "50",
+        [stockMinimumKey(saladaeng, chili)]: "100",
+        [stockMinimumKey(minburi, rice)]: "10",
+      }),
+    },
+    "",
+    endDate,
+  );
   for (let d = 35; d >= 1; d--)
     for (const [bi, branch] of branches.entries()) {
       // Closed that day: no note at all, so no sale is due.

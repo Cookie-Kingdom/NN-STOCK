@@ -836,6 +836,24 @@ export const rawRiceBranches = (config: Values): string[] => {
     } catch {}
   return [];
 };
+/** The Owner's minimum level of an item at a place (Inventory 「ต้องเติม」), by
+ *  `stockMinimumKey`: `config.stockMinimums`, a JSON object of numbers as text. A place and
+ *  item with none takes the default worked out from its daily use (`stockStatus`). Missing or
+ *  unreadable is `{}`. Kept off a branch's copy (`branchScope.configKeys` lists what it gets). */
+export const stockMinimums = (config: Values): Record<string, number> => {
+  try {
+    const parsed: unknown = JSON.parse(config.stockMinimums ?? "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return Object.fromEntries(
+        Object.entries(parsed)
+          .map(([key, value]): [string, number] => [key, Number(value)])
+          .filter(([, value]) => Number.isFinite(value)),
+      );
+  } catch {}
+  return {};
+};
+export const stockMinimumKey = (place: string, itemId: string) =>
+  `${place}|${itemId}`;
 /** The payer the shop's own payments name: an older note's payer field offers it. */
 export const companyPayer = "บริษัท";
 export const seed: Database = {

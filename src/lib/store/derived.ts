@@ -32,6 +32,7 @@ import {
   type Product,
   type Sheet,
   payCategories,
+  placeLabel,
   salesChannels,
   legacySale,
   saleTotal,
@@ -884,8 +885,23 @@ export const pendingTransfers = (db: Database, branch: string) =>
       (e) => e.values.to === branch && awaitsReceipt(e) && !receiptOf(db, e),
     )
     .sort(byDateAt);
+/** What a stock card (`stockCard`) calls each kind of move. */
+export const stockTypes = {
+  buy: "ซื้อเข้า",
+  set: "ตั้งยอด/นับ",
+  out: "จัดสรรออก",
+  in: "รับจากจัดสรร",
+  transit: "ระหว่างส่ง",
+  sale: "ขาย",
+  gift: "กล่องแจก",
+  received: "รับเพิ่ม",
+  used: "ใช้ไป",
+  waste: "Waste",
+  smoked: "รับจากรมควัน",
+  meatAdjust: "ปรับยอด",
+} as const;
 /** One SKU's quantity into (+) or out of (−) a place: "central" or a branch name. */
-type StockMove = {
+export type StockMove = {
   sku: string;
   place: string;
   qty: number;
@@ -893,6 +909,13 @@ type StockMove = {
   at: string;
   /** A `stockAdjust`: `qty` is the balance the place holds at the end of `date`, not a change. */
   set?: boolean;
+  /** The note that moved it: the expense, the stockAdjust or the transfer (both legs). */
+  entryId: string;
+  /** How a stock card names it (`stockCard`), and what it names beside it. */
+  type: string;
+  ref: string;
+  /** A leg of a transfer between two places: the shop as a whole holds it all the same. */
+  internal?: boolean;
 };
 /** Every move of SKU stock in the log: what an `expense` of the shop project bought goes into
  *  its warehouse (the central one unless it names a branch; a cancelled row buys nothing), and
@@ -912,16 +935,24 @@ export function stockMoves(db: Database) {
     place: string,
     sign: number,
     on: Entry,
+    of: Entry,
+    type: string,
+    ref: string,
     set?: boolean,
   ) => {
     if (place)
       moves.push({
         sku: v.sku,
         place,
-        qty: sign * num(v, "qty"),
+        // + 0: a transfer of 0 is never −0.
+        qty: sign * num(v, "qty") + 0,
         date: on.date,
         at: on.at,
         set,
+        entryId: of.id,
+        type,
+        ref,
+        ...(of.kind === "transfer" && { internal: true }),
       });
   };
   for (const e of entries(db, "expense")) {
@@ -933,18 +964,37 @@ export function stockMoves(db: Database) {
       (v.project ?? "").trim() === shopProject &&
       v.status !== "cancelled"
     )
-      move(v, v.warehouse || centralPlace, 1, e);
+      move(
+        v,
+        v.warehouse || centralPlace,
+        1,
+        e,
+        e,
+        stockTypes.buy,
+        v.reference || v.vendor || "",
+      );
   }
   // The Owner's set balance at one place (adjustStock).
   for (const e of entries(db, "stockAdjust"))
     if (e.values.sku && typed(e.values, "qty"))
-      move(e.values, e.values.warehouse || centralPlace, 1, e, true);
+      move(
+        e.values,
+        e.values.warehouse || centralPlace,
+        1,
+        e,
+        e,
+        stockTypes.set,
+        e.values.note ?? "",
+        true,
+      );
   for (const e of entries(db, "transfer")) {
     const v = e.values;
     if (!v.sku || !typed(v, "qty")) continue;
-    move(v, v.from, -1, e);
     const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
-    if (arrived) move(v, v.to, 1, arrived);
+    const out = arrived ? stockTypes.out : stockTypes.transit;
+    move(v, v.from, -1, e, e, out, placeLabel(v.to ?? ""));
+    if (arrived)
+      move(v, v.to, 1, arrived, e, stockTypes.in, placeLabel(v.from));
     else transit.push(e);
   }
   return { moves, transit };
@@ -1028,11 +1078,20 @@ export const sheetNote = (
   );
 /** What a branch's `kind` notes of `sheet` say, per date. Two notes of one day read as one,
  *  the later winning for the keys it holds. */
-function sheetDays(db: Database, kind: "daily", branch: string, sheet: Sheet) {
+function sheetDays(
+  db: Database,
+  kind: "daily",
+  branch: string,
+  sheet: Sheet,
+  /** Filled with each day's latest note id (`sheetNote`'s), when given. */
+  ids?: Map<string, string>,
+) {
   const days = new Map<string, Values>();
   for (const e of entries(db, kind, undefined, branch))
-    if (e.values.sheet === sheet)
+    if (e.values.sheet === sheet) {
       days.set(e.date, { ...days.get(e.date), ...e.values });
+      ids?.set(e.date, e.id);
+    }
   return days;
 }
 /** What a `sale` or an `influencerBox` note of these `values` takes of an item by itself
@@ -1080,16 +1139,66 @@ export function branchItem(
   branch: string,
   itemId: string,
   date: string,
+  moves?: StockMove[],
+) {
+  const upTo = branchDays(db, branch, itemId, moves).days.filter(
+    (day) => day.date <= date,
+  );
+  const now = upTo.at(-1)?.date === date ? upTo.at(-1) : undefined;
+  const opening = now ? now.opening : (upTo.at(-1)?.remaining ?? 0);
+  return {
+    opening,
+    autoReceived: now?.autoReceived ?? 0,
+    received: now?.received ?? 0,
+    used: now?.used ?? 0,
+    sold: now?.sold ?? 0,
+    adjusted: now?.adjusted ?? 0,
+    waste: now?.waste ?? 0,
+    reason: now?.reason ?? "",
+    remaining: now?.remaining ?? opening,
+    saved: !!now?.saved,
+    set: upTo.some((day) => day.set),
+    weigh: !!now?.weigh,
+  };
+}
+/** A move a stock card lists (`stockCard`): `qty` in (+) or out (−) of a place. `internal`: a
+ *  leg of a move between two places of the shop. */
+export type StockEvent = {
+  date: string;
+  type: string;
+  ref: string;
+  qty: number;
+  entryId: string;
+  internal?: boolean;
+};
+/** Every day of one item of a branch's stock (`branchItem` reads one), oldest first: a day with
+ *  anything in, out, typed or set, its figures as `branchItem` gives them and `remaining` the
+ *  next day's `opening`. `dailyId`: the day's live `daily` note of the item's sheet; `setId`:
+ *  the Owner's `stockAdjust` that sets the day's end. `events`: each note behind `autoReceived`
+ *  and `sold`, one by one (the figures typed on a sheet are the day's own). */
+export function branchDays(
+  db: Database,
+  branch: string,
+  itemId: string,
+  /** `stockMoves(db).moves`, when the caller already has them. */
+  moves = stockMoves(db).moves,
 ) {
   const sheet = sheetOf(itemId);
   const key = (figure: string) => `${figure}.${itemId}`;
   const auto = new Map<string, number>();
-  const add = (day: string, qty: number) =>
+  const events: StockEvent[] = [];
+  const add = (
+    day: string,
+    qty: number,
+    event: Omit<StockEvent, "date" | "qty">,
+  ) => {
     auto.set(day, (auto.get(day) ?? 0) + qty);
+    events.push({ date: day, qty, ...event });
+  };
   /** The Owner's set balance of a day at the branch (`stockAdjust`), the latest saved. */
-  const sets = new Map<string, { qty: number; at: string }>();
+  const sets = new Map<string, { qty: number; at: string; entryId: string }>();
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
   if (isMeatItem(itemId)) {
-    const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
     const old = (lotId: string) => !!lots.get(lotId)?.old;
     // Each kind of meat apart: a Lot's is its own, a receipt with no Lot says which.
     const ofKind = (e: Entry) =>
@@ -1097,7 +1206,14 @@ export function branchItem(
         ? meatTypeOf(lots.get(e.lotId))
         : e.values.meatType || meatItem) === itemId;
     for (const e of entries(db, "receive", undefined, branch))
-      if (!old(e.lotId) && ofKind(e)) add(e.date, num(e.values, "kg"));
+      if (!old(e.lotId) && ofKind(e))
+        add(e.date, num(e.values, "kg"), {
+          type: stockTypes.in,
+          ref: lots.get(e.lotId)?.poId ?? "",
+          entryId: e.id,
+          // From a PO รมควัน the centre's stock: a receipt with none is the branch's alone.
+          internal: !!e.lotId,
+        });
     // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the day it arrived.
     for (const e of entries(db, "transfer"))
       if (
@@ -1107,11 +1223,22 @@ export function branchItem(
         ofKind(e)
       ) {
         const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
-        if (arrived) add(arrived.date, num(e.values, "qty"));
+        if (arrived)
+          add(arrived.date, num(e.values, "qty"), {
+            type: stockTypes.in,
+            ref: lots.get(e.lotId)?.poId ?? "",
+            entryId: e.id,
+            internal: true,
+          });
       }
   }
   for (const e of entries(db, "pay", undefined, branch))
-    if (e.values.item === itemId) add(e.date, num(e.values, "qty"));
+    if (e.values.item === itemId)
+      add(e.date, num(e.values, "qty"), {
+        type: stockTypes.buy,
+        ref: e.values.detail ?? "",
+        entryId: e.id,
+      });
   const sku = (
     isIngredientItem(itemId)
       ? ingredientList(db.config)
@@ -1120,9 +1247,15 @@ export function branchItem(
         : meatTypes(db.config).map((type) => ({ id: type.id, sku: type.code }))
   ).find((m) => m.id === itemId)?.sku;
   if (sku)
-    for (const move of stockMoves(db).moves)
+    for (const move of moves)
       if (move.sku !== sku || move.place !== branch) continue;
-      else if (!move.set) add(move.date, move.qty);
+      else if (!move.set)
+        add(move.date, move.qty, {
+          type: move.type,
+          ref: move.ref,
+          entryId: move.entryId,
+          internal: move.internal,
+        });
       else if ((sets.get(move.date)?.at ?? "") <= move.at)
         sets.set(move.date, move);
   // Meat (every kind) is weighed and never comes out as the recipe says: the branch types what it used.
@@ -1132,52 +1265,62 @@ export function branchItem(
   for (const kind of ["sale", "influencerBox"] as const)
     for (const e of entries(db, kind, undefined, branch)) {
       const qty = noteTakes(list, itemId, e.values);
-      if (qty) taken.set(e.date, (taken.get(e.date) ?? 0) + qty);
+      if (!qty) continue;
+      taken.set(e.date, (taken.get(e.date) ?? 0) + qty);
+      if (!weighed)
+        events.push({
+          date: e.date,
+          type: kind === "sale" ? stockTypes.sale : stockTypes.gift,
+          ref: e.values.influencer ?? "",
+          qty: -qty,
+          entryId: e.id,
+        });
     }
-  const daily = sheetDays(db, "daily", branch, sheet);
-  const days = new Set([
-    ...auto.keys(),
-    ...taken.keys(),
-    ...daily.keys(),
-    ...sets.keys(),
-  ]);
-  /** A day's own figures after `opening`: in by itself, typed in, typed out, taken by the
-   *  boxes, and what the Owner's set balance of the day changed (`adjusted`: it is what the
-   *  day ends with, whatever else the day holds). */
-  const figures = (day: string, opening: number) => {
-    const noted = daily.get(day) ?? {};
-    const moved = {
-      autoReceived: auto.get(day) ?? 0,
-      received: num(noted, key("received")),
-      used: num(noted, key("used")),
-      sold: weighed ? 0 : (taken.get(day) ?? 0),
-    };
-    const left =
-      opening + moved.autoReceived + moved.received - moved.used - moved.sold;
-    const target = sets.get(day);
-    return { ...moved, adjusted: target ? target.qty - left : 0, left };
-  };
+  const dailyIds = new Map<string, string>();
+  const daily = sheetDays(db, "daily", branch, sheet, dailyIds);
   let opening = 0;
-  let set = false;
-  for (const day of [...days].sort()) {
-    if (day > date) break;
-    const { left, ...moved } = figures(day, opening);
-    set ||= sets.has(day) || Object.values(moved).some(Boolean);
-    if (day === date) break;
-    opening = left + moved.adjusted;
-  }
-  const now = daily.get(date);
-  const { left, ...today } = figures(date, opening);
-  return {
-    opening,
-    ...today,
-    waste: num(now ?? {}, key("waste")),
-    reason: now?.[key("reason")] ?? "",
-    remaining: left + today.adjusted,
-    saved: !!now,
-    set,
-    weigh: weighed && taken.has(date),
-  };
+  const days = [
+    ...new Set([
+      ...auto.keys(),
+      ...taken.keys(),
+      ...daily.keys(),
+      ...sets.keys(),
+    ]),
+  ]
+    .sort()
+    .map((date) => {
+      const noted = daily.get(date) ?? {};
+      /* A day's own figures after `opening`: in by itself, typed in, typed out, taken by the
+       * boxes, and what the Owner's set balance of the day changed (`adjusted`: it is what the
+       * day ends with, whatever else the day holds). */
+      const moved = {
+        autoReceived: auto.get(date) ?? 0,
+        received: num(noted, key("received")),
+        used: num(noted, key("used")),
+        sold: weighed ? 0 : (taken.get(date) ?? 0),
+      };
+      const left =
+        opening + moved.autoReceived + moved.received - moved.used - moved.sold;
+      const target = sets.get(date);
+      const adjusted = target ? target.qty - left : 0;
+      const day = {
+        date,
+        opening,
+        ...moved,
+        adjusted,
+        waste: num(noted, key("waste")),
+        reason: noted[key("reason")] ?? "",
+        remaining: left + adjusted,
+        saved: daily.has(date),
+        set: !!target || Object.values({ ...moved, adjusted }).some(Boolean),
+        weigh: weighed && taken.has(date),
+        dailyId: dailyIds.get(date),
+        setId: target?.entryId,
+      };
+      opening = day.remaining;
+      return day;
+    });
+  return { days, events };
 }
 /** The sale form's preview (V2-BR-13): what a sale of these `values` takes from the branch's
  *  stock and what is left of each item on `date` once it is saved, a line per item of the

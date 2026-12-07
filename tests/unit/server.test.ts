@@ -137,8 +137,18 @@ test("a branch's copy holds its own entries and the cut-down stock lines, nothin
     sample.entries.filter((e) => e.role === "branch" && e.branch === "มีนบุรี"),
   );
   // What the Owner bought for it: what and how many, no amount, payer or detail.
+  // The Owner's counts there arrive cut down too: what, which SKU, where, how many.
+  for (const e of payload.entries.filter((e) => e.kind === "stockAdjust"))
+    expect(Object.keys(e.values).sort()).toEqual([
+      "item",
+      "qty",
+      "sku",
+      "warehouse",
+    ]);
   expect(
-    payload.entries.filter((e) => e.role !== "branch").map((e) => e.values),
+    payload.entries
+      .filter((e) => e.role !== "branch" && e.kind !== "stockAdjust")
+      .map((e) => e.values),
   ).toEqual([
     {
       category: "ingredient",

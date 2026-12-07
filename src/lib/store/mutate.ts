@@ -648,6 +648,30 @@ function checkConfig(v: Values, before: Values) {
       `${label}: ราคาและต้นทุน${figure}`,
     );
   }
+  if (v.stockMinimums !== undefined) {
+    let minimums: unknown;
+    try {
+      minimums = JSON.parse(v.stockMinimums);
+    } catch {}
+    const broken = "ขั้นต่ำสต็อก: อ่านรายการไม่ได้";
+    assert(
+      minimums && typeof minimums === "object" && !Array.isArray(minimums),
+      broken,
+    );
+    for (const [key, value] of Object.entries(minimums)) {
+      const split = key.indexOf("|");
+      assert(
+        split > 0 &&
+          places.includes(key.slice(0, split)) &&
+          split < key.length - 1,
+        broken,
+      );
+      assert(
+        typeof value === "string" && amount(value),
+        `ขั้นต่ำสต็อก: ${figure}`,
+      );
+    }
+  }
   if (v.skuNames !== undefined) {
     let rows: unknown;
     try {
