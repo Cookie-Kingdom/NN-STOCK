@@ -4,7 +4,6 @@ import { defaults } from "../forms";
 import {
   branches,
   centralPlace,
-  companyPayer as company,
   rawMeatTypes,
   configMaterials,
   seed,
@@ -54,7 +53,7 @@ export function sampleData(endDate: string): Database {
     return entry.lotId;
   };
   const [saladaeng, minburi] = branches;
-  // 「รายชื่อวัตถุดิบ」: the two ingredients of the branches' Stock sheets (ING-0001, ING-0002).
+  // 「รายการวัตถุดิบ」: the two ingredients of the branches' Stock sheets (ING-0001, ING-0002).
   const [rice, chili] = ["ing-rice", "ing-chili"];
   db = mutate(
     db,
@@ -88,6 +87,7 @@ export function sampleData(endDate: string): Database {
           "ตลาดไท",
           "โฮมโปร",
           "โรงพิมพ์กล่อง",
+          "ช่างเย็นเซอร์วิส",
         ].map((name, i) => ({ id: `sup-demo-${i}`, name })),
       ]),
     },
@@ -139,14 +139,12 @@ export function sampleData(endDate: string): Database {
     category: "transport",
     amount: 3500,
     detail: "รถห้องเย็นไปเชียงใหม่",
-    payer: company,
   });
   add(owner, "pay", 20, "14:00", {
     category: "meat",
     amount: 70000,
     detail: "มัดจำค่าเนื้อ",
     supplier: "Foodiva",
-    payer: company,
   });
   add(owner, "pay", 18, "11:20", {
     category: "packaging",
@@ -156,7 +154,6 @@ export function sampleData(endDate: string): Database {
     qty: 6000,
     branch: saladaeng,
     supplier: "โรงพิมพ์กล่อง",
-    payer: company,
     fullAmount: 149400,
   });
   add(owner, "cmReceive", 21, "13:15", { receivedKg: 199.2 }, lot1);
@@ -164,7 +161,6 @@ export function sampleData(endDate: string): Database {
     category: "capex",
     amount: 12900,
     detail: "เตาอุ่นอาหาร 1 เครื่อง",
-    payer: company,
   });
   add(owner, "smoked", 16, "18:00", { smokedKg: 104, boxes: 18 }, lot1);
   add(owner, "return", 15, "16:45", { returnKg: 104, plate: "3ขค 1180" }, lot1);
@@ -182,7 +178,6 @@ export function sampleData(endDate: string): Database {
     category: "marketing",
     amount: 5000,
     detail: "ยิงโฆษณา",
-    payer: company,
     source: "credit",
   });
   add(owner, "pay", 10, "13:40", {
@@ -190,7 +185,8 @@ export function sampleData(endDate: string): Database {
     amount: 24000,
     detail: "ค่ารม PO รมควันแรก",
     supplier: "Chef House",
-    payer: company,
+    // Paid from its row on Accounting 「ค้างชำระ」: this PO alone, now closed.
+    poLotId: lot1,
   });
   add(owner, "purchase", 9, "10:20", {
     supplier: "Foodiva",
@@ -216,7 +212,11 @@ export function sampleData(endDate: string): Database {
     item: chili,
     qty: 200,
     branch: minburi,
-    payer: company,
+  });
+  add(owner, "pay", 4, "16:00", {
+    category: "other",
+    amount: 8000,
+    detail: "ค่าซ่อมตู้แช่",
   });
   add(saladaeng, "receive", 5, "11:00", { kg: 20 }, lot1);
   add(saladaeng, "influencerBox", 3, "15:20", {
@@ -305,39 +305,36 @@ export function sampleData(endDate: string): Database {
     ["น้องฝน", 18000],
     ["น้องบีม", 16500],
   ].entries())
-    add(owner, "pay", 2, `17:0${index}`, {
-      category: "payroll",
+    // Payroll is an expense of ค่าแรง, the employee its item.
+    add(owner, "expense", 2, `17:0${index}`, {
+      source: "transfer",
+      itemType: "ค่าแรง",
+      item: employee,
       amount,
-      employee,
-      payer: company,
+      purpose: "company",
+      warehouse: centralPlace,
     });
   add(owner, "pay", 30, "09:00", {
     category: "rent",
     amount: 20500,
     detail: "ค่าเช่าครัว",
-    payer: company,
   });
-  // Out of pocket and paid back; yesterday's is still owed (V2-PAY-07).
   add(owner, "pay", 8, "10:10", {
     category: "transport",
     amount: 300,
     detail: "ค่าส่งกล่อง",
-    payer: "น้องฝน",
-    source: "advance",
   });
-  add(owner, "reimburse", 6, "18:00", { payer: "น้องฝน", amount: 300 });
   add(saladaeng, "pay", 1, "08:20", {
     category: "ingredient",
     amount: 1200,
     detail: "ข้าวเหนียว 20 กก.",
     item: rice,
     qty: 20,
-    payer: "น้องฝน",
   });
-  // The purchase ledger's hand-jotted rows (Accounting): every status and source, an item
+  // The purchase ledger's hand-jotted rows (Accounting): every source, an item
   // bought twice (one SKU), a project's and the office's.
   add(owner, "expense", 20, "16:00", {
-    source: "advance",
+    source: "credit",
     reference: "RC-6701",
     itemType: "อื่นๆ",
     item: "กระดาษ A4",
@@ -345,6 +342,8 @@ export function sampleData(endDate: string): Database {
     vendor: "ร้านเครื่องเขียนสีลม",
     qty: 5,
     amount: 650,
+    purpose: "company",
+    warehouse: centralPlace,
   });
   add(owner, "expense", 15, "11:00", {
     source: "transfer",
@@ -357,26 +356,26 @@ export function sampleData(endDate: string): Database {
     project: "Nerdnuea x LINE MAN",
     qty: 1000,
     amount: 3200,
+    warehouse: centralPlace,
     link: "https://example.com/inv-pk-2209",
   });
 
-  add(owner, "expense", 6, "10:30", {
-    source: "advance",
-    itemType: "สินทรัพย์",
-    item: "เครื่องชั่งดิจิทัล",
-    detail: "30 กก. ละเอียด 1 กรัม",
-    vendor: "ไทยสเกล",
-    qty: 1,
-    status: "pending",
-    location: minburi,
+  // An asset paid for (a book row of สินทรัพย์).
+  add(owner, "pay", 5, "14:00", {
+    category: "capex",
+    amount: 4590,
+    detail: "เครื่องชั่ง 30 กก.",
+    branch: minburi,
   });
   add(owner, "expense", 4, "15:10", {
-    source: "advance",
+    source: "transfer",
     itemType: "อื่นๆ",
     item: "กระดาษ a4 ",
     vendor: "ร้านเครื่องเขียนสีลม",
     qty: 2,
     amount: 260,
+    purpose: "company",
+    warehouse: centralPlace,
   });
   add(owner, "expense", 3, "09:45", {
     source: "transfer",
@@ -388,6 +387,7 @@ export function sampleData(endDate: string): Database {
     project: "Nerdnuea x LINE MAN",
     qty: 5,
     amount: 900,
+    warehouse: centralPlace,
   });
   /* The project's stock (Inventory): a Settings material bought into the central warehouse, an
    * asset there and one bought straight into ศาลาแดง; then three transfers to ศาลาแดง: one in
@@ -395,25 +395,30 @@ export function sampleData(endDate: string): Database {
   const project = { purpose: "project", project: "Nerdnuea x LINE MAN" };
   add(owner, "expense", 12, "14:20", {
     ...project,
+    source: "transfer",
     reference: "INV-PK-2231",
     itemType: "วัสดุบรรจุภัณฑ์",
     item: "ถุงกระดาษ",
     vendor: "แพ็คดี",
     qty: 2000,
     amount: 7000,
+    warehouse: centralPlace,
   });
   add(owner, "expense", 11, "13:00", {
     ...project,
+    source: "transfer",
     itemType: "สินทรัพย์",
     item: "ตู้เย็น",
     detail: "2 ประตู 14 คิว",
     vendor: "โฮมโปร",
     qty: 2,
     amount: 25800,
+    warehouse: centralPlace,
     location: centralPlace,
   });
   add(owner, "expense", 10, "15:40", {
     ...project,
+    source: "credit",
     itemType: "สินทรัพย์",
     item: "เครื่องซีลสูญญากาศ",
     vendor: "ไทยสเกล",
@@ -447,28 +452,32 @@ export function sampleData(endDate: string): Database {
    * not paid out yet: that is what the channel still owes. */
   add(owner, "income", 18, "11:30", {
     ...project,
+    incomeType: "other",
     item: "ค่าสปอนเซอร์",
     detail: "โลโก้บนกล่อง รอบเดือนนี้",
-    customer: "น้ำดื่มตราช้างเผือก",
     reference: "INV-SP-0091",
     amount: 30000,
   });
   add(owner, "income", 9, "17:15", {
     ...project,
+    incomeType: "other",
+    reference: "RC-IN-0417",
     item: "ขายเศษเนื้อ / ของเหลือ",
-    customer: "ร้านข้าวต้มเจ๊หมวย",
     amount: 1850,
   });
   add(owner, "income", 5, "09:05", {
+    incomeType: "other",
+    purpose: "company",
+    reference: "BANK-INT-1126",
     item: "ดอกเบี้ยรับ",
-    customer: "ธนาคาร",
     amount: 412.35,
   });
   add(owner, "income", 2, "14:40", {
     ...project,
+    incomeType: "other",
+    reference: "CN-PK-0052",
     item: "เงินคืนจากผู้ขาย",
     detail: "คืนค่าถุงที่ส่งผิดขนาด",
-    customer: "แพ็คดี",
     amount: 2400,
   });
   for (const [daysAgo, amount] of [
@@ -483,6 +492,7 @@ export function sampleData(endDate: string): Database {
       channel: "lineMan",
       customer: "LINE MAN",
       reference: `LM-PAYOUT-${daysAgo}`,
+      item: "อื่นๆ",
       amount,
     });
   add(owner, "smokeOrder", 1, "09:00", { rawKg: 50 });
@@ -498,7 +508,7 @@ export function sampleData(endDate: string): Database {
       // A core field left empty.
       if (branch === saladaeng && d === 3) delete values.lineMan;
       if (branch === saladaeng && d === 1)
-        Object.assign(values, { expense: 150, payer: "น้องฝน" });
+        Object.assign(values, { expense: 150 });
       add(branch, "sale", d, bi ? "21:25" : "21:10", values);
     }
   return db;

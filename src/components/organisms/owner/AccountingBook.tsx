@@ -23,13 +23,15 @@ import { periodName } from "@/lib/period";
 import {
   cashBetween,
   cashOpening,
-  ledgerPayables,
+  expenseTypes,
+  incomeSalesType,
+  incomeTypes,
   ledgerPurposes,
   missingText,
   placeLabel,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { signedBaht } from "./MoneySummary";
+import { balanceBaht, flowBaht, isNegative } from "./MoneySummary";
 import { Num } from "./PlTable";
 import {
   FilterRow,
@@ -38,8 +40,6 @@ import {
   none,
   passes,
   projectOf,
-  signTone,
-  signed,
   type BookLine,
   type Column,
   type Ledger,
@@ -65,16 +65,22 @@ const columns: Column<BookLine>[] = [
     values: ({ row }) => [directions[row.direction]],
   },
   {
-    name: "รายการ",
+    name: "ประเภท",
     filter: "pick",
     values: ({ row }) => [row.itemType || missingText],
+    // Every type the forms offer, before any row has it (an income row's: `ledgerRows`).
+    fixed: [incomeSalesType, incomeTypes.other, ...expenseTypes],
   },
   {
-    name: "ชื่อรายการ",
+    name: "รายการ",
     filter: "text",
     text: ({ row }) => row.item || row.reference,
   },
-  { name: "Project", filter: "pick", values: ({ row }) => [projectOf(row)] },
+  {
+    name: "โปรเจกต์",
+    filter: "pick",
+    values: ({ row }) => [projectOf(row)],
+  },
   { name: "เงินเข้า", filter: "min", figure: (line) => line.amountIn },
   { name: "เงินออก", filter: "min", figure: (line) => line.amountOut },
   { name: "คงเหลือ", filter: "min", figure: (line) => line.balance },
@@ -89,13 +95,13 @@ const sheet = (lines: BookLine[]) => [
     directionColumn,
     sourceColumn,
     "เลขที่อ้างอิง (PO / ใบเสร็จ)",
+    "ประเภท",
     "รายการ",
-    "ชื่อรายการ",
     "SKU",
     "รายละเอียด / สเปก",
     "ผู้ขาย / รับจาก",
     "รายการของ",
-    "Project",
+    "โปรเจกต์",
     "สถานที่",
     "จำนวนซื้อ",
     "หน่วย",
@@ -132,9 +138,10 @@ const sheet = (lines: BookLine[]) => [
   ]),
 ];
 
-/** 「บัญชี」: one book of money in and out, newest first, under this month's money cards
- *  (ยอดยกมา, เงินเข้า, เงินออก, เงินคงเหลือ with its change from last month) and ค้างจ่าย. Each row's figure is the real money once any moved, the planned one until
- *  then (`ledgerBook`): green in, red out, yellow while pending. A cancelled row is not shown.
+/** 「บัญชี」: one book of the money that really came in and went out, newest first, under this
+ *  month's money cards (ยอดยกมา, เงินเข้า, เงินออก, เงินคงเหลือ with its change from last month).
+ *  Only rows in the book (`ledgerBook`, `inBook`): what is owed is in 「ค้างชำระ」, each payment
+ *  toward it a row here on its own date. Green in, red out.
  *  The balance runs over the whole ledger from Settings' ยอดเงินยกมา, so no filter changes it.
  *  A search, a filter under every column, Excel, and the totals of what is found. */
 export function AccountingBook({
@@ -151,20 +158,12 @@ export function AccountingBook({
   const [downloadError, setDownloadError] = useState("");
   const month = today.slice(0, 7);
   // Each reads the whole log: worked out once per db and month, not on every keystroke.
-  const { lines, cash, carried, owed } = useMemo(() => {
+  const { lines, cash, carried } = useMemo(() => {
     const before = cashBetween(db, "", month);
-    const payables = ledgerPayables(all);
     return {
-      // A cancelled row (old data) holds no money and is not shown: the user deletes it.
-      lines: all
-        .filter((row) => row.status !== "cancelled")
-        .map((row) => book.get(row)!),
+      lines: all.flatMap((row) => book.get(row) ?? []),
       cash: cashBetween(db, month, `${month}~`),
       carried: before.received - before.paid + cashOpening(db, `${month}~`),
-      owed: {
-        amount: payables.reduce((a, x) => a + (x.amount ?? 0), 0),
-        count: payables.length,
-      },
     };
   }, [db, all, book, month]);
   const word = search.trim().toLowerCase();
@@ -198,86 +197,58 @@ export function AccountingBook({
   const head = "m-0 mb-3 text-label text-text-secondary";
   const summaryPanel = (
     <Panel aria-label="สรุปเงิน">
-      <div className="grid gap-x-4 gap-y-5 xl:grid-cols-5">
-        <section
-          aria-label="สรุปเงินของช่วงนี้"
-          className="flex flex-col xl:col-span-4"
-        >
+      <div className="grid gap-x-4 gap-y-5">
+        <section aria-label="สรุปเงินของช่วงนี้" className="flex flex-col">
           <h3 className={head}>{periodName(month)}</h3>
           <div className="grid flex-1 auto-rows-fr grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-            <Stat label="ยอดยกมา" value={signedBaht(carried)} />
-            <Stat label="เงินเข้า" value={signedBaht(cash.received)} />
-            <Stat
-              label="เงินออก"
-              value={
-                Math.round(cash.paid) ? (
-                  <span className="text-danger">{baht(-cash.paid)}</span>
-                ) : (
-                  baht(0)
-                )
-              }
-            />
+            <Stat label="ยอดยกมา" value={balanceBaht(carried)} />
+            <Stat label="เงินเข้า" value={flowBaht(cash.received, "in")} />
+            <Stat label="เงินออก" value={flowBaht(cash.paid, "out")} />
             <Stat
               label="เงินคงเหลือ"
-              value={signedBaht(left)}
+              value={balanceBaht(left)}
               note={
                 change !== null && (
-                  <Badge
-                    tone={
-                      change > 0 ? "success" : change < 0 ? "danger" : "neutral"
-                    }
-                  >
-                    {change > 0 ? "+" : change < 0 ? "−" : ""}
-                    {qty(Math.abs(change))}%
-                    <span className="sr-only"> จากเดือนที่แล้ว</span>
-                  </Badge>
+                  <>
+                    ส่วนต่างจากเดือนที่แล้ว{" "}
+                    <Badge
+                      tone={
+                        change > 0
+                          ? "success"
+                          : change < 0
+                            ? "danger"
+                            : "neutral"
+                      }
+                    >
+                      {change > 0 ? "+" : change < 0 ? "−" : ""}
+                      {qty(Math.abs(change))}%
+                    </Badge>
+                  </>
                 )
               }
-            />
-          </div>
-        </section>
-        <section aria-label="ยอดที่ยังค้าง" className="flex flex-col">
-          {/* No heading: an empty line of its height keeps the card level with the month's. */}
-          <span
-            aria-hidden
-            className={cn(head, "invisible block max-xl:hidden")}
-          >
-            &nbsp;
-          </span>
-          <div className="grid flex-1 auto-rows-fr gap-3 max-xl:grid-cols-2 md:gap-4">
-            <Stat
-              label="ค้างจ่าย"
-              value={
-                <span className={cn(owed.amount >= 0.5 && "text-warning")}>
-                  {baht(owed.amount)}
-                </span>
-              }
-              note={<Badge tone="warning">{owed.count} รายการ</Badge>}
             />
           </div>
         </section>
       </div>
     </Panel>
   );
-  if (!all.length)
+  if (!lines.length)
     return (
       <>
         {summaryPanel}
-        <EmptyState text='ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย" และ "บันทึกรายรับ"' />
+        <EmptyState text='ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกรายจ่าย" และ "บันทึกรายรับ"' />
       </>
     );
 
-  /** A money cell: green in, red out, yellow while it is still the planned figure (pending). */
+  /** A money cell: green in, red out. */
   const money = (line: BookLine, amount: number | null) => (
     <Num
       className={
         amount === null
           ? undefined
-          : line.row.status === "pending"
-            ? "text-warning"
-            : line.row.direction === "in"
-              ? "text-success"
-              : "text-danger"
+          : line.row.direction === "in"
+            ? "text-success"
+            : "text-danger"
       }
     >
       {amount === null ? none : baht(amount)}
@@ -294,7 +265,7 @@ export function AccountingBook({
         data-status={row.status}
       >
         <td className={cn(td, "whitespace-nowrap")}>{dateLabel(row.date)}</td>
-        <td className={td}>
+        <td className={cn(td, "text-center")}>
           <Badge tone={moneyIn ? "success" : "danger"}>
             {directions[row.direction]}
           </Badge>
@@ -308,7 +279,11 @@ export function AccountingBook({
         <td className={cn(td, "whitespace-nowrap")}>{projectOf(row)}</td>
         {moneyIn ? money(line, line.amountIn) : <Num />}
         {moneyIn ? <Num /> : money(line, line.amountOut)}
-        <Num>{baht(line.balance)}</Num>
+        <Num
+          className={isNegative(line.balance) ? "text-danger" : "text-accent"}
+        >
+          {baht(line.balance)}
+        </Num>
         <td className={cn(td, "px-1 whitespace-nowrap")}>
           <RowActions ws={ws} row={row} ledger={ledger} />
         </td>
@@ -375,7 +350,7 @@ export function AccountingBook({
                   </th>
                 ))}
                 <th className={th}>
-                  <span className="sr-only">รายละเอียด</span>
+                  <span className="sr-only">รายละเอียด / ลบ</span>
                 </th>
               </tr>
               <FilterRow
@@ -408,21 +383,19 @@ export function AccountingBook({
                     <Caption as="span" className="block">
                       รวมเงินเข้า
                     </Caption>
-                    <span className={signTone(totalIn)}>{signed(totalIn)}</span>
+                    <span className="text-success">{baht(totalIn)}</span>
                   </Num>
                   <Num className={tf}>
                     <Caption as="span" className="block">
                       รวมเงินออก
                     </Caption>
-                    {baht(totalOut)}
+                    <span className="text-danger">{baht(totalOut)}</span>
                   </Num>
                   <Num className={tf}>
                     <Caption as="span" className="block">
                       สุทธิ
                     </Caption>
-                    <span className={signTone(totalIn - totalOut)}>
-                      {signed(totalIn - totalOut)}
-                    </span>
+                    {balanceBaht(totalIn - totalOut)}
                   </Num>
                   <td className={cn(td, tf)} />
                 </tr>
@@ -433,7 +406,7 @@ export function AccountingBook({
         <TablePagination total={found.length} {...pagination} />
       </Panel>
       <Caption aria-live="polite">
-        {found.length} จาก {all.length} รายการ
+        {found.length} จาก {lines.length} รายการ
       </Caption>
     </>
   );

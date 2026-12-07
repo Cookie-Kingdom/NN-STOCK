@@ -34,11 +34,12 @@ import {
   stockMoves,
 } from "./derived";
 
-/** The sources a note is jotted with: the `expense` and the `pay` forms offer the same ones. */
+/** The sources a note is jotted with: the `expense` and the `pay` forms offer the same ones
+ *  (สำรองจ่าย only to an older note that holds it: the shop pays every bill). */
 export const jotSources = {
-  advance: "พนักงานสำรองจ่าย",
   transfer: "เงินโอน",
   credit: "บัตรเครดิต",
+  advance: "สำรองจ่าย",
 } as const;
 export const ledgerSources = {
   po: "PO เนื้อ / รมควัน",
@@ -46,7 +47,7 @@ export const ledgerSources = {
 } as const;
 export type LedgerSource = keyof typeof ledgerSources;
 export const ledgerPurposes = {
-  company: "บริษัทส่วนกลาง",
+  company: "บริษัท",
   project: "โปรเจกต์",
 } as const;
 export const ledgerStatuses = {
@@ -69,8 +70,30 @@ const categoryTypes: Record<string, string> = {
   capex: "สินทรัพย์",
   other: "อื่นๆ",
 };
-/** The ประเภทสินค้า of an asset (capex): the `expense` form asks where it stands (`location`). */
+/** The ประเภท of an asset (capex). Where it stands is the note's สถานที่ (`warehouse`; `location` on older notes). */
 export const assetType = categoryTypes.capex;
+/** The pay category whose type is `itemType` (the pay form opened on a payable picks it), else "". */
+export const payCategoryOf = (itemType = "") =>
+  Object.keys(categoryTypes).find((id) => categoryTypes[id] === itemType) ?? "";
+/** The ประเภท payroll is jotted under, on the expense form (the employee typed as its item). */
+export const labourType = "ค่าแรง";
+/** 「ประเภท」 of the `expense` form, the only ones it offers. The first three are things
+ *  bought (`expenseBought`): what was bought, how many, from whom. */
+export const expenseTypes = [
+  categoryTypes.packaging,
+  categoryTypes.ingredient,
+  categoryTypes.capex,
+  labourType,
+  "ค่าใช้จ่ายรายเดือน",
+  categoryTypes.other,
+] as const;
+export const packagingType = categoryTypes.packaging;
+/** The ประเภท the book gives a sales receipt (รับเงินค่าขาย): a channel pays the sale less its GP. */
+export const incomeSalesType = "ค่าขาย (หลังหัก GP)";
+/** An `expense` of a thing bought; ค่าแรง, ค่าใช้จ่ายรายเดือน and อื่นๆ are not. A type of an
+ *  older note that the form no longer offers is taken as bought (every field shown). */
+export const expenseBought = (itemType = "") =>
+  !expenseTypes.slice(3).includes(itemType as (typeof expenseTypes)[number]);
 /** The suggested types: those four, then the other pay categories of the seed. */
 export const defaultLedgerTypes = [
   ...Object.values(categoryTypes),
@@ -79,15 +102,26 @@ export const defaultLedgerTypes = [
     .map((c) => c.name),
 ];
 export { shopProject };
+export const paragonProject = "Nerdnuea x Paragon";
+/** The projects money is jotted for: the two of the sidebar, then any an older note names. */
+export const projectChoices = (db: Database) => [
+  ...new Set([
+    ...ledgerChoices(db, "project", [shopProject, paragonProject]),
+    ...ledgerChoices(db, "project", [], "income"),
+  ]),
+];
 
 export type LedgerRow = {
   /** The PO's lot id, else the id of the entry the row is of (an `expense`, a Finance line). */
   id: string;
   date: string;
   at: string;
-  /** Where the row is from: a PO, a money-out line of Finance (view only, V2-LED-18), or an
-   *  `expense` or `income` note jotted by hand. */
-  origin: "po" | "finance" | "manual";
+  /** Where the row is from: a PO, a money-out line of Finance (view only, V2-LED-18), an
+   *  `expense` or `income` note jotted by hand, or a `payable` note (an outstanding bill: its
+   *  full amount in `poAmount`, the `pay` notes naming it in `paid`, as a PO's). A PO's and a
+   *  payable's row is what is owed (「ค้างชำระ」), never in the book (`inBook`): each payment
+   *  toward it is a Finance row of its own, on the payment's date. */
+  origin: "po" | "finance" | "manual" | "payable";
   /** Money in (an `income` note: `paid` is what was received, `vendor` who paid it) or out
    *  (every other row). */
   direction: "in" | "out";
@@ -100,7 +134,7 @@ export type LedgerRow = {
   lotId?: string;
   /** A hand-jotted row: its entry (edit, delete, attachment). A Finance row has none. */
   entry?: Entry;
-  /** A Finance row of a `pay` note: that note (its attached file; the row stays view only). */
+  /** A Finance row of a `pay` note: that note (its attached file, view, edit, delete). */
   payNote?: Entry;
   reference: string;
   itemType: string;
@@ -118,7 +152,7 @@ export type LedgerRow = {
   location: string;
   qty: number | null;
   unit: string;
-  /** What the PO holds the budget for; null on a hand-jotted row. */
+  /** What the PO holds the budget for, a payable's full amount; null on a hand-jotted row. */
   poAmount: number | null;
   paid: number | null;
   status: LedgerStatus;
@@ -277,7 +311,7 @@ export function skuFor(
 }
 /** Why the catalogue of `db` cannot stand, or "": every item has a name, and one added,
  *  renamed or restored since `before` does not take a name another item holds
- *  (`listNameError`). An ingredient is left out: 「รายชื่อวัตถุดิบ」 checks its own names, and one
+ *  (`listNameError`). An ingredient is left out: 「รายการวัตถุดิบ」 checks its own names, and one
  *  retyped from an old expense shares its name with that expense's SKU. */
 export function skuNameError(db: Database, before: Database) {
   const rows = (d: Database) =>
@@ -309,14 +343,18 @@ export const ledgerChoices = (
   ]),
 ];
 
-/** A hand-jotted row's status, money out or in: the one picked, else paid once an amount is
+/** An `income` note's status: the one an old note picked, else received once an amount is
  *  typed. */
-const expenseStatus = (v: Values): LedgerStatus =>
+const incomeStatus = (v: Values): LedgerStatus =>
   v.status in ledgerStatuses
     ? (v.status as LedgerStatus)
     : v.amount
       ? "paid"
       : "pending";
+/** An `expense` is always paid (money owed comes from the POs): an old one jotted รอจ่าย counts as
+ *  paid, an old cancelled one stays cancelled (shown nowhere). */
+const expenseStatus = (v: Values): LedgerStatus =>
+  v.status === "cancelled" ? "cancelled" : "paid";
 
 /** Every row of the ledger, newest first. */
 export function ledgerRows(db: Database): LedgerRow[] {
@@ -411,11 +449,39 @@ export function ledgerRows(db: Database): LedgerRow[] {
       ),
     );
   }
+  // A `payable` is filled as a PO is, by the `pay` notes naming it (`payableId`).
+  for (const e of entries(db, "payable"))
+    rows.push({
+      id: e.id,
+      date: e.date,
+      at: e.at,
+      origin: "payable",
+      direction: "out",
+      source: "",
+      sourceLabel: "ค้างชำระ",
+      entry: e,
+      reference: "",
+      itemType: e.values.itemType ?? "",
+      item: e.values.item ?? "",
+      sku: "",
+      detail: "",
+      vendor: e.values.vendor ?? "",
+      purpose: "company",
+      project: "",
+      location: "",
+      qty: null,
+      unit: "",
+      poAmount: numberOr(e.values, "amount"),
+      paid: 0,
+      status: "pending",
+    });
   /* A `pay` note names a supplier, not a PO: a supplier's payments, oldest first, fill its
    * POs oldest first, each up to its amount. Only the POs dated up to the payment: money
-   * paid before a PO was made is not that PO's. What the POs did not take of a payment, and
-   * every other money-out line of Finance (`outflows`), is a row of its own, so the rows'
-   * ยอดจ่ายจริง add up to the money out, none of it twice (V2-LED-18). */
+   * paid before a PO was made is not that PO's. Each part a payment puts on a PO or a payable
+   * is a Finance row of its own, on the payment's date, named as what it paid (its type, item,
+   * seller, project). What the POs did not take of a payment, and every other money-out line
+   * of Finance (`outflows`), is a row too, so the Finance rows add up to the money out, none
+   * of it twice (V2-LED-18). */
   const pos = rows.toSorted(byDateAt);
   const byId = new Map(liveEntries(db).map((e) => [e.id, e]));
   const categories = new Map(
@@ -429,22 +495,62 @@ export function ledgerRows(db: Database): LedgerRow[] {
     const v = e.values;
     const pay = e.kind === "pay";
     let left = o.amount;
-    if (pay && v.supplier)
-      for (const row of pos) {
-        if (row.vendor !== v.supplier || row.date > e.date) continue;
-        const paid = row.paid ?? 0;
-        const part = Math.max(0, Math.min(left, (row.poAmount ?? 0) - paid));
-        row.paid = paid + part;
-        left -= part;
-      }
-    // Under half a satang: nothing is left (float dust of the subtraction).
-    if (Math.abs(left) < 0.005) continue;
-    const category = categories.get(o.category) ?? o.category;
     // A `pay` note with no source (an old one), a sale's expense, a shipping fee: เงินโอน.
     const source =
       pay && v.source in jotSources
         ? (v.source as keyof typeof jotSources)
         : "transfer";
+    const fill = (row: (typeof rows)[number]) => {
+      const paid = row.paid ?? 0;
+      const part = Math.max(0, Math.min(left, (row.poAmount ?? 0) - paid));
+      row.paid = paid + part;
+      left -= part;
+      if (part >= 0.005)
+        rows.push({
+          ...row,
+          // One payment may fill two POs: a row each.
+          id: `${e.id}:${row.id}`,
+          date: e.date,
+          at: e.at,
+          origin: "finance",
+          source,
+          sourceLabel: jotSources[source],
+          lotId: undefined,
+          entry: undefined,
+          payNote: e,
+          detail: [v.detail, row.detail].filter(Boolean).join(" · "),
+          location: v.branch || e.branch || "",
+          qty: null,
+          poAmount: null,
+          paid: part,
+          status: "paid",
+        });
+    };
+    // A payment from a PO's row (`poLotId`) goes to that PO alone, whatever its date; one of an
+    // old payable to it alone too. What it did not take is a row. A PO deleted since: by supplier.
+    const target =
+      pay && (v.payableId || v.poLotId)
+        ? pos.find((r) =>
+            v.payableId
+              ? r.origin === "payable" && r.id === v.payableId
+              : r.origin === "po" && r.id === v.poLotId,
+          )
+        : undefined;
+    if (target) fill(target);
+    else if (pay && v.supplier && !v.payableId)
+      for (const row of pos) {
+        // A payable is paid by naming it, never by its seller.
+        if (
+          row.origin !== "po" ||
+          row.vendor !== v.supplier ||
+          row.date > e.date
+        )
+          continue;
+        fill(row);
+      }
+    // Under half a satang: nothing is left (float dust of the subtraction).
+    if (Math.abs(left) < 0.005) continue;
+    const category = categories.get(o.category) ?? o.category;
     rows.push({
       id: e.id,
       date: e.date,
@@ -509,8 +615,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       vendor: v.vendor ?? "",
       purpose: v.purpose === "project" ? "project" : "company",
       project: v.purpose === "project" ? (v.project ?? "") : "",
-      location:
-        v.location || (v.purpose === "project" ? v.warehouse || "" : ""),
+      location: v.location || v.warehouse || "",
       qty: numberOr(v, "qty"),
       unit: "",
       poAmount: null,
@@ -536,7 +641,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       entry: e,
       reference: v.reference ?? "",
       // Accounting says what the money is: a channel pays the sale less its GP.
-      itemType: sales ? "ค่าขาย (หลังหัก GP)" : incomeTypes.other,
+      itemType: sales ? incomeSalesType : incomeTypes.other,
       // A sales receipt with no item goes by its channel.
       item: v.item || (sales && channels.get(v.channel)) || "",
       sku: "",
@@ -549,7 +654,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       unit: "",
       poAmount: null,
       paid: numberOr(v, "amount"),
-      status: expenseStatus(v),
+      status: incomeStatus(v),
     });
   }
   return rows
@@ -696,9 +801,7 @@ export function ledgerSummary(rows: LedgerRow[], month: string) {
   const before = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 2, 1))
     .toISOString()
     .slice(0, 7);
-  /* ponytail: a row's money counts in the month of the row (a PO's date, an expense's date),
-   * not of each `pay` note: ledgerRows spreads a supplier's payments over its POs without
-   * their dates. Carry the pay dates on the row if the month has to be exact. */
+  // What was paid toward a PO or a payable counts on its payments' rows, in their months.
   const money = (list: LedgerRow[]) =>
     list.reduce((a, row) => a + (row.paid ?? 0), 0);
   const paidIn = (m: string) =>
@@ -706,6 +809,7 @@ export function ledgerSummary(rows: LedgerRow[], month: string) {
       rows.filter(
         (row) =>
           row.direction === "out" &&
+          !owed(row) &&
           row.status !== "cancelled" &&
           row.date.startsWith(m),
       ),
@@ -747,28 +851,23 @@ export function broughtForward(rows: LedgerRow[], month: string) {
   return received - paid;
 }
 
-/** The figure a row shows (V2 Accounting book): the real money once any moved, the planned
- *  one until then. A paid row: what was paid. A pending PO: its PO amount (a part paid still
- *  owes it), or what was paid if more. A pending hand-jotted row: the amount jotted on it.
- *  A cancelled row, or one with nothing known: null. */
-const bookAmount = (row: LedgerRow) =>
-  row.status === "cancelled"
-    ? null
-    : row.status === "paid"
-      ? row.paid
-      : row.poAmount === null
-        ? row.paid || null
-        : Math.max(row.poAmount, row.paid ?? 0);
-/** The book: each of `rows` (newest first, as `ledgerRows` gives them) with its money in or
- *  out and the running balance after it, counted oldest first from `opening`. Every row but a
- *  cancelled one moves it, pending ones included. `opening` is Settings' ยอดเงินยกมา:
- *  `cashOpening(db, `${today}~`)` (every opening dated up to today, all scopes). */
+/** A PO's or a payable's row: what is owed (「ค้างชำระ」); its payments are rows of their own. */
+const owed = (row: LedgerRow) =>
+  row.origin === "po" || row.origin === "payable";
+/** Whether a row is in the book: money that really moved. Not an owed row, not money in still
+ *  awaited (an old income รอรับ), not a cancelled row. */
+export const inBook = (row: LedgerRow) => !owed(row) && row.status === "paid";
+/** The book: each of `rows` (newest first, as `ledgerRows` gives them) that is in it
+ *  (`inBook`), with its money in or out and the running balance after it, counted oldest
+ *  first from `opening`. `opening` is Settings' ยอดเงินยกมา: `cashOpening(db, `${today}~`)`
+ *  (every opening dated up to today, all scopes). */
 export function ledgerBook(rows: LedgerRow[], opening: number) {
   let balance = opening;
   return rows
+    .filter(inBook)
     .toReversed()
     .map((row) => {
-      const amount = bookAmount(row);
+      const amount = row.paid;
       balance += (row.direction === "in" ? 1 : -1) * (amount ?? 0);
       const value = amount === null ? null : Math.abs(amount);
       return {
@@ -782,52 +881,61 @@ export function ledgerBook(rows: LedgerRow[], opening: number) {
 }
 
 export type Payable = {
-  kind: "po" | "expense";
-  /** The row's id (a PO's lot, an expense's entry). */
+  /** The PO's lot. */
   id: string;
   date: string;
   /** Who is paid: the vendor. */
   to: string;
   label: string;
-  /** What is still to pay; null on a pending expense with no amount jotted yet. */
-  amount: number | null;
-  row?: LedgerRow;
+  /** What is still to pay. */
+  amount: number;
+  row: LedgerRow;
   lotId?: string;
-  entry?: Entry;
 };
-/** The money still to pay (Accounting 「ค้างชำระ」): the pending POs' remainder and the pending
- *  hand-jotted expenses. */
+/** The money still to pay (Accounting 「ค้างชำระ」): the pending POs' remainder. An old
+ *  `payable` note (retired 2026-12-07: what is owed comes from the POs only) is listed no more. */
 export function ledgerPayables(rows: LedgerRow[]): Payable[] {
   const items: Payable[] = [];
   for (const row of rows) {
-    if (row.status !== "pending" || row.direction !== "out") continue;
-    const base = {
-      id: row.id,
-      date: row.date,
-      to: row.vendor,
-      label: row.reference || row.item,
-      row,
-    };
-    if (row.origin === "po") {
-      const left = Math.max((row.poAmount ?? 0) - (row.paid ?? 0), 0);
-      if (left >= 0.005)
-        items.push({ ...base, kind: "po", amount: left, lotId: row.lotId });
-    } else if (row.origin === "manual")
+    if (row.origin !== "po" || row.status !== "pending") continue;
+    const left = Math.max((row.poAmount ?? 0) - (row.paid ?? 0), 0);
+    if (left >= 0.005)
       items.push({
-        ...base,
-        kind: "expense",
-        amount: row.paid,
-        entry: row.entry,
+        id: row.id,
+        date: row.date,
+        to: row.vendor,
+        label: row.reference || row.item,
+        row,
+        amount: left,
+        lotId: row.lotId,
       });
   }
   return items;
 }
 
-/** The assets bought (Accounting 「สินทรัพย์」): rows of `assetType` not cancelled, newest first. */
+/** Each live `payable` note and what is still owed on it: its full amount less the `pay` notes
+ *  naming it (`payableId`), but `except` (a payment being edited). What the pay form offers and
+ *  works out; `ledgerRows` fills the same way. */
+export function payableBalances(db: Database, except?: string) {
+  const paid = new Map<string, number>();
+  for (const e of entries(db, "pay"))
+    if (e.values.payableId && e.id !== except)
+      paid.set(
+        e.values.payableId,
+        (paid.get(e.values.payableId) ?? 0) + (Number(e.values.amount) || 0),
+      );
+  return entries(db, "payable").map((entry) => {
+    const full = Number(entry.values.amount) || 0;
+    return { entry, left: Math.max(0, full - (paid.get(entry.id) ?? 0)) };
+  });
+}
+
+/** The assets bought (Accounting 「สินทรัพย์」): the book's rows of `assetType`, newest first (a
+ *  payable's asset by each payment toward it, never the bill). */
 export const ledgerAssets = (rows: LedgerRow[]) =>
   rows.filter(
     (row) =>
       row.direction === "out" &&
-      row.status !== "cancelled" &&
+      inBook(row) &&
       row.itemType.trim() === assetType,
   );

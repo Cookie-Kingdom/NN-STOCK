@@ -10,6 +10,7 @@ import {
   type LedgerRow,
 } from "@/lib/store";
 import { sampleData } from "@/lib/store/demo";
+import { filled } from "../fixtures/ledger";
 
 const row = (r: Partial<LedgerRow>) =>
   ({
@@ -25,11 +26,11 @@ const row = (r: Partial<LedgerRow>) =>
   }) as LedgerRow;
 
 describe("ledgerBook", () => {
-  it("shows real money once moved, planned until then, and runs oldest first", () => {
+  it("counts only money that moved, oldest first: no owed row, none awaited or cancelled", () => {
     // Newest first, as ledgerRows gives them.
     const rows = [
       row({ id: "cancel", status: "cancelled", paid: 999 }),
-      row({ id: "manual", status: "pending", paid: 200 }),
+      row({ id: "awaited", direction: "in", status: "pending", paid: 70 }),
       row({
         id: "part",
         origin: "po",
@@ -38,31 +39,24 @@ describe("ledgerBook", () => {
         paid: 400,
       }),
       row({ id: "po", origin: "po", status: "paid", poAmount: 500, paid: 500 }),
-      row({
-        id: "unknown",
-        origin: "po",
-        status: "pending",
-        poAmount: null,
-        paid: 0,
-      }),
+      row({ id: "bill", origin: "payable", poAmount: 80, paid: 0 }),
+      row({ id: "payment", origin: "finance", paid: 400 }),
+      row({ id: "manual", paid: 200 }),
       row({ id: "in", direction: "in", paid: 3000 }),
     ];
     const book = ledgerBook(rows, 100);
     expect(
       book.map((b) => [b.row.id, b.amountIn, b.amountOut, b.balance]),
     ).toEqual([
-      ["cancel", null, null, 1400],
-      ["manual", null, 200, 1400],
-      ["part", null, 1000, 1600],
-      ["po", null, 500, 2600],
-      ["unknown", null, null, 3100],
+      ["payment", null, 400, 2500],
+      ["manual", null, 200, 2900],
       ["in", 3000, null, 3100],
     ]);
   });
 });
 
 describe("ledgerPayables", () => {
-  it("lists what is still owed: a PO's remainder and a pending expense", () => {
+  it("lists what is still owed: a PO's remainder only, never an old payable or an expense", () => {
     const rows = [
       row({
         id: "part",
@@ -81,67 +75,97 @@ describe("ledgerPayables", () => {
         paid: 300,
       }),
       row({
-        id: "exp",
+        id: "bill",
+        origin: "payable",
         status: "pending",
-        paid: 250,
+        poAmount: 500,
+        paid: 100,
         vendor: "ร้าน",
         item: "โต๊ะ",
       }),
+      // An old expense jotted รอจ่าย reads as paid (ledgerRows): never owed.
+      row({ id: "exp", status: "pending", paid: 250 }),
       row({ id: "paid", status: "paid", paid: 50 }),
     ];
     expect(ledgerPayables(rows)).toMatchObject([
-      { kind: "po", id: "part", amount: 600, to: "Foodiva", lotId: "part" },
-      { kind: "expense", id: "exp", amount: 250, label: "โต๊ะ" },
+      { id: "part", amount: 600, to: "Foodiva", lotId: "part" },
     ]);
+    expect(ledgerPayables(rows)).toHaveLength(1);
   });
 });
 
 describe("asset location", () => {
   const db = sampleData("2026-09-09");
   const owner: Actor = { role: "owner" };
-  const asset = {
+  const asset = filled("expense", {
     itemType: assetType,
     item: "ตู้เย็น",
     vendor: "โฮมโปร",
     amount: "100",
-    status: "paid",
-  };
-  it("is saved on an asset, read into the row and the assets list", () => {
+  });
+  it("is the asset's สถานที่ (warehouse), read into the row and the assets list", () => {
     const d = mutate(
       db,
       owner,
       "expense",
-      { ...asset, location: "มีนบุรี" },
+      { ...asset, warehouse: "มีนบุรี" },
       "",
       "2026-09-09",
     );
     const e = d.entries.at(-1)!;
-    expect(e.values.location).toBe("มีนบุรี");
-    // Not the warehouse: no branch is stamped on it.
-    expect(e.branch).toBeFalsy();
+    expect(e.values.warehouse).toBe("มีนบุรี");
+    // One field for every type now: a branch named is stamped on the note.
+    expect(e.branch).toBe("มีนบุรี");
     const found = ledgerRows(d).find((r) => r.id === e.id)!;
     expect(found.location).toBe("มีนบุรี");
     expect(ledgerAssets(ledgerRows(d)).some((r) => r.id === e.id)).toBe(true);
   });
-  it("refuses a place that does not exist, and is dropped on another type", () => {
+  it("refuses a place that does not exist; an older note's location still reads", () => {
     expect(() =>
       mutate(
         db,
         owner,
         "expense",
-        { ...asset, location: "ดาวอังคาร" },
+        { ...asset, warehouse: "ดาวอังคาร" },
         "",
         "2026-09-09",
       ),
     ).toThrow("เลือกสถานที่");
-    const d = mutate(
+    const d = mutate(db, owner, "expense", asset, "", "2026-09-09");
+    const e = d.entries.at(-1)!;
+    delete e.values.warehouse;
+    e.values.location = "ศาลาแดง";
+    expect(ledgerRows(d).find((r) => r.id === e.id)!.location).toBe("ศาลาแดง");
+  });
+});
+
+describe.each([
+  ["expense", "รายจ่ายของ", { itemType: "อื่นๆ" }],
+  ["income", "รายรับของ", { item: "อื่นๆ" }],
+] as const)("%s: %s", (kind, label, rest) => {
+  const db = sampleData("2026-09-09");
+  const owner: Actor = { role: "owner" };
+  const jot = (input: Record<string, string>) =>
+    mutate(
       db,
       owner,
-      "expense",
-      { ...asset, itemType: "อื่นๆ", item: "กระดาษ a4", location: "มีนบุรี" },
+      kind,
+      filled(kind, { ...rest, ...input }),
       "",
       "2026-09-09",
-    );
-    expect(d.entries.at(-1)!.values.location).toBeUndefined();
+    ).entries.at(-1)!.values;
+  it("is บริษัท or a project picked by its name, saved as purpose and project", () => {
+    expect(jot({ purpose: "Nerdnuea x Paragon" })).toMatchObject({
+      purpose: "project",
+      project: "Nerdnuea x Paragon",
+    });
+    expect(jot({ purpose: "company" }).purpose).toBe("company");
+    expect(jot({ purpose: "company" }).project).toBeUndefined();
+    expect(() => jot({ purpose: "งานที่ไม่มี" })).toThrow(`เลือก${label}`);
+  });
+  it("reads the saved shape a caller gives (Finance's รับเงิน)", () => {
+    expect(
+      jot({ purpose: "project", project: "Nerdnuea x LINE MAN" }),
+    ).toMatchObject({ purpose: "project", project: "Nerdnuea x LINE MAN" });
   });
 });

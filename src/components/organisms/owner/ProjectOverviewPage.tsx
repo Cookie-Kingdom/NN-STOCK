@@ -18,7 +18,6 @@ import {
   legacySale,
   noBranch,
   salesChannels,
-  advances,
   cashBetween,
   cashOpening,
   ledgerRows,
@@ -31,7 +30,7 @@ import { FigureCard, PlTable, figureGrid, share } from "./PlTable";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { RevenueChart } from "./RevenueChart";
 import { Bars, Delta, usePeriod } from "./overviewParts";
-import { MoneySummary } from "./MoneySummary";
+import { MoneySummary, balanceBaht, flowBaht } from "./MoneySummary";
 
 const hint = "mt-1 block text-caption font-normal text-text-secondary";
 /** Baht to the satang, as a per-box figure is printed: "฿181.00", "−฿4.50". */
@@ -60,10 +59,6 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
       (row) => row.purpose === "project" && row.project === shopProject,
     ),
     today.slice(0, 7),
-  );
-  const owed = advances(db, shopProject).reduce(
-    (total, person) => total + Math.max(person.left, 0),
-    0,
   );
   const before = plBetween(
     db,
@@ -177,15 +172,15 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
           }}
           paid={{
             amount: cash.paid,
-            note: `รวมพนักงานสำรองจ่าย ${baht(cash.advanced)} · คืนเงินไม่หักซ้ำ`,
+            note: `ค่าใช้จ่ายทั้ง${span} รวมหมวดอุปกรณ์/ลงทุน`,
           }}
           toReceive={{
             amount: summary.pendingIn.amount,
             note: `รอรับ ${summary.pendingIn.count} รายการ`,
           }}
           toPay={{
-            amount: summary.reserved + owed,
-            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${baht(owed)}`,
+            amount: summary.reserved,
+            note: `PO รอจ่าย ${summary.waiting} รายการ`,
           }}
         />
       </Panel>
@@ -212,11 +207,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
       <Panel className={figureGrid} aria-label={`ตัวเลขของ${span}`}>
         <Stat
           label="กำไรจากการดำเนินงาน"
-          value={
-            <span className={now.profit < 0 ? "text-danger" : "text-success"}>
-              {baht(now.profit)}
-            </span>
-          }
+          value={balanceBaht(now.profit)}
           note={
             now.income
               ? `รายได้รวม − ค่าใช้จ่าย (ไม่รวมอุปกรณ์/ลงทุน) · ${share(now.profit, now.income)} ของรายได้รวม`
@@ -226,7 +217,19 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
         <Stat
           label={several ? "สินค้าที่ขาย" : "กล่องที่ขาย"}
           value={`${qty(now.boxes)} ${piece}`}
-          note={`เฉลี่ย${piece}ละ ${now.boxes ? perBox(now.sales / now.boxes) : "—"} · ขายเฉลี่ยวันละ ${baht(now.sales / period.days)}`}
+          note={
+            <>
+              เฉลี่ย{piece}ละ{" "}
+              {now.boxes ? (
+                <span className="text-accent">
+                  {perBox(now.sales / now.boxes)}
+                </span>
+              ) : (
+                "—"
+              )}{" "}
+              · ขายเฉลี่ยวันละ {flowBaht(now.sales / period.days, "in")}
+            </>
+          }
         />
         <Stat
           label={`${several ? "สินค้าแจก" : "กล่องแจก"}${current ? `${span}นี้` : ` ${period.name}`}`}
@@ -234,7 +237,9 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
             <>
               {qty(gifts.boxes)} {piece}
               <small className={hint}>
-                {gifts.value !== null && `ต้นทุนประมาณ ${baht(gifts.value)} `}
+                {gifts.value !== null && (
+                  <>ต้นทุนประมาณ {flowBaht(gifts.value, "out")} </>
+                )}
                 ไม่นับในกำไร–ขาดทุน
               </small>
             </>
@@ -252,7 +257,9 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
                 style={{ width: `${(now.sales / scale) * 100}%` }}
               />
             </div>
-            <span className="text-right font-semibold">{baht(now.sales)}</span>
+            <span className="text-right font-semibold">
+              {flowBaht(now.sales, "in")}
+            </span>
             {/* Starts where the sales end: the pair reads as the whole revenue, which the
                 deductions under it step down from. */}
             {!!now.otherIncome && (
@@ -268,7 +275,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
                   />
                 </div>
                 <span className="text-right font-semibold whitespace-nowrap">
-                  {baht(now.otherIncome)}{" "}
+                  {flowBaht(now.otherIncome, "in")}{" "}
                   <Caption as="span">
                     {share(now.otherIncome, now.income)}
                   </Caption>
@@ -288,7 +295,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
                   />
                 </div>
                 <span className="text-right whitespace-nowrap">
-                  {baht(-amount)}{" "}
+                  <span className="text-danger">{baht(-amount)}</span>{" "}
                   <Caption as="span">{share(amount, now.income)}</Caption>
                 </span>
               </div>
@@ -305,13 +312,8 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
                 style={{ width: `${(Math.abs(now.profit) / scale) * 100}%` }}
               />
             </div>
-            <span
-              className={cn(
-                "text-right font-semibold",
-                now.profit < 0 ? "text-danger" : "text-success",
-              )}
-            >
-              {baht(now.profit)}
+            <span className="text-right font-semibold">
+              {balanceBaht(now.profit)}
             </span>
           </div>
         </FigureCard>

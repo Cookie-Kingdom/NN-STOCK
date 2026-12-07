@@ -239,7 +239,7 @@ export function rawCookedStockDb(on = day): Database {
 export function importedAccountingDb(on = day): Database {
   const db = mutate(
     mutate(
-      withSku(emptyDb, "ค่าแรง", on),
+      emptyDb,
       { role: "owner" },
       "config",
       {
@@ -254,22 +254,21 @@ export function importedAccountingDb(on = day): Database {
     { role: "owner" },
     "expense",
     {
+      // ค่าแรง has no item list yet and keeps no detail or vendor.
       itemType: "ค่าแรง",
-      item: "ค่าแรง",
-      detail: "รายละเอียดต้นฉบับ",
-      vendor: "ผู้ขายต้นฉบับ",
+      item: "พี่หญิง",
       amount: "20000",
-      source: "advance",
-      payer: "พี่หญิง",
+      source: "credit",
       status: "paid",
+      warehouse: "central",
       purpose: "project",
       project: "Nerdnuea x LINE MAN",
       importedAccounting: JSON.stringify({
-        sourceLabel: "พี่หญิงออกก่อน (ยังไม่จ่ายคืน)",
+        sourceLabel: "โอนจากบัญชีร้าน",
         itemType: "ค่าแรง",
         sku: "",
         purposeLabel: "",
-        statusLabel: "รอเคลียร์เงินสำรอง",
+        statusLabel: "รอตรวจสลิป",
       }),
     },
     "",
@@ -280,7 +279,10 @@ export function importedAccountingDb(on = day): Database {
     { role: "owner" },
     "income",
     {
-      item: "เงินโอนต้นฉบับ",
+      // รายการ is a Select now: a workbook name not in its list goes in as อื่นๆ.
+      incomeType: "other",
+      reference: "RC-IMP-0730",
+      item: "อื่นๆ",
       amount: "730",
       status: "paid",
       purpose: "project",
@@ -294,11 +296,11 @@ export function importedAccountingDb(on = day): Database {
   );
 }
 
-/** Opening is not income; staff-paid expenses reduce remaining money before reimbursement. */
+/** Opening is not income; every expense reduces the remaining money. */
 export function cashOpeningDb(on = day): Database {
   const owner: Actor = { role: "owner" };
   let db = mutate(
-    withSku(withSku(emptyDb, "ค่ารถ", on), "พนักงานออกค่ารถ", on),
+    emptyDb,
     owner,
     "config",
     {
@@ -319,27 +321,34 @@ export function cashOpeningDb(on = day): Database {
   const notes: [NoteKind, Values][] = [
     [
       "income",
-      { incomeType: "other", item: "รายรับ", amount: "300", status: "paid" },
-    ],
-    [
-      "expense",
       {
-        itemType: "ขนส่ง",
-        item: "ค่ารถ",
-        source: "transfer",
-        amount: "100",
+        incomeType: "other",
+        reference: "RC-OPEN-0300",
+        item: "อื่นๆ",
+        amount: "300",
         status: "paid",
       },
     ],
     [
       "expense",
       {
-        itemType: "ขนส่ง",
-        item: "พนักงานออกค่ารถ",
-        source: "advance",
-        payer: "พี่หญิง",
+        itemType: "อื่นๆ",
+        item: "ค่ารถ",
+        source: "transfer",
+        amount: "100",
+        status: "paid",
+        warehouse: "central",
+      },
+    ],
+    [
+      "expense",
+      {
+        itemType: "อื่นๆ",
+        item: "ค่าทางด่วน",
+        source: "credit",
         amount: "40",
         status: "paid",
+        warehouse: "central",
       },
     ],
   ];
@@ -355,33 +364,27 @@ export function cashOpeningDb(on = day): Database {
   return db;
 }
 
-export const reimbursedOpeningDb = (on = day) =>
-  mutate(
-    cashOpeningDb(on),
-    { role: "owner" },
-    "reimburse",
-    { payer: "พี่หญิง", amount: "10" },
-    "",
-    on,
-  );
-
 /** Project Finance keeps Paragon's Accounting notes apart from the shop's other money. */
 export function paragonFinanceDb(on = day): Database {
   const notes: [NoteKind, Values][] = [
     [
       "expense",
       {
-        itemType: "การตลาด",
+        itemType: "อื่นๆ",
         item: "พื้นที่กิจกรรม Paragon",
+        source: "transfer",
         amount: "12000",
         status: "paid",
+        warehouse: "central",
       },
     ],
     [
       "income",
       {
         incomeType: "other",
-        item: "รายรับกิจกรรม Paragon",
+        reference: "INV-PRG-0001",
+        item: "อื่นๆ",
+        detail: "รายรับกิจกรรม Paragon",
         amount: "20000",
         status: "paid",
       },
@@ -401,7 +404,7 @@ export function paragonFinanceDb(on = day): Database {
         "",
         on,
       ),
-    withSku(sampleData(on), "พื้นที่กิจกรรม Paragon", on),
+    sampleData(on),
   );
 }
 

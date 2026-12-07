@@ -68,6 +68,7 @@ const entryKinds = [
   "archive",
   "lotEdit",
   "stockAdjust",
+  "payable",
 ] as const;
 export type EntryKind = (typeof entryKinds)[number];
 /** The kinds an account jots (v2), in the order the kind picker lists them. `central`,
@@ -76,7 +77,9 @@ export type EntryKind = (typeof entryKinds)[number];
  *  opening stock (`opening`, retired 2026-10-14): a branch starts empty, and everything it
  *  holds comes in by a transfer, a receipt or its own payment. And the Packing List and the
  *  receipt into Foodiva's freezer (`packingList`, `foodivaReturnReceive`, retired 2026-10-20):
- *  a PO รมควัน that has a Packing List keeps its document. */
+ *  a PO รมควัน that has a Packing List keeps its document. And the staff reimbursement
+ *  (`reimburse`, retired 2026-12-07): the shop pays every bill, nobody advances its money.
+ *  And the bill owed (`payable`, retired 2026-12-07): what is owed comes from the POs only. */
 export const noteKinds = [
   "meatStock",
   "stockAdjust",
@@ -90,7 +93,6 @@ export const noteKinds = [
   "return",
   "smokingInvoice",
   "pay",
-  "reimburse",
   "sale",
   "receive",
   "influencerBox",
@@ -144,7 +146,6 @@ export const kindInfo: Record<
   return: { group: "lot", lot: "batch" },
   smokingInvoice: { group: "lot", lot: "batch" },
   pay: { group: "money" },
-  reimburse: { group: "money" },
   income: { group: "money" },
   sale: { group: "branch" },
   receive: { group: "branch", lot: "optional" },
@@ -177,7 +178,8 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
   stock: ["pay"],
   // A branch's Sales (the Owner has no such page, and may jot neither).
   sales: ["sale", "influencerBox"],
-  finance: ["pay", "reimburse", "income"],
+  // Income and expense are jotted only from Accounting's top bar (Paragon Finance has none).
+  finance: ["pay"],
   // The ledger's hand-jotted rows (the PO rows are worked out, never jotted).
   accounting: ["expense", "income"],
 };
@@ -285,9 +287,9 @@ export const titles: Record<EntryKind, string> = {
   smoked: "น้ำหนักหลังรมควัน",
   return: "ส่งกลับ",
   smokingInvoice: "บันทึก Invoice Chef House",
-  pay: "จ่ายเงิน",
+  pay: "ชำระยอดค้าง",
   reimburse: "คืนเงินพนักงาน",
-  income: "บันทึกรายรับ",
+  income: "รายรับ",
   ownerWasteReceive: "รับเนื้อรอรับ",
   sale: "ยอดขาย",
   receive: "รับเนื้อเข้าสาขา",
@@ -302,6 +304,7 @@ export const titles: Record<EntryKind, string> = {
   archive: "Archive PO",
   lotEdit: "แก้ไขเลข PO",
   // Retired.
+  payable: "ค้างชำระ",
   packingList: "Packing List",
   foodivaReturnReceive: "รับเข้าตู้ที่ Foodiva",
   opening: "ตั้งสต๊อกเริ่มต้น",
@@ -333,7 +336,7 @@ export const titles: Record<EntryKind, string> = {
   materialConfirm: "รับวัสดุเข้าสาขา",
   closeDay: "ยืนยันปิดวัน",
   // V1 "ค่าใช้จ่าย Owner" retired; the kind now holds a hand-jotted row of the purchase ledger.
-  expense: "บันทึกค่าใช้จ่าย",
+  expense: "รายจ่าย",
   unlock: "ปลดล็อกวัน",
   editRequest: "ขอแก้ไขรายการ",
   editDecision: "พิจารณาคำขอแก้ไข",
@@ -443,7 +446,7 @@ const listDefaults = {
   /* รายชื่อผู้ขาย: Foodiva until the Owner adds another (suppliers). No contact or address
    * keys: the reader takes them from the settings kept before the list. */
   suppliers: JSON.stringify([{ id: "foodiva", name: "Foodiva" }]),
-  // รายชื่อวัตถุดิบ: empty until Accounting buys one or the Owner adds one (ingredientList).
+  // รายการวัตถุดิบ: empty until Accounting buys one or the Owner adds one (ingredientList).
   ingredientList: "[]",
   salesChannels: JSON.stringify([
     { key: "lineMan", name: "LINE MAN", gp: "10" },
@@ -652,7 +655,7 @@ export const meatTypeOf = (lot?: Pick<Lot, "values" | "kind">) =>
 /** A kind of meat's name; an id no longer in the list reads as itself. */
 export const meatTypeName = (config: Values, id: string) =>
   meatTypes(config).find((type) => type.id === id)?.name ?? id;
-/** An ingredient of 「รายชื่อวัตถุดิบ」 (`config.ingredientList`, rows `{ id, code, name, unit }`):
+/** An ingredient of 「รายการวัตถุดิบ」 (`config.ingredientList`, rows `{ id, code, name, unit }`):
  *  bought on Accounting (ประเภท วัตถุดิบ, which adds it) and stocked like a material, but on a
  *  branch's Stock sheet beside the meat. Its `code` (`ING-0001` up, issued by `mutate`) is its
  *  SKU: what an expense, a transfer and the warehouses' moves name it by. `id` is `ing-<id>`,
@@ -833,7 +836,7 @@ export const rawRiceBranches = (config: Values): string[] => {
     } catch {}
   return [];
 };
-/** A payer that is not an advance (V2-PAY-07). */
+/** The payer the shop's own payments name: an older note's payer field offers it. */
 export const companyPayer = "บริษัท";
 export const seed: Database = {
   version: 9,

@@ -1,3 +1,4 @@
+import { filled } from "../fixtures/ledger";
 import { describe, expect, it } from "vitest";
 import { withSku } from "../fixtures/catalogue";
 import {
@@ -13,11 +14,11 @@ import { importedAccounting } from "../../src/lib/store/imported-accounting";
 const owner = { role: "owner" } as const;
 const date = "2026-10-01";
 const original = {
-  sourceLabel: "พี่หญิงออกก่อน (ยังไม่จ่ายคืน)",
+  sourceLabel: "โอนจากบัญชีร้าน",
   itemType: "ค่าแรง",
   sku: "",
   purposeLabel: "",
-  statusLabel: "รอเคลียร์เงินสำรอง",
+  statusLabel: "รอตรวจสลิป",
 };
 const start = () =>
   mutate(
@@ -36,19 +37,20 @@ const start = () =>
     ),
     owner,
     "expense",
-    {
+    filled("expense", {
+      // ค่าแรง has no item list and keeps no detail or vendor: the row is jotted as a
+      // standalone SKU (สินทรัพย์) while its imported cells still read ค่าแรง.
       item: "ค่าแรง",
-      itemType: "ค่าแรง",
+      itemType: "สินทรัพย์",
       detail: "ต้นฉบับ",
       vendor: "พี่หญิง",
       amount: "20000",
       status: "paid",
-      source: "advance",
-      payer: "พี่หญิง",
+      source: "credit",
       purpose: "project",
       project: "Nerdnuea x LINE MAN",
       importedAccounting: JSON.stringify(original),
-    },
+    }),
     "",
     date,
   );
@@ -75,19 +77,15 @@ describe("Accounting source cells", () => {
       purpose: "project",
       paid: 20000,
     });
-    expect(cashBetween(db, "", "2026~")).toMatchObject({
-      paid: 20000,
-      advanced: 20000,
-      out: 0,
-    });
+    expect(cashBetween(db, "", "2026~").paid).toBe(20000);
     const income = mutate(
       seed,
       owner,
       "income",
-      {
+      filled("income", {
         incomeType: "sales",
         channel: "lineMan",
-        item: "ต้นฉบับรายรับ",
+        item: "อื่นๆ",
         amount: "730",
         status: "paid",
         importedAccounting: JSON.stringify({
@@ -97,12 +95,12 @@ describe("Accounting source cells", () => {
           sku: "",
           purposeLabel: "",
         }),
-      },
+      }),
       "",
       date,
     );
     expect(ledgerRows(income)[0]).toMatchObject({
-      item: "ต้นฉบับรายรับ",
+      item: "อื่นๆ",
       sourceLabel: "ยอดจาก Statement",
       itemType: "รายรับรอตรวจ",
       statusLabel: "รับแล้ว",
@@ -131,15 +129,18 @@ describe("Accounting source cells", () => {
       purposeLabel: "",
       sku: "",
     });
-    db = edit(db, { status: "pending", itemType: "ขนส่ง" });
+    // An expense has no สถานะ: it stays paid.
+    db = edit(db, { status: "pending", itemType: "อื่นๆ" });
     expect(ledgerRows(db)[0]).toMatchObject({
-      statusLabel: "รอจ่าย",
-      itemType: "ขนส่ง",
+      statusLabel: "จ่ายแล้ว",
+      itemType: "อื่นๆ",
       purposeLabel: "",
       sku: "",
     });
     db = edit(withSku(db, "รายการใหม่", date), {
       item: "รายการใหม่",
+      itemType: "สินทรัพย์",
+      qty: "1",
       purpose: "company",
       project: "",
     });
@@ -150,7 +151,6 @@ describe("Accounting source cells", () => {
   it.each([
     ["expense", "paid", "จ่ายแล้ว"],
     ["income", "paid", "รับแล้ว"],
-    ["expense", "pending", "รอจ่าย"],
   ] as const)(
     "uses native %s status %s despite imported wording",
     (kind, status, label) => {
@@ -158,12 +158,13 @@ describe("Accounting source cells", () => {
         withSku(seed, "Imported transaction", date),
         owner,
         kind,
-        {
-          item: "Imported transaction",
+        filled(kind, {
+          item: kind === "income" ? "อื่นๆ" : "Imported transaction",
+          ...(kind === "expense" && { itemType: "สินทรัพย์" }),
           amount: "730",
           status,
           importedAccounting: JSON.stringify(original),
-        },
+        }),
         "",
         date,
       );

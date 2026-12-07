@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Notice } from "@/components/molecules/Notice";
+import { useMemo } from "react";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { cashOpening, ledgerBook, ledgerRows, liveEntries } from "@/lib/store";
@@ -20,12 +19,13 @@ const sections = {
 type Section = keyof typeof sections;
 
 /** The shop's ledger, money both ways, in four sections picked at the top: 「บัญชี」 the book
- *  (every PO เนื้อ and PO รมควัน, every money-out line of Finance, every expense and income
- *  jotted by hand, with the running balance), 「ค้างชำระ」 what is still to pay, 「กำไรขาดทุน」 the
+ *  (the money that really moved: every money-out line of Finance, each payment toward a PO or a
+ *  payable included, every expense and income jotted by hand, with the running balance),
+ *  「ค้างชำระ」 what is still to pay (the POs and payables), 「กำไรขาดทุน」 the
  *  P&L of a month or year, and 「สินทรัพย์」 what the asset expenses bought. */
 export function AccountingPage({ ws }: { ws: Workspace }) {
   const { db, today } = ws;
-  const [section, setSection] = useState<Section>("book");
+  const section = ws.accountingSection as Section;
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a filter.
   const ledger = useMemo<Ledger>(() => {
     const all = ledgerRows(db);
@@ -46,24 +46,13 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
         label="ส่วนของหน้า Accounting"
         className="self-start"
         value={section}
-        onChange={setSection}
+        onChange={ws.setAccountingSection}
         options={Object.entries(sections).map(([value, label]) => ({
           value: value as Section,
           label,
         }))}
       />
-      {section === "book" && (
-        <>
-          <Notice className="my-0 text-body-sm">
-            PO เนื้อและ PO รมควันจากหน้า Lots อยู่ในตารางนี้เป็นรายการรอจ่าย
-            ยอดจ่ายจริงคิดจากรายการจ่ายเงินให้ผู้ขาย รายการจ่ายเงินอื่นจากหน้า
-            Finance ขึ้นเองเป็นแถวจ่ายแล้ว ส่วนเงินที่ได้รับจดจากปุ่ม
-            「บันทึกรายรับ」 ขึ้นเป็นแถวรายรับ ·
-            ตัวเลขสีเหลืองคือยอดที่ยังรอจ่าย (นับในคงเหลือด้วย)
-          </Notice>
-          <AccountingBook ws={ws} ledger={ledger} />
-        </>
-      )}
+      {section === "book" && <AccountingBook ws={ws} ledger={ledger} />}
       {section === "payables" && <AccountingPayables ws={ws} ledger={ledger} />}
       {section === "pl" && <AccountingPl ws={ws} />}
       {section === "assets" && <AccountingAssets ws={ws} ledger={ledger} />}

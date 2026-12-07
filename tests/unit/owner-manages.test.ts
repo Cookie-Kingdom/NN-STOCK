@@ -1,3 +1,4 @@
+import { filled } from "../fixtures/ledger";
 import { describe, expect, it } from "vitest";
 import { withSku } from "../fixtures/catalogue";
 import {
@@ -216,7 +217,7 @@ describe("a set balance", () => {
       db,
       owner,
       "expense",
-      {
+      filled("expense", {
         itemType: "วัสดุบรรจุภัณฑ์",
         item: "กล่องบรรจุ",
         qty,
@@ -224,7 +225,7 @@ describe("a set balance", () => {
         project: shopProject,
         warehouse: "central",
         amount: "100",
-      },
+      }),
       "",
       date,
     );
@@ -268,22 +269,22 @@ describe("a SKU deleted", () => {
       withSku(seed, "ตู้เย็น", day),
       owner,
       "expense",
-      {
-        itemType: "อุปกรณ์",
+      filled("expense", {
+        itemType: "สินทรัพย์",
         item: "ตู้เย็น",
         qty: "1",
         purpose: "project",
         project: shopProject,
         warehouse: "central",
         amount: "100",
-      },
+      }),
       "",
       day,
     );
     const sku = entries(d, "expense")[0].values.sku;
     const offered = (db: Database) =>
       fields("expense", db, owner)
-        .find((f) => f.key === "item")!
+        .find((f) => f.key === "item" && f.when?.({ itemType: "สินทรัพย์" }))!
         .options!.map((o) => o.hint);
     expect(offered(d)).toContain(sku);
     d = removeSku(d, owner, sku, true, day);

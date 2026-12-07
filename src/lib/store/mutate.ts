@@ -3,7 +3,7 @@
  *  what would make the log wrong: a future or bad date, a typed value that is not a number, a
  *  note the account may not jot, a lot or a choice that is not there (V2-RUL-01). An empty core
  *  field is saved and listed in `missing` (V2-RUL-02); nothing else is checked or warned. */
-import { fields, type Field } from "../forms";
+import { fields, mustFill, type Field } from "../forms";
 import { retainedAccounting } from "./imported-accounting";
 import { cashOpeningBalances } from "./cash-opening";
 import { today } from "../format";
@@ -74,7 +74,9 @@ import {
   smokeServiceRate,
 } from "./derived";
 import {
+  assetType,
   nextSku,
+  packagingType,
   skuAfter,
   skuCatalogue,
   skuHigh,
@@ -168,6 +170,10 @@ function noteValues(
         assert(allowed.has(id), "เลือกเนื้อปรุงสุก");
     }
   }
+  // A ledger row's รายจ่ายของ / รายรับของ is one pick, บริษัท or a project's name: the saved
+  // shape (purpose "project" and its project) given by a caller is read as that name.
+  if ((kind === "expense" || kind === "income") && input.purpose === "project")
+    input = { ...input, purpose: input.project ?? "" };
   // A round step left with no round goes on the newest one still missing it (defaultRound).
   if (isRoundKind(kind) && !input.dispatchId && lotId)
     input = { ...input, dispatchId: defaultRound(db, lotId, kind)?.id ?? "" };
@@ -223,6 +229,8 @@ function noteValues(
         ...poLines(kept[f.key]).map((line) => line.poLotId),
         ...(kept.poLotId ? [kept.poLotId] : []),
       ]);
+    if (!value && mustFill(kind, f))
+      assert(false, `${f.type === "select" ? "เลือก" : "กรอก"}${f.label}`);
     if (f.core && !value) missing.push(f.key);
     v[f.key] = value;
   }
@@ -233,6 +241,8 @@ function noteValues(
     v.chiliAddons = kept.chiliAddons;
   if (kind === "sale" && kept[legacySale.key])
     v[legacySale.key] = kept[legacySale.key];
+  // The pay form no longer names a payable (retired 2026-12-07): an edit keeps the one it paid.
+  if (kind === "pay" && kept.payableId) v.payableId = kept.payableId;
   // A sale's products are rows of one list: none is not jotted while any has a count.
   if (
     kind === "sale" &&
@@ -327,26 +337,52 @@ function noteValues(
       !v.link || /^https?:\/\/\S+$/i.test(v.link),
       "ลิงก์เอกสารต้องขึ้นต้นด้วย http:// หรือ https://",
     );
-  // Accounting selects an existing Product item; legacy edits keep their original SKU.
+  if (
+    (kind === "expense" || kind === "income") &&
+    v.purpose &&
+    v.purpose !== "company"
+  ) {
+    v.project = v.purpose;
+    v.purpose = "project";
+  }
+  /* An expense's item: a material, an ingredient or an asset of its list on Product, by its
+   * SKU (ประเภท วัสดุบรรจุภัณฑ์ / วัตถุดิบ / สินทรัพย์); the other types have no list yet, or
+   * type it (อื่นๆ), so no SKU. An edit that keeps its item (or the name it goes by now) keeps its SKU. */
   if (kind === "expense") {
+    const list =
+      v.itemType === ingredientType
+        ? "ingredient"
+        : v.itemType === packagingType
+          ? "material"
+          : v.itemType === assetType
+            ? "asset"
+            : "";
     const catalogue = skuCatalogue(db);
     const previous = catalogue.find((item) => item.sku === kept.sku);
     const unchanged =
       kept.item &&
+      kept.itemType === v.itemType &&
       (norm(v.item) === norm(kept.item) ||
-        (previous && norm(v.item) === norm(previous.name))) &&
-      (kept.itemType === ingredientType) === (v.itemType === ingredientType);
-    const selected = catalogue.find(
-      (item) =>
-        !item.removed &&
-        norm(item.name) === norm(v.item) &&
-        !!item.ingredient === (v.itemType === ingredientType),
-    );
+        (previous && norm(v.item) === norm(previous.name)));
+    const selected =
+      list &&
+      catalogue.find(
+        (item) =>
+          !item.removed &&
+          norm(item.name) === norm(v.item) &&
+          (list === "ingredient"
+            ? !!item.ingredient
+            : list === "material"
+              ? item.material
+              : !item.material && !item.ingredient),
+      );
     assert(
-      !v.item || unchanged || selected,
+      !v.item || !list || unchanged || selected,
       "เลือกรายการที่มีอยู่ หรือเพิ่มรายการใหม่ที่เมนู Product",
     );
-    v.sku = unchanged ? kept.sku || selected?.sku || "" : selected?.sku || "";
+    v.sku = unchanged
+      ? kept.sku || (selected && selected.sku) || ""
+      : (selected && selected.sku) || "";
   }
   if (kind === "meatStock") {
     assert(v.meatType, "เลือกชนิดเนื้อ");
@@ -517,10 +553,10 @@ const settingNumbers: Values = {
 /** A list setting, with the value that names each row. */
 const settingLists: Record<string, { label: string; id: string }> = {
   salesChannels: { label: "ช่องทางขาย", id: "key" },
-  materialList: { label: "รายชื่อวัสดุ", id: "id" },
+  materialList: { label: "รายการวัสดุบรรจุภัณฑ์", id: "id" },
   payCategories: { label: "หมวดจ่ายเงิน", id: "id" },
   meatTypes: { label: "รายการเนื้อ", id: "id" },
-  ingredientList: { label: "รายชื่อวัตถุดิบ", id: "id" },
+  ingredientList: { label: "รายการวัตถุดิบ", id: "id" },
   suppliers: { label: "รายชื่อผู้ขาย", id: "id" },
 };
 /** The rows of list `key` of `config`, as stored (the seed's when none is). */

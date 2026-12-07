@@ -12,7 +12,6 @@ import { dateLabel, today } from "@/lib/format";
 import {
   cashOpeningDb,
   paragonFinanceDb,
-  reimbursedOpeningDb,
 } from "../../../../.storybook/fixtures";
 import { FinancePage } from "./FinancePage";
 
@@ -39,14 +38,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: เงินที่เข้าและออกจริงของ Project สลับดูรายเดือน / รายปี · การ์ดเงินชุดเดียวกับหน้า Accounting
- *  (`MoneySummary`: ยอดยกมา เงินเข้า เงินออก เงินคงเหลือ แล้วยังไม่ได้รับ / ยังไม่ได้จ่าย ณ วันนี้) ใต้เส้นคือเงินออก
- *  แยกว่าใครจ่าย (ยอดจ่ายทั้งหมด บริษัทจ่ายเอง พนักงานสำรองจ่าย เงินคืนพนักงาน) · กราฟเงินเข้า–ออก
+/** Owner: เงินที่เข้าและออกจริงของโปรเจกต์ สลับดูรายเดือน / รายปี · การ์ดเงินชุดเดียวกับหน้า Accounting
+ *  (`MoneySummary`: ยอดยกมา เงินเข้า เงินออก เงินคงเหลือ แล้วยังไม่ได้รับ / ยังไม่ได้จ่าย ณ วันนี้) · กราฟเงินเข้า–ออก
  *  เลือกช่วงวันที่จากปฏิทินสองช่อง เริ่มที่หกเดือนถึงเดือนที่เลือก (รายปี: สิบสองเดือน; เลือกรายวัน รายเดือน หรือรายปีได้ 「ค่าเริ่มต้น」 กลับไปค่าเดิม) · ตารางใต้กราฟเป็นรายเดือนเสมอ · ยอดจ่ายแยกหมวด ยอดค้างรับแยกช่องทางขาย (ปุ่ม
- *  "รับเงิน") ยอดค้างจ่ายแยกผู้ขาย (เหลือง = ยังไม่ครบ เขียว = ครบแล้ว) เงินที่พนักงานสำรองจ่าย
- *  (ปุ่ม "คืนเงิน") · รายการเงินเข้า–ออกล่าสุด 12 รายการ กรองได้ ทั้งหมด / รายรับ / รายจ่าย
+ *  "รับเงิน") ยอดค้างจ่ายแยกผู้ขาย (เหลือง = ยังไม่ครบ เขียว = ครบแล้ว) · รายการเงินเข้า–ออกล่าสุด 12 รายการ กรองได้ ทั้งหมด / รายรับ / รายจ่าย
  *  (วันที่ รายรับ / รายจ่าย หมวด รายการ คู่รายการ ที่มา / ประเภทบิล จำนวนเงิน เอกสารแนบ และปุ่ม
- *  แก้ไข / ลบท้ายแถว) · Revenue อยู่ที่หน้า Overview ของ Project */
+ *  แก้ไข / ลบท้ายแถว) · Revenue อยู่ที่หน้า Overview ของโปรเจกต์ */
 export const Owner: Story = {};
 
 /** Current month and year stop at today instead of drawing future zeroes. */
@@ -68,11 +65,6 @@ export const ChartThroughTodayDark: Story = {
 
 export const OpeningCash: Story = {
   parameters: { db: cashOpeningDb(today()) },
-};
-
-/** Reimbursing 10 reduces the debt, while remaining stays 1,160 because the expense counted already. */
-export const OpeningAfterReimbursement: Story = {
-  parameters: { db: reimbursedOpeningDb(today()) },
 };
 
 /** Paragon shows only its Accounting income and expenses, with other project data present. */

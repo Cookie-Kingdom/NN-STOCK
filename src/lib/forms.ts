@@ -30,25 +30,27 @@ import {
   type Product,
   type Values,
 } from "./store/model";
-import { baht, dateLabel, fmt } from "./format";
+import { baht, dateLabel } from "./format";
 import {
-  advances,
   entries,
   liveEntries,
   materialList,
   poInfo,
   purchaseLots,
   sheetItems,
+  shipments,
 } from "./store/derived";
 import {
   assetType,
-  defaultLedgerTypes,
+  expenseBought,
+  expenseTypes,
+  labourType,
+  packagingType,
   ledgerChoices,
   skuCatalogue,
   ledgerPurposes,
   jotSources,
-  ledgerStatuses,
-  shopProject,
+  projectChoices,
 } from "./store/ledger";
 export type Field = {
   key: string;
@@ -77,6 +79,12 @@ export type Field = {
   core?: boolean;
   /** Rendered in the form's last section, always open. */
   more?: boolean;
+  /** The section it sits in, where the rule of the field's own shape puts it elsewhere: an
+   *  `expense` has no เงิน section, its money fields are details, and its vendor and detail
+   *  go under เพิ่มเติม. */
+  group?: "detail" | "extra";
+  /** Shown inside the control, on its left: the unit of what is counted (an expense's item). */
+  prefix?: string;
   integer?: boolean;
   signed?: boolean;
   accept?: string;
@@ -157,6 +165,34 @@ const skuOptions = (db: Database, kept: Values, ingredient?: boolean) => {
     });
   return options;
 };
+/** The items an `expense` of ประเภท `type` picks from: a material of 「รายการวัสดุบรรจุภัณฑ์」
+ *  an ingredient of 「รายการวัตถุดิบ」 or an asset of 「รายการสินทรัพย์」, by its SKU. ค่าแรง
+ *  and ค่าใช้จ่ายรายเดือน have no list yet, so none (ponytail: until their lists, พนักงาน and
+ *  รายการค่าใช้จ่ายรายเดือน, are built). The edited note's own item stands. */
+const expenseItems = (db: Database, kept: Values, type: string) => {
+  const options = skuCatalogue(db)
+    .filter((item) =>
+      type === ingredientType
+        ? !!item.ingredient
+        : type === packagingType
+          ? item.material
+          : // 「รายการสินทรัพย์」 on Product: the SKUs that are no material.
+            type === assetType && !item.material && !item.ingredient,
+    )
+    .filter((item) => !item.removed || item.sku === kept.sku)
+    .map((item) => ({ value: item.name, label: item.name, hint: item.sku }));
+  if (
+    kept.item &&
+    kept.itemType === type &&
+    !options.some((option) => option.value === kept.item)
+  )
+    options.push({
+      value: kept.item,
+      label: kept.item,
+      hint: kept.sku || "รายการเดิม",
+    });
+  return options;
+};
 /** The units a 「หน่วยนับ」 field suggests (a material's, a product's): the usual ones, then
  *  every material's own. A typed one stands too. */
 export const unitOptions = (db: Database) =>
@@ -168,16 +204,16 @@ export const unitOptions = (db: Database) =>
   ].map((value) => ({ value }));
 const note: Field = { key: "note", label: "หมายเหตุ", type: "textarea" };
 const weightReason = text("reason", "สาเหตุที่น้ำหนักไม่ตรง");
-/** How a note jotted by hand was paid: the same field on the `expense` and the `pay` forms. */
-const sourceField: Field = {
+/** How a note jotted by hand was paid: the same field on the `expense` and the `pay` forms.
+ *  สำรองจ่าย is offered no more (the shop pays every bill); an older note's stands. */
+const sourceField = (kept: Values): Field => ({
   key: "source",
-  label: "ที่มา / ประเภทบิล",
+  label: "ประเภทบิล",
   type: "select",
-  options: Object.entries(jotSources).map(([value, label]) => ({
-    value,
-    label,
-  })),
-};
+  options: Object.entries(jotSources)
+    .filter(([value]) => value !== "advance" || kept.source === value)
+    .map(([value, label]) => ({ value, label })),
+});
 /** A select over a table of labels, and a text field's suggestions: the ledger's two forms. */
 const select = (
   key: string,
@@ -242,6 +278,16 @@ const placeField = (
   options: places.map((value) => ({ value, label: placeLabel(value) })),
   ...extra,
 });
+/** Whose money a ledger row is: บริษัท or a project by its name, in one pick (`mutate` splits it
+ *  into purpose and project). */
+const purposeField = (db: Database, label: string): Field =>
+  text("purpose", label, {
+    type: "select",
+    options: [
+      { value: "company", label: ledgerPurposes.company },
+      ...choices(projectChoices(db)),
+    ],
+  });
 /** How a transfer to a branch arrives. What goes to the central warehouse is there at once. */
 const receiveField: Field = {
   key: "receive",
@@ -351,6 +397,18 @@ const poLinesField = (
     })),
   ...extra,
 });
+/** A payment from a PO's row on Accounting 「ค้างชำระ」 (`poLotId`): it pays that PO alone
+ *  (`ledgerRows`). Set by that button only, never picked: no field without it. */
+const poLotField = (db: Database): Field => ({
+  key: "poLotId",
+  label: "PO",
+  type: "select",
+  when: (values) => !!values.poLotId,
+  options: [...purchaseLots(db), ...shipments(db)].map((lot) => ({
+    value: lot.id,
+    label: lot.poId,
+  })),
+});
 /** A round step's `dispatchId`: the dispatch rounds of `lotId` (every live one when no lot is
  *  given, as a row reading a saved value needs), newest first. */
 const roundField = (db: Database, lotId?: string): Field => ({
@@ -369,6 +427,17 @@ const roundField = (db: Database, lotId?: string): Field => ({
       .join(" · "),
   })),
 });
+/** The income and expense forms: every field shown outside 「เพิ่มเติม」 must be
+ *  filled before a save (create or edit); `mutate` refuses, the Composer keeps 「บันทึก」 off. */
+export const mustFill = (kind: string, f: Field) =>
+  (kind === "income" || kind === "expense") &&
+  !f.more &&
+  f.group !== "extra" &&
+  f.type !== "file" &&
+  f.type !== "textarea" &&
+  // A pick with nothing to pick (a type with no list yet) cannot be filled.
+  !(f.type === "select" && f.options?.length === 0);
+
 /** The fields of `kind`'s form, in order, for the account `by`. The entry date is not among
  *  them: every form has it (always set, today at most). `lotId`: the PO รมควัน a round step
  *  is jotted on, which narrows its rounds. `kept`: the values of the note the form is of (an
@@ -578,17 +647,22 @@ export function fields(
       const categories = payCategories(db.config).filter(
         (c) =>
           (by.role !== "branch" || branchCategories.includes(c.id)) &&
-          (!c.removed || c.id === kept.category),
+          // ค่าแรง is jotted on the expense form; an older payroll payment keeps its category.
+          ((!c.removed && c.id !== payrollCategory) || c.id === kept.category),
       );
+      // Laid out as the expense form: the bill type first, the amount among the details.
       return [
+        sourceField(kept),
+        // The Owner's payment of one PO; a branch's copy holds none.
+        ...(by.role === "branch" ? [] : [poLotField(db)]),
         core({
           key: "category",
-          label: "หมวด",
+          label: "ประเภท",
           type: "select",
           search: true,
           options: categories.map((c) => ({ value: c.id, label: c.name })),
         }),
-        core(number("amount", "ยอดค้างชำระ", "บาท")),
+        core(number("amount", "ยอดจ่าย", "บาท", { group: "detail" })),
         text("detail", "รายละเอียด"),
         text("employee", "ชื่อพนักงาน", {
           when: (values) => values.category === payrollCategory,
@@ -618,7 +692,7 @@ export function fields(
           when: (values) => isStock(values) && by.role !== "branch",
           options: branches.map((value) => ({ value, label: value })),
         },
-        text("supplier", "ผู้ขาย", {
+        text("supplier", "ผู้ขาย / ร้านค้า", {
           type: "select",
           search: true,
           options: choices(
@@ -628,6 +702,9 @@ export function fields(
           ),
         }),
         text("payer", "ผู้จ่าย / ผู้สำรองจ่าย", {
+          group: "detail",
+          // The shop pays every bill: asked no more; an older note's payer stands.
+          when: (values) => !!(values.payer || kept.payer),
           options: known(
             db,
             [companyPayer],
@@ -635,32 +712,16 @@ export function fields(
             ["sale", "payer"],
           ),
         }),
-        sourceField,
+        file("เอกสารแนบ"),
         ...more(
-          number("fullAmount", "ชำระบางส่วน", "บาท", {
+          number("fullAmount", "ยอดบิลเต็ม (จ่ายบางส่วน)", "บาท", {
+            group: "extra",
             hint: "สำหรับการจ่ายบางส่วนหรือมัดจำ",
           }),
-          file("ใบเสร็จ"),
           note,
         ),
       ];
     }
-    case "reimburse":
-      return [
-        core({
-          key: "payer",
-          label: "ผู้รับเงินคืน",
-          type: "select",
-          search: true,
-          // Whoever paid out of pocket, with what is still owed to each.
-          options: advances(db).map((x) => ({
-            value: x.payer,
-            label: `${x.payer} · ค้างคืน ${fmt(x.left)} บาท`,
-          })),
-        }),
-        core(number("amount", "ยอดที่คืน", "บาท")),
-        ...more(file("หลักฐานการโอน"), note),
-      ];
     case "sale":
       return [
         ...productFields(db, kept),
@@ -679,7 +740,10 @@ export function fields(
             ),
           ),
         number("expense", "ค่าใช้จ่ายสาขา", "บาท", { hint: once }),
-        text("payer", "ผู้จ่าย / ผู้สำรองจ่าย"),
+        text("payer", "ผู้จ่าย / ผู้สำรองจ่าย", {
+          // The shop pays every bill: asked no more; an older note's payer stands.
+          when: (values) => !!(values.payer || kept.payer),
+        }),
         ...more(file("หลักฐานยอดขาย"), note),
       ];
     case "receive":
@@ -718,74 +782,77 @@ export function fields(
         text("name", "ชื่อรายการ"),
         text("unit", "หน่วย"),
       ];
-    case "expense":
+    case "expense": {
+      // A type of an older note that the form no longer offers stands, its item typed.
+      const types: string[] = [...expenseTypes];
+      if (kept.itemType && !types.includes(kept.itemType))
+        types.push(kept.itemType);
+      // ค่าแรง: the employee's name is typed (there is no employee list yet), as อื่นๆ is.
+      const listed = types.slice(0, 5).filter((type) => type !== labourType);
+      const bought = (values: Values) => expenseBought(values.itemType);
       return [
         // A PO row is worked out from the log: a hand-jotted row is one of the others.
-        sourceField,
+        sourceField(kept),
         text("payer", "ผู้สำรองจ่าย", {
-          when: (values) => values.source === "advance",
+          group: "detail",
+          // Only an older สำรองจ่าย note that names its payer: nobody advances the shop's money.
+          when: (values) =>
+            values.source === "advance" && !!(values.payer || kept.payer),
         }),
-        text("reference", "เลขที่อ้างอิง (PO / ใบเสร็จ)"),
-        // Typed: a new category or project is simply a new name (ledgerChoices lists it next time).
-        core(
-          text("itemType", "ประเภทสินค้า", {
-            options: choices(ledgerChoices(db, "itemType", defaultLedgerTypes)),
+        text("reference", "เลขที่อ้างอิง (PO / ใบเสร็จ)", { group: "extra" }),
+        core({
+          ...select(
+            "itemType",
+            "ประเภท",
+            Object.fromEntries(types.map((type) => [type, type])),
+          ),
+        }),
+        // The item comes from the type's list; อื่นๆ is typed. A new type empties it (Composer).
+        ...listed.map((type) =>
+          text("item", "รายการ", {
+            type: "select",
+            options: expenseItems(db, kept, type),
+            when: (values) => values.itemType === type,
+            hint:
+              type === packagingType ||
+              type === ingredientType ||
+              type === assetType
+                ? "เพิ่มรายการใหม่ที่เมนู Product"
+                : "ยังไม่มีรายการให้เลือก",
           }),
         ),
+        // Typed: อื่นๆ, ค่าแรง (the employee) and a type no longer offered.
         text("item", "รายการ", {
-          type: "select",
-          search: true,
-          options: skuOptions(db, kept, false),
-          when: (values) => values.itemType !== ingredientType,
-          hint: "เพิ่มรายการใหม่ที่เมนู Product",
+          when: (values) =>
+            !!values.itemType && !listed.includes(values.itemType),
         }),
-        text("item", "รายการ", {
-          type: "select",
-          search: true,
-          options: skuOptions(db, kept, true),
-          when: (values) => values.itemType === ingredientType,
-          hint: "เพิ่มรายการใหม่ที่เมนู Product",
-        }),
-        text("detail", "รายละเอียด / สเปก"),
+        number("amount", "ยอดจ่าย", "บาท", { group: "detail" }),
+        number("qty", "จำนวน/น้ำหนัก", undefined, { when: bought }),
+        // No สถานะ: an expense is paid; money owed comes from the POs.
+        // บริษัท or a project by its name, in one pick: `mutate` saves it as purpose and project.
+        purposeField(db, "รายจ่ายของ"),
+        // Where what was bought is kept or stands; none typed (an old row) is the central warehouse.
+        placeField("warehouse", "สถานที่"),
         text("vendor", "ผู้ขาย / ร้านค้า", {
+          group: "extra",
+          when: bought,
           type: "select",
-          search: true,
           options: choices(
             [
               ...new Set([...liveSuppliers(db.config), kept.vendor || ""]),
             ].filter(Boolean),
           ),
         }),
-        number("qty", "จำนวนซื้อ"),
-        select("purpose", "ค่าใช้จ่ายของ", ledgerPurposes),
-        // บริษัทส่วนกลาง has no project: the field is not shown, and not saved.
-        text("project", "Project", {
-          when: (values) => values.purpose === "project",
-          options: choices(ledgerChoices(db, "project", [shopProject])),
-        }),
-        // Where what was bought is kept; none typed (an old row) is the central warehouse.
-        placeField("warehouse", "คลัง", {
-          when: (values) => values.purpose === "project",
-        }),
-        // Where an asset stands, for the books only: not `warehouse`, which stamps a branch on
-        // the note (it would reach that branch with its cost) and moves stock.
-        placeField("location", "สถานที่", {
-          when: (values) => values.itemType === assetType,
-        }),
-        number("amount", "ยอดจ่ายจริง", "บาท"),
-        // No ยกเลิก any more: a row not wanted is deleted (an old one keeps it, `kept`).
-        select("status", "สถานะ", {
-          pending: ledgerStatuses.pending,
-          paid: ledgerStatuses.paid,
-        }),
+        text("detail", "รายละเอียด / สเปก", { group: "extra", when: bought }),
         file("เอกสารแนบ"),
         ...more(linkField, note),
       ];
+    }
     /* Money in (V2-PAY-09). รับเงินค่าขาย is the cash a channel paid for sales the branches
      * already jotted: it names the channel, and is never revenue again. */
     case "income":
       return [
-        select("incomeType", "ประเภทรายรับ", incomeTypes),
+        select("incomeType", "ประเภท", incomeTypes),
         select(
           "channel",
           "ช่องทางขาย",
@@ -796,30 +863,29 @@ export function fields(
           ),
           { when: (values) => values.incomeType === "sales" },
         ),
+        text("reference", "เลขที่อ้างอิง", { group: "extra" }),
         // Core, but a sales receipt naming its channel may leave it empty (`mutate`).
         core(
           text("item", "รายการ", {
+            type: "select",
             options: choices(ledgerChoices(db, "item", incomeItems, "income")),
           }),
         ),
-        text("detail", "รายละเอียด"),
-        text("customer", "รับจาก", {
-          options: choices(ledgerChoices(db, "customer", [], "income")),
-        }),
-        text("reference", "เลขที่อ้างอิง"),
-        select("purpose", "รายรับของ", ledgerPurposes),
-        // The projects of both ledger forms: an income is often for one that has expenses.
-        text("project", "Project", {
-          when: (values) => values.purpose === "project",
-          options: choices([
-            ...new Set([
-              ...ledgerChoices(db, "project", [shopProject]),
-              ...ledgerChoices(db, "project", [], "income"),
-            ]),
-          ]),
-        }),
         // No สถานะ: money in is jotted once it is in hand (nothing is awaited, nothing cancelled).
-        core(number("amount", "ยอดรับจริง", "บาท")),
+        core(number("amount", "ยอดรับ", "บาท", { group: "detail" })),
+        // As the expense form's รายจ่ายของ: บริษัท or a project by its name, split by `mutate`.
+        purposeField(db, "รายรับของ"),
+        // Saved as the channel's name, as the ledger reads it (an older typed one stands).
+        text("customer", "รับจาก", {
+          group: "extra",
+          type: "select",
+          options: choices(
+            salesChannels(db.config)
+              .filter((c) => !c.removed || c.name === kept.customer)
+              .map((c) => c.name),
+          ),
+        }),
+        text("detail", "รายละเอียด", { group: "extra" }),
         file("เอกสารแนบ"),
         ...more(linkField, note),
       ];
@@ -897,8 +963,7 @@ export function fields(
 }
 /** The storage folder a file of a `kind` note goes to (attachment-store.ts): the kind, but a
  *  payroll receipt goes to `payroll` (Owner only), a Foodiva invoice to `foodivaConfirm`, a
- *  ledger expense's or income's document to `purchase` and a sale's or reimbursement's proof
- *  to `pay`, the one folder a branch may write to (folders the storage policies already take,
+ *  ledger expense's or income's document to `purchase` and a sale's proof to `pay`, the one folder a branch may write to (folders the storage policies already take,
  *  so no SQL change: a folder they do not list is refused with a 400). */
 export const attachmentFolder = (kind: NoteKind, values: Values) =>
   kind === "pay" && values.category === payrollCategory
@@ -907,7 +972,7 @@ export const attachmentFolder = (kind: NoteKind, values: Values) =>
       ? "foodivaConfirm"
       : kind === "expense" || kind === "income"
         ? "purchase"
-        : kind === "sale" || kind === "reimburse"
+        : kind === "sale"
           ? "pay"
           : kind;
 /** What a new form of `kind` starts with; every other field starts empty. With `config`, a

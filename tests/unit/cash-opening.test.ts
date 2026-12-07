@@ -1,6 +1,6 @@
+import { filled } from "../fixtures/ledger";
 import { describe, expect, it } from "vitest";
 import {
-  advances,
   cashBetween,
   cashOpening,
   ledgerRows,
@@ -40,7 +40,7 @@ const add = (
     db,
     owner,
     kind,
-    { purpose: "project", project, status: "paid", ...values },
+    filled(kind, { purpose: "project", project, status: "paid", ...values }),
     "",
     date,
   );
@@ -68,19 +68,18 @@ describe("native opening cash", () => {
     expect(monthPl(db, "2026").income).toBe(0);
     db = add(db, "income", {
       incomeType: "other",
-      item: "receipt",
+      item: "อื่นๆ",
       amount: "300",
     });
     db = add(db, "expense", {
-      itemType: "ขนส่ง",
+      itemType: "อื่นๆ",
       amount: "100",
       source: "transfer",
     });
     db = add(db, "expense", {
-      itemType: "ขนส่ง",
+      itemType: "อื่นๆ",
       amount: "40",
-      source: "advance",
-      payer: "พี่หญิง",
+      source: "credit",
     });
     expect(close(db, "2026-10")).toBe(1160);
     expect(close(db, "2026-11")).toBe(1160);
@@ -92,55 +91,9 @@ describe("native opening cash", () => {
     ).toBe(140);
     expect(cashBetween(db, "", "2026~")).toMatchObject({
       received: 300,
-      company: 100,
-      advanced: 40,
-      out: 100,
+      paid: 140,
     });
-    expect(advances(db, project)).toEqual([
-      { payer: "พี่หญิง", advanced: 40, repaid: 0, left: 40 },
-    ]);
-    expect(advances(db, "Nerdnuea x Paragon")).toEqual([]);
-    db = mutate(
-      db,
-      owner,
-      "reimburse",
-      { payer: "พี่หญิง", amount: "10" },
-      "",
-      "2026-11-03",
-    );
-    expect(advances(db, project)[0].left).toBe(30);
-    expect(close(db, "2026-10")).toBe(1160);
-    expect(close(db, "2026-11")).toBe(1160);
-    expect(close(db, "2026")).toBe(1160);
-    expect(cashBetween(db, "", "2026~").net + cashOpening(db, "2026~")).toBe(
-      1190,
-    );
-    expect(advances(db, "Nerdnuea x Paragon")).toEqual([]);
     expect(monthPl(db, "2026").opex).toBe(140);
-  });
-
-  it("deducts advances on the spending date rather than subtracting today's outstanding debt from every period", () => {
-    let db = configure([opening]);
-    db = add(
-      db,
-      "expense",
-      { itemType: "ขนส่ง", amount: "40", source: "advance", payer: "พี่หญิง" },
-      "2026-11-02",
-    );
-    expect(close(db, "2026-09")).toBe(0);
-    expect(close(db, "2026-10")).toBe(1000);
-    expect(close(db, "2026-11")).toBe(960);
-    db = mutate(
-      db,
-      owner,
-      "reimburse",
-      { payer: "พี่หญิง", amount: "10" },
-      "",
-      "2026-11-03",
-    );
-    expect(close(db, "2026-10")).toBe(1000);
-    expect(close(db, "2026-11")).toBe(960);
-    expect(advances(db, project)[0].left).toBe(30);
   });
 
   it("isolates company and project openings and rejects corrupt or ambiguous balances", () => {

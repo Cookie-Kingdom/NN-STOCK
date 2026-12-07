@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/molecules/EmptyState";
 import { Notice } from "@/components/molecules/Notice";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, qty } from "@/lib/format";
+import { dateLabel, qty } from "@/lib/format";
 import { ledgerAssets, placeLabel, type LedgerRow } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Num, figureGrid } from "./PlTable";
@@ -26,6 +26,7 @@ import {
   type Ledger,
 } from "./accountingParts";
 import { RowActions } from "./AccountingRowDialog";
+import { balanceBaht } from "./MoneySummary";
 
 const unplaced = "ยังไม่ระบุ";
 const placeOf = (row: LedgerRow) =>
@@ -70,8 +71,7 @@ export function AccountingAssets({
   const notice = (
     <Notice className="my-0 text-body-sm">
       สินทรัพย์มาจากค่าใช้จ่ายที่ประเภทสินค้าเป็น 「สินทรัพย์」
-      ระบุสถานที่ได้ในฟอร์มบันทึกค่าใช้จ่าย · ราคาทุนตามที่จ่าย
-      ไม่คิดค่าเสื่อมราคา
+      ระบุสถานที่ได้ในฟอร์มบันทึกรายจ่าย · ราคาทุนตามที่จ่าย ไม่คิดค่าเสื่อมราคา
     </Notice>
   );
   if (!assets.length)
@@ -87,7 +87,7 @@ export function AccountingAssets({
       <Panel className={figureGrid} aria-label="สรุปสินทรัพย์">
         <Stat
           label="ราคาทุนรวม"
-          value={baht(sum(assets))}
+          value={balanceBaht(sum(assets))}
           note={`${assets.length} รายการ`}
         />
         {places.map((place) => {
@@ -96,7 +96,7 @@ export function AccountingAssets({
             <Stat
               key={place}
               label={place}
-              value={baht(sum(of))}
+              value={balanceBaht(sum(of))}
               note={`${of.length} รายการ`}
             />
           );
@@ -162,7 +162,7 @@ export function AccountingAssets({
                       ? none
                       : `${qty(row.qty)}${row.unit && ` ${row.unit}`}`}
                   </Num>
-                  <Num>{row.paid === null ? none : baht(row.paid)}</Num>
+                  <Num>{row.paid === null ? none : balanceBaht(row.paid)}</Num>
                   <td className={td}>
                     <Badge tone={statusTone[row.status]}>
                       {row.statusLabel}

@@ -104,6 +104,10 @@ const named = (change: Entry): Entry => ({
  *  stock under the branches, so every note is in one group. An archive of a PO is a Lot row. */
 const ledgerGroups: Partial<Record<EntryKind, LogGroup>> = {
   expense: "money",
+  // Retired 2026-12-07: an old staff reimbursement still reads under money.
+  reimburse: "money",
+  // Retired 2026-12-07: an old payable still reads under money.
+  payable: "money",
   transfer: "branch",
   meatStock: "branch",
   stockAdjust: "branch",

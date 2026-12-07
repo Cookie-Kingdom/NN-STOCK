@@ -1,5 +1,4 @@
 import { expect, test } from "vitest";
-import { attachmentFolder } from "@/lib/forms";
 import { scopeDatabase } from "@/lib/role-scope";
 import {
   adjustStock,
@@ -15,13 +14,10 @@ import {
   suppliers,
   type Actor,
 } from "@/lib/store";
+import { filled } from "../fixtures/ledger";
 
 const owner: Actor = { role: "owner" };
 const day = "2026-09-09";
-
-test("reimbursement receipts use an allowed attachment folder", () => {
-  expect(attachmentFolder("reimburse", {})).toBe("pay");
-});
 
 test("branch lot config drops raw-rice settings as SQL does", () => {
   const db = mutate(seed, owner, "smokeOrder", {}, "", day);
@@ -121,7 +117,12 @@ test("an expense vendor blocks purging its supplier until the expense is voided"
     db,
     owner,
     "expense",
-    { item: "กล่องบรรจุ", vendor: "Vendor test", amount: "10" },
+    filled("expense", {
+      itemType: "วัสดุบรรจุภัณฑ์",
+      item: "กล่องบรรจุ",
+      vendor: "Vendor test",
+      amount: "10",
+    }),
     "",
     day,
   );

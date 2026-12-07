@@ -1,3 +1,4 @@
+import { filled } from "../fixtures/ledger";
 import { expect, it } from "vitest";
 import { scopeDatabase } from "@/lib/role-scope";
 import {
@@ -116,7 +117,14 @@ it("keeps a change in the group of its note", () => {
 });
 
 it("files every note under one group: an expense under money, a transfer under the branches", () => {
-  let ledger = save(db, owner, "expense", {}, "2026-09-09", "14:00");
+  let ledger = save(
+    db,
+    owner,
+    "expense",
+    filled("expense", {}),
+    "2026-09-09",
+    "14:00",
+  );
   const expense = ledger.entries.at(-1)!.id;
   ledger = save(ledger, owner, "transfer", {}, "2026-09-09", "15:00");
   ledger = save(
@@ -267,4 +275,46 @@ it("shows a branch its own rows only", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].note).toMatchObject({ kind: "sale", branch: "ศาลาแดง" });
   }
+});
+
+it("an old reimbursement (a retired kind) still reads under money", () => {
+  const db: Database = {
+    ...seed,
+    entries: [
+      {
+        id: "old-reimburse",
+        at: "2026-09-09T10:00:00+07:00",
+        kind: "reimburse",
+        role: "owner",
+        lotId: "",
+        branch: "",
+        date: "2026-09-09",
+        values: { payer: "พี่หญิง", amount: "10" },
+      },
+    ],
+  };
+  expect(logRows(db, owner, "money").map((row) => row.note.id)).toEqual([
+    "old-reimburse",
+  ]);
+});
+
+it("an old payable (a retired kind) still reads under money", () => {
+  const db: Database = {
+    ...seed,
+    entries: [
+      {
+        id: "old-payable",
+        at: "2026-09-09T10:00:00+07:00",
+        kind: "payable",
+        role: "owner",
+        lotId: "",
+        branch: "",
+        date: "2026-09-09",
+        values: { item: "ค่าซ่อมตู้แช่", amount: "10" },
+      },
+    ],
+  };
+  expect(logRows(db, owner, "money").map((row) => row.note.id)).toEqual([
+    "old-payable",
+  ]);
 });

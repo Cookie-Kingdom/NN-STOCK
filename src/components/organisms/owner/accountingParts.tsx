@@ -4,7 +4,6 @@ import { Input } from "@/components/atoms/Input";
 import { Select } from "@/components/atoms/Select";
 import { SearchSelect } from "@/components/atoms/Combobox";
 import { Muted } from "@/components/atoms/Text";
-import { baht } from "@/lib/format";
 import {
   type Entry,
   type LedgerRow,
@@ -35,7 +34,7 @@ export const statusTone: Record<
 export const none = <Muted as="span">—</Muted>;
 export const isWebLink = (value = "") => /^https?:\/\/\S+$/i.test(value);
 export const central = "ส่วนกลาง";
-/** A row's Project as the tables and the Project filter name it. */
+/** A row's project as the tables and the โปรเจกต์ filter name it. */
 export const projectOf = (row: LedgerRow) =>
   row.purpose === "project" ? row.project : central;
 export const hasFile = (row: LedgerRow) =>
@@ -43,14 +42,11 @@ export const hasFile = (row: LedgerRow) =>
   isWebLink(row.entry?.values.link);
 /** The two ways money goes, as the table and its filters name them. */
 export const directions = { in: "รายรับ", out: "รายจ่าย" } as const;
-/** Money in with its sign ("+฿1,850"); `baht` already signs a negative. */
-export const signed = (x: number) => (x >= 0.005 ? `+${baht(x)}` : baht(x));
-/** The colour of a signed figure: green above zero, red below (the sign says it too). */
-export const signTone = (x: number) =>
-  Math.round(x) > 0 ? "text-success" : Math.round(x) < 0 ? "text-danger" : "";
-/** The note a row's 「แก้ไข」 and 「ลบ」 act on: a hand-jotted row's own, a Finance row's source. */
+/** The note a row's 「แก้ไข」 and 「ลบ」 act on: a hand-jotted row's own, a Finance row's source
+ *  (a payment toward a PO or a payable: that `pay` note). */
 export const entryOf = (row: LedgerRow, live: Ledger["live"]) =>
-  row.entry ?? (row.origin === "finance" ? live.get(row.id) : undefined);
+  row.entry ??
+  (row.origin === "finance" ? (row.payNote ?? live.get(row.id)) : undefined);
 
 /** A column of a table, but the last (actions): its head, and how its filter reads a row.
  *  `pick` offers what the rows hold (a row may answer to more than one choice), `text` finds
@@ -58,7 +54,13 @@ export const entryOf = (row: LedgerRow, live: Ledger["live"]) =>
 export type Column<T> = { name: string; label?: (value: string) => string } &
   // `search`: the choices grow with the ledger, so the filter is searched.
   (
-    | { filter: "pick"; values: (row: T) => string[]; search?: true }
+    | {
+        filter: "pick";
+        values: (row: T) => string[];
+        search?: true;
+        /** Choices offered even when no row holds them yet. */
+        fixed?: string[];
+      }
     | { filter: "text"; text: (row: T) => string }
     | { filter: "min"; figure: (row: T) => number | null }
   );
@@ -73,6 +75,8 @@ export function passes<T>(column: Column<T>, row: T, typed: string) {
   const figure = column.figure(row);
   return Number.isNaN(min) || (figure !== null && figure >= min);
 }
+/** The width a label takes in `ch`: Thai vowel and tone marks sit over or under a letter. */
+const glyphs = (text: string) => text.replace(/[ัิ-ฺ็-๎]/g, "").length;
 /* A cell of the filter row: the head's fill, and narrow enough to keep the column's width. */
 const filterCell =
   "border-b border-border-strong bg-surface-head py-1.5 align-middle";
@@ -102,22 +106,32 @@ export function FilterRow<T>({
           setFilters({ ...filters, [column.name]: value });
         const Pick =
           column.filter === "pick" && column.search ? SearchSelect : Select;
+        const options =
+          column.filter === "pick"
+            ? [
+                { value: "", label: "ทั้งหมด" },
+                ...[
+                  ...new Set([
+                    ...(column.fixed ?? []),
+                    ...all.flatMap(column.values),
+                  ]),
+                ]
+                  .filter(Boolean)
+                  .map((value) => ({ value, label: column.label?.(value) })),
+              ]
+            : [];
         return (
-          <td key={column.name} className={filterCell}>
+          // A pick fills its column (its wrapper too), never narrower than its longest choice.
+          <td key={column.name} className={cn(filterCell, "[&>span]:w-full")}>
             {column.filter === "pick" ? (
               <Pick
                 {...control}
-                className="w-full min-w-24"
+                className="w-full"
+                style={{
+                  minWidth: `calc(${Math.max(...options.map((o) => glyphs(o.label ?? o.value)))}ch + 3.25rem)`,
+                }}
                 onChange={set}
-                options={[
-                  { value: "", label: "ทั้งหมด" },
-                  ...[...new Set(all.flatMap(column.values))]
-                    .filter(Boolean)
-                    .map((value) => ({
-                      value,
-                      label: column.label?.(value),
-                    })),
-                ]}
+                options={options}
               />
             ) : (
               <Input

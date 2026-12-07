@@ -6,7 +6,6 @@ import {
   capexCategory,
   centralPlace,
   changeKinds,
-  companyPayer,
   coreLotKinds,
   type CoreLotKind,
   isRoundKind,
@@ -172,7 +171,6 @@ type Outflow = {
   date: string;
   category: string;
   amount: number;
-  payer: string;
   branch: string;
   entryId: string;
 };
@@ -180,21 +178,19 @@ type Outflow = {
  *  (อื่น ๆ) and a gift box's shipping fee (การตลาด). The only reader of money out. */
 export function outflows(db: Database): Outflow[] {
   const out: Outflow[] = [];
-  const add = (e: Entry, key: string, category: string, payer = "") => {
+  const add = (e: Entry, key: string, category: string) => {
     if (typed(e.values, key))
       out.push({
         date: e.date,
         category,
         amount: num(e.values, key),
-        payer,
         branch: e.branch,
         entryId: e.id,
       });
   };
   for (const e of liveEntries(db)) {
-    if (e.kind === "pay")
-      add(e, "amount", e.values.category || "other", e.values.payer);
-    if (e.kind === "sale") add(e, "expense", "other", e.values.payer);
+    if (e.kind === "pay") add(e, "amount", e.values.category || "other");
+    if (e.kind === "sale") add(e, "expense", "other");
     if (e.kind === "influencerBox") add(e, "shippingFee", "marketing");
   }
   return out;
@@ -264,8 +260,8 @@ const expenseTypes: Record<string, string> = {
   สินทรัพย์: capexCategory,
   อื่นๆ: "other",
 };
-/** V2-LED-06 (2026-10-14): the `expense` notes of Accounting that are paid (จ่ายแล้ว, or an
- *  amount typed with no status), as money out. With `project`, only those jotted for it;
+/** V2-LED-06 (2026-10-14): the `expense` notes of Accounting with an amount, as money
+ *  out: an expense is paid (an old one jotted รอจ่าย too); only an old cancelled one is not. With `project`, only those jotted for it;
  *  without, every one, บริษัทส่วนกลาง too. */
 export function expensesPaid(db: Database, project?: string) {
   const names = new Map(payCategories(db.config).map((c) => [c.name, c.id]));
@@ -273,7 +269,7 @@ export function expensesPaid(db: Database, project?: string) {
     .filter(
       ({ values: v }) =>
         typed(v, "amount") &&
-        (v.status === "paid" || !v.status) &&
+        v.status !== "cancelled" &&
         (project === undefined ||
           (v.purpose === "project" && v.project === project)),
     )
@@ -284,7 +280,6 @@ export function expensesPaid(db: Database, project?: string) {
         names.get(v.itemType) ??
         (v.itemType || "other"),
       amount: num(v, "amount"),
-      advanced: v.source === "advance",
     }));
 }
 /** V2-CAL-02 over the entries dated `from`..`to`, both ends included:
@@ -983,7 +978,7 @@ export function materialList(db: Database): Material[] {
 export const sheetOf = (itemId: string): Sheet =>
   isMeatItem(itemId) || isIngredientItem(itemId) ? "meat" : "materials";
 /** The rows of a daily sheet, each with its unit: each kind of meat (「รายการเนื้อ」) then each
- *  ingredient (「รายชื่อวัตถุดิบ」), or the material list. The rows of 2026-10-14 and before
+ *  ingredient (「รายการวัตถุดิบ」), or the material list. The rows of 2026-10-14 and before
  *  (raw rice, chili) are gone: nothing brought stock into them. */
 export function sheetItems(db: Database, sheet: Sheet): Material[] {
   if (sheet === "materials") return materialList(db);
@@ -1298,49 +1293,12 @@ export function supplierBalances(db: Database): SupplierBalance[] {
       left: billed - paid,
     }));
 }
-/** A money-out line a person paid out of pocket, not the company (V2-PAY-07). */
-const isAdvance = (o: Outflow) => !!o.payer && o.payer !== companyPayer;
-/** V2-PAY-07: per person, what they paid out of pocket over every money-out line, what the
- *  shop paid back (`reimburse`) and what it still owes them. */
-export function advances(db: Database, project?: string) {
-  const by = new Map<string, { advanced: number; repaid: number }>();
-  const of = (payer: string) => {
-    if (!by.has(payer)) by.set(payer, { advanced: 0, repaid: 0 });
-    return by.get(payer)!;
-  };
-  for (const o of project === undefined || project === shopProject
-    ? outflows(db)
-    : [])
-    if (isAdvance(o)) of(o.payer).advanced += o.amount;
-  for (const e of entries(db, "expense")) {
-    const v = e.values;
-    if (
-      v.source === "advance" &&
-      typed(v, "amount") &&
-      (v.status === "paid" || !v.status) &&
-      (project === undefined ||
-        (v.purpose === "project" && v.project === project))
-    )
-      of(v.payer || "").advanced += num(v, "amount");
-  }
-  for (const e of project === undefined || project === shopProject
-    ? entries(db, "reimburse")
-    : [])
-    if (e.values.payer) of(e.values.payer).repaid += num(e.values, "amount");
-  return [...by].map(([payer, x]) => ({
-    payer,
-    ...x,
-    left: x.advanced - x.repaid,
-  }));
-}
-/** V2-PAY-08: the money of the entries dated `from`..`to` (text bounds, as `plBetween`), by
- *  whose pocket it left. `paid` is every money-out line, the expense the P&L counts (capex
- *  with it): `company` of it left the shop then, `advanced` left a person's pocket. `repaid`
- *  is what the shop paid people back in the span: no expense, it was one when they paid.
- *  `out` is what really left the shop: `company` + `repaid`. Money in is the `income` notes
- *  received in the span (V2-PAY-09), never the sales as jotted: `salesReceived` is what the
- *  channels paid, `otherReceived` the other income, `received` both, and `net` is
- *  `received − out`. With `project`, only the money in and the `expense` notes jotted for that
+/** V2-PAY-08: the money of the entries dated `from`..`to` (text bounds, as `plBetween`).
+ *  `paid` is every money-out line, the expense the P&L counts (capex with it): all of it the
+ *  shop's money (2026-12-07: nobody advances it; an old reimbursement is no money out, the
+ *  expense it paid back already is). Money in is the `income` notes received in the span
+ *  (V2-PAY-09), never the sales as jotted: `salesReceived` is what the channels paid,
+ *  `otherReceived` the other income, and `received` both. With `project`, only the money in and the `expense` notes jotted for that
  *  project, as `plBetween` reads them; the other money out is the shop project's either way. */
 export function cashBetween(
   db: Database,
@@ -1349,23 +1307,9 @@ export function cashBetween(
   project?: string,
 ) {
   const within = (date: string) => date >= from && date <= to;
-  let company = 0,
-    advanced = 0;
-  for (const o of outflows(db))
-    if (within(o.date)) {
-      if (isAdvance(o)) advanced += o.amount;
-      else company += o.amount;
-    }
-  // An expense a staff member advanced (พนักงานสำรองจ่าย) left their pocket, not the shop's.
-  for (const x of expensesPaid(db, project))
-    if (within(x.date)) {
-      if (x.advanced) advanced += x.amount;
-      else company += x.amount;
-    }
-  const repaid = sum(
-    entries(db, "reimburse").filter((e) => within(e.date)),
-    "amount",
-  );
+  let paid = 0;
+  for (const o of [...outflows(db), ...expensesPaid(db, project)])
+    if (within(o.date)) paid += o.amount;
   let salesReceived = 0,
     otherReceived = 0;
   for (const i of inflows(db))
@@ -1378,18 +1322,11 @@ export function cashBetween(
       if (i.type === "sales") salesReceived += i.amount;
       else otherReceived += i.amount;
     }
-  const received = salesReceived + otherReceived;
-  const out = company + repaid;
   return {
-    paid: company + advanced,
-    company,
-    advanced,
-    repaid,
-    out,
+    paid,
     salesReceived,
     otherReceived,
-    received,
-    net: received - out,
+    received: salesReceived + otherReceived,
   };
 }
 /** V2-CAL-25: what the sales channels still owe, and the income still awaited. `channels`: a

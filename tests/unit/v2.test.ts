@@ -1,6 +1,6 @@
+import { filled } from "../fixtures/ledger";
 import { describe, expect, it } from "vitest";
 import {
-  advances,
   archivedLots,
   boxCost,
   branchSalesSummary,
@@ -12,6 +12,9 @@ import {
   kindsForPage,
   legacySale,
   ledgerRows,
+  ledgerBook,
+  ledgerPayables,
+  deleteLot,
   logRows,
   ledgerSummary,
   projectAssets,
@@ -236,7 +239,7 @@ describe("mutate", () => {
 
   it("refuses a negative number, a future date and what an account may not jot", () => {
     expect(() => pay(owner, { category: "other", amount: "-5" })).toThrow(
-      "ยอดค้างชำระ: ใส่เป็นตัวเลข 0 ขึ้นไป",
+      "ยอดจ่าย: ใส่เป็นตัวเลข 0 ขึ้นไป",
     );
     expect(() =>
       pay(owner, { category: "other", amount: "5" }, "2999-01-01"),
@@ -276,11 +279,21 @@ describe("mutate", () => {
     const forbidden = "บัญชีนี้ไม่มีสิทธิ์จดรายการนี้";
     const jot = (by: Actor, kind: NoteKind, values: Record<string, string>) =>
       last(mutate(db, by, kind, values, "", day));
-    // V2-ACC-02: the Owner pays payroll.
+    // V2-ACC-02: the Owner pays payroll as a ค่าแรง expense; a new payroll pay is refused.
     expect(
-      jot(owner, "pay", { category: "payroll", amount: "1", employee: "x" })
-        .values,
-    ).toMatchObject({ category: "payroll", employee: "x" });
+      jot(owner, "expense", {
+        source: "transfer",
+        itemType: "ค่าแรง",
+        item: "x",
+        amount: "1",
+        status: "paid",
+        purpose: "company",
+        warehouse: "central",
+      }).values,
+    ).toMatchObject({ itemType: "ค่าแรง", item: "x" });
+    expect(() =>
+      jot(owner, "pay", { category: "payroll", amount: "1", employee: "x" }),
+    ).toThrow(forbidden);
     // V2-ACC-03, 04: a branch's kinds are the branch's alone, the Owner jots none for it.
     for (const [kind, values] of [
       ["sale", { boxes: "1", lineMan: "350" }],
@@ -322,7 +335,6 @@ describe("mutate", () => {
     ).toThrow(forbidden);
     // Changes: a branch none of the centre's.
     const pays = entries(db, "pay");
-    const payroll = pays.find((e) => e.values.category === "payroll")!;
     const transport = pays.find((e) => e.values.category === "transport")!;
     const edit = (by: Actor, targetId: string, values = '{"amount":"9"}') =>
       mutate(db, by, "entryEdit", { targetId, values }, "", day);
@@ -332,14 +344,38 @@ describe("mutate", () => {
     expect(() =>
       mutate(db, saladaeng, "void", { targetId: transport.id }, "", day),
     ).toThrow("ลบได้เฉพาะรายการของบัญชีนี้");
-    // No payment moves into or out of payroll.
+    // No payment moves into or out of payroll (no new payroll pay is jotted at all).
     const capex = pays.find((e) => e.values.category === "capex")!;
     expect(() => edit(owner, capex.id, '{"category":"payroll"}')).toThrow(
-      "แก้หมวดค่าแรงไม่ได้ ให้ลบแล้วจดใหม่",
+      forbidden,
     );
-    expect(() => edit(owner, payroll.id, '{"category":"other"}')).toThrow(
-      "แก้หมวดค่าแรงไม่ได้ ให้ลบแล้วจดใหม่",
-    );
+    // An older payroll payment (jotted before ค่าแรง moved to the expense form) keeps its category.
+    const withPayroll: Database = {
+      ...db,
+      entries: [
+        ...db.entries,
+        {
+          id: "old-payroll",
+          kind: "pay",
+          role: "owner",
+          lotId: "",
+          branch: "",
+          date: day,
+          at: `${day}T12:00:00.000Z`,
+          values: { category: "payroll", amount: "1", employee: "x" },
+        },
+      ],
+    };
+    expect(() =>
+      mutate(
+        withPayroll,
+        owner,
+        "entryEdit",
+        { targetId: "old-payroll", values: '{"category":"other"}' },
+        "",
+        day,
+      ),
+    ).toThrow("แก้หมวดค่าแรงไม่ได้ ให้ลบแล้วจดใหม่");
   });
 
   it("saves an empty core field and lists it in missing", () => {
@@ -681,11 +717,8 @@ it("kindsForPage: the jot buttons of each page, per account", () => {
   expect(kindsForPage(owner, "meatStock")).toEqual([]);
   // Inventory: stock moves between the warehouses.
   expect(kindsForPage(owner, "stock")).toEqual(["transfer"]);
-  expect(kindsForPage(owner, "finance")).toEqual([
-    "pay",
-    "reimburse",
-    "income",
-  ]);
+  expect(kindsForPage(owner, "finance")).toEqual(["pay"]);
+  expect(kindsForPage(owner, "paragonFinance")).toEqual([]);
   expect(kindsForPage(owner, "accounting")).toEqual(["expense", "income"]);
   expect(kindsForPage(owner, "lots")).toHaveLength(9);
   // Daily Log is for looking: no account jots from it.
@@ -768,11 +801,13 @@ it("edit, undo, delete and put back: one kind of each group", () => {
 
 it("visibleEntries and visibleNotes: what each account sees of the log", () => {
   // The log holds an Owner's correction of a branch's sale from before a branch's notes
-  // became the branch's alone: it still applies. The Owner deletes a payroll payment and a
-  // transport payment.
+  // became the branch's alone: it still applies. The Owner deletes a payroll payment (a ค่าแรง
+  // expense) and a transport payment.
   const sale = entries(db, "sale", undefined, "ศาลาแดง").at(-1)!;
   const pays = entries(db, "pay");
-  const payroll = pays.find((e) => e.values.category === "payroll")!;
+  const payroll = entries(db, "expense").find(
+    (e) => e.values.itemType === "ค่าแรง",
+  )!;
   const transport = pays.find((e) => e.values.category === "transport")!;
   const saleEdit = "old-owner-edit";
   let changed: Database = {
@@ -867,7 +902,7 @@ describe("figures (V2-CAL)", () => {
   };
   const paid = (date: string, values: Record<string, string>) =>
     jot(owner, "pay", date, values);
-  paid("2026-08-31", { category: "other", amount: "300", payer: "น้องฝน" });
+  paid("2026-08-31", { category: "other", amount: "300" });
   const po = jot(owner, "purchase", "2026-09-01", {
     supplier: "Foodiva",
     orderedKg: "100",
@@ -912,7 +947,6 @@ describe("figures (V2-CAL)", () => {
     lineMan: "1000",
     "sales.grab": "500",
     expense: "100",
-    payer: "น้องฝน",
   });
   const sheet10 = jot(saladaeng, "daily", "2026-09-10", {
     sheet: "meat",
@@ -942,7 +976,7 @@ describe("figures (V2-CAL)", () => {
     boxes: "2",
     shippingFee: "50",
   });
-  paid("2026-09-10", { category: "rent", amount: "2000", payer: "บริษัท" });
+  paid("2026-09-10", { category: "rent", amount: "2000" });
   paid("2026-09-11", { category: "capex", amount: "5000" });
   paid("2026-09-12", {
     category: "meat",
@@ -1105,46 +1139,6 @@ describe("figures (V2-CAL)", () => {
       boxes: Number(sale.values.boxes || 0),
     });
     expect(plBetween(built, "2026-09", "2026-08~").sales).toBe(0);
-    // V2-PAY-07: out of pocket, over payments and the sale's expense; the company is no advance.
-    expect(advances(built)).toEqual([
-      { payer: "น้องฝน", advanced: 400, repaid: 0, left: 400 },
-    ]);
-  });
-
-  it("PAY-08: paying a person back is money out of the shop, not an expense again", () => {
-    // September: ฿28,250 paid in all, ฿100 of it out of น้องฝน's pocket (the sale's expense).
-    const before = cashBetween(built, "2026-09", "2026-09~");
-    expect(before).toEqual({
-      paid: 28250,
-      company: 28150,
-      advanced: 100,
-      repaid: 0,
-      out: 28150,
-      salesReceived: 0,
-      otherReceived: 0,
-      received: 0,
-      net: -28150,
-    });
-    const repaid = mutate(
-      built,
-      owner,
-      "reimburse",
-      { payer: "น้องฝน", amount: "150" },
-      "",
-      "2026-09-20",
-    );
-    expect(advances(repaid)).toEqual([
-      { payer: "น้องฝน", advanced: 400, repaid: 150, left: 250 },
-    ]);
-    expect(cashBetween(repaid, "2026-09", "2026-09~")).toEqual({
-      ...before,
-      repaid: 150,
-      out: 28300,
-      net: -28300,
-    });
-    // The P&L counted the expense when she paid: it does not move.
-    expect(monthPl(repaid, "2026-09")).toEqual(monthPl(built, "2026-09"));
-    expect(cashBetween(repaid, "2026-08", "2026-08~").repaid).toBe(0);
   });
 
   it("CAL-03..06, 08: a Lot's yield, meat cost, cost per box and central stock", () => {
@@ -2090,13 +2084,13 @@ describe("figures (V2-CAL)", () => {
       registered,
       owner,
       "expense",
-      {
+      filled("expense", {
         item: "ข้าวเหนียว",
         itemType: "วัตถุดิบ",
         qty: "20",
         purpose: "project",
         project: "Nerdnuea x LINE MAN",
-      },
+      }),
       "",
       day,
     );
@@ -2119,7 +2113,7 @@ describe("figures (V2-CAL)", () => {
         d,
         owner,
         "expense",
-        { item: "เกลือใหม่", itemType: "วัตถุดิบ" },
+        filled("expense", { item: "เกลือใหม่", itemType: "วัตถุดิบ" }),
         "",
         day,
       ),
@@ -2189,7 +2183,8 @@ describe("SKU: materials and ledger items", () => {
       registeredItems(d, { item, amount: "10" }, day),
       by,
       "expense",
-      { item, amount: "10" },
+      // A standalone SKU is an asset (สินทรัพย์): its type's list holds it.
+      filled("expense", { item, itemType: "สินทรัพย์", amount: "10" }),
       "",
       day,
     );
@@ -2240,15 +2235,17 @@ describe("SKU: materials and ledger items", () => {
 
   it("an expense named as a material carries the material's SKU and moves no stock", () => {
     const before = branchItem(seed, "ศาลาแดง", "m3", day);
+    const input = {
+      item: " ซองข้าวเหนียว",
+      itemType: "วัสดุบรรจุภัณฑ์",
+      qty: "500",
+      amount: "900",
+    };
     const d = mutate(
-      registeredItems(
-        seed,
-        { item: " ซองข้าวเหนียว", qty: "500", amount: "900" },
-        day,
-      ),
+      registeredItems(seed, input, day),
       owner,
       "expense",
-      { item: " ซองข้าวเหนียว", qty: "500", amount: "900" },
+      filled("expense", input),
       "",
       day,
     );
@@ -2258,9 +2255,11 @@ describe("SKU: materials and ledger items", () => {
       isNew: false,
     });
     expect(branchItem(d, "ศาลาแดง", "m3", day)).toEqual(before);
-    // The form offers every item, the materials included, each under its SKU.
+    // The form offers the materials under วัสดุบรรจุภัณฑ์, each under its SKU.
     expect(
-      fields("expense", d, owner).find((f) => f.key === "item")!.options,
+      fields("expense", d, owner).find(
+        (f) => f.key === "item" && f.when?.({ itemType: "วัสดุบรรจุภัณฑ์" }),
+      )!.options,
     ).toContainEqual({
       value: "ซองข้าวเหนียว",
       label: "ซองข้าวเหนียว",
@@ -2524,10 +2523,10 @@ describe("ledger: PO rows", () => {
 describe("ledger: Finance rows (V2-LED-18)", () => {
   const finance = (d: Database) =>
     ledgerRows(d).filter((row) => row.origin === "finance");
-  /** What the PO rows and the Finance rows say was paid, against the money out. */
+  /** What the Finance rows (the payments toward POs included) say was paid, against the money out. */
   const paid = (d: Database) =>
     ledgerRows(d)
-      .filter((row) => row.origin !== "manual")
+      .filter((row) => row.origin === "finance")
       .reduce((a, row) => a + row.paid!, 0);
   const out = (d: Database) => outflows(d).reduce((a, o) => a + o.amount, 0);
   const pay = (d: Database, values: Record<string, string>, by = owner) =>
@@ -2577,7 +2576,10 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       day,
     );
     d = pay(d, { category: "meat", amount: "600", supplier: "Foodiva" });
-    expect(finance(d)).toEqual([]);
+    // The part a PO took: a row named as the PO, on the payment's date.
+    expect(finance(d)).toMatchObject([
+      { paid: 600, itemType: "วัตถุดิบ", vendor: "Foodiva", detail: "" },
+    ]);
     d = pay(d, { category: "meat", amount: "700", supplier: "Foodiva" });
     // A supplier with no PO, and no supplier at all: the whole payment.
     d = pay(d, { category: "meat", amount: "50", supplier: "ร้านอื่น" });
@@ -2590,6 +2592,8 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       { paid: 20, item: "ค่าเช่า/น้ำไฟ", detail: "ค่าไฟ", purpose: "project" },
       { paid: 50, vendor: "ร้านอื่น", detail: "" },
       { paid: 300, vendor: "Foodiva", itemType: "เนื้อ" },
+      { paid: 400, vendor: "Foodiva", itemType: "วัตถุดิบ" },
+      { paid: 600, vendor: "Foodiva", itemType: "วัตถุดิบ" },
     ]);
     expect(finance(d)[2].detail).toContain("700");
     expect(paid(d)).toBe(out(d));
@@ -2613,10 +2617,31 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
         payCategories: JSON.stringify([...payCategories(seed.config), custom]),
       },
     };
+    // A new payroll pay is refused (ค่าแรง is an expense now); an older one is laid in the log.
+    const oldPayroll: Database = {
+      ...d0,
+      entries: [
+        ...d0.entries,
+        {
+          id: "old-payroll",
+          kind: "pay",
+          role: "owner",
+          lotId: "",
+          branch: "",
+          date: day,
+          at: `${day}T12:00:00.000Z`,
+          values: { category: "payroll", amount: "1" },
+        },
+      ],
+    };
     const types = Object.fromEntries(
       payCategories(d0.config).map((c) => [
         c.id,
-        finance(pay(d0, { category: c.id, amount: "1" }))[0].itemType,
+        finance(
+          c.id === "payroll"
+            ? oldPayroll
+            : pay(d0, { category: c.id, amount: "1" }),
+        )[0].itemType,
       ]),
     );
     expect(types).toEqual({
@@ -2632,29 +2657,34 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       other: "อื่นๆ",
       consult: "ค่าที่ปรึกษา",
     });
-    // The hand-jotted form suggests them; it does not offer the PO source.
+    // The hand-jotted form offers its own six types only; it does not offer the PO source.
     const form = fields("expense", seed, owner);
     expect(
       form.find((f) => f.key === "itemType")!.options!.map((o) => o.value),
-    ).toEqual(expect.arrayContaining(["อื่นๆ", "ค่าแรง", "การตลาด"]));
+    ).toEqual([
+      "วัสดุบรรจุภัณฑ์",
+      "วัตถุดิบ",
+      "สินทรัพย์",
+      "ค่าแรง",
+      "ค่าใช้จ่ายรายเดือน",
+      "อื่นๆ",
+    ]);
     expect(
       form.find((f) => f.key === "source")!.options!.map((o) => o.value),
-    ).toEqual(["advance", "transfer", "credit"]);
+    ).toEqual(["transfer", "credit"]);
   });
 
   it("reads the pay note's source, เงินโอน when it has none, always the project's", () => {
     // The pay form offers the expense form's sources, starts at เงินโอน, and none is fine.
     const source = (kind: "pay" | "expense") =>
       fields(kind, seed, owner).find((f) => f.key === "source");
-    expect(source("pay")).toEqual(source("expense"));
+    expect(source("pay")!.options).toEqual(source("expense")!.options);
+    expect(source("pay")!.label).toBe("ประเภทบิล");
+    expect(source("expense")!.label).toBe("ประเภทบิล");
     expect(defaults("pay")).toEqual({ source: "transfer" });
     let d = pay(seed, { category: "rent", amount: "1", source: "credit" });
     expect(d.entries.at(-1)!.values.missing).toBeUndefined();
-    d = pay(
-      d,
-      { category: "other", amount: "2", source: "advance" },
-      saladaeng,
-    );
+    d = pay(d, { category: "other", amount: "2", source: "credit" }, saladaeng);
     d = pay(d, { category: "rent", amount: "3" });
     expect(d.entries.at(-1)!.values).toMatchObject({ source: "" });
     expect(d.entries.at(-1)!.values.missing).toBeUndefined();
@@ -2664,7 +2694,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     ).toEqual([
       [4, "transfer", "เงินโอน"],
       [3, "transfer", "เงินโอน"],
-      [2, "advance", "พนักงานสำรองจ่าย"],
+      [2, "credit", "บัตรเครดิต"],
       [1, "credit", "บัตรเครดิต"],
     ]);
     expect(
@@ -2708,7 +2738,7 @@ describe("ledger: summary", () => {
         registeredItems(d, { item: "x", ...values }, date),
         owner,
         "expense",
-        { item: "x", ...values },
+        filled("expense", { item: "x", ...values }),
         "",
         date,
       );
@@ -2731,7 +2761,7 @@ describe("ledger: summary", () => {
       registeredItems(seed, { item: "x" }, day),
       owner,
       "expense",
-      { item: "x" },
+      filled("expense", { item: "x" }),
       "",
       day,
     );
@@ -2748,11 +2778,225 @@ describe("ledger: summary", () => {
         registeredItems(seed, { item: "x", source: "petty" }, day),
         owner,
         "expense",
-        { item: "x", source: "petty" },
+        filled("expense", { item: "x", source: "petty" }),
         "",
         day,
       ),
     ).toThrow();
+  });
+});
+
+describe("ค้างชำระ: an old payable (retired 2026-12-07)", () => {
+  const date = "2026-09-03";
+  // Laid in as an old note: no account may jot one any more.
+  const billed: Database = {
+    ...seed,
+    entries: [
+      ...seed.entries,
+      {
+        id: "old-payable",
+        at: `${date}T09:00:00.000Z`,
+        kind: "payable",
+        role: "owner",
+        lotId: "",
+        branch: "",
+        date,
+        values: {
+          itemType: "สินทรัพย์",
+          item: "ค่าซ่อมตู้แช่",
+          amount: "1000",
+          vendor: "Foodiva",
+        },
+      },
+    ],
+  };
+  const id = "old-payable";
+
+  it("is jotted by nobody and offered nowhere", () => {
+    for (const by of [owner, saladaeng])
+      expect(() =>
+        mutate(seed, by, "payable" as NoteKind, {}, "", date),
+      ).toThrow("รายการชนิดนี้เลิกใช้แล้ว");
+    expect(kindsForPage(owner, "accounting")).not.toContain("payable");
+    expect(fields("pay", seed, owner).some((f) => f.key === "payableId")).toBe(
+      false,
+    );
+  });
+
+  it("is listed under ค้างชำระ no more, and an old payment naming it still pays it", () => {
+    expect(ledgerPayables(ledgerRows(billed))).toEqual([]);
+    const paid: Database = {
+      ...billed,
+      entries: [
+        ...billed.entries,
+        {
+          id: "old-pay",
+          at: "2026-09-05T09:00:00.000Z",
+          kind: "pay",
+          role: "owner",
+          lotId: "",
+          branch: "",
+          date: "2026-09-05",
+          values: { category: "other", payableId: id, amount: "400" },
+        },
+      ],
+    };
+    expect(ledgerPayables(ledgerRows(paid))).toEqual([]);
+    expect(ledgerBook(ledgerRows(paid), 0)).toMatchObject([
+      { amountOut: 400, row: { item: "ค่าซ่อมตู้แช่", vendor: "Foodiva" } },
+    ]);
+    // An edit of that old payment keeps the payable it paid; a new one names none.
+    const edited = mutate(
+      paid,
+      owner,
+      "entryEdit",
+      { targetId: "old-pay", values: '{"amount":"300"}' },
+      "",
+      date,
+    );
+    expect(
+      entries(edited, "pay").find((e) => e.id === "old-pay")?.values,
+    ).toMatchObject({ payableId: id, amount: "300" });
+    const fresh = mutate(
+      seed,
+      owner,
+      "pay",
+      { category: "other", payableId: id, amount: "50" },
+      "",
+      date,
+    );
+    expect(fresh.entries.at(-1)?.values.payableId).toBeUndefined();
+  });
+});
+
+describe("ค้างชำระ: a payment from a PO's row pays that PO alone", () => {
+  const po = (d: Database, kg: string) =>
+    mutate(
+      d,
+      owner,
+      "purchase",
+      { supplier: "Foodiva", orderedKg: kg, price: "100" },
+      "",
+      "2026-09-01",
+    );
+  // Two POs of one supplier: 1000 (older) and 500.
+  const two = po(po(seed, "10"), "5");
+  const [older, newer] = purchaseLots(two).map((lot) => lot.id);
+  const pay = (d: Database, amount: string, poLotId?: string) =>
+    mutate(
+      d,
+      owner,
+      "pay",
+      {
+        category: "meat",
+        supplier: "Foodiva",
+        amount,
+        ...(poLotId && { poLotId }),
+      },
+      "",
+      "2026-09-04",
+    );
+  const left = (d: Database) =>
+    Object.fromEntries(
+      ledgerPayables(ledgerRows(d)).map((x) => [x.lotId, x.amount]),
+    );
+
+  it("fills the PO it names, not the oldest of its supplier", () => {
+    const d = pay(two, "200", newer);
+    expect(last(d).values.poLotId).toBe(newer);
+    expect(left(d)).toEqual({ [older]: 1000, [newer]: 300 });
+    // A payment from Finance (no PO named) still fills oldest first.
+    expect(left(pay(two, "200"))).toEqual({ [older]: 800, [newer]: 500 });
+    // Finance's balance goes by supplier: the same either way.
+    expect(supplierBalances(d)).toEqual(supplierBalances(pay(two, "200")));
+  });
+
+  it("closes the PO paid in full; what it does not take is a row of its own", () => {
+    const d = pay(two, "600", newer);
+    expect(left(d)).toEqual({ [older]: 1000 });
+    const rows = ledgerRows(d);
+    expect(rows.find((r) => r.origin === "po" && r.id === newer)).toMatchObject(
+      {
+        status: "paid",
+        paid: 500,
+      },
+    );
+    expect(
+      rows
+        .filter((r) => r.payNote?.id === last(d).id)
+        .map((r) => r.paid)
+        .sort(),
+    ).toEqual([100, 500]);
+  });
+
+  it("falls back to the supplier's oldest PO once its PO is gone", () => {
+    const d = pay(two, "200", newer);
+    const gone = deleteLot(d, owner, newer, "2026-09-05").db;
+    expect(left(gone)).toEqual({ [older]: 800 });
+  });
+});
+
+describe("the book: only money that really moved", () => {
+  it("one supplier payment filling two POs gives a row per PO", () => {
+    const po = (d: Database) =>
+      mutate(
+        d,
+        owner,
+        "purchase",
+        { supplier: "Foodiva", orderedKg: "10", price: "100" },
+        "",
+        "2026-09-01",
+      );
+    let d = po(po(seed));
+    // Nothing paid: the POs are owed, not in the book.
+    expect(ledgerBook(ledgerRows(d), 0)).toEqual([]);
+    d = mutate(
+      d,
+      owner,
+      "pay",
+      { category: "meat", amount: "1500", supplier: "Foodiva" },
+      "",
+      "2026-09-04",
+    );
+    const book = ledgerBook(ledgerRows(d), 0);
+    expect(book.map((line) => line.row.paid)).toEqual([500, 1000]);
+    expect(
+      book.every(
+        (line) =>
+          line.row.date === "2026-09-04" &&
+          line.row.itemType === "วัตถุดิบ" &&
+          line.row.vendor === "Foodiva" &&
+          line.row.payNote?.id === last(d).id,
+      ),
+    ).toBe(true);
+    expect(new Set(book.map((line) => line.row.id)).size).toBe(2);
+    expect(book[0].balance).toBe(-1500);
+  });
+
+  it("counts an old expense jotted รอจ่าย as paid", () => {
+    const d = mutate(
+      registeredItems(seed, { item: "x" }, day),
+      owner,
+      "expense",
+      filled("expense", { item: "x", amount: "250" }),
+      "",
+      day,
+    );
+    const old = {
+      ...d,
+      entries: d.entries.map((e) =>
+        e.kind === "expense"
+          ? { ...e, values: { ...e.values, status: "pending" } }
+          : e,
+      ),
+    };
+    expect(ledgerRows(old)[0]).toMatchObject({ status: "paid", paid: 250 });
+    expect(ledgerBook(ledgerRows(old), 0)[0].balance).toBe(-250);
+    expect(ledgerPayables(ledgerRows(old))).toEqual([]);
+    // The form has no สถานะ any more.
+    expect(fields("expense", seed, owner).some((f) => f.key === "status")).toBe(
+      false,
+    );
   });
 });
 
@@ -2767,7 +3011,11 @@ describe("Inventory: what the project owns", () => {
         ),
         owner,
         "expense",
-        { purpose: "project", project: "Nerdnuea x LINE MAN", ...values },
+        filled("expense", {
+          purpose: "project",
+          project: "Nerdnuea x LINE MAN",
+          ...values,
+        }),
         "",
         "2026-01-05",
       );
@@ -2789,23 +3037,26 @@ describe("Inventory: what the project owns", () => {
       amount: "300",
     });
     // Not the project's: the office's, another project's.
-    d = buy(d, { itemType: "สินทรัพย์", item: "โต๊ะ", purpose: "company" });
-    d = buy(d, { itemType: "สินทรัพย์", item: "ป้าย", project: "งานอื่น" });
-    for (const itemType of [
-      "ค่าแรง",
-      "ค่ารม",
-      "ค่าเช่า/น้ำไฟ",
-      "ภาษี",
-      "โอนภายใน",
-      "อื่นๆ",
-      "",
+    d = buy(d, {
+      itemType: "สินทรัพย์",
+      item: "โต๊ะ",
+      amount: "1500",
+      purpose: "company",
+    });
+    d = buy(d, {
+      itemType: "สินทรัพย์",
+      item: "ป้าย",
+      amount: "800",
+      project: "Nerdnuea x Paragon",
+    });
+    // ค่าแรง (the employee) and อื่นๆ are typed: never stock.
+    for (const [itemType, item] of [
+      ["ค่าแรง", "พี่เอ"],
+      ["ค่าแรง", "น้องฝน"],
+      ["อื่นๆ", "expense-อื่นๆ"],
+      ["อื่นๆ", "ค่าเดินทาง"],
     ]) {
-      d = buy(d, {
-        itemType,
-        item: `expense-${itemType}`,
-        qty: "1",
-        amount: "100",
-      });
+      d = buy(d, { itemType, item, qty: "1", amount: "100" });
     }
     const accounting = ledgerRows(d);
     expect(projectAssets(d)).toMatchObject([
@@ -2818,28 +3069,37 @@ describe("Inventory: what the project owns", () => {
     expect(projectAssets(d)).toHaveLength(1);
     expect(ledgerRows(d)).toEqual(accounting);
     expect(ledgerSummary(ledgerRows(d), "2026-01")).toMatchObject({
-      paid: 10500,
+      paid: 12500,
     });
     expect(accounting.find((row) => row.item === "ตู้เย็น")).toMatchObject({
       paid: 9000,
     });
-    expect(
-      accounting.filter((row) => row.item.startsWith("expense-")),
-    ).toHaveLength(7);
+    expect(accounting.filter((row) => row.paid === 100)).toHaveLength(4);
   });
 });
 
 describe("central warehouse: stock per place", () => {
+  // A standalone SKU (ตู้เย็น, เก้าอี้) is bought as an asset; a material names its type.
   const buy = (d: Database, values: Values, date = "2026-09-01") =>
     mutate(
       registeredItems(
         d,
-        { purpose: "project", project: "Nerdnuea x LINE MAN", ...values },
+        {
+          purpose: "project",
+          project: "Nerdnuea x LINE MAN",
+          itemType: "สินทรัพย์",
+          ...values,
+        },
         date,
       ),
       owner,
       "expense",
-      { purpose: "project", project: "Nerdnuea x LINE MAN", ...values },
+      filled("expense", {
+        purpose: "project",
+        project: "Nerdnuea x LINE MAN",
+        itemType: "สินทรัพย์",
+        ...values,
+      }),
       "",
       date,
     );
@@ -2867,11 +3127,12 @@ describe("central warehouse: stock per place", () => {
     d = buy(d, { item: "ตู้เย็น", qty: "2", warehouse: "มีนบุรี" });
     // Stamped with the branch, so its stock line reaches that branch's copy.
     expect(last(d).branch).toBe("มีนบุรี");
-    // Not stock: the office's, another project's, one with no quantity.
+    // Not stock: the office's, another project's. One with no quantity is refused.
     d = buy(d, { item: "ตู้เย็น", qty: "9", purpose: "company" });
-    expect(last(d).values.warehouse).toBeUndefined();
-    d = buy(d, { item: "ตู้เย็น", qty: "9", project: "งานอื่น" });
-    d = buy(d, { item: "ตู้เย็น" });
+    d = buy(d, { item: "ตู้เย็น", qty: "9", project: "Nerdnuea x Paragon" });
+    expect(() => buy(d, { item: "ตู้เย็น", qty: "" })).toThrow(
+      "กรอกจำนวน/น้ำหนัก",
+    );
     expect(line(d, fridge)).toEqual({
       sku: fridge,
       name: "ตู้เย็น",
@@ -3006,7 +3267,11 @@ describe("central warehouse: stock per place", () => {
     const m1 = (x: Database, date = day) =>
       branchItem(x, "ศาลาแดง", "m1", date);
     // The material's name: its SKU.
-    let d = buy(seed, { item: "กล่องบรรจุ", qty: "100" });
+    let d = buy(seed, {
+      itemType: "วัสดุบรรจุภัณฑ์",
+      item: "กล่องบรรจุ",
+      qty: "100",
+    });
     expect(last(d).values.sku).toBe("SKU-0001");
     d = mutate(
       d,
@@ -3044,7 +3309,12 @@ describe("central warehouse: stock per place", () => {
     });
     d = buy(
       d,
-      { item: "กล่องบรรจุ", qty: "20", warehouse: "ศาลาแดง" },
+      {
+        itemType: "วัสดุบรรจุภัณฑ์",
+        item: "กล่องบรรจุ",
+        qty: "20",
+        warehouse: "ศาลาแดง",
+      },
       "2026-09-05",
     );
     // Sent with "confirm": not in the branch until it says so.
@@ -3309,13 +3579,20 @@ describe("income (V2-PAY-09)", () => {
   // LINE MAN takes 10%: of the ฿1,000 sold it owes ฿900.
   const sold = mutate(seed, saladaeng, "sale", { lineMan: "1000" }, "", day);
   const income = (values: Values, d = sold, date = day) =>
-    mutate(d, owner, "income", values, "", date);
+    mutate(d, owner, "income", filled("income", values), "", date);
   const lineMan = (d: Database) =>
     receivables(d).channels.find((c) => c.key === "lineMan")!;
 
   it("is the Owner's: a branch may not jot it, and never receives it", () => {
     expect(() =>
-      mutate(sold, saladaeng, "income", { amount: "1" }, "", day),
+      mutate(
+        sold,
+        saladaeng,
+        "income",
+        filled("income", { amount: "1" }),
+        "",
+        day,
+      ),
     ).toThrow("บัญชีนี้ไม่มีสิทธิ์จดรายการนี้");
     const d = income({ item: "ค่าสปอนเซอร์", amount: "500" });
     expect(scopeDatabase(d, ["ศาลาแดง"]).entries.map((e) => e.kind)).toEqual([
@@ -3337,7 +3614,7 @@ describe("income (V2-PAY-09)", () => {
       salesReceived: 0,
       otherReceived: 500,
       received: 500,
-      net: 500,
+      paid: 0,
     });
   });
 
@@ -3355,7 +3632,7 @@ describe("income (V2-PAY-09)", () => {
       channel: "lineMan",
       amount: "600",
     });
-    // Its channel stands for the item: nothing is left to jot.
+    // Every field shown is filled: nothing is left to jot.
     expect(last(d).values.missing).toBeUndefined();
     const before = monthPl(sold, month);
     expect(monthPl(d, month)).toEqual({
@@ -3376,9 +3653,21 @@ describe("income (V2-PAY-09)", () => {
       jotted: true,
     });
     expect(receivables(d).channels).toHaveLength(1);
-    // One naming no channel has a row of its own.
-    const loose = income({ incomeType: "sales", amount: "50" }, d);
-    expect(last(loose).values.missing).toBe("item");
+    // A new one must name its channel; an older one naming none has a row of its own.
+    expect(() => income({ incomeType: "sales", amount: "50" }, d)).toThrow(
+      "เลือกช่องทางขาย",
+    );
+    const loose = {
+      ...d,
+      entries: [
+        ...d.entries,
+        {
+          ...last(d),
+          id: "loose",
+          values: { ...last(d).values, channel: "", amount: "50" },
+        },
+      ],
+    };
     expect(receivables(loose).channels[1]).toEqual({
       key: "",
       name: "ไม่ระบุช่องทาง",
@@ -3403,31 +3692,40 @@ describe("income (V2-PAY-09)", () => {
     expect(lineMan(old).sold).toBe(900);
   });
 
-  it("has no สถานะ: one saved without an amount is missing and holds no money", () => {
+  it("has no สถานะ, and one without an amount is refused", () => {
     // A status typed in is not a field of the form: it is not saved.
-    let d = income({ item: "x", amount: "70", status: "pending" });
+    const d = income({ item: "อื่นๆ", amount: "70", status: "pending" });
     expect(last(d).values.status).toBeUndefined();
-    d = income({ item: "z" }, sold);
-    expect(last(d).values.missing).toBe("amount");
-    expect(monthPl(d, month)).toEqual(monthPl(sold, month));
-    expect(cashBetween(d, ...span)).toEqual(cashBetween(sold, ...span));
+    expect(() => income({ item: "อื่นๆ", amount: "" }, sold)).toThrow(
+      "กรอกยอดรับ",
+    );
   });
 
   it("a project's P&L leaves out the office's income", () => {
     let d = income({ item: "ดอกเบี้ยรับ", amount: "40" });
     d = income(
-      { item: "x", amount: "500", purpose: "project", project: shopProject },
+      {
+        item: "อื่นๆ",
+        amount: "500",
+        purpose: "project",
+        project: shopProject,
+      },
       d,
     );
     d = income(
-      { item: "x", amount: "7", purpose: "project", project: "อื่น" },
+      {
+        item: "อื่นๆ",
+        amount: "7",
+        purpose: "project",
+        project: "Nerdnuea x Paragon",
+      },
       d,
     );
     expect(monthPl(d, month).otherIncome).toBe(547);
     expect(monthPl(d, month, shopProject)).toMatchObject({
       sales: 0,
       otherIncome: 500,
-      byIncome: { x: 500 },
+      byIncome: { อื่นๆ: 500 },
       income: 500,
     });
   });
@@ -3438,22 +3736,34 @@ describe("income (V2-PAY-09)", () => {
         registeredItems(d, values, day),
         owner,
         "expense",
-        values,
+        filled("expense", values),
         "",
         day,
       );
     const project = { purpose: "project", project: shopProject };
     let d = expense(
-      { ...project, itemType: "วัสดุบรรจุภัณฑ์", amount: "300" },
+      {
+        ...project,
+        itemType: "วัสดุบรรจุภัณฑ์",
+        item: "กล่องบรรจุ",
+        amount: "300",
+      },
       seed,
     );
-    d = expense({ ...project, itemType: "สินทรัพย์", amount: "1000" }, d);
     d = expense(
-      { ...project, itemType: "ค่าแรง", amount: "50", source: "advance" },
+      { ...project, itemType: "สินทรัพย์", item: "ตู้เย็น", amount: "1000" },
+      d,
+    );
+    d = expense(
+      {
+        ...project,
+        itemType: "ค่าแรง",
+        item: "พี่เอ",
+        amount: "50",
+      },
       d,
     );
     d = expense({ itemType: "อื่นๆ", amount: "70" }, d); // บริษัทส่วนกลาง
-    d = expense({ ...project, amount: "999", status: "pending" }, d);
     expect(monthPl(d, month, shopProject)).toMatchObject({
       byCategory: { packaging: 300, capex: 1000, payroll: 50 },
       opex: 350,
@@ -3461,20 +3771,21 @@ describe("income (V2-PAY-09)", () => {
       profit: -350,
     });
     expect(monthPl(d, month)).toMatchObject({ opex: 420, profit: -420 });
-    expect(cashBetween(d, ...span, shopProject)).toMatchObject({
-      company: 1300,
-      advanced: 50,
-      out: 1300,
-    });
-    expect(cashBetween(d, ...span).company).toBe(1370);
+    expect(cashBetween(d, ...span, shopProject).paid).toBe(1350);
+    expect(cashBetween(d, ...span).paid).toBe(1420);
   });
 
   it("a project's cash counts only the money in jotted for it, sales receipts too", () => {
     const mine = { purpose: "project", project: shopProject };
     let d = income({ item: "ดอกเบี้ยรับ", amount: "40" });
-    d = income({ item: "x", amount: "500", ...mine }, d);
+    d = income({ item: "อื่นๆ", amount: "500", ...mine }, d);
     d = income(
-      { item: "x", amount: "7", purpose: "project", project: "อื่น" },
+      {
+        item: "อื่นๆ",
+        amount: "7",
+        purpose: "project",
+        project: "Nerdnuea x Paragon",
+      },
       d,
     );
     d = income(
@@ -3483,13 +3794,12 @@ describe("income (V2-PAY-09)", () => {
     );
     d = income({ incomeType: "sales", channel: "lineMan", amount: "90" }, d);
     d = mutate(d, owner, "pay", { amount: "30" }, "", day);
-    expect(cashBetween(d, ...span)).toMatchObject({ received: 1237, out: 30 });
+    expect(cashBetween(d, ...span)).toMatchObject({ received: 1237, paid: 30 });
     expect(cashBetween(d, ...span, shopProject)).toMatchObject({
       salesReceived: 600,
       otherReceived: 500,
       received: 1100,
-      out: 30,
-      net: 1070,
+      paid: 30,
     });
   });
 
@@ -3498,26 +3808,30 @@ describe("income (V2-PAY-09)", () => {
       registeredItems(sold, { item: "a", amount: "80" }, day),
       owner,
       "expense",
-      { item: "a", amount: "80" },
+      filled("expense", { itemType: "อื่นๆ", item: "a", amount: "80" }),
       "",
       day,
     );
-    d = income({ item: "ค่าสปอนเซอร์", customer: "ช้าง", amount: "500" }, d);
+    d = income(
+      { item: "ค่าสปอนเซอร์", customer: "LINE MAN", amount: "500" },
+      d,
+    );
     d = income({ incomeType: "sales", channel: "lineMan", amount: "600" }, d);
-    d = income({ item: "เดือนก่อน", amount: "5" }, d, "2026-08-31");
+    d = income({ item: "เงินคืนจากผู้ขาย", amount: "5" }, d, "2026-08-31");
     const rows = ledgerRows(d);
     expect(rows.filter((row) => row.direction === "in")).toMatchObject([
-      { itemType: "ค่าขาย (หลังหัก GP)", item: "LINE MAN", paid: 600 },
+      // A sales receipt's item is picked now (it was its channel's name when empty).
+      { itemType: "ค่าขาย (หลังหัก GP)", item: "อื่นๆ", paid: 600 },
       {
         origin: "manual",
         itemType: "รายได้อื่น",
         item: "ค่าสปอนเซอร์",
-        vendor: "ช้าง",
+        vendor: "LINE MAN",
         paid: 500,
         statusLabel: "รับแล้ว",
         purpose: "company",
       },
-      { item: "เดือนก่อน" },
+      { item: "เงินคืนจากผู้ขาย" },
     ]);
     expect(rows.find((row) => row.item === "a")).toMatchObject({
       direction: "out",
@@ -4163,5 +4477,84 @@ describe("V2-DOC-05: Archive a whole PO", () => {
     expect(scopeDatabase(archived, ["ศาลาแดง"]).entries).not.toContainEqual(
       expect.objectContaining({ kind: "archive" }),
     );
+  });
+});
+
+describe("income and expense: every field outside 「เพิ่มเติม」 is filled", () => {
+  const expense = (values: Values) =>
+    mutate(seed, owner, "expense", filled("expense", values), "", day);
+  it("refuses an empty one on create and on edit, and keeps 「เพิ่มเติม」 optional", () => {
+    expect(() => expense({ amount: "" })).toThrow("กรอกยอดจ่าย");
+    expect(() => expense({ warehouse: "" })).toThrow("เลือกสถานที่");
+    expect(() => expense({ source: "advance", payer: "" })).toThrow(
+      "เลือกประเภทบิล",
+    );
+    // เลขที่อ้างอิง, รายละเอียด and หมายเหตุ may stay empty.
+    const d = expense({ reference: "", detail: "", note: "" });
+    const saved = last(d);
+    expect(saved.values.missing).toBeUndefined();
+    const edit = (values: Values) =>
+      mutate(
+        d,
+        owner,
+        "entryEdit",
+        { targetId: saved.id, values: JSON.stringify(values) },
+        "",
+        day,
+      );
+    expect(() => edit({ amount: "" })).toThrow("กรอกยอดจ่าย");
+    expect(() => edit({ note: "", reference: "" })).not.toThrow();
+    // An income's เลขที่อ้างอิง is in 「เพิ่มเติม」 as the expense's: it may stay empty.
+    expect(() =>
+      mutate(
+        seed,
+        owner,
+        "income",
+        filled("income", { reference: "" }),
+        "",
+        day,
+      ),
+    ).not.toThrow();
+    // A type whose รายการ has nothing to pick saves without one.
+    expect(() =>
+      expense({ itemType: "ค่าใช้จ่ายรายเดือน", item: "" }),
+    ).not.toThrow();
+  });
+
+  it("no longer takes สำรองจ่าย or a reimbursement (2026-12-07); an older advanced expense keeps both on edit", () => {
+    expect(() =>
+      mutate(
+        seed,
+        owner,
+        "reimburse",
+        { payer: "พี่หญิง", amount: "1" },
+        "",
+        day,
+      ),
+    ).toThrow("รายการชนิดนี้เลิกใช้แล้ว");
+    expect(
+      fields("expense", seed, owner)
+        .find((f) => f.key === "source")!
+        .options!.map((o) => o.value),
+    ).toEqual(["transfer", "credit"]);
+    // A payer typed on a new expense is dropped: the field is asked of an older advance only.
+    expect(last(expense({ payer: "พี่หญิง" })).values.payer).toBeUndefined();
+    // An older note, saved before สำรองจ่าย was retired.
+    const d = expense({});
+    const old = last(d);
+    old.values = { ...old.values, source: "advance", payer: "พี่หญิง" };
+    const edited = mutate(
+      d,
+      owner,
+      "entryEdit",
+      { targetId: old.id, values: JSON.stringify({ note: "แก้" }) },
+      "",
+      day,
+    );
+    expect(entries(edited, "expense")[0].values).toMatchObject({
+      source: "advance",
+      payer: "พี่หญิง",
+      note: "แก้",
+    });
   });
 });

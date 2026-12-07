@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -25,7 +25,6 @@ import { baht, dateLabel } from "@/lib/format";
 import { periodName, rangeBuckets, shiftKey, stepName } from "@/lib/period";
 import { shiftDays } from "@/lib/pickers";
 import {
-  advances,
   cashBetween,
   cashOpening,
   editBlock,
@@ -37,7 +36,6 @@ import {
   salesChannels,
   shopProject,
   supplierBalances,
-  titles,
   visibleNotes,
   voidBlock,
   type Entry,
@@ -47,7 +45,7 @@ import { cn } from "@/lib/utils";
 import { BranchSalesSummary } from "./BranchSalesSummary";
 import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
-import { MoneySummary } from "./MoneySummary";
+import { MoneySummary, flowBaht } from "./MoneySummary";
 import { FigureCard, FigureTable, Num, PlTable, cardGrid } from "./PlTable";
 import { usePeriod } from "./overviewParts";
 
@@ -56,12 +54,10 @@ const none = <Muted as="span">—</Muted>;
 
 /** The project's money as it really moved, both ways, by month or by year. From the top: the
  *  cash position (what came in, what left the shop, what is left of the two, and what is
- *  still to receive and to pay as of today), then whose pocket the money out left
- *  (V2-PAY-08); a span picked on two calendars as a chart (the months around the period first;
+ *  still to receive and to pay as of today); a span picked on two calendars as a chart (the months around the period first;
  *  by day up to 62 days); what was paid in each category;
  *  what each sales channel still owes (V2-CAL-25) with the button that jots its receipt, what
- *  is still unpaid per supplier, what each person paid out of pocket and is still owed
- *  (V2-PAY-07) with the button that pays them back; each branch's sales per day or month
+ *  is still unpaid per supplier; each branch's sales per day or month
  *  (`BranchSalesSummary`); and the latest money in and out, a table
  *  with 「แก้ไข」 and 「ลบ」 at the end of each row. Money in is the `income` notes jotted for
  *  the project (V2-PAY-09), never the sales as jotted: the revenue is the project's Overview. */
@@ -95,10 +91,8 @@ export function FinancePage({
   const carried =
     before.received - before.paid + cashOpening(db, `${key}~`, project);
   const balances = supplierBalances(db);
-  const advanced = advances(db, project);
   const due = receivables(db);
   const unpaid = sumOf(balances.map((x) => Math.max(x.left, 0)));
-  const owed = sumOf(advanced.map((x) => Math.max(x.left, 0)));
   // Only the channels with a receipt jotted: what another one was paid is not known.
   const known = due.channels.filter((c) => (c.key || c.sold) && c.jotted);
   const unreceived = sumOf(known.map((c) => Math.max(c.left, 0)));
@@ -131,17 +125,13 @@ export function FinancePage({
   const flowName = `เงินเข้า–ออก${stepName[flow.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
   const latest = visibleNotes(db, account).filter(
     (e) =>
-      (e.kind === "pay" ||
-        e.kind === "reimburse" ||
-        isIncome(e) ||
-        isExpense(e)) &&
+      (e.kind === "pay" || isIncome(e) || isExpense(e)) &&
       (show === "all" || show === (isIncome(e) ? "in" : "out")),
   );
   const payFields = fieldsOf(db, "pay", account);
   const payField = (key: string) => payFields.find((f) => f.key === key);
   const payment = (e: Entry) => {
     const v = e.values;
-    const pay = e.kind === "pay";
     const income = e.kind === "income";
     const expense = e.kind === "expense";
     // The summary without what has a column of its own.
@@ -156,12 +146,7 @@ export function FinancePage({
           ]
             .filter(Boolean)
             .join(" · ")
-        : noteLine(db, {
-            ...e,
-            values: pay
-              ? { ...v, category: "", supplier: "" }
-              : { ...v, payer: "" },
-          });
+        : noteLine(db, { ...e, values: { ...v, category: "", supplier: "" } });
     const sub = noteSub(db, e, account);
     const amount = noteAmount(db, e);
     return (
@@ -177,8 +162,6 @@ export function FinancePage({
             incomeTypes[v.incomeType === "sales" ? "sales" : "other"]
           ) : expense ? (
             v.itemType || none
-          ) : !pay ? (
-            titles[e.kind]
           ) : v.category ? (
             fieldText(db, payField("category"), v.category)
           ) : (
@@ -193,23 +176,21 @@ export function FinancePage({
             </Caption>
           )}
         </td>
-        {/* A payment's seller; of money paid back, who got it; of money in, who paid it. */}
+        {/* A payment's seller; of money in, who paid it. */}
         <td className={td}>
           {income
             ? v.customer || none
             : expense
               ? v.vendor || none
-              : pay
-                ? v.supplier || none
-                : v.payer || <MissingMark />}
+              : v.supplier || none}
         </td>
         <td className={cn(td, "whitespace-nowrap")}>
           {/* A payment with no source reads as a transfer, as on Accounting. */}
-          {pay
-            ? fieldText(db, payField("source"), v.source || "transfer")
-            : expense
-              ? ledgerSources[v.source as LedgerSource] || none
-              : none}
+          {expense
+            ? ledgerSources[v.source as LedgerSource] || none
+            : income
+              ? none
+              : fieldText(db, payField("source"), v.source || "transfer")}
         </td>
         <Num tone={amount?.tone}>{amount?.text ?? <MissingMark />}</Num>
         <td className={cn(td, "whitespace-nowrap")}>
@@ -247,23 +228,6 @@ export function FinancePage({
       </tr>
     );
   };
-  // Money out, red and with its minus; nothing out is a plain zero.
-  const out = (x: number) =>
-    x ? <span className="text-danger">{baht(-x)}</span> : baht(0);
-  // A quiet figure under the lead ones: the label, figure and note of a `Stat`, unboxed.
-  const line = (label: string, value: ReactNode, note?: string) => (
-    <div>
-      <small className="block text-caption text-text-secondary">{label}</small>
-      <strong className="mt-1 block text-body font-semibold tabular-nums">
-        {value}
-      </strong>
-      {note && (
-        <small className="mt-0.5 block text-caption text-text-secondary">
-          {note}
-        </small>
-      )}
-    </div>
-  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -275,11 +239,16 @@ export function FinancePage({
           carried={carried}
           received={{
             amount: cash.received,
-            note: `ค่าขาย ${baht(cash.salesReceived)} · รายได้อื่น ${baht(cash.otherReceived)}`,
+            note: (
+              <>
+                ค่าขาย {flowBaht(cash.salesReceived, "in")} · รายได้อื่น{" "}
+                {flowBaht(cash.otherReceived, "in")}
+              </>
+            ),
           }}
           paid={{
             amount: cash.paid,
-            note: `บริษัทจ่ายเอง ${baht(cash.company)} · พนักงานสำรองจ่าย ${baht(cash.advanced)} · คืนเงินไม่หักซ้ำ`,
+            note: `ค่าใช้จ่ายทั้ง${span} รวมหมวดอุปกรณ์/ลงทุน`,
           }}
           toReceive={{
             amount: unreceived,
@@ -288,38 +257,20 @@ export function FinancePage({
               !known.length && due.channels.some((c) => c.sold) ? (
                 <MissingMark />
               ) : undefined,
-            note: due.pending.count
-              ? `รอรับอีก ${due.pending.count} รายการ ${baht(due.pending.amount)}`
-              : "ไม่มีรายการรอรับ",
+            note: due.pending.count ? (
+              <>
+                รอรับอีก {due.pending.count} รายการ{" "}
+                {flowBaht(due.pending.amount, "in")}
+              </>
+            ) : (
+              "ไม่มีรายการรอรับ"
+            ),
           }}
           toPay={{
-            amount: unpaid + owed,
-            note: `ค้างผู้ขาย ${baht(unpaid)} · ค้างคืนพนักงาน ${baht(owed)}`,
+            amount: unpaid,
+            note: <>ค้างผู้ขาย {flowBaht(unpaid, "out")}</>,
           }}
         />
-        <section className="mt-5 border-t border-border pt-4">
-          <h3 className="m-0 mb-3 text-label text-text-secondary">
-            เงินออกของ{span}นี้ ใครเป็นคนจ่าย
-          </h3>
-          <section className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-3 max-md:grid-cols-2">
-            {line(
-              "ยอดจ่ายทั้งหมด",
-              out(cash.paid),
-              `ค่าใช้จ่ายทั้ง${span} รวมหมวดอุปกรณ์/ลงทุน`,
-            )}
-            {line("บริษัทจ่ายเอง", out(cash.company))}
-            {line(
-              "พนักงานสำรองจ่าย",
-              baht(cash.advanced),
-              "จ่ายไปแล้ว หักจากเงินคงเหลือแล้ว แม้ยังไม่ได้คืนพนักงาน",
-            )}
-            {line(
-              "เงินคืนพนักงาน",
-              out(cash.repaid),
-              "ลดหนี้พนักงาน ไม่หักเงินคงเหลือซ้ำ",
-            )}
-          </section>
-        </section>
       </Panel>
       <Panel aria-label="เงินเข้า–ออก">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -364,10 +315,16 @@ export function FinancePage({
                           {x.name}
                         </td>
                         {/* Receipts that name no channel: only the old books' sales to set them against. */}
-                        <Num>{x.key || x.sold ? baht(x.sold) : "—"}</Num>
+                        <Num>
+                          {x.key || x.sold ? flowBaht(x.sold, "in") : "—"}
+                        </Num>
                         {/* No receipt jotted: what it paid before is not known, so no figure. */}
                         <Num>
-                          {x.jotted ? baht(x.received) : <MissingMark />}
+                          {x.jotted ? (
+                            flowBaht(x.received, "in")
+                          ) : (
+                            <MissingMark />
+                          )}
                         </Num>
                         {!x.key && !x.sold ? (
                           <Num>—</Num>
@@ -437,8 +394,8 @@ export function FinancePage({
                     {balances.map((x) => (
                       <tr key={x.supplier}>
                         <td className={td}>{x.supplier}</td>
-                        <Num>{baht(x.billed)}</Num>
-                        <Num>{baht(x.paid)}</Num>
+                        <Num>{flowBaht(x.billed, "out")}</Num>
+                        <Num>{flowBaht(x.paid, "out")}</Num>
                         {x.left > 0 ? (
                           <Num tone="warning">{baht(x.left)}</Num>
                         ) : (
@@ -451,69 +408,6 @@ export function FinancePage({
               ) : (
                 <Muted className="px-5 py-3 text-body-sm max-md:px-4">
                   ยังไม่มีใบจากผู้ขาย
-                </Muted>
-              )}
-            </FigureCard>
-            <FigureCard
-              title="เงินที่พนักงานสำรองจ่าย"
-              note="ยอดสำรองจ่ายหักยอดที่คืนแล้ว นับถึงวันนี้"
-            >
-              {advanced.length ? (
-                <FigureTable paginate>
-                  <thead>
-                    <tr>
-                      <th className={th}>ผู้จ่าย</th>
-                      {["สำรองจ่าย", "คืนแล้ว", "ค้างคืน"].map((name) => (
-                        <th key={name} className={cn(th, "text-right")}>
-                          {name}
-                        </th>
-                      ))}
-                      <th className={th}>
-                        <span className="sr-only">คืนเงิน</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {advanced.map((x) => (
-                      <tr key={x.payer}>
-                        <td className={cn(td, "whitespace-nowrap")}>
-                          {x.payer || <MissingMark />}
-                        </td>
-                        <Num>{baht(x.advanced)}</Num>
-                        <Num>{baht(x.repaid)}</Num>
-                        {x.left > 0 ? (
-                          <Num tone="warning">{baht(x.left)}</Num>
-                        ) : x.left < 0 ? (
-                          <Num tone="warning">คืนเกิน {baht(-x.left)}</Num>
-                        ) : (
-                          <Num tone="ok">คืนครบแล้ว</Num>
-                        )}
-                        <td className={cn(td, "text-right")}>
-                          {x.payer && x.left > 0 && (
-                            <Button
-                              variant="text"
-                              aria-label={`คืนเงิน ${x.payer}`}
-                              onClick={() =>
-                                ws.jot({
-                                  kind: "reimburse",
-                                  values: {
-                                    payer: x.payer,
-                                    amount: String(+x.left.toFixed(2)),
-                                  },
-                                })
-                              }
-                            >
-                              คืนเงิน
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </FigureTable>
-              ) : (
-                <Muted className="px-5 py-3 text-body-sm max-md:px-4">
-                  ยังไม่มีเงินที่พนักงานสำรองจ่าย
                 </Muted>
               )}
             </FigureCard>
@@ -559,7 +453,7 @@ export function FinancePage({
         ) : (
           <Muted className="px-5 py-3 text-body-sm max-md:px-4">
             {show === "in"
-              ? "ยังไม่มีรายรับของ Project"
+              ? "ยังไม่มีรายรับของโปรเจกต์"
               : show === "out"
                 ? "ยังไม่มีรายการจ่ายเงิน"
                 : "ยังไม่มีรายการเงินเข้า–ออก"}
