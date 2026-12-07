@@ -159,7 +159,7 @@ function Layer({
       <div
         ref={panel}
         className={cn(
-          "pointer-events-auto [scrollbar-width:thin] [scrollbar-color:var(--color-border-strong)_transparent] overflow-y-auto overscroll-contain border-border bg-popover shadow-lg sheet:mx-auto sheet:max-h-[88dvh] sheet:w-full sheet:max-w-lg sheet:animate-fade-up sheet:rounded-t-lg sheet:border-t sheet:pb-[env(safe-area-inset-bottom)] panel:absolute panel:top-(--picker-y) panel:left-(--picker-x) panel:max-h-(--picker-room) panel:animate-fade-in panel:rounded-lg panel:border",
+          "pointer-events-auto scroll-area overflow-y-auto overscroll-contain border-border bg-popover shadow-lg sheet:mx-auto sheet:max-h-[88dvh] sheet:w-full sheet:max-w-lg sheet:animate-fade-up sheet:rounded-t-lg sheet:border-t sheet:pb-[env(safe-area-inset-bottom)] panel:absolute panel:top-(--picker-y) panel:left-(--picker-x) panel:max-h-(--picker-room) panel:animate-fade-in panel:rounded-lg panel:border",
           className,
         )}
       >

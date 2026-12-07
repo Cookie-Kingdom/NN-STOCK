@@ -20,8 +20,10 @@ const widths: Record<Size, string> = {
  * holds `title` (the dialog's name), one quiet `subtitle` line of context and the close
  * button; Escape and the close button call `onClose`. Below md, `sm` is a bottom sheet and
  * the other sizes are full-screen. `children` fill the rest as a flex column, so a form can
- * scroll its body (`min-h-0 overflow-y-auto`) and keep its action row in view; content that
- * does not, such as a confirm on a short landscape phone, scrolls with the whole dialog.
+ * scroll its body (`scroll-area min-h-0 overflow-y-auto`, which keeps the scrollbar's room)
+ * and keep its action row in view; content that does not, such as a confirm on a short
+ * landscape phone, scrolls with the whole dialog, which keeps no gutter so a scrolling body
+ * never shows two.
  * Mount to open, unmount to close. React's `autoFocus` runs while the dialog is still
  * closed, so a control marked `data-autofocus` takes focus once it opens; on a touch
  * screen a text field does not keep it, so the keyboard waits for a tap.

@@ -81,7 +81,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
       </div>
       <nav
         aria-label="หน้า"
-        className="flex flex-col gap-0.5 overflow-y-auto px-3 py-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:flex-row max-lg:gap-0 max-lg:overflow-visible max-lg:border-t max-lg:border-border max-lg:bg-surface max-lg:p-0 max-lg:pb-[env(safe-area-inset-bottom)]"
+        className="flex flex-col gap-0.5 overflow-y-auto px-3 py-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:flex-row max-lg:gap-0 max-lg:overflow-visible max-lg:border-t max-lg:border-border max-lg:bg-surface max-lg:p-0 max-lg:pb-[env(safe-area-inset-bottom)] lg:scroll-area"
       >
         {runs.map(({ group, ids: own }, i) => {
           const pageButton = (id: Tab) => {
@@ -212,7 +212,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
             else if (document.activeElement === document.body)
               menuButton.current?.focus();
           }}
-          className="inset-x-0 top-auto bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] m-0 max-h-[calc(100dvh-4.5rem-env(safe-area-inset-bottom))] w-auto max-w-none translate-y-2 overflow-y-auto overscroll-contain rounded-t-lg border-t border-border bg-surface p-3 text-text-primary opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-(--motion-fast) ease-(--ease-exit) backdrop:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] backdrop:bg-text-primary/55 open:translate-y-0 open:opacity-100 open:duration-(--motion-base) open:ease-(--ease-enter) open:backdrop:animate-fade-in lg:hidden dark:backdrop:bg-black/65 starting:open:translate-y-2 starting:open:opacity-0"
+          className="inset-x-0 top-auto bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] m-0 max-h-[calc(100dvh-4.5rem-env(safe-area-inset-bottom))] w-auto max-w-none translate-y-2 scroll-area overflow-y-auto overscroll-contain rounded-t-lg border-t border-border bg-surface p-3 text-text-primary opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-(--motion-fast) ease-(--ease-exit) backdrop:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] backdrop:bg-text-primary/55 open:translate-y-0 open:opacity-100 open:duration-(--motion-base) open:ease-(--ease-enter) open:backdrop:animate-fade-in lg:hidden dark:backdrop:bg-black/65 starting:open:translate-y-2 starting:open:opacity-0"
         >
           <div className="flex flex-col gap-0.5">
             {runs.map(({ group, ids: own }, i) => {

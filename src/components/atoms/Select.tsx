@@ -172,7 +172,7 @@ export function OptionList({
         inline
           ? "absolute top-full left-0 z-50 mt-1.5 max-h-84 min-w-full"
           : "fixed inset-auto m-0",
-        "w-max max-w-[calc(100vw-1rem)] animate-fade-in [scrollbar-width:thin] [scrollbar-color:var(--color-border-strong)_transparent] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 font-normal text-popover-foreground shadow-lg",
+        "w-max max-w-[calc(100vw-1rem)] animate-fade-in scroll-area overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 font-normal text-popover-foreground shadow-lg",
       )}
       // Focus stays on the control: a blur is what closes the list.
       onMouseDown={(event) => event.preventDefault()}

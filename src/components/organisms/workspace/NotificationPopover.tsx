@@ -75,7 +75,7 @@ export function NotificationPopover({ ws }: { ws: Workspace }) {
         </div>
         {/* The list is never taller than the window: a phone on its side still shows the head. */}
         {list.length ? (
-          <div className="mt-2.75 grid max-h-[min(24.375rem,100dvh_-_16rem)] gap-1.75 overflow-auto">
+          <div className="mt-2.75 grid max-h-[min(24.375rem,100dvh_-_16rem)] scroll-area gap-1.75 overflow-y-auto">
             {list.map((todo, index) =>
               todoOpens(todo) ? (
                 <AlertListItem

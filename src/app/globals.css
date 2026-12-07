@@ -3,7 +3,15 @@
 @import "../styles/tokens.css";
 
 /* Colour, type and radius values live in `styles/tokens.css`. Nothing but base
- * element defaults belongs in this file. */
+ * element defaults, and the one `scroll-area` utility below, belongs in this file. */
+
+/* A vertical scroller inside a dialog or a popover: a thin, quiet scrollbar whose room is
+ * always kept, so content does not shift sideways when the scrollbar comes and goes. */
+@utility scroll-area {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
 
 @layer base {
   * {
@@ -12,6 +20,9 @@
 
   html {
     @apply font-sans;
+    /* The page keeps its scrollbar's room, so it does not shift when a page grows past
+     * the window. */
+    scrollbar-gutter: stable;
     /* Thai UI, no i18n layer in phase 1 (ADR-009). */
     color-scheme: light;
   }

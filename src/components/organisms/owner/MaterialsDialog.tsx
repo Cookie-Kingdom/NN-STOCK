@@ -36,8 +36,8 @@ import {
   type Values,
 } from "@/lib/store";
 
-export const materialsTitle = "รายชื่อวัสดุ";
-export const ingredientsTitle = "รายชื่อวัตถุดิบ";
+export const materialsTitle = "รายการวัสดุบรรจุภัณฑ์";
+export const ingredientsTitle = "รายการวัตถุดิบ";
 /** The two lists this popup edits: the materials (SKU) and the ingredients (ING code, an
  *  `ing-` id: `sheetOf` reads it as the Stock sheet's). */
 const lists = {
@@ -60,7 +60,7 @@ const lists = {
   },
 };
 
-/** Settings 「รายชื่อวัสดุ」 (or, with `list="ingredients"`, 「รายชื่อวัตถุดิบ」, the same way) as a
+/** Settings 「รายการวัสดุบรรจุภัณฑ์」 (or, with `list="ingredients"`, 「รายการวัตถุดิบ」, the same way) as a
  *  popup, as 「รายการสินค้า (SKU)」 is: every material (the rows a branch added on its sheet
  *  with them), ten rows at a time, under a search by SKU or name. A row's name and unit are
  *  edited in place (「แก้ไข」, then ✓ saves the list with that row changed as one `config`
@@ -231,7 +231,7 @@ export function MaterialsDialog({
           เพิ่ม{what}
         </Button>
       </div>
-      <div className="min-h-0 flex-auto overflow-y-auto">
+      <div className="min-h-0 flex-auto scroll-area overflow-y-auto">
         <StockTable paginate={false} columns={[code, what, "หน่วยนับ", ""]}>
           {adding !== null && (
             <tr {...edit.rowProps(adding)}>

@@ -248,7 +248,7 @@ export function ProductDialog({
       subtitle={`ขายหรือแจก 1 ${unit} เว็บตัดสต๊อกของสาขาตามส่วนประกอบในนี้`}
       onClose={onClose}
     >
-      <div className="min-h-0 flex-auto overflow-y-auto px-6.5 max-md:px-4">
+      <div className="min-h-0 flex-auto scroll-area overflow-y-auto px-6.5 max-md:px-4">
         <Caption className="mt-4.5 block">
           {draft.code
             ? `รหัสสินค้า ${draft.code}`

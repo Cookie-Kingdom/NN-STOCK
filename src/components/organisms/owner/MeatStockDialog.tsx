@@ -99,7 +99,7 @@ export function MeatStockDialog({
           void save();
         }}
       >
-        <div className="grid min-h-0 gap-4 overflow-y-auto px-6.5 py-5 max-md:px-4">
+        <div className="grid min-h-0 scroll-area gap-4 overflow-y-auto px-6.5 py-5 max-md:px-4">
           <FormField label="ชนิดเนื้อ">
             <Select
               aria-label="ชนิดเนื้อ"
