@@ -8,7 +8,6 @@ import { ScrollX } from "@/components/atoms/ScrollX";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { EmptyState } from "@/components/molecules/EmptyState";
-import { Notice } from "@/components/molecules/Notice";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { dateLabel, qty } from "@/lib/format";
@@ -68,22 +67,9 @@ export function AccountingAssets({
       passes(column, row, (filters[column.name] ?? "").trim()),
     ),
   );
-  const notice = (
-    <Notice className="my-0 text-body-sm">
-      สินทรัพย์มาจากค่าใช้จ่ายที่ประเภทสินค้าเป็น 「สินทรัพย์」
-      ระบุสถานที่ได้ในฟอร์มบันทึกรายจ่าย · ราคาทุนตามที่จ่าย ไม่คิดค่าเสื่อมราคา
-    </Notice>
-  );
-  if (!assets.length)
-    return (
-      <>
-        {notice}
-        <EmptyState text="ยังไม่มีสินทรัพย์" />
-      </>
-    );
+  if (!assets.length) return <EmptyState text="ยังไม่มีสินทรัพย์" />;
   return (
     <>
-      {notice}
       <Panel className={figureGrid} aria-label="สรุปสินทรัพย์">
         <Stat
           label="ราคาทุนรวม"

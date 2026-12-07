@@ -7,10 +7,11 @@ import { voidBlock, type LedgerRow } from "@/lib/store";
 import { entryOf, type Ledger } from "./accountingParts";
 
 /** A row's actions: 「รายละเอียด」 opens the composer on the note the row is of, locked
- *  (「แก้ไข」 and 「ลบ」 are in it, where the account may), but a sale's ค่าใช้จ่ายสาขา and a
- *  gift box's ค่าส่งกล่องแจก open as a read-only expense form, with neither; a PO row opens its PO document,
- *  locked for good, with 「เปิด PO」. 「ลบ」 asks first (the composer's confirm, with
- *  「เลิกทำ」 after), only on a row of an expense, an income or a payment. */
+ *  (「แก้ไข」 and 「ลบ」 are in it, where the account may), but a payment (`pay`), a sale's
+ *  ค่าใช้จ่ายสาขา and a gift box's ค่าส่งกล่องแจก open as a read-only expense form, with
+ *  neither; a PO row opens its PO document, locked for good, with 「เปิด PO」. 「ลบ」 asks first
+ *  (the composer's confirm, with 「เลิกทำ」 after), only on a row of an expense, an income or a
+ *  payment. */
 export function RowActions({
   row,
   ws,
@@ -36,11 +37,11 @@ export function RowActions({
     own &&
     (own.kind === "expense" || own.kind === "income" || own.kind === "pay") &&
     !voidBlock(ws.db, own, ws.account);
-  // A sale's ค่าใช้จ่ายสาขา and a gift box's ค่าส่งกล่องแจก show as the expense form, filled
-  // from the row and read only: the money is the branch's note's, changed on the branch side
-  // only. Nothing is saved.
+  // A payment, a sale's ค่าใช้จ่ายสาขา and a gift box's ค่าส่งกล่องแจก show as the expense form,
+  // filled from the row and read only: Accounting offers no pay form, and a branch's note is
+  // changed on the branch side only. Nothing is saved.
   const details = () =>
-    own?.kind === "sale" || own?.kind === "influencerBox"
+    own?.kind === "pay" || own?.kind === "sale" || own?.kind === "influencerBox"
       ? ws.jot({
           kind: "expense",
           date: row.date,
@@ -53,8 +54,11 @@ export function RowActions({
             amount: String(row.paid ?? ""),
             purpose: row.purpose,
             project: row.project,
-            warehouse: own.branch ?? "",
+            // A payment's branch; a sale or a gift box has no location, its branch is the place.
+            warehouse: row.location || own.branch || "",
             detail: row.detail,
+            // shortcut: the payment's document shows by name only, 「เปิดเอกสาร」 needs a target note.
+            attachment: own.kind === "pay" ? (own.values.attachment ?? "") : "",
           },
         })
       : e && ws.view(e.id);
