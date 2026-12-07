@@ -139,6 +139,7 @@ export function NoteRow({
             "text-right font-semibold whitespace-nowrap",
             amount?.tone === "in" && "text-success",
             amount?.tone === "out" && "text-danger",
+            amount?.tone === "net" && "text-accent",
           )}
         >
           {amount?.text}

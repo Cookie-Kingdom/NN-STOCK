@@ -143,7 +143,7 @@ export const CancelEdit: Story = {
 export const RefusedEdit: Story = {
   play: async ({ canvasElement }) => {
     const row = await editPay(canvasElement);
-    const amount = row.getByRole("textbox", { name: "ยอดค้างชำระ" });
+    const amount = row.getByRole("textbox", { name: "ยอดจ่าย" });
     await userEvent.clear(amount);
     await userEvent.type(amount, "สามพัน");
     await userEvent.click(row.getByRole("button", { name: "บันทึก จ่ายเงิน" }));

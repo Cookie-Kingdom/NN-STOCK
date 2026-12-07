@@ -291,10 +291,14 @@ export function noteLine(db: Database, e: Entry): string {
         v.employee,
         item && has("qty") ? `${item} ${n("qty")} เข้าสาขา${e.branch}` : item,
         v.supplier,
+        has("payableId") &&
+          `ค้างชำระ ${entries(db, "payable").find((p) => p.id === v.payableId)?.values.item ?? ""}`.trim(),
         has("payer") && `จ่ายโดย ${v.payer}`,
-        has("fullAmount") && `ชำระบางส่วน ${baht(Number(v.fullAmount))}`,
+        has("fullAmount") && `ยอดบิลเต็ม ${baht(Number(v.fullAmount))}`,
       );
     }
+    case "payable":
+      return join(v.itemType, v.item, v.vendor);
     case "reimburse":
       return join(has("payer") && `คืนให้ ${v.payer}`);
     case "income":
@@ -451,19 +455,25 @@ const kgKey: Partial<Record<EntryKind, string>> = {
 };
 
 /** The figure at the right of a row: a weight, boxes, or baht (`in` green with a plus, `out`
- *  red with a minus). Null when the value that makes it was not jotted. */
+ *  red with a minus; a bill red with no sign; a PO's value `net`, blue). Null when the value
+ *  that makes it was not jotted. */
 export function noteAmount(
   db: Database,
   e: Entry,
-): { text: string; tone?: "in" | "out" } | null {
+): { text: string; tone?: "in" | "out" | "net" } | null {
   const v = e.values;
   const has = (key: string) => (v[key] ?? "") !== "";
   if (e.kind === "purchase")
     return has("orderedKg") && has("price")
-      ? { text: baht(Number(v.orderedKg) * Number(v.price)) }
+      ? { text: baht(Number(v.orderedKg) * Number(v.price)), tone: "net" }
       : null;
+  // A bill, as an invoice is: no money moved yet.
+  if (e.kind === "payable")
+    return has("amount") ? { text: baht(Number(v.amount)), tone: "out" } : null;
   if (e.kind === "smokingInvoice" || e.kind === "meatInvoice")
-    return has("netPayable") ? { text: baht(Number(v.netPayable)) } : null;
+    return has("netPayable")
+      ? { text: baht(Number(v.netPayable)), tone: "out" }
+      : null;
   if (e.kind === "pay" || e.kind === "reimburse" || e.kind === "expense")
     return has("amount")
       ? { text: `−${baht(Number(v.amount))}`, tone: "out" }

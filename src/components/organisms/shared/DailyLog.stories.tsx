@@ -92,7 +92,7 @@ export const EditInPlace: Story = {
       "บดหยาบ",
     );
     await userEvent.click(
-      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+      canvas.getByRole("button", { name: "บันทึก บันทึกรายจ่าย" }),
     );
     const previous = canvas.queryByRole("button", { name: "หน้าก่อนหน้า" });
     while (previous && !previous.hasAttribute("disabled"))
@@ -112,7 +112,7 @@ export const CancelEdit: Story = {
       "บดหยาบ",
     );
     await userEvent.click(
-      canvas.getByRole("button", { name: "ยกเลิก บันทึกค่าใช้จ่าย" }),
+      canvas.getByRole("button", { name: "ยกเลิก บันทึกรายจ่าย" }),
     );
     await expect(canvas.getByRole("button", { name: "แก้ไข" })).toBeVisible();
     await expect(canvas.queryByText(/บดหยาบ/)).toBeNull();
@@ -127,10 +127,10 @@ export const RefusedEdit: Story = {
     await userEvent.clear(count);
     await userEvent.type(count, "ห้า");
     await userEvent.click(
-      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+      canvas.getByRole("button", { name: "บันทึก บันทึกรายจ่าย" }),
     );
     await expect(
-      canvas.getByRole("button", { name: "บันทึก บันทึกค่าใช้จ่าย" }),
+      canvas.getByRole("button", { name: "บันทึก บันทึกรายจ่าย" }),
     ).toBeVisible();
   },
 };

@@ -11,9 +11,9 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { Badge } from "@/components/atoms/Badge";
 import { Caption } from "@/components/atoms/Text";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
-import { baht } from "@/lib/format";
 import { revenuePeriod, shiftKey } from "@/lib/period";
 import { liveEntries, type Database } from "@/lib/store";
+import { flowBaht } from "./MoneySummary";
 import { percent, share } from "./PlTable";
 
 /* The small pieces the shop's Overview, the project's Overview and Finance draw with. No page
@@ -44,7 +44,7 @@ export function Delta({
   );
 }
 
-/** Rows of a name, a figure and a bar as long as its share of the longest. */
+/** Rows of a name, a figure (money in: green) and a bar as long as its share of the longest. */
 export function Bars({
   total,
   rows,
@@ -60,7 +60,7 @@ export function Bars({
           <div className="flex items-baseline justify-between gap-3 text-body-sm">
             <span>{row.name}</span>
             <span className="font-semibold whitespace-nowrap">
-              {baht(row.value)}{" "}
+              {flowBaht(row.value, "in")}{" "}
               <Caption as="span">{share(row.value, total)}</Caption>
             </span>
           </div>

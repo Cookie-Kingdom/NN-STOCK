@@ -1,10 +1,15 @@
 "use client";
 
 import { td, th } from "@/components/organisms/shared/tableCell";
-import { baht, qty } from "@/lib/format";
+import { qty } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { balanceBaht, flowBaht } from "./MoneySummary";
 import { ChartTable, Num } from "./PlTable";
 import { useChartPointer } from "./useChartPointer";
+
+/** A tick (last month's same day) is money in, green; the profit line blue, red below zero. */
+const markBaht = (x: number, markAs: "tick" | "line") =>
+  markAs === "tick" ? flowBaht(x, "in") : balanceBaht(x);
 
 export type ChartBar = {
   label: string;
@@ -248,7 +253,9 @@ export function RevenueChart({
                 <>
                   <span className="flex justify-between gap-4">
                     <span className="text-text-secondary">{name}</span>
-                    <b className="font-medium">{baht(active.value)}</b>
+                    <b className="font-medium">
+                      {flowBaht(active.value, "in")}
+                    </b>
                   </span>
                   {!!part(active) && (
                     <>
@@ -256,24 +263,21 @@ export function RevenueChart({
                         <span className="text-text-secondary">
                           {baseName ?? name}
                         </span>
-                        <span>{baht(active.value - part(active))}</span>
+                        <span>
+                          {flowBaht(active.value - part(active), "in")}
+                        </span>
                       </span>
                       <span className="flex justify-between gap-4">
                         <span className="text-text-secondary">{partName}</span>
-                        <span>{baht(part(active))}</span>
+                        <span>{flowBaht(part(active), "in")}</span>
                       </span>
                     </>
                   )}
                   {active.mark !== null && (
                     <span className="flex justify-between gap-4">
                       <span className="text-text-secondary">{markName}</span>
-                      <b
-                        className={cn(
-                          "font-medium",
-                          active.mark < 0 && "text-danger",
-                        )}
-                      >
-                        {baht(active.mark)}
+                      <b className="font-medium">
+                        {markBaht(active.mark, markAs)}
                       </b>
                     </span>
                   )}
@@ -317,9 +321,15 @@ export function RevenueChart({
               bar.value !== null && (
                 <tr key={i}>
                   <td className={td}>{bar.title}</td>
-                  <Num>{baht(bar.value)}</Num>
-                  {split && <Num>{part(bar) ? baht(part(bar)) : "—"}</Num>}
-                  <Num>{bar.mark === null ? "—" : baht(bar.mark)}</Num>
+                  <Num>{flowBaht(bar.value, "in")}</Num>
+                  {split && (
+                    <Num>{part(bar) ? flowBaht(part(bar), "in") : "—"}</Num>
+                  )}
+                  <Num>
+                    {bar.mark === null
+                      ? "—"
+                      : markBaht(bar.mark, months.markName ? "line" : markAs)}
+                  </Num>
                 </tr>
               ),
           )}

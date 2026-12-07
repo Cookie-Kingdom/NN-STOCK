@@ -1,9 +1,10 @@
 "use client";
 
 import { td, th } from "@/components/organisms/shared/tableCell";
-import { baht, qty } from "@/lib/format";
+import { qty } from "@/lib/format";
 import { legacySale } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { flowBaht } from "./MoneySummary";
 import { ChartTable, Num } from "./PlTable";
 import { niceStep } from "./RevenueChart";
 import { useChartPointer } from "./useChartPointer";
@@ -193,13 +194,15 @@ export function ChannelSalesChart({
                             />
                             {s.name}
                           </span>
-                          <span>{baht(active.values![j])}</span>
+                          <span>{flowBaht(active.values![j], "in")}</span>
                         </span>
                       ),
                   )}
                   <span className="flex justify-between gap-4">
                     <span className="text-text-secondary">รวม</span>
-                    <b className="font-medium">{baht(total(active))}</b>
+                    <b className="font-medium">
+                      {flowBaht(total(active), "in")}
+                    </b>
                   </span>
                 </>
               )}
@@ -243,9 +246,11 @@ export function ChannelSalesChart({
                 <tr key={i}>
                   <td className={td}>{bar.title}</td>
                   {bar.values.map((value, j) => (
-                    <Num key={j}>{value ? baht(value) : "—"}</Num>
+                    <Num key={j}>{value ? flowBaht(value, "in") : "—"}</Num>
                   ))}
-                  <Num className="font-semibold">{baht(total(bar))}</Num>
+                  <Num className="font-semibold">
+                    {flowBaht(total(bar), "in")}
+                  </Num>
                 </tr>
               ),
           )}

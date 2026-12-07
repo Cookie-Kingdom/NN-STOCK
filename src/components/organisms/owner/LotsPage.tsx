@@ -29,7 +29,7 @@ import { useNoteEdit } from "@/components/organisms/shared/useEntryActions";
 import { type RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, fmt, qty } from "@/lib/format";
+import { baht, dateLabel, qty } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLots,
@@ -58,6 +58,7 @@ import {
   type RoundKind,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { balanceBaht, flowBaht } from "./MoneySummary";
 
 /** A figure the web cannot work out until more is jotted. */
 const unknown = <MissingMark>ยังคิดไม่ได้</MissingMark>;
@@ -643,7 +644,8 @@ function RoundCard({
         {step(
           "return",
           <>
-            {qty(round.returnKg)} กก. · ค่าขนส่ง {baht(round.shippingFee)}
+            {qty(round.returnKg)} กก. · ค่าขนส่ง{" "}
+            {flowBaht(round.shippingFee, "out")}
           </>,
         )}
       </div>
@@ -653,7 +655,7 @@ function RoundCard({
 
 /** Whether a PO's bill is paid, as Accounting reads it (`ledgerRows`: a seller's payments
  *  fill its POs oldest first, so a payment may settle an older PO of the seller before this
- *  one), and 「จ่ายเงิน」 while it is not: the `pay` form with the seller and what is left. */
+ *  one), and 「ชำระยอดค้าง」 while it is not: the `pay` form with the seller and what is left. */
 /** The Owner's 「Archive」 on a PO's card in the list, or 「Unarchive」 on an archived one; each
  *  asks first, then saves an `archive` entry or its `void`. No figure changes (V2-DOC-05). */
 function ArchiveControl({
@@ -755,7 +757,7 @@ function PoPayment({ ws, lot }: { ws: Workspace; lot: Lot }) {
             })
           }
         >
-          จ่ายเงิน
+          ชำระยอดค้าง
         </Button>
       )}
     </>
@@ -929,19 +931,21 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
           {info.yield === null ? unknown : `${qty(info.yield * 100)}%`}
         </Fact>
         <Fact label="ค่าเนื้อ">
-          {info.linked ? baht(info.meatCost) : unknown}
+          {info.linked ? flowBaht(info.meatCost, "out") : unknown}
         </Fact>
-        <Fact label="ค่ารม">{info.fee ? baht(info.fee) : unknown}</Fact>
-        <Fact label="ค่าขนส่งรวม">{baht(info.shippingFee)}</Fact>
+        <Fact label="ค่ารม">
+          {info.fee ? flowBaht(info.fee, "out") : unknown}
+        </Fact>
+        <Fact label="ค่าขนส่งรวม">{flowBaht(info.shippingFee, "out")}</Fact>
         <Fact label="ต้นทุนต่อ กก.">
-          {info.costPerKg === null ? unknown : `฿${fmt(info.costPerKg)}`}
+          {info.costPerKg === null ? unknown : balanceBaht(info.costPerKg)}
         </Fact>
         <Fact label="ต้นทุนต่อกล่อง">
           {info.costPerBox === null ? (
             unknown
           ) : (
             <>
-              ฿{fmt(info.costPerBox)} <Small>รวมแพ็กเกจ</Small>
+              {balanceBaht(info.costPerBox)} <Small>รวมแพ็กเกจ</Small>
             </>
           )}
         </Fact>
@@ -1031,11 +1035,12 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
           )}
         </Fact>
         <Fact label="ราคา / กก.">
-          {typed("price") ? baht(terms.price) : none} {byInvoice("price")}
+          {typed("price") ? balanceBaht(terms.price) : none}{" "}
+          {byInvoice("price")}
         </Fact>
         <Fact label="มูลค่า">
           {terms.meatKg && terms.price
-            ? baht(terms.meatKg * terms.price)
+            ? balanceBaht(terms.meatKg * terms.price)
             : unknown}
         </Fact>
         <Fact label="น้ำหนักที่ส่งไปรมแล้ว">{qty(info.sentKg)} กก.</Fact>
@@ -1140,7 +1145,7 @@ const InvoiceSummary = ({
     spots={invoiceSpots}
   >
     {entry.values.netPayable ? (
-      baht(Number(entry.values.netPayable))
+      flowBaht(Number(entry.values.netPayable), "out")
     ) : (
       <MissingMark />
     )}

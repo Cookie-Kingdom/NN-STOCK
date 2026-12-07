@@ -1,23 +1,26 @@
 import type { ReactNode } from "react";
 import { Stat } from "@/components/atoms/Stat";
 import { baht } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
-/** Money with its sign and tone: green and "+" in, red and "−" out, a plain zero. */
-export const signedBaht = (x: number) =>
-  Math.round(x) > 0 ? (
-    <span className="text-success">+{baht(x)}</span>
-  ) : Math.round(x) < 0 ? (
-    <span className="text-danger">{baht(x)}</span>
-  ) : (
-    baht(0)
-  );
-/** Money out, red and with its minus; nothing out is a plain zero. */
-const outBaht = (x: number) =>
-  Math.round(x) ? <span className="text-danger">{baht(-x)}</span> : baht(0);
-/** A figure still open: amber while there is any. */
+/** Below zero as `baht()` prints it (with its minus), so the colour and the sign always agree. */
+export const isNegative = (x: number) => x <= -0.005;
+/** A balance (ยอดยกมา, เงินคงเหลือ): red with its minus below zero, else blue; never a "+". */
+export const balanceBaht = (x: number) => (
+  <span className={isNegative(x) ? "text-danger" : "text-accent"}>
+    {baht(x)}
+  </span>
+);
+/** Money in or out, under a label that already says which: no sign, green in and red out, zero included. */
+export const flowBaht = (x: number, way: "in" | "out") => (
+  <span className={way === "in" ? "text-success" : "text-danger"}>
+    {baht(x)}
+  </span>
+);
+/** A figure still open: amber while there is any, blue at zero (no money figure is black). */
 const openBaht = (x: number) => (
-  <span className={cn(Math.round(x) > 0 && "text-warning")}>{baht(x)}</span>
+  <span className={Math.round(x) > 0 ? "text-warning" : "text-accent"}>
+    {baht(x)}
+  </span>
 );
 
 type Figure = { amount: number; note: ReactNode };
@@ -56,18 +59,22 @@ export function MoneySummary({
         <section className="grid flex-1 auto-rows-fr grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           <Stat
             label="ยอดยกมา"
-            value={signedBaht(carried)}
+            value={balanceBaht(carried)}
             note={`เงินคงเหลือรวมทุกเดือนก่อน ${period}`}
           />
           <Stat
             label="เงินเข้า"
-            value={signedBaht(received.amount)}
+            value={flowBaht(received.amount, "in")}
             note={received.note}
           />
-          <Stat label="เงินออก" value={outBaht(paid.amount)} note={paid.note} />
+          <Stat
+            label="เงินออก"
+            value={flowBaht(paid.amount, "out")}
+            note={paid.note}
+          />
           <Stat
             label="เงินคงเหลือ"
-            value={signedBaht(left)}
+            value={balanceBaht(left)}
             note="ยอดยกมา + เงินเข้า − เงินออก"
           />
         </section>

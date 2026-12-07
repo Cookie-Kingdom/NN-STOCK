@@ -66,7 +66,7 @@ const laterText = {
   edited: "แก้ไขภายหลัง",
   undone: "ย้อนกลับแล้ว",
 };
-const tones = { in: "text-success", out: "text-danger" };
+const tones = { in: "text-success", out: "text-danger", net: "text-accent" };
 
 /** One row of the log, and under it once pressed: every value of the note as it read then,
  *  who saved it and when, and what the account may do. A note that is still there gets

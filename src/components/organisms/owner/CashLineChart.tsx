@@ -2,6 +2,7 @@
 
 import { baht, qty } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { isNegative } from "./MoneySummary";
 import { niceStep } from "./RevenueChart";
 import { useChartPointer } from "./useChartPointer";
 
@@ -120,7 +121,7 @@ export function CashLineChart({
           <b
             className={cn(
               "pointer-events-none absolute right-0 mb-2 text-caption font-semibold whitespace-nowrap tabular-nums",
-              points[end].value < 0 && "text-danger",
+              isNegative(points[end].value) ? "text-danger" : "text-accent",
             )}
             style={{ bottom: `${y(points[end].value)}%` }}
           >
@@ -141,7 +142,10 @@ export function CashLineChart({
             <span className="flex justify-between gap-4">
               <span className="text-text-secondary">เงินในบัญชี</span>
               <b
-                className={cn("font-medium", active.value < 0 && "text-danger")}
+                className={cn(
+                  "font-medium",
+                  isNegative(active.value) ? "text-danger" : "text-accent",
+                )}
               >
                 {baht(active.value)}
               </b>

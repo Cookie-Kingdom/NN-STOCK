@@ -19,11 +19,13 @@ import { cn } from "@/lib/utils";
 const tones = {
   in: "text-success",
   out: "text-danger",
+  /** A balance or net at or above zero. */
+  net: "text-accent",
   warning: "bg-warning-subtle text-warning",
   ok: "bg-success-subtle text-success",
 };
 
-/** A right-aligned figure cell. `in` / `out` colour the figure (money in, money out);
+/** A right-aligned figure cell. `in` / `out` colour the figure (money in, money out), `net` a balance not below zero;
  *  `warning` / `ok` fill the cell (not jotted or not paid yet, paid in full). */
 export function Num({
   tone,
@@ -99,9 +101,11 @@ export const percent = (x: number) =>
 export const share = (part: number, whole: number) =>
   whole ? percent((part / whole) * 100) : "";
 
-/** Green in, red out, a dash for nothing. */
-const Money = ({ x }: { x: number }) => (
-  <Num tone={x > 0 ? "in" : x < 0 ? "out" : undefined}>{x ? baht(x) : "—"}</Num>
+/** Green in, red out, a dash for nothing; a `net` line (profit) is blue, red below zero. */
+const Money = ({ x, net = false }: { x: number; net?: boolean }) => (
+  <Num tone={x > 0 ? (net ? "net" : "in") : x < 0 ? "out" : undefined}>
+    {x ? baht(x) : "—"}
+  </Num>
 );
 
 /** The month (or the year: `month` is then `YYYY`) and the one before it, side by side
@@ -145,12 +149,18 @@ export function PlTable({
           : "—"}
       </Num>
     );
-  const line = (name: string, x: number, y: number, total = false) => (
+  const line = (
+    name: string,
+    x: number,
+    y: number,
+    total = false,
+    net = false,
+  ) => (
     <tr key={name} className={cn(total && "bg-surface-sunken font-semibold")}>
       <td className={td}>{name}</td>
-      <Money x={x} />
+      <Money x={x} net={net} />
       {ofIncome(x)}
-      <Money x={y} />
+      <Money x={y} net={net} />
     </tr>
   );
   return (
@@ -196,7 +206,7 @@ export function PlTable({
             ),
           )}
           {full
-            ? line("กำไรจากการดำเนินงาน", a.profit, b.profit, true)
+            ? line("กำไรจากการดำเนินงาน", a.profit, b.profit, true, true)
             : line("รวมยอดจ่าย", -paid(a), -paid(b), true)}
           {line(
             `${names[capexCategory] ?? capexCategory} (ไม่รวมในยอดข้างบน)`,

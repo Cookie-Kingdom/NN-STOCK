@@ -3,6 +3,7 @@ import { EmptyState } from "@/components/molecules/EmptyState";
 import { baht, qty } from "@/lib/format";
 import type { productSales } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { balanceBaht, flowBaht } from "./MoneySummary";
 import { share } from "./PlTable";
 
 export type ProductSale = ReturnType<typeof productSales>[number];
@@ -46,24 +47,18 @@ export function TopProducts({ rows }: { rows: ProductSale[] }) {
             <span className="min-w-0">
               <span className="block truncate font-medium">{row.name}</span>
               <Caption>
-                {qty(row.qty)} {row.unit} · ยอดขาย {baht(row.sales)}
+                {qty(row.qty)} {row.unit} · ยอดขาย {flowBaht(row.sales, "in")}
                 {row.cost === null && " · ยังไม่มีต้นทุน"}
               </Caption>
             </span>
             <span className="text-right whitespace-nowrap tabular-nums">
-              <b
-                className={cn(
-                  "block font-semibold",
-                  row.profit < 0 && "text-danger",
-                )}
-              >
-                {baht(row.profit)}
-              </b>
+              <b className="block font-semibold">{balanceBaht(row.profit)}</b>
               <Caption>{share(row.profit, row.sales) || "—"}</Caption>
             </span>
             <span className="sr-only">
-              ต้นทุน {row.cost === null ? "ยังไม่มี" : baht(row.cost)} · GP{" "}
-              {baht(row.gp)} · กำไร {baht(row.profit)}
+              ต้นทุน{" "}
+              {row.cost === null ? "ยังไม่มี" : flowBaht(row.cost, "out")} · GP{" "}
+              {balanceBaht(row.gp)} · กำไร {balanceBaht(row.profit)}
             </span>
             <div
               aria-hidden

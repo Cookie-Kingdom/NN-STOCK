@@ -38,6 +38,7 @@ import {
   type ChannelBar,
 } from "./ChannelSalesChart";
 import { ChartRange, useChartRange } from "./ChartRange";
+import { balanceBaht, flowBaht } from "./MoneySummary";
 import { FigureCard, FigureTable, Num, share } from "./PlTable";
 import { TopProducts } from "./TopProducts";
 import {
@@ -80,12 +81,14 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
     value: number;
     note: string;
     status: FigureStatus;
+    way?: "in";
   }[] = [
     {
       label: "ยอดขาย",
       value: netSales,
       note: `${qty(sold)} ${unit} · แจก ${qty(giftBoxes(db, key).boxes)} · หลังหัก GP`,
       status: salesDue(db, key, to) ? "inc" : "real",
+      way: "in",
     },
     {
       label: "กำไรขั้นต้น",
@@ -103,6 +106,7 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
       label: "ค้างรับจากช่องทาง",
       value: toReceive,
       note: "ยอดที่ช่องทางขายยังไม่โอน นับทุกวัน",
+      way: "in",
       status: "est",
     },
     {
@@ -186,9 +190,7 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
             className="bg-surface"
             label={kpi.label}
             value={
-              <span className={cn(kpi.value < 0 && "text-danger")}>
-                {baht(kpi.value)}
-              </span>
+              kpi.way ? flowBaht(kpi.value, kpi.way) : balanceBaht(kpi.value)
             }
             // Under the figure, as the mockup has it: a 2-column phone has no room beside the label.
             note={
@@ -330,18 +332,20 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
                       {row.name}
                     </span>
                   </td>
-                  <Num>{baht(row.sales)}</Num>
+                  <Num>{flowBaht(row.sales, "in")}</Num>
                   <Num>
                     {row.gpAmount ? (
                       <>
-                        {baht(-row.gpAmount)}{" "}
+                        <span className="text-danger">
+                          {baht(-row.gpAmount)}
+                        </span>{" "}
                         <Caption as="span">{row.gp}%</Caption>
                       </>
                     ) : (
                       "—"
                     )}
                   </Num>
-                  <Num className="font-semibold">{baht(row.net)}</Num>
+                  <Num className="font-semibold">{flowBaht(row.net, "in")}</Num>
                   <td className={td}>
                     {left === undefined ? (
                       "—"

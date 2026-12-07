@@ -6,9 +6,10 @@ import { ReadRow } from "@/components/atoms/ReadRow";
 import { DayCard } from "@/components/molecules/DayCard";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
+import { flowBaht } from "@/components/organisms/owner/MoneySummary";
 import { NoteRow } from "@/components/organisms/shared/NoteRow";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, qty, thaiDay } from "@/lib/format";
+import { qty, thaiDay } from "@/lib/format";
 import {
   giftBoxes,
   plBetween,
@@ -50,7 +51,7 @@ export function BranchSales({ ws }: { ws: Workspace }) {
           label={boxes ? "กล่องที่ขาย" : `สินค้าที่ขาย (${unit})`}
           value={qty(sold.boxes)}
         />
-        <ReadRow label="ยอดขาย" value={baht(sales)} />
+        <ReadRow label="ยอดขาย" value={flowBaht(sales, "in")} />
         {/* The helper takes a date prefix: a whole date is that one day. */}
         <ReadRow
           label={boxes ? "กล่องแจก" : `สินค้าแจก (${unit})`}
