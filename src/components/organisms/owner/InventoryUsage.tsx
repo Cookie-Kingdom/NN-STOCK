@@ -67,11 +67,6 @@ export function InventoryUsage({ usage }: { usage: Summary[] }) {
   );
   return (
     <div className="flex flex-col gap-4">
-      <Notice className="my-0">
-        ใช้จริง = นับตั้งต้น + รับเข้า − ส่งออก − นับปิด · ตามสูตร =
-        ของที่ตัดจากบันทึกขายและกล่องแจกตามสูตรสินค้า · ถ้าใช้จริงมากกว่าสูตร
-        แปลว่าตักเกิน มี Waste ที่ไม่ได้จด หรือจดยอดขายไม่ครบ
-      </Notice>
       <div className={cardGrid}>
         <DayCard aria-label="ทุกสาขา" title="ทุกสาขา">
           <StockTable
@@ -196,11 +191,6 @@ export function InventoryUsage({ usage }: { usage: Summary[] }) {
           ))}
         </StockTable>
       </DayCard>
-      <Caption>
-        รอบนับคือการตั้งยอดของ Owner สองครั้งล่าสุดที่สาขา · ส่วนต่างเกิน 5%
-        สีแดง · 2–5% สีเหลือง · ตั้งยอดครั้งถัดไปที่แถวในแท็บภาพรวมสต๊อก
-        จะเป็นรอบนับใหม่อัตโนมัติ
-      </Caption>
     </div>
   );
 }

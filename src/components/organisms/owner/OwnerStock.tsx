@@ -15,14 +15,14 @@ import { InventoryUsage } from "./InventoryUsage";
 import { MinLevelDialog } from "./MinLevelDialog";
 
 const sections = {
-  overview: "ภาพรวมสต๊อก",
+  overview: "ภาพรวม Stock",
   history: "ประวัติรายการ",
   usage: "ใช้จริงเทียบสูตร",
 } as const;
 type Section = keyof typeof sections;
 
 /** Inventory as the Owner sees it: the meat, the ingredients and the materials at every place,
- *  in three sections picked at the top, each at its own address: 「ภาพรวมสต๊อก」 (what is
+ *  in three sections picked at the top, each at its own address: 「ภาพรวม Stock」 (what is
  *  there, what to refill, every item at every place), 「ประวัติรายการ」 (an item's moves) and
  *  「ใช้จริงเทียบสูตร」 (what a branch used against the recipe between its two latest counts).
  *  An item's name on the overview opens its history; 「ตั้งขั้นต่ำ」 on either opens the

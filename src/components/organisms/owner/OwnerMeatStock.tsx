@@ -133,10 +133,13 @@ export function WasteWeekCard({
   db,
   sheet,
   today,
+  hint = true,
 }: {
   db: Database;
   sheet: Sheet;
   today: string;
+  /** The "a day not saved is not 0 waste" note; the Inventory page shows none. */
+  hint?: boolean;
 }) {
   const weeks = branches.map((branch) => ({
     branch,
@@ -165,7 +168,7 @@ export function WasteWeekCard({
       aside={
         <Caption>
           บันทึกแล้ว {saved} จาก {branches.length * 7} ใบ ({branches.length}{" "}
-          สาขา × 7 วัน) · วันที่ไม่บันทึกไม่ถือว่า waste เป็น 0
+          สาขา × 7 วัน){hint && " · วันที่ไม่บันทึกไม่ถือว่า waste เป็น 0"}
         </Caption>
       }
     >

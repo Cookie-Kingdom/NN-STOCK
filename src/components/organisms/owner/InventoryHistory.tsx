@@ -22,6 +22,7 @@ import { td, tf } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { dateLabel, qty } from "@/lib/format";
 import {
+  isMeatItem,
   placeLabel,
   places,
   stockCard,
@@ -87,7 +88,7 @@ export function InventoryHistory({
     "คงเหลือ",
   ];
   const shownPlaces = row.places.filter((p) => every || p.place === place);
-  const sku = item.group !== "meat" && item.sku;
+  const sku = !isMeatItem(item.id) && item.sku;
   const ofItem = (e: Entry) =>
     (e.kind === "transfer" || e.kind === "stockAdjust") &&
     !!sku &&
@@ -150,29 +151,15 @@ export function InventoryHistory({
         {/* The table's balance of the shop as a whole counts what is on its way too. */}
         {every && (
           <>
-            <Stat
-              label="ระหว่างส่ง"
-              value={amount(row.inTransit, item.unit)}
-              note="ส่งแล้ว รอสาขายืนยันรับ"
-            />
-            <Stat
-              label="รวมทุกที่"
-              value={amount(row.total, item.unit)}
-              note="รวมของระหว่างส่ง"
-            />
+            <Stat label="ระหว่างส่ง" value={amount(row.inTransit, item.unit)} />
+            <Stat label="รวมทุกที่" value={amount(row.total, item.unit)} />
           </>
         )}
       </Panel>
       <DayCard
         aria-label="ประวัติรายการ"
         title={`${item.name}${codeOf(db, item) ? ` · ${codeOf(db, item)}` : ""}`}
-        aside={
-          <Caption>
-            {every
-              ? "ทั้งร้าน: ไม่นับการย้ายระหว่างคลังกับสาขา (รวมของระหว่างส่งแล้ว)"
-              : `หน่วย: ${item.unit || "—"}`}
-          </Caption>
-        }
+        aside={!every && <Caption>หน่วย: {item.unit || "—"}</Caption>}
       >
         <StockTable
           paginate={false}

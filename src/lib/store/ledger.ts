@@ -983,21 +983,48 @@ export const ledgerAssets = (rows: LedgerRow[]) =>
  * what is there, how fast it goes, what to refill, each item's moves and what a branch used
  * against the recipe between its two latest counts. All read from the log as the pages above. */
 
-export type InventoryGroup = "material" | "ingredient" | "meat";
+export type InventoryGroup = "meat" | "cooked" | "ingredient" | "material";
 export type InventoryItem = Material & { group: InventoryGroup };
-/** Every item the page lists: each kind of meat (as the branch's sheet lists them), each
- *  ingredient, each material. A deleted one stays in (`removed`): its figures still count. */
+const groupOrder: InventoryGroup[] = [
+  "meat",
+  "cooked",
+  "ingredient",
+  "material",
+];
+/** Every item the page lists, raw meat, cooked meat, ingredients then materials: each kind of
+ *  meat as the branch's sheet lists them and every live raw one besides (added on Inventory,
+ *  not yet on a note), each ingredient, each material. A deleted one stays in (`removed`): its
+ *  figures still count. */
 export function inventoryItems(db: Database): InventoryItem[] {
-  return [
-    ...sheetItems(db, "meat").map((item) => ({
-      ...item,
-      group: isMeatItem(item.id) ? ("meat" as const) : ("ingredient" as const),
-    })),
+  const types = meatTypes(db.config);
+  const sheet = sheetItems(db, "meat");
+  const listed = new Set(sheet.map((item) => item.id));
+  const cooked = new Set(
+    types.filter((t) => t.stage === "cooked").map((t) => t.id),
+  );
+  const items: InventoryItem[] = [
+    ...sheet,
+    ...types
+      .filter((t) => !t.removed && !listed.has(t.id))
+      .map((t) => ({ id: t.id, sku: "", name: t.name, unit: "กก." })),
+  ].map((item) => ({
+    ...item,
+    group: !isMeatItem(item.id)
+      ? "ingredient"
+      : cooked.has(item.id)
+        ? "cooked"
+        : "meat",
+  }));
+  items.push(
     ...materialList(db).map((item) => ({
       ...item,
       group: "material" as const,
     })),
-  ];
+  );
+  // A stable sort: each group keeps its saved order.
+  return items.sort(
+    (a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group),
+  );
 }
 /** What `inventoryOverview` works out once for every item and place: the SKU moves
  *  (`stockMoves`), the ledger rows (`ledgerRows`) and the items (`inventoryItems`). A single
@@ -1190,10 +1217,13 @@ function placeStock(
   pre: InventoryLog = {},
 ): PlaceStock {
   const { min, custom } = minLevel(db, place, item.id, today, use, pre);
+  // No minimum and no use: nothing there has no status; below zero is หมด too.
   const status: StockStatus | null = !(min > 0 || use > 0)
     ? balance > 0
       ? "ok"
-      : null
+      : balance < 0
+        ? "out"
+        : null
     : balance <= 0
       ? "out"
       : balance < min
@@ -1505,7 +1535,7 @@ export function usageSummary(db: Database, branch: string) {
     const usage = usageBetween(db, branch, item.id, pre);
     return usage ? [{ item, ...usage }] : [];
   });
-  const meat = rows.filter((r) => r.item.group === "meat");
+  const meat = rows.filter((r) => isMeatItem(r.item.id));
   const theo = meat.reduce((a, r) => a + r.theoretical, 0);
   return {
     branch,

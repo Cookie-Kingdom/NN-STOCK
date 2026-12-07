@@ -48,27 +48,34 @@ const at = (section: string) => ({
   nextjs: { navigation: { pathname: `/owner/inventory/${section}` } },
 });
 
-/** 「ภาพรวมสต๊อก」: แถบเลือกสามแท็บ · การ์ด มูลค่าสต๊อกทุกที่ (สีน้ำเงิน) · ต้องเติม n รายการ
- *  (หมด · ต่ำกว่าขั้นต่ำ) · ใช้เกินสูตร (รอบนับล่าสุด) · ปุ่ม「จัดสรรสินค้า」 ·
+/** 「ภาพรวม Stock」: แถบเลือกสามแท็บ · การ์ด มูลค่า Stock ทุกที่ (สีน้ำเงิน) · ต้องเติม n รายการ
+ *  (หมด · ต่ำกว่าขั้นต่ำ) · ใช้เกินสูตร (รอบนับล่าสุด) · ปุ่ม「เพิ่มรายการ」 ·
  *  ตาราง「ต้องเติม」: ที่ · รายการ + ป้ายสถานะ · คงเหลือ · ขั้นต่ำ (ดินสอเปิดตั้งขั้นต่ำ) · ใช้ต่อวัน ·
  *  พออีก · กำลังมา · แนะนำ ·「จัดสรร」เฉพาะของที่ไม่ใช่เนื้อที่สาขา ·
- *  ตาราง「สต๊อกทุกที่」: เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์ ยอดแต่ละที่ (แดง หมด/ติดลบ เหลือง ต่ำกว่าขั้นต่ำ)
- *  ระหว่างส่ง · รวม · มูลค่า · พออีก · ดินสอแก้ยอด (ไม่มีในแถวเนื้อ) · Waste ย้อนหลัง 7 วัน */
+ *  ตาราง「Stock」: หัวกลุ่ม เนื้อ · เนื้อปรุงสุก · วัตถุดิบ และตาราง「Inventory」: วัสดุบรรจุภัณฑ์ ·
+ *  รหัส · ยอดแต่ละที่ (แดง หมด เหลือง ต่ำกว่าขั้นต่ำ) ระหว่างส่ง · รวม · มูลค่า · พออีก ·
+ *  ดินสอแก้ยอด (ไม่มีในแถวเนื้อ) · Waste ย้อนหลัง 7 วัน */
 export const Overview: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
       canvas.getByRole("region", { name: "ต้องเติม" }),
     ).toBeVisible();
-    const table = within(canvas.getByRole("region", { name: "สต๊อกทุกที่" }));
-    for (const column of ["มูลค่า", "พออีก", "ระหว่างส่ง"])
+    const table = within(canvas.getByRole("region", { name: "Stock" }));
+    for (const column of ["รหัส", "มูลค่า", "พออีก", "ระหว่างส่ง"])
       await expect(
         table.getByRole("columnheader", { name: column }),
       ).toBeInTheDocument();
     await expect(
-      within(canvas.getByRole("group", { name: "จดบันทึก" })).getByRole(
+      table.getByRole("rowheader", { name: "เนื้อ" }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("region", { name: "Inventory" }),
+    ).toBeVisible();
+    await expect(
+      within(canvas.getByRole("group", { name: "เพิ่มรายการ" })).getByRole(
         "button",
-        { name: "จัดสรรสินค้า" },
+        { name: "เพิ่มรายการ" },
       ),
     ).toBeVisible();
   },
@@ -93,12 +100,26 @@ export const RefillTransfer: Story = {
   },
 };
 
-/** ค้นหาแล้วไม่พบ: แถวเดียวบอกว่าไม่มีรายการที่ตรง */
+/** ค้นหาแล้วไม่พบ: ทั้งสองตารางมีแถวเดียวบอกว่าไม่มีรายการที่ตรง */
 export const NoMatch: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.type(canvas.getByLabelText("ค้นหา"), "zzz");
-    await expect(canvas.getByText("ไม่พบรายการที่ค้นหา")).toBeVisible();
+    await expect(canvas.getAllByText("ไม่พบรายการที่ค้นหา")).toHaveLength(2);
+  },
+};
+
+/** 「เพิ่มรายการ」เปิดฟอร์ม ชื่อรายการ และประเภท */
+export const AddItem: Story = {
+  tags: ["!autodocs"],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "เพิ่มรายการ" }),
+    );
+    const dialog = within(
+      within(canvasElement.ownerDocument.body).getByRole("dialog"),
+    );
+    await expect(dialog.getByLabelText("ชื่อรายการ")).toBeVisible();
   },
 };
 
@@ -112,7 +133,7 @@ export const ByType: Story = {
         name: "เนื้อ",
       }),
     );
-    const table = within(canvas.getByRole("region", { name: "สต๊อกทุกที่" }));
+    const table = within(canvas.getByRole("region", { name: "Stock" }));
     await expect(
       table.queryByRole("button", { name: /^แก้ไข / }),
     ).not.toBeInTheDocument();
@@ -136,10 +157,10 @@ export const AdjustBalance: Story = {
   },
 };
 
-/** ฐานข้อมูลเปล่า: ไม่มีรายการ ·「ต้องเติม」บอก「ทุกที่มีของพอ」 */
+/** ฐานข้อมูลเปล่า: ตาราง Stock มีแค่เนื้อตั้งต้น · Inventory บอก「ยังไม่มีรายการ」 ·「ต้องเติม」บอก「ทุกที่มีของพอ」 */
 export const Empty: Story = { parameters: { db: emptyDb } };
 
-/** จอ 390px: ตารางซ่อน SKU มูลค่า ใช้ต่อวัน กำลังมา · ตารางเลื่อนในกรอบของตัวเอง */
+/** จอ 390px: ตารางซ่อน รหัส มูลค่า ใช้ต่อวัน กำลังมา · ตารางเลื่อนในกรอบของตัวเอง */
 export const Phone: Story = { ...phone };
 
 /** จอ 1920px */

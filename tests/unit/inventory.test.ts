@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { addItemInput } from "@/components/organisms/owner/AddItemDialog";
 import { sampleData } from "@/lib/store/demo";
 import { stockTypes } from "@/lib/store/derived";
 import {
@@ -25,9 +26,14 @@ import {
   stockMinimums,
   usageSummary,
   adjustStock,
+  meatTypes,
   seed,
   type Database,
+  type InventoryGroup,
 } from "@/lib/store";
+
+// AddItemDialog's module reads the saved database; addItemInput is given it.
+vi.mock("@/lib/persistence", () => ({ latestDatabase: () => null }));
 
 const owner = { role: "owner" as const };
 const today = "2026-12-07";
@@ -206,7 +212,7 @@ describe("stock card", () => {
     const counted = adjustStock(
       db,
       owner,
-      { sku: "SKU-0004", place: centralPlace, qty: "1200", note: "นับ" },
+      { sku: "MAT-0004", place: centralPlace, qty: "1200", note: "นับ" },
       ago(10),
     );
     const card = stockCard(counted, "m4", centralPlace, today);
@@ -408,8 +414,62 @@ describe("unit cost", () => {
     expect(unitCost(db, "meat")).toBe(cost);
   });
 
-  it("lists meat, ingredients and materials", () => {
-    const groups = new Set(inventoryItems(db).map((item) => item.group));
-    expect([...groups]).toEqual(["meat", "ingredient", "material"]);
+  it("lists raw meat, cooked meat, ingredients and materials, in that order", () => {
+    const cooked = mutate(
+      db,
+      owner,
+      "config",
+      addItemInput(db, "cooked", "อกไก่รมควัน"),
+      "",
+      today,
+    );
+    const groups = new Set(inventoryItems(cooked).map((item) => item.group));
+    expect([...groups]).toEqual(["meat", "cooked", "ingredient", "material"]);
+  });
+
+  it("gives a balance below zero with no minimum or use the status หมด", () => {
+    const m20 = inventoryItems(db).find((i) => i.id === "m20")!;
+    // Sent out of the central warehouse with nothing there.
+    const sent = mutate(
+      db,
+      owner,
+      "transfer",
+      { item: m20.name, from: centralPlace, to: saladaeng, qty: "3" },
+      "",
+      today,
+    );
+    const p = inventoryOverview(sent, today)
+      .find((row) => row.item.id === "m20")!
+      .places.find((x) => x.place === centralPlace)!;
+    expect(p).toMatchObject({ balance: -3, min: 0, status: "out" });
+  });
+
+  it("adds an item from Inventory as the Product page does", () => {
+    const add = (group: InventoryGroup, name: string) =>
+      mutate(db, owner, "config", addItemInput(db, group, name), "", today);
+    const cooked = inventoryItems(add("cooked", "อกไก่รมควัน")).find(
+      (i) => i.name === "อกไก่รมควัน",
+    )!;
+    expect(cooked.group).toBe("cooked");
+    expect(cooked.unit).toBe("กก.");
+    const raw = add("meat", "อกไก่สด");
+    expect(inventoryItems(raw).find((i) => i.name === "อกไก่สด")).toMatchObject(
+      { group: "meat", unit: "กก." },
+    );
+    expect(
+      meatTypes(raw.config).find((t) => t.name === "อกไก่สด")?.code,
+    ).toMatch(/^RM-/);
+    expect(
+      inventoryItems(add("ingredient", "ผงปาปริก้าทดสอบ")).find(
+        (i) => i.name === "ผงปาปริก้าทดสอบ",
+      ),
+    ).toMatchObject({ group: "ingredient", unit: "ชิ้น", sku: /^ING-/ });
+    expect(
+      inventoryItems(add("material", "ถุงซิปใหม่")).find(
+        (i) => i.name === "ถุงซิปใหม่",
+      ),
+    ).toMatchObject({ group: "material", unit: "ชิ้น", sku: /^MAT-/ });
+    const taken = inventoryItems(db).find((i) => i.group === "material")!;
+    expect(() => add("material", taken.name)).toThrow("มีรายการนี้อยู่แล้ว");
   });
 });

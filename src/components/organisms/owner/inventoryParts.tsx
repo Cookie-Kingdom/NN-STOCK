@@ -9,9 +9,10 @@ import {
   type StockStatus,
 } from "@/lib/store";
 
-/** The Inventory page's three kinds of item. */
+/** The Inventory page's four kinds of item. */
 export const groupLabels: Record<InventoryGroup, string> = {
   meat: "เนื้อ",
+  cooked: "เนื้อปรุงสุก",
   ingredient: "วัตถุดิบ",
   material: "วัสดุบรรจุภัณฑ์",
 };
@@ -24,7 +25,7 @@ export const amount = (n: number, unit: string) =>
 export const daysText = (days: number | null) =>
   days === null ? "—" : `${qty(Math.round(days * 10) / 10)} วัน`;
 
-/** The code the item goes by: its SKU, or a meat's RM- / CM- code. */
+/** The code the item goes by: its MAT- / ING- code, or a meat's RM- / CM- code. */
 export const codeOf = (db: Database, item: InventoryItem) =>
   item.sku ||
   meatTypes(db.config).find((type) => type.id === item.id)?.code ||
