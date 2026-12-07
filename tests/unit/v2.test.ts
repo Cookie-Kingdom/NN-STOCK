@@ -2561,7 +2561,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     );
     expect(paid(d)).toBe(out(d));
     expect(finance(d).slice(0, 2)).toMatchObject([
-      { item: "ค่าส่งกล่องแจก", itemType: "การตลาด", paid: 60 },
+      { item: "ค่าส่งกล่องแจก", itemType: "อื่นๆ", paid: 60 },
       { itemType: "อื่นๆ", paid: 40, purpose: "project", detail: "ศาลาแดง" },
     ]);
   });
@@ -2591,7 +2591,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     expect(finance(d)).toMatchObject([
       { paid: 20, item: "ค่าเช่า/น้ำไฟ", detail: "ค่าไฟ", purpose: "project" },
       { paid: 50, vendor: "ร้านอื่น", detail: "" },
-      { paid: 300, vendor: "Foodiva", itemType: "เนื้อ" },
+      { paid: 300, vendor: "Foodiva", itemType: "วัตถุดิบ" },
       { paid: 400, vendor: "Foodiva", itemType: "วัตถุดิบ" },
       { paid: 600, vendor: "Foodiva", itemType: "วัตถุดิบ" },
     ]);
@@ -2608,7 +2608,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     });
   });
 
-  it("names the type after the pay category", () => {
+  it("names the type after the pay category's nearest expense-form ประเภท", () => {
     const custom = { id: "consult", name: "ค่าที่ปรึกษา" };
     const d0 = {
       ...seed,
@@ -2645,17 +2645,17 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       ]),
     );
     expect(types).toEqual({
-      meat: "เนื้อ",
-      smoke: "ค่ารม",
+      meat: "วัตถุดิบ",
+      smoke: "วัตถุดิบ",
       packaging: "วัสดุบรรจุภัณฑ์",
       ingredient: "วัตถุดิบ",
       payroll: "ค่าแรง",
-      rent: "ค่าเช่า/น้ำไฟ",
-      transport: "ขนส่ง",
-      marketing: "การตลาด",
+      rent: "ค่าใช้จ่ายรายเดือน",
+      transport: "อื่นๆ",
+      marketing: "อื่นๆ",
       capex: "สินทรัพย์",
       other: "อื่นๆ",
-      consult: "ค่าที่ปรึกษา",
+      consult: "อื่นๆ",
     });
     // The hand-jotted form offers its own six types only; it does not offer the PO source.
     const form = fields("expense", seed, owner);
@@ -3594,7 +3594,7 @@ describe("income (V2-PAY-09)", () => {
         day,
       ),
     ).toThrow("บัญชีนี้ไม่มีสิทธิ์จดรายการนี้");
-    const d = income({ item: "ค่าสปอนเซอร์", amount: "500" });
+    const d = income({ item: "สาขาศาลาแดง", amount: "500" });
     expect(scopeDatabase(d, ["ศาลาแดง"]).entries.map((e) => e.kind)).toEqual([
       "sale",
     ]);
@@ -3602,11 +3602,11 @@ describe("income (V2-PAY-09)", () => {
 
   it("other income raises the revenue and the profit, not the sales", () => {
     const before = monthPl(sold, month);
-    const d = income({ item: "ค่าสปอนเซอร์", amount: "500" });
+    const d = income({ item: "สาขาศาลาแดง", amount: "500" });
     expect(monthPl(d, month)).toEqual({
       ...before,
       otherIncome: 500,
-      byIncome: { ค่าสปอนเซอร์: 500 },
+      byIncome: { สาขาศาลาแดง: 500 },
       income: 500,
       profit: before.profit + 500,
     });
@@ -3702,7 +3702,7 @@ describe("income (V2-PAY-09)", () => {
   });
 
   it("a project's P&L leaves out the office's income", () => {
-    let d = income({ item: "ดอกเบี้ยรับ", amount: "40" });
+    let d = income({ item: "อื่นๆ", amount: "40" });
     d = income(
       {
         item: "อื่นๆ",
@@ -3777,7 +3777,7 @@ describe("income (V2-PAY-09)", () => {
 
   it("a project's cash counts only the money in jotted for it, sales receipts too", () => {
     const mine = { purpose: "project", project: shopProject };
-    let d = income({ item: "ดอกเบี้ยรับ", amount: "40" });
+    let d = income({ item: "อื่นๆ", amount: "40" });
     d = income({ item: "อื่นๆ", amount: "500", ...mine }, d);
     d = income(
       {
@@ -3812,26 +3812,23 @@ describe("income (V2-PAY-09)", () => {
       "",
       day,
     );
-    d = income(
-      { item: "ค่าสปอนเซอร์", customer: "LINE MAN", amount: "500" },
-      d,
-    );
+    d = income({ item: "สาขาศาลาแดง", customer: "LINE MAN", amount: "500" }, d);
     d = income({ incomeType: "sales", channel: "lineMan", amount: "600" }, d);
-    d = income({ item: "เงินคืนจากผู้ขาย", amount: "5" }, d, "2026-08-31");
+    d = income({ item: "อื่นๆ", amount: "5" }, d, "2026-08-31");
     const rows = ledgerRows(d);
     expect(rows.filter((row) => row.direction === "in")).toMatchObject([
       // A sales receipt's item is picked now (it was its channel's name when empty).
-      { itemType: "ค่าขาย (หลังหัก GP)", item: "อื่นๆ", paid: 600 },
+      { itemType: "ยอดขาย", item: "อื่นๆ", paid: 600 },
       {
         origin: "manual",
-        itemType: "รายได้อื่น",
-        item: "ค่าสปอนเซอร์",
+        itemType: "อื่นๆ",
+        item: "สาขาศาลาแดง",
         vendor: "LINE MAN",
         paid: 500,
         statusLabel: "รับแล้ว",
         purpose: "company",
       },
-      { item: "เงินคืนจากผู้ขาย" },
+      { item: "อื่นๆ" },
     ]);
     expect(rows.find((row) => row.item === "a")).toMatchObject({
       direction: "out",

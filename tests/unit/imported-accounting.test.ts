@@ -110,7 +110,7 @@ describe("Accounting source cells", () => {
     expect(cashBetween(income, "", "2026~").received).toBe(730);
     const changedIncome = edit(income, { incomeType: "other" });
     expect(ledgerRows(changedIncome)[0]).toMatchObject({
-      itemType: "รายได้อื่น",
+      itemType: "อื่นๆ",
       sourceLabel: "ยอดจาก Statement",
       statusLabel: "รับแล้ว",
     });

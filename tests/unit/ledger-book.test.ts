@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assetType,
+  expenseTypeOf,
   ledgerAssets,
   ledgerBook,
   ledgerPayables,
@@ -167,5 +168,43 @@ describe.each([
     expect(
       jot({ purpose: "project", project: "Nerdnuea x LINE MAN" }),
     ).toMatchObject({ purpose: "project", project: "Nerdnuea x LINE MAN" });
+  });
+});
+
+describe("expenseTypeOf", () => {
+  it("folds every P&L category into a ประเภท of the expense form", () => {
+    expect(
+      Object.fromEntries(
+        [
+          "meat",
+          "smoke",
+          "ingredient",
+          "packaging",
+          "payroll",
+          "rent",
+          "capex",
+          "transport",
+          "marketing",
+          "other",
+          "custom-1",
+          "ค่าใช้จ่ายรายเดือน",
+          "ค่าแรง",
+        ].map((id) => [id, expenseTypeOf(id)]),
+      ),
+    ).toEqual({
+      meat: "วัตถุดิบ",
+      smoke: "วัตถุดิบ",
+      ingredient: "วัตถุดิบ",
+      packaging: "วัสดุบรรจุภัณฑ์",
+      payroll: "ค่าแรง",
+      rent: "ค่าใช้จ่ายรายเดือน",
+      capex: "สินทรัพย์",
+      transport: "อื่นๆ",
+      marketing: "อื่นๆ",
+      other: "อื่นๆ",
+      "custom-1": "อื่นๆ",
+      ค่าใช้จ่ายรายเดือน: "ค่าใช้จ่ายรายเดือน",
+      ค่าแรง: "ค่าแรง",
+    });
   });
 });

@@ -369,8 +369,9 @@ function NoteForm({
   const [date, setDate] = useState(target?.date ?? draft.date ?? today);
   // Opened as a row's details: read only until 「แก้ไข」 (where the account may change it).
   // Its 「บันทึก」 and 「ยกเลิก」 go back to the details instead of closing.
+  // Locked with no entry (a sale's ค่าใช้จ่ายสาขา shown as an expense): read only for good.
   const details = !!(draft.locked && target);
-  const [locked, setLocked] = useState(details);
+  const [locked, setLocked] = useState(!!draft.locked);
   /** The form as the details show it, which 「ยกเลิก」 puts back. */
   const before = useRef({ values, date, lotId });
   const files = useRef<Record<string, File>>({});
@@ -448,24 +449,21 @@ function NoteForm({
     set(key, file?.name ?? "");
   };
 
-  // A dispatch whose PO เนื้อ lines do not add up cannot be saved; the footer says why.
+  // A dispatch whose PO เนื้อ lines do not add up cannot be saved.
   const gap = kind === "dispatch" ? lineCheck(values).gap : "";
   // An income or expense saves only once every field outside 「เพิ่มเติม」 is filled.
-  const unfilled = visible
-    .filter((f) => mustFill(kind, f) && !values[f.key]?.trim())
-    .map((f) => f.label);
+  const unfilled = visible.some(
+    (f) => mustFill(kind, f) && !values[f.key]?.trim(),
+  );
   const paying = Number(values.amount);
-  const blocked = gap
-    ? `บันทึกไม่ได้ เพราะ${gap}`
-    : poPay && !values.amount?.trim()
-      ? `กรอกให้ครบก่อนบันทึก: ${poPayLabel}`
-      : poPay && !(paying > 0)
-        ? "บันทึกไม่ได้ เพราะจำนวนเงินต้องมากกว่า 0"
-        : poPay && paying - poPay.left >= 0.005
-          ? `บันทึกไม่ได้ เพราะเกินยอดคงเหลือ ${baht(poPay.left)}`
-          : unfilled.length
-            ? `กรอกให้ครบก่อนบันทึก: ${unfilled.join(", ")}`
-            : "";
+  // 「บันทึก」 stays off until the form can be saved; the footer gives no reason.
+  const blocked =
+    !!gap ||
+    (!!poPay &&
+      (!values.amount?.trim() ||
+        !(paying > 0) ||
+        paying - poPay.left >= 0.005)) ||
+    unfilled;
   const figures = multi
     ? giftFigures(
         typedPeople,
@@ -521,6 +519,8 @@ function NoteForm({
   };
 
   const save = async () => {
+    // A locked view of no note (a row worked out from another note) is read only.
+    if (locked && !target) return;
     setError("");
     if (details && unchanged()) {
       ws.inform("ไม่มีอะไรเปลี่ยน บันทึกยังเหมือนเดิม");
@@ -814,12 +814,12 @@ function NoteForm({
               </Button>
             )}
           </FormFooter>
-        ) : (
+        ) : locked ? null : (
           <FormFooter
             stack={size === "md"}
             missing={
               // A PO's payment has one amount, blocked until valid: no count to show.
-              !poPay && core.length
+              !poPay && !blocked && core.length
                 ? notes.reduce(
                     (a, row) =>
                       a +
@@ -828,7 +828,6 @@ function NoteForm({
                   )
                 : undefined
             }
-            blocked={blocked}
           >
             <Button
               tone="danger"
@@ -839,7 +838,7 @@ function NoteForm({
             >
               ยกเลิก
             </Button>
-            <SaveButton saving={saving} disabled={!!blocked} />
+            <SaveButton saving={saving} disabled={blocked} />
           </FormFooter>
         )}
       </form>
@@ -1159,7 +1158,12 @@ function lineCheck(values: Values) {
 const poPayFigures = (left: number, amount: number): Figures => ({
   rows: [
     { label: "ยอดจ่ายครั้งนี้", value: baht(amount), tone: "accent" },
-    { label: "คงเหลือก่อนจ่าย", value: baht(left), rule: true, tone: "warning" },
+    {
+      label: "คงเหลือก่อนจ่าย",
+      value: baht(left),
+      rule: true,
+      tone: "warning",
+    },
     {
       label: "คงเหลือหลังจ่าย",
       value: baht(left - amount),

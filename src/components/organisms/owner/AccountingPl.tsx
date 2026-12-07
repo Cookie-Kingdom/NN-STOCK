@@ -30,21 +30,25 @@ export function AccountingPl({ ws }: { ws: Workspace }) {
   const scope = project || undefined;
   return (
     <>
-      <Panel className="flex flex-wrap items-center gap-3">
+      <Panel className="flex flex-wrap items-stretch gap-3">
         {control}
-        <Select
-          aria-label="โปรเจกต์"
-          className="min-w-56 max-md:flex-1"
-          value={project}
-          onChange={setProject}
-          options={[
-            { value: company, label: "ทั้งบริษัท" },
-            ...projects.map((value) => ({ value, label: value })),
-          ]}
-        />
+        {/* The Select's wrapper is the flex item: it fills the row on a phone, as the stepper does. */}
+        <div className="flex min-w-56 max-md:basis-full [&>*]:flex-1">
+          <Select
+            variant="filter"
+            aria-label="โปรเจกต์"
+            className="flex-1"
+            value={project}
+            onChange={setProject}
+            options={[
+              { value: company, label: "ทั้งบริษัท" },
+              ...projects.map((value) => ({ value, label: value })),
+            ]}
+          />
+        </div>
       </Panel>
       <PlTable db={db} month={key} full project={scope} />
-      {!scope && (
+      {!scope && projects.length >= 2 && (
         <FigureCard title="แยกตามโปรเจกต์">
           <FigureTable aria-label="แยกตามโปรเจกต์">
             <thead>

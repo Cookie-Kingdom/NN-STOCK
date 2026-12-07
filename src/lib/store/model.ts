@@ -529,8 +529,8 @@ export const legacySale = {
  *  or the cash a sales channel paid for sales already jotted, which is not (it would count
  *  twice). One with no type reads as `other`. */
 export const incomeTypes = {
-  other: "รายได้อื่น",
-  sales: "รับเงินค่าขาย",
+  other: "อื่นๆ",
+  sales: "ยอดขาย",
 } as const;
 /** A sale the old books give no branch for is stored with `branch: ""` and reads as this. */
 export const noBranch = "ไม่ระบุสาขา";

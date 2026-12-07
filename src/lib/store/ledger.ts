@@ -87,9 +87,24 @@ export const expenseTypes = [
   "ค่าใช้จ่ายรายเดือน",
   categoryTypes.other,
 ] as const;
+export type ExpenseType = (typeof expenseTypes)[number];
+const oldCategoryTypes: Record<string, ExpenseType> = {
+  meat: "วัตถุดิบ",
+  smoke: "วัตถุดิบ",
+  ingredient: "วัตถุดิบ",
+  packaging: "วัสดุบรรจุภัณฑ์",
+  payroll: "ค่าแรง",
+  rent: "ค่าใช้จ่ายรายเดือน",
+  capex: "สินทรัพย์",
+};
+/** The expense-form ประเภท a P&L line of `byCategory` falls under: a key that is a type's own
+ *  name is that type; an old pay category goes to the nearest one; any other (a custom one of
+ *  Settings, transport, marketing) is อื่นๆ. */
+export const expenseTypeOf = (categoryId: string): ExpenseType =>
+  (expenseTypes as readonly string[]).includes(categoryId)
+    ? (categoryId as ExpenseType)
+    : (oldCategoryTypes[categoryId] ?? "อื่นๆ");
 export const packagingType = categoryTypes.packaging;
-/** The ประเภท the book gives a sales receipt (รับเงินค่าขาย): a channel pays the sale less its GP. */
-export const incomeSalesType = "ค่าขาย (หลังหัก GP)";
 /** An `expense` of a thing bought; ค่าแรง, ค่าใช้จ่ายรายเดือน and อื่นๆ are not. A type of an
  *  older note that the form no longer offers is taken as bought (every field shown). */
 export const expenseBought = (itemType = "") =>
@@ -561,7 +576,8 @@ export function ledgerRows(db: Database): LedgerRow[] {
       sourceLabel: jotSources[source],
       payNote: pay ? e : undefined,
       reference: "",
-      itemType: categoryTypes[o.category] ?? category,
+      // As P&L lines: an old pay category is shown as its nearest expense-form ประเภท.
+      itemType: expenseTypeOf(o.category),
       // Payroll: the employee. A stock payment: what was bought. Else the category.
       item: pay
         ? v.employee || bought.find((m) => m.id === v.item)?.name || category
@@ -641,7 +657,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       entry: e,
       reference: v.reference ?? "",
       // Accounting says what the money is: a channel pays the sale less its GP.
-      itemType: sales ? incomeSalesType : incomeTypes.other,
+      itemType: incomeTypes[sales ? "sales" : "other"],
       // A sales receipt with no item goes by its channel.
       item: v.item || (sales && channels.get(v.channel)) || "",
       sku: "",

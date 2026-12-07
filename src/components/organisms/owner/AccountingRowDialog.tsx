@@ -7,7 +7,8 @@ import { voidBlock, type LedgerRow } from "@/lib/store";
 import { entryOf, type Ledger } from "./accountingParts";
 
 /** A row's actions: 「รายละเอียด」 opens the composer on the note the row is of, locked
- *  (「แก้ไข」 and 「ลบ」 are in it, where the account may); a PO row opens its PO document,
+ *  (「แก้ไข」 and 「ลบ」 are in it, where the account may), but a sale's ค่าใช้จ่ายสาขา and a
+ *  gift box's ค่าส่งกล่องแจก open as a read-only expense form, with neither; a PO row opens its PO document,
  *  locked for good, with 「เปิด PO」. 「ลบ」 asks first (the composer's confirm, with
  *  「เลิกทำ」 after), only on a row of an expense, an income or a payment. */
 export function RowActions({
@@ -35,12 +36,34 @@ export function RowActions({
     own &&
     (own.kind === "expense" || own.kind === "income" || own.kind === "pay") &&
     !voidBlock(ws.db, own, ws.account);
+  // A sale's ค่าใช้จ่ายสาขา and a gift box's ค่าส่งกล่องแจก show as the expense form, filled
+  // from the row and read only: the money is the branch's note's, changed on the branch side
+  // only. Nothing is saved.
+  const details = () =>
+    own?.kind === "sale" || own?.kind === "influencerBox"
+      ? ws.jot({
+          kind: "expense",
+          date: row.date,
+          locked: true,
+          values: {
+            source: row.source,
+            reference: row.reference,
+            itemType: row.itemType,
+            item: row.item,
+            amount: String(row.paid ?? ""),
+            purpose: row.purpose,
+            project: row.project,
+            warehouse: own.branch ?? "",
+            detail: row.detail,
+          },
+        })
+      : e && ws.view(e.id);
   return (
     <span className="inline-flex">
       <IconButton
         label="รายละเอียด"
         icon={<Eye size={16} />}
-        onClick={() => e && ws.view(e.id)}
+        onClick={details}
       />
       {removable && (
         <IconButton

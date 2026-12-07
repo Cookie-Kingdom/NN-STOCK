@@ -105,7 +105,7 @@ export function usePeriod(db: Database, today: string) {
     current,
     period,
     control: (
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-stretch gap-3">
         <SegmentedChoice
           label="ช่วงเวลา"
           value={view}

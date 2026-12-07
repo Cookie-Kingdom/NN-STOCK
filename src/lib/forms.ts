@@ -46,7 +46,6 @@ import {
   expenseTypes,
   labourType,
   packagingType,
-  ledgerChoices,
   skuCatalogue,
   ledgerPurposes,
   jotSources,
@@ -232,14 +231,6 @@ const choices = (list: string[]) =>
 const linkField = text("link", "ลิงก์เอกสาร", {
   hint: "ลิงก์ที่ขึ้นต้นด้วย https://",
 });
-/** The items an `income` note suggests before any was typed. */
-const incomeItems = [
-  "ค่าสปอนเซอร์",
-  "ขายเศษเนื้อ / ของเหลือ",
-  "เงินคืนจากผู้ขาย",
-  "ดอกเบี้ยรับ",
-  "อื่นๆ",
-];
 const once = "นับเป็นรายการจ่ายเงินแล้ว ไม่ต้องจดจ่ายเงินซ้ำ";
 /** The truck and its driver, on both legs. */
 const truck: Field[] = [
@@ -868,7 +859,16 @@ export function fields(
         core(
           text("item", "รายการ", {
             type: "select",
-            options: choices(ledgerChoices(db, "item", incomeItems, "income")),
+            // The branch the money is of, or อื่นๆ; an older note keeps its own.
+            options: choices(
+              [
+                ...new Set([
+                  ...branches.map(placeLabel),
+                  "อื่นๆ",
+                  kept.item || "",
+                ]),
+              ].filter(Boolean),
+            ),
           }),
         ),
         // No สถานะ: money in is jotted once it is in hand (nothing is awaited, nothing cancelled).

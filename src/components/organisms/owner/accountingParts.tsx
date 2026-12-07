@@ -58,8 +58,11 @@ export type Column<T> = { name: string; label?: (value: string) => string } &
         filter: "pick";
         values: (row: T) => string[];
         search?: true;
-        /** Choices offered even when no row holds them yet. */
-        fixed?: string[];
+        /** Choices offered even when no row holds them yet (given the filters as set). */
+        fixed?: string[] | ((filters: Record<string, string>) => string[]);
+        /** The columns whose filters narrow these choices: only what the rows they pass hold.
+         *  A pick they leave out is cleared. */
+        within?: string[];
       }
     | { filter: "text"; text: (row: T) => string }
     | { filter: "min"; figure: (row: T) => number | null }
@@ -80,6 +83,42 @@ const glyphs = (text: string) => text.replace(/[ัิ-ฺ็-๎]/g, "").length
 /* A cell of the filter row: the head's fill, and narrow enough to keep the column's width. */
 const filterCell =
   "border-b border-border-strong bg-surface-head py-1.5 align-middle";
+
+/** What `column`'s pick offers: its fixed choices and what the rows hold (only the rows its
+ *  `within` columns' filters pass). */
+function choices<T>(
+  column: Extract<Column<T>, { filter: "pick" }>,
+  columns: Column<T>[],
+  all: T[],
+  filters: Record<string, string>,
+) {
+  const by = columns.filter((c) => column.within?.includes(c.name));
+  const rows = all.filter((row) =>
+    by.every((c) => passes(c, row, filters[c.name] ?? "")),
+  );
+  const fixed =
+    typeof column.fixed === "function" ? column.fixed(filters) : column.fixed;
+  return [
+    ...new Set([...(fixed ?? []), ...rows.flatMap(column.values)]),
+  ].filter(Boolean);
+}
+/** `filters` with a pick cleared that its column no longer offers (its `within` changed). */
+function narrowed<T>(
+  columns: Column<T>[],
+  all: T[],
+  filters: Record<string, string>,
+) {
+  const out = { ...filters };
+  for (const c of columns)
+    if (
+      c.filter === "pick" &&
+      c.within &&
+      out[c.name] &&
+      !choices(c, columns, all, out).includes(out[c.name])
+    )
+      out[c.name] = "";
+  return out;
+}
 
 /** The row under a table's head: a filter per column (choices from `all`), then an empty cell
  *  under the actions. td, not th: a filter is no heading of its column. */
@@ -103,21 +142,19 @@ export function FilterRow<T>({
           value: filters[column.name] ?? "",
         };
         const set = (value: string) =>
-          setFilters({ ...filters, [column.name]: value });
+          setFilters(
+            narrowed(columns, all, { ...filters, [column.name]: value }),
+          );
         const Pick =
           column.filter === "pick" && column.search ? SearchSelect : Select;
         const options =
           column.filter === "pick"
             ? [
                 { value: "", label: "ทั้งหมด" },
-                ...[
-                  ...new Set([
-                    ...(column.fixed ?? []),
-                    ...all.flatMap(column.values),
-                  ]),
-                ]
-                  .filter(Boolean)
-                  .map((value) => ({ value, label: column.label?.(value) })),
+                ...choices(column, columns, all, filters).map((value) => ({
+                  value,
+                  label: column.label?.(value),
+                })),
               ]
             : [];
         return (

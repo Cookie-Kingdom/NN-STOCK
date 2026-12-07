@@ -287,7 +287,7 @@ export const FinanceIncome: Story = {
       values: {
         incomeType: "other",
         reference: "INV-SP-0102",
-        item: "ค่าสปอนเซอร์",
+        item: "สาขาศาลาแดง",
         amount: "5000",
       },
     },
@@ -789,9 +789,34 @@ export const LockedPay: Story = {
   },
 };
 
-/** รายละเอียดแบบล็อก: แถว Finance ที่มาจากยอดขายของสาขา (Owner เปิดดู แก้และลบได้) */
-export const LockedBranchSale: Story = {
-  args: { open: { editId: noteOf((e) => e.kind === "sale"), locked: true } },
+/** รายละเอียดแบบล็อก: แถว 「ค่าใช้จ่ายสาขา」 ในบัญชีรายรับรายจ่าย (จากยอดขายของสาขา) เปิดเป็น
+ *  ฟอร์มรายจ่าย กรอกค่าจากแถว อ่านอย่างเดียว ไม่มีปุ่ม แก้ไข / ลบ / บันทึก ปิดด้วย ✕ เท่านั้น
+ *  แถว 「ค่าส่งกล่องแจก」 (จากกล่องแจกของสาขา) เปิดแบบเดียวกัน */
+export const LockedSaleExpense: Story = {
+  args: {
+    open: {
+      kind: "expense",
+      date: liveEntries(sampleDb).findLast((e) => e.kind === "sale")!.date,
+      locked: true,
+      values: {
+        source: "transfer",
+        itemType: "อื่นๆ",
+        item: "ค่าใช้จ่ายสาขา",
+        amount: "150",
+        purpose: "project",
+        project: shopProject,
+        warehouse: "ศาลาแดง",
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    for (const name of ["แก้ไข", "ลบ", "บันทึก", "ยกเลิก"])
+      await expect(
+        form.queryByRole("button", { name }),
+      ).not.toBeInTheDocument();
+    await expect(form.getByText("ค่าใช้จ่ายสาขา")).toBeInTheDocument();
+  },
 };
 
 /** รายละเอียดแบบล็อก: แถว PO เนื้อ · เอกสาร PO ล็อกตลอด ไม่มีปุ่มแก้ไขหรือบันทึก

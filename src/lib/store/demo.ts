@@ -453,7 +453,7 @@ export function sampleData(endDate: string): Database {
   add(owner, "income", 18, "11:30", {
     ...project,
     incomeType: "other",
-    item: "ค่าสปอนเซอร์",
+    item: "สาขาศาลาแดง",
     detail: "โลโก้บนกล่อง รอบเดือนนี้",
     reference: "INV-SP-0091",
     amount: 30000,
@@ -462,21 +462,21 @@ export function sampleData(endDate: string): Database {
     ...project,
     incomeType: "other",
     reference: "RC-IN-0417",
-    item: "ขายเศษเนื้อ / ของเหลือ",
+    item: "สาขามีนบุรี",
     amount: 1850,
   });
   add(owner, "income", 5, "09:05", {
     incomeType: "other",
     purpose: "company",
     reference: "BANK-INT-1126",
-    item: "ดอกเบี้ยรับ",
+    item: "อื่นๆ",
     amount: 412.35,
   });
   add(owner, "income", 2, "14:40", {
     ...project,
     incomeType: "other",
     reference: "CN-PK-0052",
-    item: "เงินคืนจากผู้ขาย",
+    item: "อื่นๆ",
     detail: "คืนค่าถุงที่ส่งผิดขนาด",
     amount: 2400,
   });

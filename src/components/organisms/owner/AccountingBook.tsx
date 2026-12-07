@@ -24,7 +24,6 @@ import {
   cashBetween,
   cashOpening,
   expenseTypes,
-  incomeSalesType,
   incomeTypes,
   ledgerPurposes,
   missingText,
@@ -68,8 +67,15 @@ const columns: Column<BookLine>[] = [
     name: "ประเภท",
     filter: "pick",
     values: ({ row }) => [row.itemType || missingText],
-    // Every type the forms offer, before any row has it (an income row's: `ledgerRows`).
-    fixed: [incomeSalesType, incomeTypes.other, ...expenseTypes],
+    // Every type the forms offer, before any row has it (an income row's: `ledgerRows`); with
+    // รายรับ / รายจ่าย picked, only that side's.
+    fixed: (filters) => [
+      ...(filters[directionColumn] === directions.out
+        ? []
+        : [incomeTypes.sales, incomeTypes.other]),
+      ...(filters[directionColumn] === directions.in ? [] : expenseTypes),
+    ],
+    within: [directionColumn],
   },
   {
     name: "รายการ",

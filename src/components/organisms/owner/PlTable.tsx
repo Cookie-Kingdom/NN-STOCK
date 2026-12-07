@@ -7,11 +7,13 @@ import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import { baht } from "@/lib/format";
 import { periodName, shiftKey } from "@/lib/period";
 import {
+  assetType,
   capexCategory,
+  expenseTypeOf,
+  expenseTypes,
+  incomeTypes,
   missingText,
   monthPl,
-  payCategories,
-  rentCategory,
   type Database,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -95,6 +97,9 @@ export const ChartTable = ({ children }: { children: ReactNode }) => (
   </details>
 );
 
+/** The expense type of the monthly bills (rent, utilities): yellow while the period has none. */
+const monthlyType = expenseTypeOf("rent");
+
 export const percent = (x: number) =>
   `${x.toLocaleString("th-TH", { maximumFractionDigits: Math.abs(x) < 10 ? 1 : 0 })}%`;
 /** `part` of `whole` as a percentage; nothing when there is no whole. */
@@ -109,12 +114,13 @@ const Money = ({ x, net = false }: { x: number; net?: boolean }) => (
 );
 
 /** The month (or the year: `month` is then `YYYY`) and the one before it, side by side
- *  (V2-CAL-02). `full` (the Owner): sales (the receipts, already after the channels' GP),
- *  other income when either period has some, every category, the operating profit, then
- *  อุปกรณ์/ลงทุน on its own line; each line also as a share of the period's whole revenue
- *  (sales and other income). With `project`, only that project's other income counts, as on
- *  its Overview. Without `full`: the categories only and what they add up to. ค่าเช่า/น้ำไฟ with nothing jotted
- *  in the month is yellow (V2-PAY-04). */
+ *  (V2-CAL-02), by the ประเภท of the income and expense forms. `full` (the Owner): รายรับ
+ *  (ยอดขาย, already after the channels' GP; อื่นๆ when either period has some) and
+ *  its subtotal, รายจ่าย by type and its subtotal, the operating profit, then สินทรัพย์ on its
+ *  own line; each line also as a share of the period's whole revenue. With `project`, only that
+ *  project's income and expenses count, as on its Overview. Without `full`: the types, what
+ *  they add up to, then สินทรัพย์. A type with nothing in either period is not listed, except
+ *  ค่าใช้จ่ายรายเดือน, yellow while the period has none (V2-PAY-04). */
 export function PlTable({
   db,
   month,
@@ -129,15 +135,18 @@ export function PlTable({
   const months = [month, shiftKey(month, -1)];
   const span = month.length === 4 ? "ปี" : "เดือน";
   const [a, b] = months.map((m) => monthPl(db, m, project));
-  const names = Object.fromEntries(
-    payCategories(db.config).map((c) => [c.id, c.name]),
+  // Each line is a ประเภท of the expense form: an old pay category is folded into its nearest one.
+  const byType = (pl: typeof a) => {
+    const out: Record<string, number> = {};
+    for (const [id, x] of Object.entries(pl.byCategory))
+      if (id !== capexCategory)
+        out[expenseTypeOf(id)] = (out[expenseTypeOf(id)] ?? 0) + x;
+    return out;
+  };
+  const [ta, tb] = [byType(a), byType(b)];
+  const types = expenseTypes.filter(
+    (t) => t !== assetType && (t === monthlyType || ta[t] || tb[t]),
   );
-  // Also a category that Settings no longer lists but a payment still carries.
-  const ids = [
-    ...new Set([...Object.keys(a.byCategory), ...Object.keys(b.byCategory)]),
-  ].filter((id) => id !== capexCategory);
-  const of = (pl: typeof a, id: string) => pl.byCategory[id] ?? 0;
-  const paid = (pl: typeof a) => ids.reduce((all, id) => all + of(pl, id), 0);
   /* This period's line as a share of this period's revenue, signed like the figure beside it.
    * `full` only: the categories alone are listed without the revenue.
    * Hidden on a phone, as the secondary columns of the other figure tables are. */
@@ -149,23 +158,45 @@ export function PlTable({
           : "—"}
       </Num>
     );
+  /** `subtotal` sums a group; `total` closes the table, on the sunken fill (`net`: the profit). */
   const line = (
     name: string,
     x: number,
     y: number,
-    total = false,
-    net = false,
+    kind?: "subtotal" | "total" | "net",
+    // An income type and an expense type may share a name (อื่นๆ).
+    key = name,
   ) => (
-    <tr key={name} className={cn(total && "bg-surface-sunken font-semibold")}>
+    <tr
+      key={key}
+      className={cn(
+        kind && "font-semibold",
+        (kind === "total" || kind === "net") && "bg-surface-sunken",
+      )}
+    >
       <td className={td}>{name}</td>
-      <Money x={x} net={net} />
+      <Money x={x} net={kind === "net"} />
       {ofIncome(x)}
-      <Money x={y} net={net} />
+      <Money x={y} net={kind === "net"} />
+    </tr>
+  );
+  const heading = (name: string) => (
+    <tr key={name}>
+      <th
+        scope="rowgroup"
+        colSpan={full ? 4 : 3}
+        className={cn(
+          td,
+          "bg-surface-head py-2 text-left text-caption font-semibold text-text-secondary",
+        )}
+      >
+        {name}
+      </th>
     </tr>
   );
   return (
     <FigureCard
-      title={full ? `P&L ราย${span}` : "ยอดจ่ายแยกหมวด"}
+      title={full ? `P&L ราย${span}` : "ยอดจ่ายแยกประเภท"}
       note={
         full
           ? `ยอดตาม${span}ที่จ่ายเงิน เป็นตัวเลขประมาณสำหรับบริหาร ไม่ใช่งบสำหรับยื่นภาษี`
@@ -175,7 +206,7 @@ export function PlTable({
       <FigureTable>
         <thead>
           <tr>
-            <th className={th}>รายการ</th>
+            <th className={th}>ประเภท</th>
             {months.map((m, i) => [
               <th key={m} className={cn(th, "text-right")}>
                 {periodName(m)}
@@ -189,30 +220,39 @@ export function PlTable({
           </tr>
         </thead>
         <tbody>
-          {full && line("ยอดขาย", a.sales, b.sales)}
-          {full &&
+          {full && [
+            heading("รายรับ"),
+            line(incomeTypes.sales, a.sales, b.sales),
             (a.otherIncome || b.otherIncome) !== 0 &&
-            line("รายได้อื่น", a.otherIncome, b.otherIncome)}
-          {ids.map((id) =>
-            id === rentCategory && !of(a, id) ? (
-              <tr key={id}>
-                <td className={td}>{names[id] ?? id}</td>
+              line(
+                incomeTypes.other,
+                a.otherIncome,
+                b.otherIncome,
+                undefined,
+                "income-other",
+              ),
+            line("รวมรายรับ", a.income, b.income, "subtotal"),
+            heading("รายจ่าย"),
+          ]}
+          {types.map((t) =>
+            t === monthlyType && !ta[t] ? (
+              <tr key={t}>
+                <td className={td}>{t}</td>
                 <Num tone="warning">{missingText}</Num>
                 {ofIncome(0)}
-                <Money x={-of(b, id)} />
+                <Money x={-(tb[t] ?? 0)} />
               </tr>
             ) : (
-              line(names[id] ?? id, -of(a, id), -of(b, id))
+              line(t, -(ta[t] ?? 0), -(tb[t] ?? 0))
             ),
           )}
           {full
-            ? line("กำไรจากการดำเนินงาน", a.profit, b.profit, true, true)
-            : line("รวมยอดจ่าย", -paid(a), -paid(b), true)}
-          {line(
-            `${names[capexCategory] ?? capexCategory} (ไม่รวมในยอดข้างบน)`,
-            -a.capex,
-            -b.capex,
-          )}
+            ? [
+                line("รวมรายจ่าย", -a.opex, -b.opex, "subtotal"),
+                line("กำไรจากการดำเนินงาน", a.profit, b.profit, "net"),
+              ]
+            : line("รวมยอดจ่าย", -a.opex, -b.opex, "total")}
+          {line(`${assetType} (ไม่รวมในยอดข้างบน)`, -a.capex, -b.capex)}
         </tbody>
       </FigureTable>
     </FigureCard>
