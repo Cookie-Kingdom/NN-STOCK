@@ -131,18 +131,18 @@ describe("a balance of an item at one place", () => {
   it("is set by a stockAdjust of the balance, counted at the central warehouse and on a branch's sheet", () => {
     let d = structuredClone(seed);
     const at = (db: Database) =>
-      stockLines(db, day).find((line) => line.sku === "SKU-0001")!.at;
+      stockLines(db, day).find((line) => line.sku === "MAT-0001")!.at;
     d = adjustStock(
       d,
       owner,
-      { sku: "SKU-0001", place: "central", qty: "5", note: "นับจริง" },
+      { sku: "MAT-0001", place: "central", qty: "5", note: "นับจริง" },
       day,
     );
     expect(at(d).central).toBe(5);
     d = adjustStock(
       d,
       owner,
-      { sku: "SKU-0001", place: "central", qty: "2", note: "นับจริง" },
+      { sku: "MAT-0001", place: "central", qty: "2", note: "นับจริง" },
       day,
     );
     expect(last(d).values).toMatchObject({ qty: "2", warehouse: "central" });
@@ -150,7 +150,7 @@ describe("a balance of an item at one place", () => {
     d = adjustStock(
       d,
       owner,
-      { sku: "SKU-0001", place: "ศาลาแดง", qty: "7", note: "นับจริง" },
+      { sku: "MAT-0001", place: "ศาลาแดง", qty: "7", note: "นับจริง" },
       day,
     );
     expect(last(d)).toMatchObject({ kind: "stockAdjust", branch: "ศาลาแดง" });
@@ -159,7 +159,7 @@ describe("a balance of an item at one place", () => {
     const copy = scopeDatabase(d, ["ศาลาแดง"]);
     expect(copy.entries.at(-1)?.values).toEqual({
       item: "กล่องบรรจุ",
-      sku: "SKU-0001",
+      sku: "MAT-0001",
       warehouse: "ศาลาแดง",
       qty: "7",
     });
@@ -170,7 +170,7 @@ describe("a balance of an item at one place", () => {
       adjustStock(
         d,
         owner,
-        { sku: "SKU-0001", place: "central", qty: "x", note: "x" },
+        { sku: "MAT-0001", place: "central", qty: "x", note: "x" },
         day,
       ),
     ).toThrow("ใส่ยอดคงเหลือเป็นตัวเลข");
@@ -209,7 +209,7 @@ describe("a balance of an item at one place", () => {
 });
 
 describe("a set balance", () => {
-  const sku = "SKU-0001";
+  const sku = "MAT-0001";
   const set = (db: Database, place: string, qty: string, date: string) =>
     adjustStock(db, owner, { sku, place, qty, note: "นับจริง" }, date);
   const buy = (db: Database, qty: string, date: string) =>
@@ -294,8 +294,8 @@ describe("a SKU deleted", () => {
     });
     expect(offered(d)).not.toContain(sku);
     // A material's SKU is deleted in its own list.
-    const gone = removeSku(d, owner, "SKU-0001", true, day);
-    expect(skuCatalogue(gone).find((i) => i.sku === "SKU-0001")?.removed).toBe(
+    const gone = removeSku(d, owner, "MAT-0001", true, day);
+    expect(skuCatalogue(gone).find((i) => i.sku === "MAT-0001")?.removed).toBe(
       "1",
     );
     d = removeSku(d, owner, sku, false, day);

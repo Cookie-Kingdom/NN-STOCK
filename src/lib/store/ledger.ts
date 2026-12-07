@@ -6,6 +6,7 @@ import { importedAccounting } from "./imported-accounting";
 import {
   branches,
   centralPlace,
+  codeNumber,
   codeText,
   incomeTypes,
   ingredientList,
@@ -198,12 +199,10 @@ const numberOr = (v: Values, key: string) =>
 /** An item name as matched: trimmed, case-insensitive. */
 const norm = (name = "") => name.trim().toLowerCase();
 
-/* SKU (V2-LED-03): one sequence, `SKU-0001` up, for the materials of Settings and the items of
- * hand-jotted ledger rows. Nothing else has one (no meat or PO row); an ingredient goes by its
- * `ING-` code instead, a sequence of its own (`lastCode`). */
-const skuNumber = (sku = "") => Number(/^SKU-(\d+)$/.exec(sku)?.[1] ?? 0);
-const skuText = (n: number) => `SKU-${String(n).padStart(4, "0")}`;
-/** The Owner's renames of ledger items (Settings 「รายการสินค้า (SKU)」): `[{ sku, name,
+/** An item's code (field `sku`), each its own sequence: a material of Settings `MAT-0001`
+ *  up, an item of a hand-jotted ledger row `ITM-0001` up (2026-12-08). An ingredient goes by
+ *  its `ING-` code (`lastCode`); `SKU-` is a product's (`productCodeText`).
+ *  The Owner's renames of ledger items (Settings 「รายการสินค้า (รหัส)」): `[{ sku, name,
  *  removed? }]`. `removed`: deleted there, still named, offered nowhere new. */
 export function skuNames(
   config: Values,
@@ -279,24 +278,31 @@ export function skuCatalogue(db: Database) {
  *  ponytail: builds the catalogue per call; pass a Map around if a long ledger gets slow. */
 export const skuName = (db: Database, sku: string | undefined, typed = "") =>
   (sku && skuCatalogue(db).find((item) => item.sku === sku)?.name) || typed;
-/** The highest SKU of the catalogue as it stands: of the materials (a deleted one still holds
- *  its SKU; one deleted for good gave it back) and of the notes that name one
+/** The highest ledger item code (`ITM-`, or `prefix`) of the catalogue as it stands: of
+ *  the materials (a deleted one still holds its code; one deleted for good gave it back) and of the notes that name one
  *  (`stampedCodes`: a ledger item's, deleted notes too). With `saved`, also the one the
  *  Owner's last save knew of (`config.skuHigh`: a branch's copy holds no ledger item that
  *  never reached it); the Owner's save writes it without, so it falls when a code is freed. */
-export function skuHigh(db: Database, saved = true) {
+export function skuHigh(db: Database, saved = true, prefix = "ITM") {
   const issued = [
     saved ? db.config.skuHigh : "",
     ...materialList(db).map((m) => m.sku),
     ...skuNames(db.config).keys(),
     ...stampedCodes(db),
   ];
-  return skuText(Math.max(0, ...issued.map(skuNumber)));
+  return codeText(
+    prefix,
+    Math.max(0, ...issued.map((code) => codeNumber(prefix, code))),
+  );
 }
-/** The next SKU: one past the highest held now. The ones after it:
- *  `skuAfter`. */
-export const nextSku = (db: Database) => skuAfter(skuHigh(db));
-export const skuAfter = (sku: string) => skuText(skuNumber(sku) + 1);
+/** The next ledger item's code (`ITM-`), or with `prefix` "MAT" a material's: one past the
+ *  highest held now. The ones after it: `skuAfter`. */
+export const nextSku = (db: Database, prefix = "ITM") =>
+  skuAfter(skuHigh(db, true, prefix));
+export const skuAfter = (sku: string) => {
+  const [prefix, n] = sku.split("-");
+  return codeText(prefix, Number(n) + 1);
+};
 /** The catalogue item a `transfer` of `name` moves: the one it already had (`kept`, an edit
  *  that kept the name, renamed since or not), else the one that goes by that name. */
 export function skuItem(db: Database, name: string, kept: Values = {}) {
@@ -357,9 +363,9 @@ export function skuNameError(db: Database, before: Database) {
       }));
   const items = rows(db);
   if (items.some((item) => !norm(item.name)))
-    return "รายการสินค้า (SKU): มีแถวที่ยังไม่ได้ใส่ชื่อ";
+    return "รายการสินค้า (รหัส): มีแถวที่ยังไม่ได้ใส่ชื่อ";
   const taken = listNameError(items, rows(before));
-  return taken && `รายการสินค้า (SKU): ${taken}`;
+  return taken && `รายการสินค้า (รหัส): ${taken}`;
 }
 /** `first`, then every value typed under `key` on a note of `kind`, once each. */
 export const ledgerChoices = (

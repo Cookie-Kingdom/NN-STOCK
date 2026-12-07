@@ -678,7 +678,7 @@ function checkConfig(v: Values, before: Values) {
       rows = JSON.parse(v.skuNames);
     } catch {}
     // The names themselves are checked over the whole catalogue (skuNameError).
-    assert(Array.isArray(rows), "รายการสินค้า (SKU): อ่านรายการไม่ได้");
+    assert(Array.isArray(rows), "รายการสินค้า (รหัส): อ่านรายการไม่ได้");
   }
   for (const [key, { label, id }] of Object.entries(settingLists)) {
     if (v[key] === undefined) continue;
@@ -1033,36 +1033,39 @@ export function mutate(
         rows.map((row) => {
           assert(
             row && typeof row === "object" && typeof row.name === "string",
-            "รายการสินค้า (SKU): อ่านรายการไม่ได้",
+            "รายการสินค้า (รหัส): อ่านรายการไม่ได้",
           );
           assert(
             !row.sku || existing.has(row.sku),
-            "เพิ่มรายการใหม่โดยให้ระบบออกรหัส SKU ที่เมนู Product",
+            "เพิ่มรายการใหม่โดยให้ระบบออกรหัสที่เมนู Product",
           );
           const issued = row.sku || sku;
           if (!row.sku) sku = skuAfter(sku);
-          assert(!used.has(issued), "รายการสินค้า (SKU): รหัสซ้ำกัน");
+          assert(!used.has(issued), "รายการสินค้า (รหัส): รหัสซ้ำกัน");
           used.add(issued);
           return { ...row, sku: issued, name: row.name.trim() };
         }),
       );
     }
     if (v.materialList !== undefined) {
-      // V2-LED-03: a material keeps its SKU (whatever is sent), a new one gets the next.
+      // V2-LED-03: a material keeps its code (whatever is sent), a new one gets the next MAT-.
       const had = new Map(materialList(db).map((m) => [m.id, m.sku]));
-      // A new material named as an item of the ledger is that item: it takes its SKU.
+      // A new material named as an item of the ledger is that item: it takes its code.
       const ledger = new Map(
         skuCatalogue(db)
           .filter((item) => !item.material && !item.ingredient)
           .map((item) => [norm(item.name), item.sku]),
       );
-      let sku = nextSku({
-        ...db,
-        config: {
-          ...db.config,
-          ...(v.skuNames !== undefined && { skuNames: v.skuNames }),
+      let sku = nextSku(
+        {
+          ...db,
+          config: {
+            ...db.config,
+            ...(v.skuNames !== undefined && { skuNames: v.skuNames }),
+          },
         },
-      });
+        "MAT",
+      );
       const rows: Values[] = JSON.parse(v.materialList);
       v.materialList = JSON.stringify(
         rows.map((row) => {
@@ -1201,8 +1204,8 @@ export function mutate(
   }
   next.entries.push({ id: newId(), at: new Date().toISOString(), ...entry });
   /* A branch holds no ledger item of the Owner's that never reached it, so it cannot tell the
-   * highest SKU from its log alone: the Owner's saves keep it in the settings a branch
-   * receives, and `nextSku` reads it. */
+   * highest ledger item code (`ITM-`) from its log alone: the Owner's saves keep it in the
+   * settings a branch receives, and `nextSku` reads it. */
   if (by.role === "owner" && skuHigh(next, false) !== next.config.skuHigh)
     next.config.skuHigh = skuHigh(next, false);
   if (touched.size)
@@ -1551,7 +1554,7 @@ export function purgeConfigRow(
   assert(!reason, reason ?? "");
   return saveList(db, by, key, id, (rows, at) => rows.toSpliced(at, 1), date);
 }
-/** A SKU of 「รายการสินค้า (SKU)」, where it is kept: a material's or an ingredient's row of
+/** A SKU of 「รายการสินค้า (รหัส)」, where it is kept: a material's or an ingredient's row of
  *  its own list (`id`), or a ledger item's row of `skuNames` (no `key`). */
 function skuRow(db: Database, sku: string) {
   const item = skuCatalogue(db).find((i) => i.sku === sku);
@@ -1569,7 +1572,7 @@ function skuRow(db: Database, sku: string) {
     : "";
   return { item, key, id };
 }
-/** `purgeBlock` of a SKU of 「รายการสินค้า (SKU)」, including unused standalone rows. */
+/** `purgeBlock` of a SKU of 「รายการสินค้า (รหัส)」, including unused standalone rows. */
 export function skuPurgeBlock(db: Database, sku: string): string | undefined {
   try {
     const { item, key, id } = skuRow(db, sku);
@@ -1605,7 +1608,7 @@ export function purgeSku(
   return purgeConfigRow(db, by, key!, id, date);
 }
 
-/** Deletes (`removed` true) or restores a SKU of 「รายการสินค้า (SKU)」: a material's or an
+/** Deletes (`removed` true) or restores a SKU of 「รายการสินค้า (รหัส)」: a material's or an
  *  ingredient's row of its own list, a ledger item's row of `skuNames`. Still named on what was
  *  jotted of it; offered nowhere new. */
 export function removeSku(

@@ -116,7 +116,7 @@ const addedLabels: Record<string, string> = {
   subLot: "เลขที่รอบสโมค",
   postSmokeKg: "น้ำหนักผลิตรวม (กก.)",
   packCount: "จำนวนกล่องรมควัน",
-  sku: "SKU",
+  sku: "รหัส",
   // Its field left the forms with 「รายการสินค้า」; the notes saved with it still say it.
   chiliAddons: "น้ำพริกหลอดที่ขายแยก (หลอด)",
   [legacySale.key]: `${legacySale.name} (บาท)`,

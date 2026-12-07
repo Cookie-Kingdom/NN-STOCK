@@ -1283,7 +1283,7 @@ function noteFigures(
       : { sku: "" };
     return {
       rows: [
-        { label: "SKU", value: sku || "—" },
+        { label: "รหัส", value: sku || "—" },
         {
           label: "รายการนี้",
           value: !sku ? "—" : "จาก Product",

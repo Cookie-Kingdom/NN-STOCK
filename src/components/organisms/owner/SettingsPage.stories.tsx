@@ -105,7 +105,7 @@ export const AddCookedProduct: Story = {
  *  เพิ่มช่องทางขายแล้วบรรทัดล่างสุดมีช่องยอดขายของช่องทางนั้นเพิ่ม ·
  *  「รายการวัสดุบรรจุภัณฑ์」(หน้า Product): จำนวนวัสดุบรรจุภัณฑ์ กด「เปิดรายการ」เพื่อดูและแก้ใน popup
  *  (MaterialsDialog) ·
- *  「รายการสินค้า (SKU)」: จำนวนรายการ กด「เปิดรายการ」เพื่อดูและแก้ชื่อใน popup (SkuDialog) */
+ *  「รายการสินค้า (รหัส)」: จำนวนรายการ กด「เปิดรายการ」เพื่อดูและแก้ชื่อใน popup (SkuDialog) */
 export const Default: Story = {
   play: async ({ canvas }) => {
     for (const name of [
@@ -138,7 +138,7 @@ export const Product: Story = {
       "รายการสินค้า",
       "รายการวัตถุดิบ",
       "รายการวัสดุบรรจุภัณฑ์",
-      "รายการสินค้า (SKU)",
+      "รายการสินค้า (รหัส)",
       "รายชื่อผู้ขาย",
       "ช่องทางขาย",
       "หมวดจ่ายเงิน",
@@ -179,7 +179,7 @@ export const MeatTypes: Story = {
 };
 
 /** สาขาเพิ่มรายการในใบสต๊อกของตัวเอง (ถุงซิปล็อก · ห่อ): นับรวมใน「รายการวัสดุบรรจุภัณฑ์」และอยู่ใน
- *  popup พร้อม SKU และหน่วยนับ */
+ *  popup พร้อมรหัสและหน่วยนับ */
 export const BranchAddedMaterial: Story = {
   args: { catalogue: true },
   parameters: {
@@ -340,7 +340,7 @@ export const AddSupplier: Story = {
 const channelKey = "sales.grab";
 /** Products แล้วเพิ่มช่องทางขาย Grab · กล่องมาตรฐานตั้งราคา Grab 380 (ราคาขาย 350) ·
  *  น้ำพริกหลอด「หยุดขาย」: มีป้ายข้างชื่อ และไม่มีช่องในฟอร์มยอดขาย (บรรทัดล่างสุด) ·
- *  รหัสสินค้า PRD-0001 / PRD-0002 อยู่ข้างชื่อ · คอลัมน์ราคาบอกเฉพาะช่องทางที่ราคาต่างจากราคาขาย */
+ *  SKU-0001 / SKU-0002 อยู่ข้างชื่อ · คอลัมน์ราคาบอกเฉพาะช่องทางที่ราคาต่างจากราคาขาย */
 export const StoppedAndChannelPrices: Story = {
   args: { catalogue: true },
   parameters: {
@@ -386,7 +386,7 @@ export const StoppedAndChannelPrices: Story = {
   },
 };
 
-/** popup ของสินค้าที่มีรหัส: บรรทัด「รหัสสินค้า PRD-0001」(แก้ไม่ได้) และ「ราคาขายแยกตามช่องทางขาย」
+/** popup ของสินค้าที่มีรหัส: บรรทัด「SKU-0001」(แก้ไม่ได้) และ「ราคาขายแยกตามช่องทางขาย」
  *  ช่องละช่องทาง ช่องที่เว้นว่างขึ้นราคาขายเป็นตัวจาง */
 export const EditChannelPrices: Story = {
   ...StoppedAndChannelPrices,
@@ -607,13 +607,13 @@ export const EditProductRow: Story = {
   },
 };
 
-/** กด「เปิดรายการ」ของ「รายการสินค้า (SKU)」: popup ค้นหาและแก้ชื่อ */
+/** กด「เปิดรายการ」ของ「รายการสินค้า (รหัส)」: popup ค้นหาและแก้ชื่อ */
 export const OpenSkus: Story = {
   args: { catalogue: true },
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
       within(
-        await canvas.findByRole("region", { name: "รายการสินค้า (SKU)" }),
+        await canvas.findByRole("region", { name: "รายการสินค้า (รหัส)" }),
       ).getByRole("button", { name: "เปิดรายการ" }),
     ),
 };

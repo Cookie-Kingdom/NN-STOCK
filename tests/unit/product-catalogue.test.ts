@@ -98,14 +98,14 @@ describe("Product-only catalogue creation", () => {
       at: `${day}T00:00:00Z`,
       values: {
         id: "old-material",
-        sku: "SKU-0040",
+        sku: "MAT-0040",
         name: "ของเดิม",
         unit: "ชิ้น",
       },
     });
     expect(materialList(db)).toContainEqual({
       id: "old-material",
-      sku: "SKU-0040",
+      sku: "MAT-0040",
       name: "ของเดิม",
       unit: "ชิ้น",
     });
@@ -123,7 +123,7 @@ describe("Product-only catalogue creation", () => {
       at: `${day}T00:00:00Z`,
       values: filled("expense", {
         item: "ชื่อเดิม",
-        sku: "SKU-0040",
+        sku: "ITM-0040",
         itemType: "สินทรัพย์",
         amount: "100",
       }),
@@ -134,7 +134,7 @@ describe("Product-only catalogue creation", () => {
       "config",
       {
         skuNames: JSON.stringify([
-          { sku: "SKU-0040", name: "ชื่อปัจจุบัน", removed: "1" },
+          { sku: "ITM-0040", name: "ชื่อปัจจุบัน", removed: "1" },
         ]),
       },
       "",
@@ -152,7 +152,7 @@ describe("Product-only catalogue creation", () => {
       day,
     );
     expect(entries(saved, "expense")[0].values).toMatchObject({
-      sku: "SKU-0040",
+      sku: "ITM-0040",
       item: "ชื่อปัจจุบัน",
       amount: "110",
     });
@@ -171,7 +171,7 @@ describe("Product-only catalogue creation", () => {
   it("keeps Accounting item choices strict and includes an unchanged legacy item", () => {
     const field = fields("expense", seed, owner, "", {
       item: "ชื่อเก่า",
-      sku: "SKU-0040",
+      sku: "ITM-0040",
       itemType: "สินทรัพย์",
     }).find(
       (row) => row.key === "item" && row.when?.({ itemType: "สินทรัพย์" }),
@@ -180,7 +180,7 @@ describe("Product-only catalogue creation", () => {
     expect(field.options).toContainEqual({
       value: "ชื่อเก่า",
       label: "ชื่อเก่า",
-      hint: "SKU-0040",
+      hint: "ITM-0040",
     });
   });
 
@@ -193,7 +193,7 @@ describe("Product-only catalogue creation", () => {
         seed,
         owner,
         "config",
-        { skuNames: JSON.stringify([{ sku: "SKU-9999", name: "กำหนดเอง" }]) },
+        { skuNames: JSON.stringify([{ sku: "ITM-9999", name: "กำหนดเอง" }]) },
         "",
         day,
       ),

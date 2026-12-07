@@ -250,9 +250,7 @@ export function ProductDialog({
     >
       <div className="min-h-0 flex-auto scroll-area overflow-y-auto px-6.5 max-md:px-4">
         <Caption className="mt-4.5 block">
-          {draft.code
-            ? `รหัสสินค้า ${draft.code}`
-            : "รหัสสินค้าออกให้อัตโนมัติตอนบันทึก"}
+          {draft.code || "SKU ออกให้อัตโนมัติตอนบันทึก"}
         </Caption>
         <FormGrid>
           <FormField label="ชื่อสินค้า">

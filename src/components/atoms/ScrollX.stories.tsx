@@ -16,7 +16,14 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const cells = ["SKU", "ชื่อรายการ", "หน่วยนับ", "คงเหลือ", "รับเพิ่ม", "ใช้ไป"];
+const cells = [
+  "รหัส",
+  "ชื่อรายการ",
+  "หน่วยนับ",
+  "คงเหลือ",
+  "รับเพิ่ม",
+  "ใช้ไป",
+];
 
 /** A table wider than its box: the right edge fades until it is scrolled to, then the left
  *  edge does. */
@@ -50,7 +57,7 @@ export const Fits: Story = {
       <table className="w-full border-collapse text-body-sm">
         <tbody>
           <tr>
-            <td className="border-b border-border px-4 py-3">SKU-0001</td>
+            <td className="border-b border-border px-4 py-3">MAT-0001</td>
             <td className="border-b border-border px-4 py-3">กล่อง</td>
           </tr>
         </tbody>

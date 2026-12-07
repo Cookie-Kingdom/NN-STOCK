@@ -38,14 +38,14 @@ import {
 
 export const materialsTitle = "รายการวัสดุบรรจุภัณฑ์";
 export const ingredientsTitle = "รายการวัตถุดิบ";
-/** The two lists this popup edits: the materials (SKU) and the ingredients (ING code, an
+/** The two lists this popup edits: the materials (MAT code) and the ingredients (ING code, an
  *  `ing-` id: `sheetOf` reads it as the Stock sheet's). */
 const lists = {
   materials: {
     title: materialsTitle,
     key: "materialList" as const,
     what: "วัสดุบรรจุภัณฑ์",
-    code: "SKU",
+    code: "รหัส",
     read: materialList,
     // ponytail: the clock as the short id; one Owner adds one row at a time.
     newId: () => "m" + Date.now().toString(36),
@@ -61,10 +61,10 @@ const lists = {
 };
 
 /** Settings 「รายการวัสดุบรรจุภัณฑ์」 (or, with `list="ingredients"`, 「รายการวัตถุดิบ」, the same way) as a
- *  popup, as 「รายการสินค้า (SKU)」 is: every material (the rows a branch added on its sheet
- *  with them), ten rows at a time, under a search by SKU or name. A row's name and unit are
+ *  popup, as 「รายการสินค้า (รหัส)」 is: every material (the rows a branch added on its sheet
+ *  with them), ten rows at a time, under a search by code or name. A row's name and unit are
  *  edited in place (「แก้ไข」, then ✓ saves the list with that row changed as one `config`
- *  note; what `mutate` refuses is said on the row), its SKU never (`mutate` issues it on the
+ *  note; what `mutate` refuses is said on the row), its code never (`mutate` issues it on the
  *  save). 「เพิ่มวัสดุบรรจุภัณฑ์」 opens a new row on top, saved by its ✓. 「ลบ」 asks before deleting a row
  *  (kept in the list as `removed`, so what was jotted of it still counts; 「แสดงรายการที่ลบ」
  *  shows it with 「กู้คืน」 and 「ลบถาวร」, off while a note still names it), the arrows move a row up or down, each saved as it is pressed. */

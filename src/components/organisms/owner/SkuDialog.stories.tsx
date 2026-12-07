@@ -42,17 +42,17 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** ทุก SKU กับชื่อ แสดงทีละ 10 แถว กด「ดูเพิ่มเติม」เพื่อดูต่อ · วัสดุบรรจุภัณฑ์อ่านอย่างเดียว
+/** ทุกรหัสกับชื่อ แสดงทีละ 10 แถว กด「ดูเพิ่มเติม」เพื่อดูต่อ · วัสดุบรรจุภัณฑ์อ่านอย่างเดียว
  *  รายการจากหน้า Accounting กดไอคอน「แก้ไข」ท้ายแถว ชื่อกลายเป็นช่องพิมพ์ในแถว แล้ว
  *  「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc) · ชื่อซ้ำหรือชื่อว่าง เว็บไม่รับ
  *  ข้อความสีแดงขึ้นใต้ปุ่มของแถว */
 export const Default: Story = {};
 
-/** Product is the only place that creates a standalone SKU. */
+/** Product is the only place that creates a standalone code. */
 export const AddSku: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
-      await canvas.findByRole("button", { name: "เพิ่มรายการ SKU" }),
+      await canvas.findByRole("button", { name: "เพิ่มรายการ" }),
     );
     await userEvent.type(
       await canvas.findByRole("textbox", { name: "ชื่อรายการใหม่" }),
@@ -81,7 +81,7 @@ export const DeleteConfirm: Story = {
       await canvas.findByRole("button", { name: `ลบ ${item.name}` }),
     );
     await expect(
-      await canvas.findByRole("dialog", { name: "ลบรายการ SKU" }),
+      await canvas.findByRole("dialog", { name: "ลบรายการ" }),
     ).toBeVisible();
     await expect(latestDatabase()).toEqual(sampleDb);
   },
@@ -96,7 +96,7 @@ export const CancelThenDelete: Story = {
     const item = ledgerItem!;
     await DeleteConfirm.play!(context);
     await userEvent.click(
-      within(canvas.getByRole("dialog", { name: "ลบรายการ SKU" })).getByRole(
+      within(canvas.getByRole("dialog", { name: "ลบรายการ" })).getByRole(
         "button",
         { name: "ยกเลิก" },
       ),
@@ -106,9 +106,10 @@ export const CancelThenDelete: Story = {
       canvas.getByRole("button", { name: `ลบ ${item.name}` }),
     );
     await userEvent.click(
-      within(
-        await canvas.findByRole("dialog", { name: "ลบรายการ SKU" }),
-      ).getByRole("button", { name: "ยืนยัน" }),
+      within(await canvas.findByRole("dialog", { name: "ลบรายการ" })).getByRole(
+        "button",
+        { name: "ยืนยัน" },
+      ),
     );
     await expect(await canvas.findByRole("status")).toHaveTextContent(
       `ลบแล้ว: ${item.name}`,
@@ -136,7 +137,7 @@ export const EditRow: Story = {
   },
 };
 
-/** พิมพ์ในช่องค้นหา: เหลือเฉพาะแถวที่ SKU หรือชื่อตรง */
+/** พิมพ์ในช่องค้นหา: เหลือเฉพาะแถวที่รหัสหรือชื่อตรง */
 export const Search: Story = {
   play: async ({ canvas, userEvent }) =>
     userEvent.type(await canvas.findByRole("searchbox"), "ถุง"),
@@ -174,7 +175,7 @@ const unused = skuCatalogue(sampleDb)
   }))
   .find(({ item, db }) => !skuPurgeBlock(db, item.sku));
 /** วัสดุบรรจุภัณฑ์ที่ลบแล้วและไม่มีบันทึกใช้: 「แสดงรายการที่ลบ」แล้วกด「ลบถาวร」: popup ถามยืนยัน
- *  บอกว่ากู้คืนไม่ได้ · 「ยืนยัน」แถวหายจากรายการ SKU ว่างให้รายการถัดไปใช้ */
+ *  บอกว่ากู้คืนไม่ได้ · 「ยืนยัน」แถวหายจากรายการ รหัสว่างให้รายการถัดไปใช้ */
 export const PurgeConfirm: Story = {
   parameters: { db: unused?.db ?? sampleDb },
   play: async ({ canvas, userEvent }) => {

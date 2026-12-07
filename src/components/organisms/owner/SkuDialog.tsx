@@ -30,19 +30,19 @@ import {
   type Database,
 } from "@/lib/store";
 
-export const skuTitle = "รายการสินค้า (SKU)";
-/** The SKUs that are no material: what the `expense` form's สินทรัพย์ picks from.
- *  ponytail: the standalone SKUs stand in for the asset list until it is built. */
+export const skuTitle = "รายการสินค้า (รหัส)";
+/** The codes that are no material: what the `expense` form's สินทรัพย์ picks from.
+ *  ponytail: the standalone codes stand in for the asset list until it is built. */
 export const assetsTitle = "รายการสินทรัพย์";
 
 // An ingredient is named in รายการวัตถุดิบ, under its ING code: not one of these.
 const catalogue = (db: Database) =>
   skuCatalogue(db).filter((item) => !item.ingredient);
 
-/** Settings 「รายการสินค้า (SKU)」 as a popup: every SKU with its name, ten rows at a time,
- *  under a search by SKU or name. A ledger item's name is edited in place (「แก้ไข」, then ✓
+/** Settings 「รายการสินค้า (รหัส)」 as a popup: every code with its name, ten rows at a time,
+ *  under a search by code or name. A ledger item's name is edited in place (「แก้ไข」, then ✓
  *  saves it as one `config` note, `skuNames`; a name `mutate` refuses is said on the row); a
- *  material's is read-only, it is named in รายการวัสดุบรรจุภัณฑ์. 「ลบ」 of a row deletes its SKU
+ *  material's is read-only, it is named in รายการวัสดุบรรจุภัณฑ์. 「ลบ」 of a row deletes its code
  *  after confirmation (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」 and 「ลบถาวร」 (`purgeSku`:
  *  off, with the reason, while a note still names it). */
 export function SkuDialog({
@@ -51,7 +51,7 @@ export function SkuDialog({
   onClose,
 }: {
   ws: Workspace;
-  /** 「รายการสินทรัพย์」: only the SKUs that are no material. */
+  /** 「รายการสินทรัพย์」: only the codes that are no material. */
   assets?: boolean;
   onClose: () => void;
 }) {
@@ -108,7 +108,7 @@ export function SkuDialog({
       item.sku.toLowerCase().includes(word) ||
       item.name.toLowerCase().includes(word),
   );
-  /** Deletes (or, `removed` false, restores) the SKU at once, as its own `config` note. */
+  /** Deletes (or, `removed` false, restores) the code at once, as its own `config` note. */
   const remove = async (item: (typeof all)[number], removed: boolean) => {
     setError("");
     const next = await run(() =>
@@ -133,7 +133,7 @@ export function SkuDialog({
     <Dialog
       size="lg"
       title={assets ? assetsTitle : skuTitle}
-      subtitle={`ทั้งหมด ${live(all).length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อ ส่วน SKU ออกให้อัตโนมัติ`}
+      subtitle={`ทั้งหมด ${live(all).length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อ ส่วนรหัสออกให้อัตโนมัติ`}
       onClose={onClose}
     >
       <div className="flex flex-wrap items-center gap-3 border-b border-border px-6.5 py-3 max-md:px-4">
@@ -142,7 +142,7 @@ export function SkuDialog({
           variant="filter"
           data-autofocus
           aria-label="ค้นหา"
-          placeholder="ค้นหา SKU หรือชื่อรายการ"
+          placeholder="ค้นหารหัสหรือชื่อรายการ"
           className="min-w-0 flex-1"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -152,13 +152,13 @@ export function SkuDialog({
           disabled={busy}
           onClick={() => edit.start("new", { name: "" })}
         >
-          {assets ? "เพิ่มสินทรัพย์" : "เพิ่มรายการ SKU"}
+          {assets ? "เพิ่มสินทรัพย์" : "เพิ่มรายการ"}
         </Button>
       </div>
       <div className="min-h-0 flex-auto scroll-area overflow-y-auto">
         <StockTable
           paginate={false}
-          columns={["SKU", "ชื่อรายการ", "ประเภท", ""]}
+          columns={["รหัส", "ชื่อรายการ", "ประเภท", ""]}
         >
           {adding && (
             <tr {...edit.rowProps("new")}>
@@ -273,7 +273,7 @@ export function SkuDialog({
               >
                 {items.length
                   ? "ไม่พบรายการที่ค้นหา"
-                  : "ยังไม่มีรายการที่มี SKU"}
+                  : "ยังไม่มีรายการที่มีรหัส"}
               </Cell>
             </tr>
           )}
@@ -304,7 +304,7 @@ export function SkuDialog({
       </div>
       {removing && (
         <ConfirmDialog
-          title="ลบรายการ SKU"
+          title="ลบรายการ"
           saving={saving}
           error={error}
           onConfirm={() => remove(removing, true)}

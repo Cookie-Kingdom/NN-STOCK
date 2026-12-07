@@ -53,15 +53,15 @@ export const Strict: Story = {
   args: { strict: true, placeholder: "ค้นหาแล้วเลือกผู้ขาย" },
 };
 
-/** A suggestion with a `label` of its own (a SKU): shown beside the text, and typing it
+/** A suggestion with a `label` of its own (a code): shown beside the text, and typing it
  *  finds the row (try "0012"). */
 export const WithLabels: Story = {
   args: {
     placeholder: "พิมพ์หรือเลือกรายการ",
     options: [
-      { value: "ถุงซีลเนื้อ", label: "SKU-0011" },
-      { value: "หมึกพิมพ์", label: "SKU-0012" },
-      { value: "กล่องอินฟลูเอนเซอร์", label: "SKU-0013" },
+      { value: "ถุงซีลเนื้อ", label: "MAT-0011" },
+      { value: "หมึกพิมพ์", label: "MAT-0012" },
+      { value: "กล่องอินฟลูเอนเซอร์", label: "MAT-0013" },
     ],
   },
 };
@@ -79,9 +79,9 @@ export const Search: Story = {
           value={value}
           onChange={setValue}
           options={[
-            { value: "m1", label: "ถุงซีลเนื้อ", hint: "SKU-0011" },
-            { value: "m2", label: "หมึกพิมพ์", hint: "SKU-0012" },
-            { value: "m3", label: "กล่องอินฟลูเอนเซอร์", hint: "SKU-0013" },
+            { value: "m1", label: "ถุงซีลเนื้อ", hint: "MAT-0011" },
+            { value: "m2", label: "หมึกพิมพ์", hint: "MAT-0012" },
+            { value: "m3", label: "กล่องอินฟลูเอนเซอร์", hint: "MAT-0013" },
           ]}
         />
       </div>

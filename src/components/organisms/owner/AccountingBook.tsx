@@ -103,7 +103,7 @@ const sheet = (lines: BookLine[]) => [
     "เลขที่อ้างอิง (PO / ใบเสร็จ)",
     "ประเภท",
     "รายการ",
-    "SKU",
+    "รหัส",
     "รายละเอียด / สเปก",
     "ผู้ขาย / รับจาก",
     "รายการของ",
@@ -307,7 +307,7 @@ export function AccountingBook({
             type="search"
             variant="filter"
             aria-label="ค้นหา"
-            placeholder="ค้นหารายการ ประเภท ผู้ขาย เลขอ้างอิง หรือ SKU"
+            placeholder="ค้นหารายการ ประเภท ผู้ขาย เลขอ้างอิง หรือรหัส"
             className="min-w-64 flex-1 max-md:basis-full"
             value={search}
             onChange={(event) => setSearch(event.target.value)}

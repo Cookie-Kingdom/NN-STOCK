@@ -440,6 +440,13 @@ export type Material = {
   unit: string;
 } & Removed;
 type PayCategory = { id: string; name: string } & Removed;
+/** A code the web issues for a row of a Settings list: `<prefix>-0001` up, one sequence per
+ *  prefix (`RM` a kind of meat, `ING` an ingredient, `MAT` a material, `ITM` a ledger item,
+ *  `SKU` a product). */
+export const codeNumber = (prefix: string, code = "") =>
+  Number(new RegExp(`^${prefix}-(\\d+)$`).exec(code)?.[1] ?? 0);
+export const codeText = (prefix: string, n: number) =>
+  `${prefix}-${String(n).padStart(4, "0")}`;
 const listDefaults = {
   // รายการเนื้อ: one kind until the Owner adds another (meatTypes).
   meatTypes: JSON.stringify([{ id: "meat", code: "RM-0001", name: "เนื้อ" }]),
@@ -479,7 +486,7 @@ const listDefaults = {
       ["ถุงหิ้วพลาสติกใส 12x20", "ห่อ"],
     ].map(([name, unit], index) => ({
       id: `m${index + 1}`,
-      sku: `SKU-${String(index + 1).padStart(4, "0")}`,
+      sku: codeText("MAT", index + 1),
       name,
       unit,
     })),
@@ -545,12 +552,6 @@ export const configMaterials = (config: Values): Material[] =>
     unit: m.unit || "ชิ้น",
     ...removedOf(m),
   }));
-/** A code the web issues for a row of a Settings list: `<prefix>-0001` up, one sequence per
- *  prefix (`RM` a kind of meat, `ING` an ingredient), apart from the `SKU-` and `PRD-` ones. */
-export const codeNumber = (prefix: string, code = "") =>
-  Number(new RegExp(`^${prefix}-(\\d+)$`).exec(code)?.[1] ?? 0);
-export const codeText = (prefix: string, n: number) =>
-  `${prefix}-${String(n).padStart(4, "0")}`;
 /** A kind of meat of 「รายการเนื้อ」, bought, smoked and stocked apart from the others (a
  *  breed, a cut: the name says which). `id` is what notes name: a PO's and a Lot's
  *  `meatType`, a product's component, a branch sheet's row. `meat` is the meat every note
@@ -691,11 +692,9 @@ export type Product = {
   removed: boolean;
   items: Map<string, number>;
 };
-/* รหัสสินค้า: `PRD-0001` up, a sequence of its own beside the materials' `SKU-`. */
-export const productCodeNumber = (code = "") =>
-  Number(/^PRD-(\d+)$/.exec(code)?.[1] ?? 0);
-export const productCodeText = (n: number) =>
-  `PRD-${String(n).padStart(4, "0")}`;
+/* รหัสสินค้า (SKU): `SKU-0001` up; only a product for sale has one (2026-12-08). */
+export const productCodeNumber = (code = "") => codeNumber("SKU", code);
+export const productCodeText = (n: number) => codeText("SKU", n);
 /** The standard box: what every note's `boxes` counts. It stays in the list (deleted or not). */
 export const boxProduct = "box";
 /** The unit of a product with none typed: a row saved before units has none. */
