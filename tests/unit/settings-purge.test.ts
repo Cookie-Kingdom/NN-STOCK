@@ -1,3 +1,4 @@
+import { filled } from "../fixtures/ledger";
 import { describe, expect, it } from "vitest";
 import { withSku } from "../fixtures/catalogue";
 import {
@@ -114,7 +115,11 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       d,
       owner,
       "expense",
-      { item: "กล่องบรรจุ", amount: "9" },
+      filled("expense", {
+        itemType: "วัสดุบรรจุภัณฑ์",
+        item: "กล่องบรรจุ",
+        amount: "9",
+      }),
       "",
       day,
     );
@@ -139,7 +144,7 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       withSku(d, "ตู้", day),
       owner,
       "expense",
-      { item: "ตู้", amount: "1" },
+      filled("expense", { itemType: "สินทรัพย์", item: "ตู้", amount: "1" }),
       "",
       day,
     );

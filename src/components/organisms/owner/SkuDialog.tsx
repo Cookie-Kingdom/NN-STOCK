@@ -31,26 +31,32 @@ import {
 } from "@/lib/store";
 
 export const skuTitle = "รายการสินค้า (SKU)";
+/** The SKUs that are no material: what the `expense` form's สินทรัพย์ picks from.
+ *  ponytail: the standalone SKUs stand in for the asset list until it is built. */
+export const assetsTitle = "รายการสินทรัพย์";
 
-// An ingredient is named in รายชื่อวัตถุดิบ, under its ING code: not one of these.
+// An ingredient is named in รายการวัตถุดิบ, under its ING code: not one of these.
 const catalogue = (db: Database) =>
   skuCatalogue(db).filter((item) => !item.ingredient);
 
 /** Settings 「รายการสินค้า (SKU)」 as a popup: every SKU with its name, ten rows at a time,
  *  under a search by SKU or name. A ledger item's name is edited in place (「แก้ไข」, then ✓
  *  saves it as one `config` note, `skuNames`; a name `mutate` refuses is said on the row); a
- *  material's is read-only, it is named in รายชื่อวัสดุ. 「ลบ」 of a row deletes its SKU
+ *  material's is read-only, it is named in รายการวัสดุบรรจุภัณฑ์. 「ลบ」 of a row deletes its SKU
  *  after confirmation (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」 and 「ลบถาวร」 (`purgeSku`:
  *  off, with the reason, while a note still names it). */
 export function SkuDialog({
   ws,
+  assets,
   onClose,
 }: {
   ws: Workspace;
+  /** 「รายการสินทรัพย์」: only the SKUs that are no material. */
+  assets?: boolean;
   onClose: () => void;
 }) {
   const { account, today } = ws;
-  const all = catalogue(ws.db);
+  const all = catalogue(ws.db).filter((item) => !assets || !item.material);
   const [removing, setRemoving] = useState<(typeof all)[number] | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
   const items = showRemoved ? all : live(all);
@@ -65,7 +71,7 @@ export function SkuDialog({
         account,
         "config",
         {
-          // Only the ledger items' names: a material's is in รายชื่อวัสดุ. A deleted one
+          // Only the ledger items' names: a material's is in รายการวัสดุบรรจุภัณฑ์. A deleted one
           // keeps its `removed`, so a rename does not bring it back.
           skuNames: JSON.stringify([
             ...catalogue(latest)
@@ -126,7 +132,7 @@ export function SkuDialog({
   return (
     <Dialog
       size="lg"
-      title={skuTitle}
+      title={assets ? assetsTitle : skuTitle}
       subtitle={`ทั้งหมด ${live(all).length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อ ส่วน SKU ออกให้อัตโนมัติ`}
       onClose={onClose}
     >
@@ -146,10 +152,10 @@ export function SkuDialog({
           disabled={busy}
           onClick={() => edit.start("new", { name: "" })}
         >
-          เพิ่มรายการ SKU
+          {assets ? "เพิ่มสินทรัพย์" : "เพิ่มรายการ SKU"}
         </Button>
       </div>
-      <div className="min-h-0 flex-auto overflow-y-auto">
+      <div className="min-h-0 flex-auto scroll-area overflow-y-auto">
         <StockTable
           paginate={false}
           columns={["SKU", "ชื่อรายการ", "ประเภท", ""]}
@@ -204,7 +210,7 @@ export function SkuDialog({
               <Cell className="min-w-36">
                 <Caption as="span">
                   {item.material
-                    ? 'วัสดุ (แก้ชื่อได้ที่ "รายชื่อวัสดุ" ใน Product)'
+                    ? 'วัสดุ (แก้ชื่อได้ที่ "รายการวัสดุบรรจุภัณฑ์" ใน Product)'
                     : "รายการทั่วไป"}
                 </Caption>
               </Cell>
@@ -233,7 +239,7 @@ export function SkuDialog({
                     saving={saving}
                     error={error}
                     disabled={busy}
-                    // A material is named in รายชื่อวัสดุ.
+                    // A material is named in รายการวัสดุบรรจุภัณฑ์.
                     onEdit={
                       item.material
                         ? undefined

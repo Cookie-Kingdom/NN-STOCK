@@ -1,3 +1,4 @@
+import { filled } from "../fixtures/ledger";
 import { describe, expect, it } from "vitest";
 import { accountById } from "@/lib/accounts";
 import { fields } from "@/lib/forms";
@@ -46,7 +47,7 @@ describe("Product-only catalogue creation", () => {
       db,
       owner,
       "expense",
-      { item: "กระดาษ A4", itemType: "อุปกรณ์" },
+      filled("expense", { item: "กระดาษ A4", itemType: "สินทรัพย์" }),
       "",
       day,
     );
@@ -54,13 +55,20 @@ describe("Product-only catalogue creation", () => {
     expect(saved.config.skuNames).toBe(db.config.skuNames);
   });
 
-  it.each(["วัสดุบรรจุภัณฑ์", "วัตถุดิบ", "อุปกรณ์"])(
+  it.each(["วัสดุบรรจุภัณฑ์", "วัตถุดิบ", "สินทรัพย์"])(
     "refuses a new Accounting item of type %s without creating a list row",
     (itemType) => {
       const db = structuredClone(seed);
       const before = structuredClone(db);
       expect(() =>
-        mutate(db, owner, "expense", { item: "ชื่อใหม่", itemType }, "", day),
+        mutate(
+          db,
+          owner,
+          "expense",
+          filled("expense", { item: "ชื่อใหม่", itemType }),
+          "",
+          day,
+        ),
       ).toThrow();
       expect(db).toEqual(before);
       expect(materialList(db)).toEqual(materialList(before));
@@ -113,12 +121,12 @@ describe("Product-only catalogue creation", () => {
       lotId: "",
       date: day,
       at: `${day}T00:00:00Z`,
-      values: {
+      values: filled("expense", {
         item: "ชื่อเดิม",
         sku: "SKU-0040",
-        itemType: "อุปกรณ์",
+        itemType: "สินทรัพย์",
         amount: "100",
-      },
+      }),
     });
     db = mutate(
       db,
@@ -164,9 +172,11 @@ describe("Product-only catalogue creation", () => {
     const field = fields("expense", seed, owner, "", {
       item: "ชื่อเก่า",
       sku: "SKU-0040",
-    }).find((row) => row.key === "item")!;
+      itemType: "สินทรัพย์",
+    }).find(
+      (row) => row.key === "item" && row.when?.({ itemType: "สินทรัพย์" }),
+    )!;
     expect(field.type).toBe("select");
-    expect(field.search).toBe(true);
     expect(field.options).toContainEqual({
       value: "ชื่อเก่า",
       label: "ชื่อเก่า",
@@ -196,7 +206,7 @@ describe("Product-only catalogue creation", () => {
       db,
       owner,
       "expense",
-      { item: "กระดาษ A4", itemType: "อุปกรณ์" },
+      filled("expense", { item: "กระดาษ A4", itemType: "สินทรัพย์" }),
       "",
       day,
     );

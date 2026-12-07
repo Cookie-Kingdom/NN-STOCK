@@ -39,7 +39,8 @@ import {
   ingredientsTitle,
   materialsTitle,
 } from "./MaterialsDialog";
-import { SkuDialog, skuTitle } from "./SkuDialog";
+import { isNegative } from "./MoneySummary";
+import { assetsTitle, SkuDialog, skuTitle } from "./SkuDialog";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -319,7 +320,7 @@ export function SettingsPage({
   /** The open section's plain values. */
   const [draft, setDraft] = useState<Values>({});
   const [message, setMessage] = useState("");
-  const [skusOpen, setSkusOpen] = useState(false);
+  const [skusOpen, setSkusOpen] = useState<boolean | "assets">(false);
   const [listOpen, setListOpen] = useState<OrderedList | null>(null);
   const [materialsOpen, setMaterialsOpen] = useState<
     "materials" | "ingredients" | null
@@ -677,7 +678,7 @@ export function SettingsPage({
       {section in lists ? (
         preview(rowsOf(db, section as ListSection))
       ) : (
-        <div className="max-h-96 overflow-y-auto">{children}</div>
+        <div className="max-h-96 scroll-area overflow-y-auto">{children}</div>
       )}
     </DayCard>
   );
@@ -723,9 +724,15 @@ export function SettingsPage({
           >
             <dt className="text-label text-text-secondary">{f.label}</dt>
             <dd className="m-0 font-semibold [overflow-wrap:anywhere] whitespace-pre-line">
-              {db.config[f.key]
-                ? `${f.unit === "บาท" ? fmt(Number(db.config[f.key])) : db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`
-                : "—"}
+              {!db.config[f.key] ? (
+                "—"
+              ) : f.unit === "บาท" ? (
+                <span className="text-accent">
+                  {fmt(Number(db.config[f.key]))} {f.unit}
+                </span>
+              ) : (
+                `${db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`
+              )}
             </dd>
           </div>
         ))}
@@ -919,7 +926,19 @@ export function SettingsPage({
                 onChange={(value) => rowEdit.set("amount", value)}
               >
                 <ReadOnlyValue>
-                  {row.amount ? fmt(Number(row.amount)) : "—"}
+                  {row.amount ? (
+                    <span
+                      className={
+                        isNegative(Number(row.amount))
+                          ? "text-danger"
+                          : "text-accent"
+                      }
+                    >
+                      {fmt(Number(row.amount))}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
                 </ReadOnlyValue>
               </EditCell>
             </Cell>
@@ -989,7 +1008,7 @@ export function SettingsPage({
   };
   const stockItems = productItems(db);
   const productRows = allRows(db, "products");
-  // An ingredient's code is not a SKU of this card: 「รายชื่อวัตถุดิบ」 holds it.
+  // An ingredient's code is not a SKU of this card: 「รายการวัตถุดิบ」 holds it.
   const skus = skuCatalogue(db).filter(
     (item) => !item.ingredient && !item.removed,
   );
@@ -1025,6 +1044,22 @@ export function SettingsPage({
                 Accounting จะเปลี่ยนชื่อตาม ส่วน SKU ยังเป็นเลขเดิม
               </p>
               {preview(skus)}
+            </DayCard>
+            <DayCard
+              aria-label={assetsTitle}
+              title={assetsTitle}
+              aside={
+                <Button size="sm" onClick={() => setSkusOpen("assets")}>
+                  เปิดรายการ
+                </Button>
+              }
+            >
+              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
+                รายการที่ประเภท สินทรัพย์ ในฟอร์มบันทึกรายจ่ายเลือกได้
+                แต่ละรายการมี SKU ของตัวเอง หน้า Inventory ใช้ SKU
+                นี้ย้ายสินทรัพย์ไปสาขา
+              </p>
+              {preview(skus.filter((item) => !item.material))}
             </DayCard>
             {card("meats", listNotes.meats)}
             <DayCard
@@ -1147,7 +1182,7 @@ export function SettingsPage({
           size="lg"
           onClose={closeList}
         >
-          <div className="min-h-0 overflow-y-auto">
+          <div className="min-h-0 scroll-area overflow-y-auto">
             <p className="m-0 px-5 pt-3 pb-4 text-body-sm text-text-secondary">
               {listNotes[listOpen]}
             </p>
@@ -1203,9 +1238,13 @@ export function SettingsPage({
                           </Muted>
                         </Cell>
                         <Cell right>
-                          {row.price
-                            ? `${fmt(Number(row.price))} บาท/${row.unit}`
-                            : "—"}
+                          {row.price ? (
+                            <span className="text-accent">
+                              {fmt(Number(row.price))} บาท/{row.unit}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
                           {/* Only the channels priced apart from the base price. */}
                           {live(salesChannels(db.config))
                             .filter(
@@ -1222,14 +1261,20 @@ export function SettingsPage({
                                 className="block text-caption"
                               >
                                 {channel.name}{" "}
-                                {fmt(Number(row.prices[channel.key]))} บาท
+                                <span className="text-accent">
+                                  {fmt(Number(row.prices[channel.key]))} บาท
+                                </span>
                               </Muted>
                             ))}
                         </Cell>
                         <Cell right>
-                          {row.cost
-                            ? `${fmt(Number(row.cost))} บาท/${row.unit}`
-                            : "—"}
+                          {row.cost ? (
+                            <span className="text-accent">
+                              {fmt(Number(row.cost))} บาท/{row.unit}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
                         </Cell>
                         <Cell right className="py-0 whitespace-nowrap">
                           {/* The whole product is edited in its popup. */}
@@ -1283,7 +1328,13 @@ export function SettingsPage({
           บันทึกแล้วเปลี่ยนประเภทและรหัสไม่ได้
         </ConfirmDialog>
       )}
-      {skusOpen && <SkuDialog ws={ws} onClose={() => setSkusOpen(false)} />}
+      {skusOpen && (
+        <SkuDialog
+          ws={ws}
+          assets={skusOpen === "assets"}
+          onClose={() => setSkusOpen(false)}
+        />
+      )}
       {materialsOpen && (
         <MaterialsDialog
           ws={ws}
