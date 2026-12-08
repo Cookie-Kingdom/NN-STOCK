@@ -475,7 +475,7 @@ const listDefaults = {
       ["ถุงหิ้วพลาสติกใส 12x20", "ห่อ"],
     ].map(([name, unit], index) => ({
       id: `m${index + 1}`,
-      sku: `SKU-${String(index + 1).padStart(4, "0")}`,
+      code: `MAT-${String(index + 1).padStart(4, "0")}`,
       name,
       unit,
     })),
@@ -536,7 +536,7 @@ export const noBranch = "ไม่ระบุสาขา";
 export const configMaterials = (config: Values): Material[] =>
   list(config, "materialList").map((m) => ({
     id: m.id,
-    sku: m.sku ?? "",
+    sku: m.code ?? m.sku ?? "",
     name: m.name,
     unit: m.unit || "ชิ้น",
     ...removedOf(m),

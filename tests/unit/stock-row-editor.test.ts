@@ -19,7 +19,7 @@ vi.mock("@/lib/persistence", () => ({ latestDatabase: () => cache.db }));
 it("sets only edited warehouses when another warehouse changed while the row was open", () => {
   const today = "2026-09-09";
   const owner = { role: "owner" } as const;
-  const sku = "SKU-0001";
+  const sku = "MAT-0001";
   const ws = { db: structuredClone(seed), today, account: owner } as Workspace;
   const draft = {
     ...balancesOf(ws, sku),

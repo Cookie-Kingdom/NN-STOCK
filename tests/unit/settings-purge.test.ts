@@ -127,12 +127,12 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
         { key: "sales.grab", name: "Grab", gp: "30", removed: "1" },
       ]),
     });
-    d = removeSku(d, owner, "SKU-0001", true, day);
+    d = removeSku(d, owner, "MAT-0001", true, day);
     const used = "ลบถาวรไม่ได้: มีบันทึก 1 รายการที่ใช้รายการนี้อยู่";
     expect(purgeBlock(d, "suppliers", "sup-a")).toBe(used);
     expect(purgeBlock(d, "salesChannels", "sales.grab")).toBe(used);
     expect(purgeBlock(d, "materialList", "m1")).toBe(used);
-    expect(skuPurgeBlock(d, "SKU-0001")).toBe(used);
+    expect(skuPurgeBlock(d, "MAT-0001")).toBe(used);
     // A ledger item lives on its notes: never deleted for good.
     const ledger = mutate(
       d,
@@ -147,7 +147,7 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       used,
     );
     // A material in a product's components stays too.
-    const inBox = save(removeSku(seed, owner, "SKU-0002", true, day), {
+    const inBox = save(removeSku(seed, owner, "MAT-0002", true, day), {
       products: JSON.stringify([
         { id: "box", name: "กล่องมาตรฐาน", items: [{ id: "m2", qty: "1" }] },
       ]),
@@ -156,30 +156,30 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       "ลบถาวรไม่ได้: เป็นส่วนประกอบของสินค้า「กล่องมาตรฐาน」",
     );
     // Gone from the log: out of its list.
-    const clean = removeSku(seed, owner, "SKU-0023", true, day);
-    const purged = purgeSku(clean, owner, "SKU-0023", day);
-    expect(materialList(purged).map((m) => m.sku)).not.toContain("SKU-0023");
+    const clean = removeSku(seed, owner, "MAT-0023", true, day);
+    const purged = purgeSku(clean, owner, "MAT-0023", day);
+    expect(materialList(purged).map((m) => m.sku)).not.toContain("MAT-0023");
     expect(suppliers(d.config)).toHaveLength(2);
     expect(salesChannels(d.config)).toHaveLength(2);
   });
 
   it("codes restart from the highest the list holds", () => {
-    // Materials: SKU-0024 added, deleted, deleted for good, given again.
+    // Materials: MAT-0024 added, deleted, deleted for good, given again.
     const rows = materialList(seed);
     let d = save(seed, {
       materialList: JSON.stringify([...rows, { id: "mx", name: "เชือก" }]),
     });
-    expect(materialList(d).at(-1)!.sku).toBe("SKU-0024");
+    expect(materialList(d).at(-1)!.sku).toBe("MAT-0024");
     d = purgeSku(
-      removeSku(d, owner, "SKU-0024", true, day),
+      removeSku(d, owner, "MAT-0024", true, day),
       owner,
-      "SKU-0024",
+      "MAT-0024",
       day,
     );
     d = save(d, {
       materialList: JSON.stringify([...rows, { id: "my", name: "เทป" }]),
     });
-    expect(materialList(d).at(-1)!.sku).toBe("SKU-0024");
+    expect(materialList(d).at(-1)!.sku).toBe("MAT-0024");
     // Products: the deleted one still holds its code until it is deleted for good.
     const box = { id: "box", name: "กล่องมาตรฐาน", items: [] };
     d = save(seed, {

@@ -16,6 +16,7 @@ import {
   codeNumber,
   codeText,
   lastCode,
+  stampedCodes,
   ingredientList,
   ingredientType,
   isIngredientItem,
@@ -74,15 +75,7 @@ import {
   shipments,
   smokeServiceRate,
 } from "./derived";
-import {
-  nextSku,
-  skuAfter,
-  skuCatalogue,
-  skuFor,
-  skuHigh,
-  skuItem,
-  skuNameError,
-} from "./ledger";
+import { skuCatalogue, skuFor, skuHigh, skuItem, skuNameError } from "./ledger";
 import { editBlock, voidBlock } from "./visibility";
 const forbidden = "บัญชีนี้ไม่มีสิทธิ์จดรายการนี้";
 const badNumber = "ใส่เป็นตัวเลข 0 ขึ้นไป";
@@ -713,6 +706,17 @@ const settingsNow = (db: Database): Values => ({
   ...db.config,
   materialList: JSON.stringify(materialList(db)),
 });
+/** The highest MAT- code of the materials (a deleted one still holds its code) and of the
+ *  notes that name one (`stampedCodes`), and of `sent`. A new material gets the next. */
+const lastMaterialCode = (db: Database, sent: string[] = []) =>
+  Math.max(
+    0,
+    ...[
+      ...materialList(db).map((m) => m.sku),
+      ...stampedCodes(db),
+      ...sent,
+    ].map((code) => codeNumber("MAT", code)),
+  );
 /** An item name as matched: trimmed, case-insensitive (as `skuFor` matches it). */
 const norm = (name = "") => name.trim().toLowerCase();
 /** The rows of a `key` list being saved, each with its code: the one its id has now (whatever
@@ -1006,7 +1010,8 @@ export function mutate(
     if (v.logoData === db.config.logoData) delete v.logoData;
     checkConfig(v, settingsNow(db));
     if (v.materialList !== undefined) {
-      // V2-LED-03: a material keeps its SKU (whatever is sent), a new one gets the next.
+      // V2-LED-03: a material keeps its code (whatever is sent), a new one gets the next
+      // MAT- code. The row stores it under `code`.
       const had = new Map(materialList(db).map((m) => [m.id, m.sku]));
       // A new material named as an item of the ledger is that item: it takes its SKU.
       const ledger = new Map(
@@ -1014,16 +1019,20 @@ export function mutate(
           .filter((item) => !item.material && !item.ingredient)
           .map((item) => [norm(item.name), item.sku]),
       );
-      let sku = nextSku(db);
       const rows: Values[] = JSON.parse(v.materialList);
+      let high = lastMaterialCode(
+        db,
+        rows.map((row) => row.code ?? row.sku),
+      );
       v.materialList = JSON.stringify(
-        rows.map((row) => {
-          const kept = had.get(row.id) || ledger.get(norm(row.name));
-          if (kept) return { ...row, sku: kept };
-          const issued = sku;
-          sku = skuAfter(sku);
-          return { ...row, sku: issued };
-        }),
+        rows.map((row) => ({
+          ...row,
+          sku: undefined, // dropped by JSON.stringify: the code is kept under `code`
+          code:
+            had.get(row.id) ||
+            ledger.get(norm(row.name)) ||
+            codeText("MAT", ++high),
+        })),
       );
       // The list saved is the list from now on: the branches' `stockItem` notes so far are
       // in it (or were taken out of it), so only later ones are laid over it.
@@ -1086,7 +1095,7 @@ export function mutate(
       const had = list.find((m) => m.id === v.id);
       assert(!v.id || had, "ไม่พบรายการนี้ในรายชื่อวัสดุ");
       v.id ||= newId();
-      v.sku = had?.sku || nextSku(db);
+      v.sku = had?.sku || codeText("MAT", lastMaterialCode(db) + 1);
       checkConfig(
         {
           materialList: JSON.stringify(

@@ -99,7 +99,7 @@ test("editing a cooked stock adjustment to a material releases its old meat code
   );
   expect(entries(db, "stockAdjust")[0].values).toMatchObject({
     item: "กล่องบรรจุ",
-    sku: "SKU-0001",
+    sku: "MAT-0001",
   });
 });
 
