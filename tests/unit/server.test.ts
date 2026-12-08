@@ -102,9 +102,12 @@ test("a branch's copy holds its own entries and the cut-down stock lines, nothin
     "shipment",
   ]);
   // Every key of the scope but `products`: the sample saved none (the seed holds none, so
-  // the old box recipe stands until one is saved).
+  // the old box recipe stands until one is saved); and `skuHigh`, which nothing writes now
+  // (a ledger item has no code).
   expect(Object.keys(payload.config).sort()).toEqual(
-    branchScope.configKeys.filter((key) => key !== "products").sort(),
+    branchScope.configKeys
+      .filter((key) => key !== "products" && key !== "skuHigh")
+      .sort(),
   );
   // Of the branches that count raw rice it is told its own alone (the sample: ศาลาแดง only).
   expect(payload.config.rawRiceBranches).toBe("[]");

@@ -7,12 +7,9 @@ import {
   products,
   purgeBlock,
   purgeConfigRow,
-  purgeSku,
-  removeSku,
   restoreConfigRow,
   salesChannels,
   seed,
-  skuPurgeBlock,
   suppliers,
   type Actor,
   type Database,
@@ -24,6 +21,15 @@ const saladaeng: Actor = { role: "branch", branch: "ศาลาแดง" };
 const day = "2026-09-09";
 const save = (d: Database, values: Values) =>
   mutate(d, owner, "config", values, "", day);
+/** Settings 「รายชื่อวัสดุ」 saved with material `sku` deleted (kept as `removed`). */
+const removeMaterial = (d: Database, sku: string) =>
+  save(d, {
+    materialList: JSON.stringify(
+      materialList(d).map((m) => (m.sku === sku ? { ...m, removed: "1" } : m)),
+    ),
+  });
+const materialId = (d: Database, sku: string) =>
+  materialList(d).find((m) => m.sku === sku)!.id;
 const lastId = (d: Database) => d.entries.at(-1)!.id;
 const voided = (d: Database, id: string) =>
   mutate(d, owner, "void", { targetId: id }, "", day);
@@ -127,27 +133,13 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
         { key: "sales.grab", name: "Grab", gp: "30", removed: "1" },
       ]),
     });
-    d = removeSku(d, owner, "MAT-0001", true, day);
+    d = removeMaterial(d, "MAT-0001");
     const used = "ลบถาวรไม่ได้: มีบันทึก 1 รายการที่ใช้รายการนี้อยู่";
     expect(purgeBlock(d, "suppliers", "sup-a")).toBe(used);
     expect(purgeBlock(d, "salesChannels", "sales.grab")).toBe(used);
     expect(purgeBlock(d, "materialList", "m1")).toBe(used);
-    expect(skuPurgeBlock(d, "MAT-0001")).toBe(used);
-    // A ledger item lives on its notes: never deleted for good.
-    const ledger = mutate(
-      d,
-      owner,
-      "expense",
-      { item: "ตู้", amount: "1" },
-      "",
-      day,
-    );
-    const item = ledger.entries.at(-1)!.values.sku;
-    expect(skuPurgeBlock(removeSku(ledger, owner, item, true, day), item)).toBe(
-      used,
-    );
     // A material in a product's components stays too.
-    const inBox = save(removeSku(seed, owner, "MAT-0002", true, day), {
+    const inBox = save(removeMaterial(seed, "MAT-0002"), {
       products: JSON.stringify([
         { id: "box", name: "กล่องมาตรฐาน", items: [{ id: "m2", qty: "1" }] },
       ]),
@@ -156,8 +148,14 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       "ลบถาวรไม่ได้: เป็นส่วนประกอบของสินค้า「กล่องมาตรฐาน」",
     );
     // Gone from the log: out of its list.
-    const clean = removeSku(seed, owner, "MAT-0023", true, day);
-    const purged = purgeSku(clean, owner, "MAT-0023", day);
+    const clean = removeMaterial(seed, "MAT-0023");
+    const purged = purgeConfigRow(
+      clean,
+      owner,
+      "materialList",
+      materialId(clean, "MAT-0023"),
+      day,
+    );
     expect(materialList(purged).map((m) => m.sku)).not.toContain("MAT-0023");
     expect(suppliers(d.config)).toHaveLength(2);
     expect(salesChannels(d.config)).toHaveLength(2);
@@ -170,10 +168,12 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       materialList: JSON.stringify([...rows, { id: "mx", name: "เชือก" }]),
     });
     expect(materialList(d).at(-1)!.sku).toBe("MAT-0024");
-    d = purgeSku(
-      removeSku(d, owner, "MAT-0024", true, day),
+    d = removeMaterial(d, "MAT-0024");
+    d = purgeConfigRow(
+      d,
       owner,
-      "MAT-0024",
+      "materialList",
+      materialId(d, "MAT-0024"),
       day,
     );
     d = save(d, {

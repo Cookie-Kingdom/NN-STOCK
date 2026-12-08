@@ -270,7 +270,7 @@ function NoteForm({
         ...draft.values,
       };
     const v = { ...target.values };
-    // A ledger item opens under the name it goes by now (the Owner may have renamed it).
+    // A catalogue item opens under the name it goes by now (it may have been renamed).
     if (kind === "expense" || kind === "transfer")
       v.item = skuName(db, v.sku, v.item);
     // A dispatch saved with one PO เนื้อ (poLotId) opens as one line.
@@ -318,7 +318,7 @@ function NoteForm({
   const visible = fields(kind, db, by, lotId, target?.values)
     .filter((f) => !f.when || f.when(values))
     .map((f) => {
-      // A ledger item: the SKU the name typed gets (V2-LED-03).
+      // The code the name typed gets (V2-LED-03): a catalogue item's; a ledger item has none.
       if (kind !== "expense" || f.key !== "item" || !values.item?.trim())
         return f;
       const { sku, isNew } = skuFor(
@@ -327,7 +327,7 @@ function NoteForm({
         target?.values,
         values.itemType === ingredientType,
       );
-      return { ...f, hint: isNew ? `ใหม่: ${sku}` : sku };
+      return sku ? { ...f, hint: isNew ? `ใหม่: ${sku}` : sku } : f;
     });
   /** A sale's count fields, one per product: laid out as rows (`SaleRowsControl`). */
   const counts =
@@ -979,19 +979,24 @@ function noteFigures(
       (amount ? "paid" : "pending")) as keyof typeof ledgerStatuses;
     return {
       rows: [
-        { label: "SKU", value: sku || "—" },
+        // Only an item with a code (a material, an ingredient); a ledger item has none.
+        ...(sku
+          ? [
+              { label: "SKU", value: sku },
+              { label: "รายการนี้", value: isNew ? "ใหม่" : "เดิม" },
+            ]
+          : []),
         {
-          label: "รายการนี้",
-          value: !sku ? "—" : isNew ? "ใหม่" : "เดิม",
+          label: "สถานะ",
+          value: ledgerStatuses[status] ?? "—",
+          rule: !!sku,
         },
-        { label: "สถานะ", value: ledgerStatuses[status] ?? "—", rule: true },
         {
           label: "ยอดค้างจ่าย",
           value: baht(status === "pending" ? amount : 0),
           tone: status === "pending" && amount ? "warning" : undefined,
         },
       ],
-      note: sku ? "" : "SKU จะขึ้นเมื่อพิมพ์ชื่อรายการ",
     };
   }
   if (kind === "pay") {

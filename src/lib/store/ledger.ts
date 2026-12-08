@@ -9,13 +9,12 @@ import {
   incomeTypes,
   ingredientList,
   lastCode,
-  listNameError,
+  meatTypes,
   payCategories,
   places,
   salesChannels,
   seed,
   shopProject,
-  stampedCodes,
   type Database,
   type Entry,
   type Values,
@@ -102,7 +101,7 @@ export type LedgerRow = {
   payNote?: Entry;
   reference: string;
   itemType: string;
-  /** The name the item goes by now (`skuCatalogue`), not always the one typed. */
+  /** The name a catalogue item goes by now (`skuCatalogue`), else the one typed. */
   item: string;
   sku: string;
   detail: string;
@@ -126,36 +125,10 @@ const numberOr = (v: Values, key: string) =>
 /** An item name as matched: trimmed, case-insensitive. */
 const norm = (name = "") => name.trim().toLowerCase();
 
-/* SKU (V2-LED-03): one sequence, `SKU-0001` up, for the materials of Settings and the items of
- * hand-jotted ledger rows. Nothing else has one (no meat or PO row); an ingredient goes by its
- * `ING-` code instead, a sequence of its own (`lastCode`). */
-const skuNumber = (sku = "") => Number(/^SKU-(\d+)$/.exec(sku)?.[1] ?? 0);
-const skuText = (n: number) => `SKU-${String(n).padStart(4, "0")}`;
-/** The Owner's renames of ledger items (Settings 「รายการสินค้า (SKU)」): `[{ sku, name,
- *  removed? }]`. `removed`: deleted there, still named, offered nowhere new. */
-export function skuNames(
-  config: Values,
-): Map<string, { name: string; removed?: string }> {
-  try {
-    const parsed: unknown = JSON.parse(config.skuNames || "[]");
-    if (Array.isArray(parsed))
-      return new Map(
-        parsed.map((row) => [
-          String(row?.sku),
-          {
-            name: String(row?.name ?? "").trim(),
-            ...(row?.removed && { removed: "1" }),
-          },
-        ]),
-      );
-  } catch {}
-  return new Map();
-}
-/** Every item with a SKU and the name it goes by: the materials (named in Settings), the
- *  ingredients (`ingredient`, under their ING code; named in Settings too), then the items of the live `expense` notes, oldest first, each under the Owner's rename if it has
- *  one, else the name first typed. A rename shows on every row of the SKU, old ones included.
- *  Last, a SKU only a `transfer` names, under the name stamped on it (`itemName`): a branch's
- *  copy holds no expense of the item sent to it. */
+/** Every item with a code and the name it goes by: the materials (MAT-, named in Settings),
+ *  then the ingredients (`ingredient`, under their ING code; named in Settings too). An item
+ *  typed on an expense or a transfer that is neither has no code (a code an old note still
+ *  carries names nothing here). */
 export function skuCatalogue(db: Database) {
   const items = new Map<
     string,
@@ -185,43 +158,18 @@ export function skuCatalogue(db: Database) {
         ingredient: true,
         ...(i.removed && { removed: i.removed }),
       });
-  const renamed = skuNames(db.config);
-  const ledgerItem = (sku: string, typed: string) => {
-    const row = renamed.get(sku);
-    items.set(sku, {
-      sku,
-      name: row?.name ?? typed,
-      material: false,
-      ...(row?.removed && { removed: row.removed }),
-    });
-  };
-  for (const { values: v } of entries(db, "expense"))
-    if (v.sku && !items.has(v.sku)) ledgerItem(v.sku, (v.item ?? "").trim());
-  for (const { values: v } of entries(db, "transfer"))
-    if (v.sku && !items.has(v.sku)) ledgerItem(v.sku, v.itemName ?? "");
   return [...items.values()];
 }
+/** Whether `sku` names an item now: a material's, an ingredient's or a meat's code. A code an
+ *  old ledger item still carries names nothing, and is shown nowhere. */
+export const isItemCode = (db: Database, sku = "") =>
+  !!sku &&
+  (skuCatalogue(db).some((item) => item.sku === sku) ||
+    meatTypes(db.config).some((type) => type.code === sku));
 /** The name `sku` goes by now, else `typed` (a row with no SKU).
  *  ponytail: builds the catalogue per call; pass a Map around if a long ledger gets slow. */
 export const skuName = (db: Database, sku: string | undefined, typed = "") =>
   (sku && skuCatalogue(db).find((item) => item.sku === sku)?.name) || typed;
-/** The highest SKU of the catalogue as it stands: of the materials (a deleted one still holds
- *  its SKU; one deleted for good gave it back) and of the notes that name one
- *  (`stampedCodes`: a ledger item's, deleted notes too). With `saved`, also the one the
- *  Owner's last save knew of (`config.skuHigh`: a branch's copy holds no ledger item that
- *  never reached it); the Owner's save writes it without, so it falls when a code is freed. */
-export function skuHigh(db: Database, saved = true) {
-  const issued = [
-    saved ? db.config.skuHigh : "",
-    ...materialList(db).map((m) => m.sku),
-    ...stampedCodes(db),
-  ];
-  return skuText(Math.max(0, ...issued.map(skuNumber)));
-}
-/** The next SKU: one past the highest held now. The ones after it:
- *  `skuAfter`. */
-export const nextSku = (db: Database) => skuAfter(skuHigh(db));
-export const skuAfter = (sku: string) => skuText(skuNumber(sku) + 1);
 /** The catalogue item a `transfer` of `name` moves: the one it already had (`kept`, an edit
  *  that kept the name, renamed since or not), else the one that goes by that name. */
 export function skuItem(db: Database, name: string, kept: Values = {}) {
@@ -235,9 +183,9 @@ export function skuItem(db: Database, name: string, kept: Values = {}) {
 /** `rows` with the ones deleted in Settings last. */
 const sortLive = <T extends { removed?: string }>(rows: T[]) =>
   rows.toSorted((a, b) => Number(!!a.removed) - Number(!!b.removed));
-/** The SKU an `expense` note of item `name` gets: the one it already had (`kept`, an edit that
- *  kept the name), the one of the item in the catalogue that goes by that name (a material
- *  included), or the next one (`isNew`). An `ingredient` (ประเภท วัตถุดิบ) gets the ING code
+/** The code an `expense` note of item `name` gets: the one it already had (`kept`, an edit that
+ *  kept the name of a catalogue item renamed since), else the one of the item in the catalogue
+ *  that goes by that name (a material included), else none: a ledger item has no code. An `ingredient` (ประเภท วัตถุดิบ) gets the ING code
  *  of the ingredient of that name, or the next ING code (`mutate` adds it to the list first). */
 export function skuFor(
   db: Database,
@@ -258,33 +206,15 @@ export function skuFor(
           isNew: true,
         };
   }
-  if (kept.sku && norm(kept.item) === key)
+  const all = skuCatalogue(db);
+  if (
+    kept.sku &&
+    norm(kept.item) === key &&
+    all.some((item) => item.sku === kept.sku)
+  )
     return { sku: kept.sku, isNew: false };
-  const same = sortLive(skuCatalogue(db)).find(
-    (item) => norm(item.name) === key,
-  );
-  return same
-    ? { sku: same.sku, isNew: false }
-    : { sku: nextSku(db), isNew: true };
-}
-/** Why the catalogue of `db` cannot stand, or "": every item has a name, and one added,
- *  renamed or restored since `before` does not take a name another item holds
- *  (`listNameError`). An ingredient is left out: 「รายชื่อวัตถุดิบ」 checks its own names, and one
- *  retyped from an old expense shares its name with that expense's SKU. */
-export function skuNameError(db: Database, before: Database) {
-  const rows = (d: Database) =>
-    skuCatalogue(d)
-      .filter((item) => !item.ingredient)
-      .map((item) => ({
-        id: item.sku,
-        name: item.name,
-        removed: item.removed,
-      }));
-  const items = rows(db);
-  if (items.some((item) => !norm(item.name)))
-    return "รายการสินค้า (SKU): มีแถวที่ยังไม่ได้ใส่ชื่อ";
-  const taken = listNameError(items, rows(before));
-  return taken && `รายการสินค้า (SKU): ${taken}`;
+  const same = sortLive(all).find((item) => norm(item.name) === key);
+  return { sku: same?.sku ?? "", isNew: false };
 }
 /** `first`, then every value typed under `key` on a note of `kind`, once each. */
 export const ledgerChoices = (
@@ -494,7 +424,8 @@ export function ledgerRows(db: Database): LedgerRow[] {
       reference: v.reference ?? "",
       itemType: v.itemType ?? "",
       item: names.get(v.sku) ?? v.item ?? "",
-      sku: v.sku ?? "",
+      // A code an old ledger item still carries names nothing: the row shows none.
+      sku: names.has(v.sku) ? v.sku : "",
       detail: v.detail ?? "",
       vendor: v.vendor ?? "",
       purpose: v.purpose === "project" ? "project" : "company",
@@ -651,7 +582,10 @@ export function stockLines(db: Database, today: string): StockLine[] {
   };
   for (const m of [...materialList(db), ...ingredientList(db.config)])
     if (m.sku) line(m.sku, m.id);
-  const { moves, transit } = stockMoves(db);
+  const { moves: all, transit: sent } = stockMoves(db);
+  // A code an old ledger item still carries names nothing: no line of it.
+  const moves = all.filter((move) => isItemCode(db, move.sku));
+  const transit = sent.filter((e) => isItemCode(db, e.values.sku));
   // In date order, a day's set balance (`stockAdjust`) after its other moves: it holds.
   const order = (m: (typeof moves)[number]) =>
     `${m.date}${m.set ? 1 : 0}${m.at}`;

@@ -165,6 +165,7 @@ export {
   skuCatalogue,
   skuFor,
   skuName,
+  isItemCode,
   ledgerChoices,
   ledgerRows,
   ledgerSummary,
@@ -183,11 +184,8 @@ export {
   undoGroup,
   moveConfigRow,
   restoreConfigRow,
-  removeSku,
   purgeBlock,
   purgeConfigRow,
-  skuPurgeBlock,
-  purgeSku,
   type ConfigList,
 } from "./store/mutate";
 export { cashOpening } from "./store/cash-opening";

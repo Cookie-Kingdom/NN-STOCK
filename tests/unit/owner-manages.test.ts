@@ -6,8 +6,8 @@ import {
   entries,
   liveEntries,
   logRows,
+  materialList,
   mutate,
-  removeSku,
   renameLot,
   seed,
   shopProject,
@@ -261,42 +261,35 @@ describe("a set balance", () => {
   });
 });
 
-describe("a SKU deleted", () => {
-  it("is offered nowhere new, still named, and put back", () => {
+describe("a ledger item", () => {
+  it("saves no code, is offered by name, and leaves the MAT- sequence alone", () => {
     let d = mutate(
       structuredClone(seed),
       owner,
       "expense",
-      {
-        itemType: "อุปกรณ์",
-        item: "ตู้เย็น",
-        qty: "1",
-        purpose: "project",
-        project: shopProject,
-        warehouse: "central",
-        amount: "100",
-      },
+      { itemType: "อุปกรณ์", item: "ตู้เย็น", qty: "1", amount: "100" },
       "",
       day,
     );
-    const sku = entries(d, "expense")[0].values.sku;
-    const offered = (db: Database) =>
-      fields("expense", db, owner)
-        .find((f) => f.key === "item")!
-        .options!.map((o) => o.label);
-    expect(offered(d)).toContain(sku);
-    d = removeSku(d, owner, sku, true, day);
-    expect(skuCatalogue(d).find((i) => i.sku === sku)).toMatchObject({
-      name: "ตู้เย็น",
-      removed: "1",
-    });
-    expect(offered(d)).not.toContain(sku);
-    // A material's SKU is deleted in its own list.
-    const gone = removeSku(d, owner, "MAT-0001", true, day);
-    expect(skuCatalogue(gone).find((i) => i.sku === "MAT-0001")?.removed).toBe(
-      "1",
+    expect(entries(d, "expense")[0].values.sku).toBe("");
+    expect(skuCatalogue(d).some((i) => i.name === "ตู้เย็น")).toBe(false);
+    const offered = fields("expense", d, owner)
+      .find((f) => f.key === "item")!
+      .options!.find((o) => o.value === "ตู้เย็น");
+    expect(offered).toEqual({ value: "ตู้เย็น", label: "ตู้เย็น" });
+    // A new material still gets the next MAT- code.
+    const rows = materialList(d);
+    const high = Math.max(...rows.map((m) => Number(m.sku.slice(4))));
+    d = mutate(
+      d,
+      owner,
+      "config",
+      { materialList: JSON.stringify([...rows, { id: "new", name: "เชือก" }]) },
+      "",
+      day,
     );
-    d = removeSku(d, owner, sku, false, day);
-    expect(offered(d)).toContain(sku);
+    expect(skuCatalogue(d).find((i) => i.name === "เชือก")?.sku).toBe(
+      `MAT-${String(high + 1).padStart(4, "0")}`,
+    );
   });
 });

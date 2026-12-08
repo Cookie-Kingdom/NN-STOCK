@@ -61,7 +61,7 @@ const lists = {
 };
 
 /** Settings 「รายชื่อวัสดุ」 (or, with `list="ingredients"`, 「รายชื่อวัตถุดิบ」, the same way) as a
- *  popup, as 「รายการสินค้า (SKU)」 is: every material (the rows a branch added on its sheet
+ *  popup: every material (the rows a branch added on its sheet
  *  with them), ten rows at a time, under a search by SKU or name. A row's name and unit are
  *  edited in place (「แก้ไข」, then ✓ saves the list with that row changed as one `config`
  *  note; what `mutate` refuses is said on the row), its SKU never (`mutate` issues it on the

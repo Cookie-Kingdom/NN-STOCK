@@ -94,11 +94,11 @@ export const Owner: Story = {
   },
 };
 
-/** ค้นหา「sku-000」เหลือ SKU-0001 ถึง SKU-0009 ตัวนับบอกจำนวนแถวที่แสดง */
+/** ค้นหา「mat-000」เหลือ MAT-0001 ถึง MAT-0009 ตัวนับบอกจำนวนแถวที่แสดง */
 export const Filtered: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(canvas.getByLabelText("ค้นหา"), "sku-000");
+    await userEvent.type(canvas.getByLabelText("ค้นหา"), "mat-000");
     // Without the head and the foot.
     const rows = within(canvas.getByRole("region", { name: "รายการทั้งหมด" }))
       .getAllByRole("row")

@@ -140,6 +140,20 @@ const skuOptions = (db: Database, kept: Values) =>
   skuCatalogue(db)
     .filter((item) => !item.removed || item.sku === kept.sku)
     .map((item) => ({ value: item.name, label: item.sku }));
+/** An expense's `item` choices: the catalogue's (`skuOptions`), then every name typed on an
+ *  expense before that none of them goes by, with no code (a ledger item has none). */
+const itemOptions = (db: Database, kept: Values) => {
+  const coded = skuOptions(db, kept);
+  const named = new Set(coded.map((o) => o.value.trim().toLowerCase()));
+  return [
+    ...coded,
+    ...choices(
+      ledgerChoices(db, "item").filter(
+        (name) => !named.has(name.toLowerCase()),
+      ),
+    ),
+  ];
+};
 /** The units a 「หน่วยนับ」 field suggests (a material's, a product's): the usual ones, then
  *  every material's own. A typed one stands too. */
 export const unitOptions = (db: Database) =>
@@ -716,8 +730,8 @@ export function fields(
           }),
         ),
         text("item", "รายการ", {
-          // Every item with a SKU, the materials included: picking one links its SKU.
-          options: skuOptions(db, kept),
+          // Every item with a code (picking one links it), then the names typed before.
+          options: itemOptions(db, kept),
         }),
         text("detail", "รายละเอียด / สเปก"),
         text("vendor", "ผู้ขาย / ร้านค้า", {

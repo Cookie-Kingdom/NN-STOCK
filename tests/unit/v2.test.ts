@@ -2023,10 +2023,9 @@ describe("figures (V2-CAL)", () => {
     // Bought again under another case: the same row, the same code.
     d = buy(d, { item: "ข้าวเหนียว".toUpperCase() });
     expect(ingredientList(d.config)).toHaveLength(1);
-    // The SKU counter does not move; an old item edited into วัตถุดิบ joins as the next.
+    // A ledger item has no code; an old item edited into วัตถุดิบ joins as the next.
     d = mutate(d, owner, "expense", { item: "น้ำพริก", qty: "4" }, "", day);
-    // The materials hold MAT- codes and the ING codes take none of the SKU numbers.
-    expect(last(d).values.sku).toBe("SKU-0001");
+    expect(last(d).values.sku).toBe("");
     d = mutate(
       d,
       owner,
@@ -2043,8 +2042,7 @@ describe("figures (V2-CAL)", () => {
       "ING-0002",
     ]);
     expect(entries(d, "expense").at(-1)!.values.sku).toBe("ING-0002");
-    // SKU-0001 was issued, so it is never given again.
-    expect(skuFor(d, "ของใหม่").sku).toBe("SKU-0002");
+    expect(skuFor(d, "ของใหม่").sku).toBe("");
     // On a branch's Stock sheet after the meat; moved there from the central warehouse.
     expect(sheetItems(d, "meat").map((row) => row.id)).toEqual([
       rice.id,
@@ -2152,7 +2150,7 @@ describe("SKU: materials and ledger items", () => {
   const name = (d: Database, code: string) =>
     skuCatalogue(d).find((item) => item.sku === code)?.name;
 
-  it("the seed's materials are MAT-0001 to MAT-0023, each with its unit, and a new ledger item is the next", () => {
+  it("the seed's materials are MAT-0001 to MAT-0023, each with its unit, and a ledger item has no code", () => {
     expect(materialList(seed).map((m) => m.sku)).toEqual(
       Array.from(
         { length: 23 },
@@ -2169,14 +2167,9 @@ describe("SKU: materials and ledger items", () => {
       name: "ถุงหิ้วพลาสติกใส 12x20",
       unit: "ห่อ",
     });
-    let d = jot(seed, "กระดาษ A4");
-    expect(sku(d)).toBe("SKU-0001");
-    d = jot(d, "ปากกา", owner);
-    expect(sku(d)).toBe("SKU-0002");
-    // The same name, trimmed, any case: the same item.
-    d = jot(d, "  กระดาษ a4 ");
-    expect(sku(d)).toBe("SKU-0001");
-    expect(skuFor(d, "ยางลบ")).toEqual({ sku: "SKU-0003", isNew: true });
+    const d = jot(seed, "กระดาษ A4");
+    expect(sku(d)).toBe("");
+    expect(skuFor(d, "ยางลบ")).toEqual({ sku: "", isNew: false });
     expect(skuFor(d, " ")).toEqual({ sku: "", isNew: false });
   });
 
@@ -2202,44 +2195,24 @@ describe("SKU: materials and ledger items", () => {
     ).toContainEqual({ value: "ซองข้าวเหนียว", label: "MAT-0003" });
   });
 
-  it("never gives a number twice: not a deleted entry's, an edited-away one's or a removed material's", () => {
-    let d = jot(seed, "กระดาษ A4");
-    d = jot(d, "ปากกา");
-    d = mutate(d, owner, "void", { targetId: last(d).id }, "", day);
-    d = jot(d, "ยางลบ");
-    expect(sku(d)).toBe("SKU-0003");
-    // The deleted item is no longer in the catalogue: its name is a new item.
-    expect(skuFor(d, "ปากกา")).toEqual({ sku: "SKU-0004", isNew: true });
-    const id = last(d).id;
-    // An edit that keeps the name keeps the SKU; a new name gets a new one; a name that
-    // exists gets that item's.
-    d = edit(d, id, { item: "ยางลบ", qty: "2" });
-    expect(skuOf(d, id)).toBe("SKU-0003");
-    d = edit(d, id, { item: "คลิปหนีบ" });
-    expect(skuOf(d, id)).toBe("SKU-0004");
-    d = edit(d, id, { item: "กระดาษ a4" });
-    expect(skuOf(d, id)).toBe("SKU-0001");
-    expect(skuFor(d, "ลวดเย็บ").sku).toBe("SKU-0005");
-    // A material added in Settings takes the next number, whatever the save sends; one
-    // taken out of the list gives its number back.
+  it("a material added in Settings takes the next MAT- number, whatever the save sends", () => {
+    const d = jot(seed, "กระดาษ A4");
     const rows = JSON.parse(d.config.materialList);
-    d = config(d, {
+    const added = config(d, {
       materialList: JSON.stringify([
         ...rows,
         { id: "mx", sku: "MAT-0001", name: "เชือก", perBox: "" },
         { id: "my", name: "เทป", perBox: "" },
       ]),
     });
-    expect(materialList(d).slice(-3)).toMatchObject([
+    expect(materialList(added).slice(-3)).toMatchObject([
       { id: "m23", sku: "MAT-0023" },
       { id: "mx", sku: "MAT-0024" },
       { id: "my", sku: "MAT-0025" },
     ]);
-    d = config(d, { materialList: JSON.stringify(rows) });
-    expect(jot(d, "ลวดเย็บ").entries.at(-1)!.values.sku).toBe("SKU-0005");
   });
 
-  it("a rename keeps the SKU: a material in its list, a ledger item in skuNames", () => {
+  it("a rename keeps a material's code; an old ledger code shows as the name typed", () => {
     let d = jot(seed, "กระดาษ A4");
     const id = last(d).id;
     const rows: Values[] = JSON.parse(d.config.materialList);
@@ -2255,36 +2228,20 @@ describe("SKU: materials and ledger items", () => {
       sku: "MAT-0003",
       name: "ซองข้าว",
     });
-    d = config(d, {
-      skuNames: JSON.stringify([{ sku: "SKU-0001", name: " A4 80 แกรม " }]),
+    expect(skuOf(d, id)).toBe("");
+    // A note saved before ledger items lost their codes: its row shows the name, no code.
+    const old = structuredClone(d);
+    old.entries.find((e) => e.id === id)!.values.sku = "SKU-0001";
+    expect(ledgerRows(old).find((row) => row.id === id)).toMatchObject({
+      item: "กระดาษ A4",
+      sku: "",
     });
-    expect(name(d, "SKU-0001")).toBe("A4 80 แกรม");
-    // The old row shows the new name; its entry keeps what was typed.
-    expect(ledgerRows(d).find((row) => row.id === id)).toMatchObject({
-      item: "A4 80 แกรม",
-      sku: "SKU-0001",
-    });
-    // The new name is that item; the old name is now a new one.
-    expect(sku(jot(d, "a4 80 แกรม"))).toBe("SKU-0001");
-    expect(sku(jot(d, "กระดาษ A4"))).toBe("SKU-0002");
-    // An edit that leaves the item as typed keeps its SKU.
-    expect(skuOf(edit(d, id, { qty: "3" }), id)).toBe("SKU-0001");
+    expect(name(old, "SKU-0001")).toBeUndefined();
+    expect(skuOf(edit(old, id, { qty: "3" }), id)).toBe("");
   });
 
-  it("refuses a name used twice in the catalogue, an empty one, and a rename by anyone but the Owner", () => {
-    const d = jot(jot(seed, "กระดาษ A4"), "ปากกา");
-    const rename = (to: string, by?: Actor) =>
-      config(
-        d,
-        { skuNames: JSON.stringify([{ sku: "SKU-0001", name: to }]) },
-        by,
-      );
-    expect(() => rename("ปากกา")).toThrow("มีรายการนี้อยู่แล้ว");
-    // A material's name is taken too, in any case.
-    expect(() => rename("ซองข้าวเหนียว")).toThrow("มีรายการนี้อยู่แล้ว");
-    expect(() => rename(" ")).toThrow("ยังไม่ได้ใส่ชื่อ");
-    expect(() => config(d, { skuNames: "x" })).toThrow("อ่านรายการไม่ได้");
-    // 2026-10-14: a new material named as a ledger item is that item, under its SKU.
+  it("a new material named as a ledger item gets a MAT- code of its own", () => {
+    const d = jot(seed, "ปากกา");
     const rows: Values[] = JSON.parse(d.config.materialList);
     const pen = config(d, {
       materialList: JSON.stringify([
@@ -2292,9 +2249,7 @@ describe("SKU: materials and ledger items", () => {
         { id: "mz", name: "ปากกา", perBox: "" },
       ]),
     });
-    expect(materialList(pen).find((m) => m.id === "mz")?.sku).toBe(
-      entries(d, "expense").find((e) => e.values.item === "ปากกา")?.values.sku,
-    );
+    expect(materialList(pen).find((m) => m.id === "mz")?.sku).toBe("MAT-0024");
   });
 
   it("a materials list stored before SKUs has none until it is saved again", () => {
@@ -2332,8 +2287,8 @@ describe("SKU: materials and ledger items", () => {
     });
     expect(row.id).toBeTruthy();
     expect(materialList(added)).toHaveLength(24);
-    // The ledger items keep their own SKU sequence; the row is a line of the stock and of a sheet.
-    expect(sku(jot(added, "กระดาษ A4"))).toBe("SKU-0001");
+    // A ledger item takes no code; the row is a line of the stock and of a sheet.
+    expect(sku(jot(added, "กระดาษ A4"))).toBe("");
     expect(stockLines(added, day).at(-1)).toMatchObject({
       sku: "MAT-0024",
       materialId: row.id,
@@ -2371,9 +2326,6 @@ describe("SKU: materials and ledger items", () => {
     expect(() => item(added, minburi, { id: "m1", name: "ซองเนื้อ" })).toThrow(
       "มีรายการนี้อยู่แล้ว",
     );
-    expect(() =>
-      item(jot(added, "กระดาษ A4"), minburi, { name: "กระดาษ a4" }),
-    ).toThrow("มีรายการนี้อยู่แล้ว");
     expect(() => item(added, minburi, { id: "nope", name: "x" })).toThrow(
       "ไม่พบรายการนี้ในรายชื่อวัสดุ",
     );
@@ -2429,17 +2381,6 @@ describe("SKU: materials and ledger items", () => {
     expect(materialList(scopeDatabase(d, ["ศาลาแดง"]))).toEqual(
       materialList(d),
     );
-  });
-
-  it("a branch's copy never issues a SKU the Owner's ledger already gave", () => {
-    // SKU-0001 is a ledger item of the office's, which no branch receives; a material takes a MAT- code.
-    const d = jot(seed, "กระดาษ A4");
-    const copy = scopeDatabase(d, ["มีนบุรี"]);
-    expect(JSON.stringify(copy.entries)).not.toContain("SKU-0001");
-    expect(
-      last(mutate(copy, minburi, "stockItem", { name: "หลอด" }, "", day)).values
-        .sku,
-    ).toBe("MAT-0024");
   });
 });
 
@@ -2787,25 +2728,30 @@ describe("central warehouse: stock per place", () => {
     );
   const line = (d: Database, sku: string) =>
     stockLines(d, day).find((row) => row.sku === sku)!;
-  // The first item bought on the seed: the materials hold MAT- codes, so it is SKU-0001.
-  const fridge = "SKU-0001";
+  // A material: only an item with a code is stock (a ledger item has none).
+  const box = "MAT-0001";
 
   it("an expense of the project goes into its warehouse, the central one unless it names a branch", () => {
-    let d = buy(seed, { item: "ตู้เย็น", qty: "3" });
+    let d = buy(seed, { item: "กล่องบรรจุ", qty: "3" });
     expect(last(d).branch).toBe("");
-    d = buy(d, { item: "ตู้เย็น", qty: "2", warehouse: "มีนบุรี" });
+    d = buy(d, { item: "กล่องบรรจุ", qty: "2", warehouse: "มีนบุรี" });
     // Stamped with the branch, so its stock line reaches that branch's copy.
     expect(last(d).branch).toBe("มีนบุรี");
     // Not stock: the office's, another project's, a cancelled one, one with no quantity.
-    d = buy(d, { item: "ตู้เย็น", qty: "9", purpose: "company" });
+    d = buy(d, { item: "กล่องบรรจุ", qty: "9", purpose: "company" });
     expect(last(d).values.warehouse).toBeUndefined();
-    d = buy(d, { item: "ตู้เย็น", qty: "9", project: "งานอื่น" });
-    d = buy(d, { item: "ตู้เย็น", qty: "9", status: "cancelled" });
-    d = buy(d, { item: "ตู้เย็น" });
-    expect(line(d, fridge)).toEqual({
-      sku: fridge,
-      name: "ตู้เย็น",
-      materialId: "",
+    d = buy(d, { item: "กล่องบรรจุ", qty: "9", project: "งานอื่น" });
+    d = buy(d, { item: "กล่องบรรจุ", qty: "9", status: "cancelled" });
+    d = buy(d, { item: "กล่องบรรจุ" });
+    // A ledger item has no code: no line.
+    d = buy(d, { item: "ตู้เย็น", qty: "3" });
+    expect(stockLines(d, day).some((row) => row.name === "ตู้เย็น")).toBe(
+      false,
+    );
+    expect(line(d, box)).toEqual({
+      sku: box,
+      name: "กล่องบรรจุ",
+      materialId: "m1",
       at: { central: 3, ศาลาแดง: 0, มีนบุรี: 2 },
       inTransit: 0,
     });
@@ -2819,49 +2765,48 @@ describe("central warehouse: stock per place", () => {
   });
 
   it("an edited, cancelled or deleted expense moves the balance with it", () => {
-    let d = buy(seed, { item: "ตู้เย็น", qty: "3" });
+    let d = buy(seed, { item: "กล่องบรรจุ", qty: "3" });
     const id = last(d).id;
     d = edit(d, id, { qty: "5" });
-    expect(line(d, fridge).at.central).toBe(5);
+    expect(line(d, box).at.central).toBe(5);
     // Into a branch it goes by a transfer: the entry's branch is fixed when it is saved.
     expect(() => edit(d, id, { warehouse: "มีนบุรี" })).toThrow(
       "แก้เป็นคลังของสาขาอื่นไม่ได้",
     );
-    // A cancelled one bought nothing: no line is left of it.
-    expect(line(edit(d, id, { status: "cancelled" }), fridge)).toBeUndefined();
+    // A cancelled or deleted one bought nothing.
+    expect(line(edit(d, id, { status: "cancelled" }), box).at.central).toBe(0);
     d = mutate(d, owner, "void", { targetId: id }, "", day);
-    // Nothing names the SKU any more.
-    expect(line(d, fridge)).toBeUndefined();
+    expect(line(d, box).at.central).toBe(0);
     // One bought into a branch may be edited back to the central warehouse.
-    d = buy(seed, { item: "ตู้เย็น", qty: "2", warehouse: "มีนบุรี" });
+    d = buy(seed, { item: "กล่องบรรจุ", qty: "2", warehouse: "มีนบุรี" });
     d = edit(d, last(d).id, { warehouse: "central" });
-    expect(line(d, fridge).at).toMatchObject({ central: 2, มีนบุรี: 0 });
+    expect(line(d, box).at).toMatchObject({ central: 2, มีนบุรี: 0 });
   });
 
   it("a transfer arrives at once, or when the branch confirms; a balance may go below zero", () => {
-    let d = buy(seed, { item: "ตู้เย็น", qty: "3" });
-    d = send(d, { item: "ตู้เย็น", to: "ศาลาแดง", qty: "1" });
+    let d = buy(seed, { item: "กล่องบรรจุ", qty: "3" });
+    d = send(d, { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "1" });
     expect(last(d)).toMatchObject({
       role: "owner",
       branch: "",
       values: {
-        item: "ตู้เย็น",
-        itemName: "ตู้เย็น",
-        sku: fridge,
+        item: "กล่องบรรจุ",
+        itemName: "กล่องบรรจุ",
+        sku: box,
         from: "central",
         to: "ศาลาแดง",
       },
     });
-    expect(line(d, fridge).at).toEqual({ central: 2, ศาลาแดง: 1, มีนบุรี: 0 });
+    expect(line(d, box).at).toEqual({ central: 2, ศาลาแดง: 1, มีนบุรี: 0 });
     // Over-allocated, and waiting for the branch: in neither place.
     d = send(d, {
-      item: "ตู้เย็น",
+      item: "กล่องบรรจุ",
       to: "มีนบุรี",
       qty: "4",
       receive: "confirm",
     });
     const sent = last(d).id;
-    expect(line(d, fridge)).toMatchObject({
+    expect(line(d, box)).toMatchObject({
       at: { central: -2, ศาลาแดง: 1, มีนบุรี: 0 },
       inTransit: 4,
     });
@@ -2876,7 +2821,7 @@ describe("central warehouse: stock per place", () => {
     );
     const got = receive(d, minburi, sent);
     expect(last(got)).toMatchObject({ role: "branch", branch: "มีนบุรี" });
-    expect(line(got, fridge)).toMatchObject({
+    expect(line(got, box)).toMatchObject({
       at: { central: -2, ศาลาแดง: 1, มีนบุรี: 4 },
       inTransit: 0,
     });
@@ -2904,34 +2849,34 @@ describe("central warehouse: stock per place", () => {
       ).values["to.note"],
     ).toBe("x");
     const back = mutate(got, minburi, "void", receipt, "", day);
-    expect(line(back, fridge)).toMatchObject({
+    expect(line(back, box)).toMatchObject({
       at: { มีนบุรี: 0 },
       inTransit: 4,
     });
     expect(pendingTransfers(back, "มีนบุรี").map((e) => e.id)).toEqual([sent]);
     // Branch to branch, and back to the central warehouse (there at once, whatever is asked).
     d = send(got, {
-      item: "ตู้เย็น",
+      item: "กล่องบรรจุ",
       from: "ศาลาแดง",
       to: "มีนบุรี",
       qty: "1",
     });
     d = send(d, {
-      item: "ตู้เย็น",
+      item: "กล่องบรรจุ",
       from: "มีนบุรี",
       to: "central",
       qty: "2",
       receive: "confirm",
     });
     expect(last(d).values.receive).toBeUndefined();
-    expect(line(d, fridge)).toMatchObject({
+    expect(line(d, box)).toMatchObject({
       at: { central: 0, ศาลาแดง: 0, มีนบุรี: 3 },
       inTransit: 0,
     });
     // The Owner edits and deletes one.
-    expect(line(edit(d, last(d).id, { qty: "3" }), fridge).at.central).toBe(1);
+    expect(line(edit(d, last(d).id, { qty: "3" }), box).at.central).toBe(1);
     const gone = mutate(d, owner, "void", { targetId: last(d).id }, "", day);
-    expect(line(gone, fridge).at).toMatchObject({ central: -2, มีนบุรี: 5 });
+    expect(line(gone, box).at).toMatchObject({ central: -2, มีนบุรี: 5 });
   });
 
   it("a material's transfers come in by themselves on its sheet, a waiting one on the day the branch confirms", () => {
@@ -3003,20 +2948,19 @@ describe("central warehouse: stock per place", () => {
     expect(branchItem(d, "มีนบุรี", "m1", day).remaining).toBe(0);
   });
 
-  it("mutate refuses a place or an item that is not there, the same place twice, and the wrong account", () => {
-    const d = buy(seed, { item: "ตู้เย็น", qty: "3" });
+  it("mutate refuses a place that is not there, the same place twice, and the wrong account", () => {
+    const d = buy(seed, { item: "กล่องบรรจุ", qty: "3" });
     const refused: [Values, string][] = [
-      [{ item: "โต๊ะ", to: "มีนบุรี" }, "ไม่พบรายการนี้"],
       [
-        { item: "ตู้เย็น", from: "ลาดพร้าว", to: "มีนบุรี" },
+        { item: "กล่องบรรจุ", from: "ลาดพร้าว", to: "มีนบุรี" },
         "ไม่พบคลังต้นทางที่เลือก",
       ],
-      [{ item: "ตู้เย็น", to: "ลาดพร้าว" }, "ไม่พบคลังปลายทางที่เลือก"],
+      [{ item: "กล่องบรรจุ", to: "ลาดพร้าว" }, "ไม่พบคลังปลายทางที่เลือก"],
       [
-        { item: "ตู้เย็น", to: "central" },
+        { item: "กล่องบรรจุ", to: "central" },
         "คลังต้นทางและปลายทางเป็นที่เดียวกันไม่ได้",
       ],
-      [{ item: "ตู้เย็น", to: "มีนบุรี", qty: "x" }, "จำนวน"],
+      [{ item: "กล่องบรรจุ", to: "มีนบุรี", qty: "x" }, "จำนวน"],
     ];
     for (const [values, message] of refused)
       expect(() => send(d, values), JSON.stringify(values)).toThrow(message);
@@ -3025,7 +2969,7 @@ describe("central warehouse: stock per place", () => {
         d,
         minburi,
         "transfer",
-        { item: "ตู้เย็น", to: "มีนบุรี" },
+        { item: "กล่องบรรจุ", to: "มีนบุรี" },
         "",
         day,
       ),
@@ -3033,40 +2977,50 @@ describe("central warehouse: stock per place", () => {
     // An empty core field is saved and listed, and moves nothing.
     const empty = mutate(d, owner, "transfer", {}, "", day);
     expect(last(empty).values.missing).toBe("item,from,to,qty");
-    // Matched as a ledger item is: outer spaces and case aside.
+    // Matched by name: outer spaces and case aside.
     expect(
-      last(send(d, { item: " ตู้เย็น ", to: "มีนบุรี" })).values,
-    ).toMatchObject({ item: "ตู้เย็น", sku: fridge });
-    // An edit that changes the item takes its SKU and name along; a rename does not stop one.
-    let other = buy(d, { item: "เก้าอี้", qty: "1" });
-    other = send(other, { item: "ตู้เย็น", to: "มีนบุรี", qty: "1" });
+      last(send(d, { item: " กล่องบรรจุ ", to: "มีนบุรี" })).values,
+    ).toMatchObject({ item: "กล่องบรรจุ", sku: box });
+    // A ledger item goes as typed, with no code: nothing moves.
+    expect(
+      last(send(d, { item: " โต๊ะ ", to: "มีนบุรี", qty: "1" })).values,
+    ).toMatchObject({ item: "โต๊ะ", itemName: "โต๊ะ", sku: "" });
+    // An edit that changes the item takes its code and name along; a rename does not stop one.
+    let other = send(d, { item: "กล่องบรรจุ", to: "มีนบุรี", qty: "1" });
     const moved = last(other).id;
-    other = edit(other, moved, { item: "เก้าอี้" });
+    other = edit(other, moved, { item: "ซองเนื้อ" });
     expect(entries(other, "transfer")[0].values).toMatchObject({
-      item: "เก้าอี้",
-      itemName: "เก้าอี้",
-      sku: "SKU-0002",
+      item: "ซองเนื้อ",
+      itemName: "ซองเนื้อ",
+      sku: "MAT-0002",
     });
+    const rows: Values[] = JSON.parse(other.config.materialList);
     other = mutate(
       other,
       owner,
       "config",
-      { skuNames: JSON.stringify([{ sku: "SKU-0002", name: "เก้าอี้พับ" }]) },
+      {
+        materialList: JSON.stringify(
+          rows.map((row) =>
+            row.id === "m2" ? { ...row, name: "ซองเนื้อพับ" } : row,
+          ),
+        ),
+      },
       "",
       day,
     );
     other = edit(other, moved, { qty: "2" });
     expect(entries(other, "transfer")[0].values).toMatchObject({
-      itemName: "เก้าอี้พับ",
-      sku: "SKU-0002",
+      itemName: "ซองเนื้อพับ",
+      sku: "MAT-0002",
       qty: "2",
     });
-    expect(() => edit(other, moved, { item: "ไม่มี" })).toThrow(
-      "ไม่พบรายการนี้",
-    );
+    expect(
+      entries(edit(other, moved, { item: "ไม่มี" }), "transfer")[0].values,
+    ).toMatchObject({ item: "ไม่มี", sku: "" });
     expect(stockLines(empty, day)).toEqual(stockLines(d, day));
     // One that came in at once has nothing to confirm; nor has one that is not there.
-    const now = send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "1" });
+    const now = send(d, { item: "กล่องบรรจุ", to: "มีนบุรี", qty: "1" });
     for (const transferId of [last(now).id, "nope", ""])
       expect(() => receive(now, minburi, transferId)).toThrow(
         "ไม่พบรายการจัดสรรที่รอสาขานี้ยืนยันรับ",
@@ -3074,36 +3028,36 @@ describe("central warehouse: stock per place", () => {
   });
 
   it("a branch's copy works out its own stock and names what it was sent", () => {
-    let d = buy(seed, { item: "ตู้เย็น", qty: "3", amount: "9000" });
+    let d = buy(seed, { item: "กล่องบรรจุ", qty: "3", amount: "9000" });
     d = buy(d, {
-      item: "เก้าอี้",
+      item: "ซองเนื้อ",
       qty: "4",
       warehouse: "มีนบุรี",
       amount: "800",
     });
-    d = send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "1" });
+    d = send(d, { item: "กล่องบรรจุ", to: "มีนบุรี", qty: "1" });
     d = send(d, {
-      item: "ตู้เย็น",
+      item: "กล่องบรรจุ",
       to: "มีนบุรี",
       qty: "2",
       receive: "confirm",
     });
-    d = send(d, { item: "ตู้เย็น", to: "ศาลาแดง", qty: "1" });
+    d = send(d, { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "1" });
     const copy = scopeDatabase(d, ["มีนบุรี"]);
     expect(JSON.stringify(copy)).not.toMatch(/9000|800|ศาลาแดง/);
     const own = (x: Database) =>
       stockLines(x, day)
-        .filter((row) => !row.materialId)
+        .filter((row) => row.sku === box || row.sku === "MAT-0002")
         .map((row) => [row.name, row.at["มีนบุรี"], row.inTransit]);
     expect(own(copy)).toEqual([
-      ["เก้าอี้", 4, 0],
-      ["ตู้เย็น", 1, 2],
+      ["กล่องบรรจุ", 1, 2],
+      ["ซองเนื้อ", 4, 0],
     ]);
-    expect(own(d).sort()).toEqual(own(copy).sort());
+    expect(own(d)).toEqual(own(copy));
     expect(pendingTransfers(copy, "มีนบุรี")).toHaveLength(1);
     // Its receipt is checked on its copy.
     const got = receive(copy, minburi, pendingTransfers(copy, "มีนบุรี")[0].id);
-    expect(line(got, fridge).at["มีนบุรี"]).toBe(3);
+    expect(line(got, box).at["มีนบุรี"]).toBe(3);
   });
 });
 

@@ -542,7 +542,7 @@ export const configMaterials = (config: Values): Material[] =>
     ...removedOf(m),
   }));
 /** A code the web issues for a row of a Settings list: `<prefix>-0001` up, one sequence per
- *  prefix (`RM` a kind of meat, `ING` an ingredient), apart from the `SKU-` and `PRD-` ones. */
+ *  prefix (`RM` a kind of meat, `ING` an ingredient, `MAT` a material), apart from `PRD-`. */
 export const codeNumber = (prefix: string, code = "") =>
   Number(new RegExp(`^${prefix}-(\\d+)$`).exec(code)?.[1] ?? 0);
 export const codeText = (prefix: string, n: number) =>
@@ -687,7 +687,7 @@ export type Product = {
   removed: boolean;
   items: Map<string, number>;
 };
-/* รหัสสินค้า: `PRD-0001` up, a sequence of its own beside the materials' `SKU-`. */
+/* รหัสสินค้า: `PRD-0001` up, a sequence of its own. */
 export const productCodeNumber = (code = "") =>
   Number(/^PRD-(\d+)$/.exec(code)?.[1] ?? 0);
 export const productCodeText = (n: number) =>

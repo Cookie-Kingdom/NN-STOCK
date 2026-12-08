@@ -14,6 +14,7 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { dateLabel, qty as fmt, thaiDay } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
+  isItemCode,
   mutate,
   pendingTransfers,
   placeLabel,
@@ -248,9 +249,12 @@ function PendingTransfers({ ws, rows }: { ws: Workspace; rows: Entry[] }) {
             </Cell>
             <Cell className="font-semibold">
               {e.values.itemName}
-              <span className="block font-mono text-caption font-normal text-accent">
-                {e.values.sku}
-              </span>
+              {/* An old ledger code names nothing: only an item's code shows. */}
+              {isItemCode(ws.db, e.values.sku) && (
+                <span className="block font-mono text-caption font-normal text-accent">
+                  {e.values.sku}
+                </span>
+              )}
             </Cell>
             <Cell right>
               {fmt(Number(e.values.qty))}

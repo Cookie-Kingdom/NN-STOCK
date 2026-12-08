@@ -39,7 +39,6 @@ import {
   ingredientsTitle,
   materialsTitle,
 } from "./MaterialsDialog";
-import { SkuDialog, skuTitle } from "./SkuDialog";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -63,7 +62,6 @@ import {
   salesChannels,
   seed,
   shopProject,
-  skuCatalogue,
   type ConfigList,
   type Database,
   type Values,
@@ -320,7 +318,6 @@ export function SettingsPage({
   /** The open section's plain values. */
   const [draft, setDraft] = useState<Values>({});
   const [message, setMessage] = useState("");
-  const [skusOpen, setSkusOpen] = useState(false);
   const [listOpen, setListOpen] = useState<OrderedList | null>(null);
   const [materialsOpen, setMaterialsOpen] = useState<
     "materials" | "ingredients" | null
@@ -990,10 +987,6 @@ export function SettingsPage({
   };
   const stockItems = productItems(db);
   const productRows = allRows(db, "products");
-  // An ingredient's code is not a SKU of this card: 「รายชื่อวัตถุดิบ」 holds it.
-  const skus = skuCatalogue(db).filter(
-    (item) => !item.ingredient && !item.removed,
-  );
   const logo = logoOf(editing === "header" ? draft : db.config);
 
   return (
@@ -1085,23 +1078,6 @@ export function SettingsPage({
               {card("channels", listNotes.channels)}
               {card("categories", listNotes.categories)}
             </div>
-            <DayCard
-              aria-label={skuTitle}
-              title={skuTitle}
-              aside={
-                <Button size="sm" onClick={() => setSkusOpen(true)}>
-                  เปิดรายการ
-                </Button>
-              }
-            >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                SKU ออกให้อัตโนมัติ หนึ่งรายการมีเลขเดียวและไม่ใช้ซ้ำ
-                รายการจากหน้า Accounting จะได้ SKU ตอนจดค่าใช้จ่ายด้วยชื่อใหม่
-                เมื่อแก้ชื่อในรายการ แถวเดิมในหน้า Accounting จะเปลี่ยนชื่อตาม
-                ส่วน SKU ยังเป็นเลขเดิม
-              </p>
-              {preview(skus)}
-            </DayCard>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             {card("suppliers", listNotes.suppliers)}
@@ -1286,7 +1262,6 @@ export function SettingsPage({
           บันทึกแล้วเปลี่ยนประเภทและรหัสไม่ได้
         </ConfirmDialog>
       )}
-      {skusOpen && <SkuDialog ws={ws} onClose={() => setSkusOpen(false)} />}
       {materialsOpen && (
         <MaterialsDialog
           ws={ws}

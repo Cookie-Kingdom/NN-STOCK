@@ -50,7 +50,7 @@ export const Fits: Story = {
       <table className="w-full border-collapse text-body-sm">
         <tbody>
           <tr>
-            <td className="border-b border-border px-4 py-3">SKU-0001</td>
+            <td className="border-b border-border px-4 py-3">MAT-0001</td>
             <td className="border-b border-border px-4 py-3">กล่อง</td>
           </tr>
         </tbody>

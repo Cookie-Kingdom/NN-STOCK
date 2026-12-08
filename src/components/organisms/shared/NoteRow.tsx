@@ -40,6 +40,7 @@ import {
   isProductKey,
   missingKeys,
   noBranch,
+  isItemCode,
   skuName,
   titles,
   voidBlock,
@@ -274,13 +275,14 @@ export function NoteValues({ entry: e, ws }: { entry: Entry; ws: Workspace }) {
                 />,
               ],
             ];
-          // A ledger item: the name its SKU goes by now.
+          // A catalogue item by the name it goes by now; any other as typed.
           if (e.kind === "expense" && f.key === "item")
             return [[label, skuName(db, v.sku, value)]];
           return [[label, fieldText(db, f, value)]];
         }),
         ...addedKeys
-          .filter((key) => v[key])
+          // An old ledger code names nothing: shown only when it is an item's.
+          .filter((key) => v[key] && (key !== "sku" || isItemCode(db, v.sku)))
           .map((key): [string, ReactNode] => [
             fieldLabel(list, key),
             // A PO รมควัน renamed (`lotEdit`) after its orderNumber was saved reads its new number.

@@ -126,7 +126,7 @@ describe("Accounting source cells", () => {
       sku: "",
     });
     db = edit(db, { item: "รายการใหม่", purpose: "company", project: "" });
-    expect(ledgerRows(db)[0].sku).not.toBe("");
+    expect(ledgerRows(db)[0].sku).toBe("");
     expect(ledgerRows(db)[0].purposeLabel).toBeUndefined();
   });
 

@@ -33,6 +33,7 @@ import {
   salesChannels,
   sheetItems,
   sheets,
+  isItemCode,
   skuName,
   unpack,
   type Actor,
@@ -170,7 +171,11 @@ export function editDiff(
         (key) =>
           key !== "missing" &&
           !key.endsWith("StorageKey") &&
-          (from[key] ?? "") !== to[key],
+          (from[key] ?? "") !== to[key] &&
+          // An old ledger code names nothing: no row when neither side is an item's.
+          (key !== "sku" ||
+            isItemCode(db, from[key]) ||
+            isItemCode(db, to[key])),
       )
       .map((key): [string, string] => [
         fieldLabel(list, key),
@@ -310,8 +315,11 @@ export function noteLine(db: Database, e: Entry): string {
     case "expense":
       return join(
         v.itemType,
-        // The name the item goes by now: a rename shows on old rows.
-        v.item && (v.sku ? `${skuName(db, v.sku, v.item)} (${v.sku})` : v.item),
+        // A catalogue item by the name it goes by now and its code; any other as typed.
+        v.item &&
+          (isItemCode(db, v.sku)
+            ? `${skuName(db, v.sku, v.item)} (${v.sku})`
+            : v.item),
         v.vendor,
         v.reference,
       );

@@ -96,7 +96,7 @@ export const AddCookedProduct: Story = {
   },
 };
 
-/** หน้า Settings ของร้าน (/owner/settings): ช่องทางขาย หมวดจ่ายเงิน รายการสินค้า (SKU) และ
+/** หน้า Settings ของร้าน (/owner/settings): ช่องทางขาย หมวดจ่ายเงิน และ
  *  ข้อมูลหัวเอกสาร · ส่วนของโปรเจกต์อยู่ที่ story「Project」
  *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน ผู้ขาย ยอดเงินยกมา) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
  *  ข้อความในแถวกลายเป็นช่องพิมพ์ แล้ว「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc)
@@ -104,8 +104,7 @@ export const AddCookedProduct: Story = {
  *  ข้อมูลหัวเอกสาร (มีโลโก้) ยังแก้ทั้งส่วนด้วยปุ่ม「แก้ไข」บนหัวส่วน
  *  เพิ่มช่องทางขายแล้วบรรทัดล่างสุดมีช่องยอดขายของช่องทางนั้นเพิ่ม ·
  *  「รายชื่อวัสดุ」(หน้า Settings ของโปรเจกต์): จำนวนวัสดุ กด「เปิดรายการ」เพื่อดูและแก้ใน popup
- *  (MaterialsDialog) ·
- *  「รายการสินค้า (SKU)」: จำนวนรายการ กด「เปิดรายการ」เพื่อดูและแก้ชื่อใน popup (SkuDialog) */
+ *  (MaterialsDialog) */
 export const Default: Story = {};
 
 /** หน้า Settings ของโปรเจกต์ (/owner/nn-x-lm/settings): ตัวเลขสำหรับคำนวณ
@@ -564,16 +563,6 @@ export const EditProductRow: Story = {
       await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
     );
   },
-};
-
-/** กด「เปิดรายการ」ของ「รายการสินค้า (SKU)」: popup ค้นหาและแก้ชื่อ */
-export const OpenSkus: Story = {
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
-      within(
-        await canvas.findByRole("region", { name: "รายการสินค้า (SKU)" }),
-      ).getByRole("button", { name: "เปิดรายการ" }),
-    ),
 };
 
 /** จอ 390px */
