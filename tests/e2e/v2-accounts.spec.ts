@@ -42,7 +42,7 @@ const accounts = Object.keys(pagesOf) as (keyof typeof pagesOf)[];
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const optionsOf = (page: Page, label: RegExp) =>
   choices(form(page).getByLabel(label));
-/** 「ยืนยันรับ」 on a branch's Inventory: one per transfer sent to it, not yet confirmed. */
+/** The retired 「ยืนยันรับ」 of a transfer: a transfer is at the branch at once, so none shows. */
 const confirmButtons = (page: Page) =>
   page.getByRole("main").getByRole("button", { name: /^ยืนยันรับ / });
 const serverCopy = async (page: Page) =>
@@ -108,7 +108,7 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   await expect(jotButtons(page)).toHaveText(["รับเนื้อเข้าสาขา", "จ่ายเงิน"]);
   await openPage(page, "Inventory");
   await expect(jotButtons(page)).toHaveText(["จ่ายเงิน"]);
-  await expect(confirmButtons(page).first()).toBeVisible();
+  await expect(confirmButtons(page)).toHaveCount(0);
   await jot(page, "จ่ายเงิน");
   await expect(form(page).getByLabel(/^หมวด/)).toHaveAttribute(
     "placeholder",
@@ -150,7 +150,7 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   }
   await openPage(page, "Daily Log");
   await expect(rows(page, "pay")).toHaveCount(0);
-  // The Owner's transfers to ศาลาแดง wait on ศาลาแดง's Inventory alone.
+  // Nothing waits on its Inventory either.
   await openPage(page, "Inventory");
   await expect(confirmButtons(page)).toHaveCount(0);
   const copy = await serverCopy(page);
@@ -323,8 +323,8 @@ test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or
   page,
 }) => {
   await start(page, "sample");
-  // 「ยืนยันรับ」 alone is back since the central warehouse: a branch confirms a transfer sent
-  // to it (`transferReceive`). The retired accepts stay out.
+  // The retired accepts stay out (a transfer's 「ยืนยันรับ」 is retired too: it is at the
+  // branch at once).
   const retired =
     /ปิดวัน|ปิดยอด|ปลดล็อก|ล็อก|ปิด Lot|ยืนยันรับ PO|ยืนยันรับที่|ยืนยันรับวัสดุ|ยืนยันปิด|ตรวจยอด|จับคู่|อนุมัติ/;
   for (const account of accounts) {

@@ -112,7 +112,7 @@ export const pages: Record<Tab, Page> = {
   stock: {
     label: "Inventory",
     description:
-      "เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์ ยอดคงเหลือทุกที่ ของที่ต้องเติม และใช้จริงเทียบสูตร",
+      "เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์ ยอดคงเหลือทุกที่ และประวัติของแต่ละรายการ",
     icon: Package,
   },
   lots: {
@@ -268,7 +268,7 @@ export const pagePath = (account: Pick<Account, "path">, tab: Tab) => {
  *  own address, the others behind it (`/owner/accounting/pl`). */
 export const sections: Partial<Record<Tab, readonly string[]>> = {
   accounting: ["book", "payables", "pl", "assets"],
-  stock: ["overview", "history", "usage"],
+  stock: ["overview", "history"],
 };
 
 export const sectionPath = (

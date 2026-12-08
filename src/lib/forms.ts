@@ -280,17 +280,6 @@ const purposeField = (db: Database, label: string): Field =>
       ...choices(projectChoices(db)),
     ],
   });
-/** How a transfer to a branch arrives. What goes to the central warehouse is there at once. */
-const receiveField: Field = {
-  key: "receive",
-  label: "การรับของ",
-  type: "select",
-  when: (values) => branches.includes(values.to),
-  options: [
-    { value: "now", label: "เข้าสต๊อกสาขาทันที" },
-    { value: "confirm", label: "รอสาขายืนยันรับ" },
-  ],
-};
 /** Which sheet a `daily` note is of: the Stock page's or the Inventory page's. */
 const sheetField: Field = {
   key: "sheet",
@@ -902,7 +891,6 @@ export function fields(
             ),
           ),
           core(number("qty", "น้ำหนัก", "กก.")),
-          receiveField,
           note,
         ];
       return [
@@ -937,7 +925,6 @@ export function fields(
         ),
         core(placeField("to", "คลังปลายทาง")),
         core(number("qty", "จำนวน")),
-        receiveField,
         note,
       ];
     case "transferReceive":
@@ -1013,7 +1000,7 @@ export function defaults(kind: NoteKind, config?: Values): Values {
   if (kind === "expense")
     return { source: "transfer", purpose: "company", warehouse: "central" };
   if (kind === "income") return { incomeType: "other", purpose: "company" };
-  if (kind === "transfer") return { from: "central", receive: "now" };
+  if (kind === "transfer") return { from: "central" };
   if (kind === "dispatch")
     return { origin: "กรุงเทพฯ", destination: "เชียงใหม่" };
   if (kind === "return")

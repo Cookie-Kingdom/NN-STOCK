@@ -334,7 +334,6 @@ export function noteLine(db: Database, e: Entry): string {
         has("from") &&
           has("to") &&
           `${placeLabel(v.from)} → ${placeLabel(v.to)}`,
-        v.receive === "confirm" && "รอสาขายืนยันรับ",
       );
     case "transferReceive": {
       const sent = entries(db, "transfer").find((t) => t.id === v.transferId);

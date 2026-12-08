@@ -9,7 +9,6 @@ import {
   ledgerRows,
   meatStock,
   mutate,
-  pendingTransfers,
   seed,
   type Actor,
   type Database,
@@ -38,12 +37,12 @@ const add = (db: Database, qty = "100", date = day) =>
     "",
     date,
   );
-const send = (db: Database, receive = "now") =>
+const send = (db: Database) =>
   mutate(
     db,
     owner,
     "transfer",
-    { meatType: "meat-cooked", qty: "20", to: branch.branch!, receive },
+    { meatType: "meat-cooked", qty: "20", to: branch.branch! },
     "",
     day,
   );
@@ -80,36 +79,24 @@ const cookedSample = () => {
 };
 
 describe("direct meat stock", () => {
-  it("persists owner stock and accepts the branch receipt through the existing server boundary", () => {
+  it("persists owner stock and the transfer reaches the branch through the existing server boundary", () => {
     const local = openLocalDb(":memory:");
     try {
       replaceState(local, fresh());
-      const sent = send(add(fresh()), "confirm");
-      const saved = saveState(
+      const sent = send(add(fresh()));
+      const persisted = saveState(
         local,
         accountById("owner")!,
         sent,
         readState(local).revision,
       );
-      const scoped = scopeDatabase(saved.payload, [branch.branch!]);
-      const receipt = mutate(
-        scoped,
-        branch,
-        "transferReceive",
-        { transferId: last(sent).id },
-        "",
-        day,
-      );
-      const persisted = appendState(
-        local,
-        accountById("saladaeng")!,
-        [last(receipt)],
-        [],
-        saved.revision,
-      );
       expect(
-        branchItem(persisted.payload, branch.branch!, "meat-cooked", day)
-          .remaining,
+        branchItem(
+          scopeDatabase(persisted.payload, [branch.branch!]),
+          branch.branch!,
+          "meat-cooked",
+          day,
+        ).remaining,
       ).toBe(20);
       expect(() =>
         appendState(
@@ -203,37 +190,31 @@ describe("direct meat stock", () => {
     ).toBe(20);
   });
 
-  it("waits for confirmation and applies on the receipt date", () => {
-    const db = send(add(fresh()), "confirm");
+  it("counts an old transfer sent with confirm on its own date and takes no new receipt", () => {
+    const sent = send(add(fresh()));
+    // As saved before 2026-12-08 with 「รอสาขายืนยันรับ」.
+    const db: Database = {
+      ...sent,
+      entries: sent.entries.map((e) =>
+        e === last(sent)
+          ? { ...e, values: { ...e.values, receive: "confirm" } }
+          : e,
+      ),
+    };
     expect(directMeatStock(db, "meat-cooked")).toBe(80);
     expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
-      0,
+      20,
     );
-    expect(pendingTransfers(db, branch.branch!)).toHaveLength(1);
-    const received = mutate(
-      db,
-      branch,
-      "transferReceive",
-      { transferId: last(db).id },
-      "",
-      "2026-09-10",
-    );
-    expect(
-      branchItem(received, branch.branch!, "meat-cooked", day).remaining,
-    ).toBe(0);
-    expect(
-      branchItem(received, branch.branch!, "meat-cooked", "2026-09-10")
-        .remaining,
-    ).toBe(20);
-    expect(
-      branchItem(
-        scopeDatabase(received, [branch.branch!]),
-        branch.branch!,
-        "meat-cooked",
+    expect(() =>
+      mutate(
+        db,
+        branch,
+        "transferReceive",
+        { transferId: last(db).id },
+        "",
         "2026-09-10",
-      ).remaining,
-    ).toBe(20);
-    expect(pendingTransfers(received, branch.branch!)).toHaveLength(0);
+      ),
+    ).toThrow();
   });
 
   it("keeps meat kinds separate after renaming a kind", () => {

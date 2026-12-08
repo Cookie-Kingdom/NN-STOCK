@@ -2,31 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 import { addItemInput } from "@/components/organisms/owner/AddItemDialog";
 import { sampleData } from "@/lib/store/demo";
 import { stockTypes } from "@/lib/store/derived";
-import {
-  inventoryItems,
-  itemBalances,
-  roundUpQty,
-  unitCost,
-  usageBetween,
-} from "@/lib/store/ledger";
+import { inventoryItems, itemBalances, unitCost } from "@/lib/store/ledger";
 import {
   branchItem,
   branches,
   centralMeatStock,
   centralPlace,
-  dailyUse,
   inventoryOverview,
   lotInfo,
-  minLevel,
   mutate,
-  needRefill,
   shipments,
   stockCard,
-  stockMinimumKey,
-  stockMinimums,
-  usageSummary,
   adjustStock,
   meatTypes,
+  meatTypeOf,
   ingredientList,
   type Values,
   seed,
@@ -42,158 +31,14 @@ const today = "2026-12-07";
 const [saladaeng, minburi] = branches;
 const ago = (days: number) =>
   new Date(Date.parse(today) - days * 86400000).toISOString().slice(0, 10);
-/** The sample with a box that takes one กล่องบรรจุ (m1) and one ซองเนื้อ (m2). */
-const withRecipe = (db: Database) =>
-  mutate(
-    db,
-    owner,
-    "config",
-    {
-      products: JSON.stringify([
-        {
-          id: "box",
-          name: "กล่องมาตรฐาน",
-          items: [
-            { id: "m1", qty: "1" },
-            { id: "m2", qty: "1" },
-          ],
-        },
-      ]),
-    },
-    "",
-    today,
-  );
-/** The sample's boxes of a day (demo.ts), 0 the day มีนบุรี was closed. */
-const boxes = (d: number, bi: number) =>
-  bi === 1 && d === 2 ? 0 : 20 + ((d * 37 + bi * 11) % 16);
+describe("balances", () => {
+  const db = sampleData(today);
 
-describe("stock minimums", () => {
-  it("reads the setting, {} when missing or unreadable", () => {
-    expect(stockMinimums({})).toEqual({});
-    expect(stockMinimums({ stockMinimums: "nope" })).toEqual({});
-    expect(stockMinimums({ stockMinimums: '{"central|m1":"12.5"}' })).toEqual({
-      "central|m1": 12.5,
-    });
-  });
-
-  it("mutate refuses a bad place, a negative or a non-number", () => {
-    const db = sampleData(today);
-    const save = (value: unknown) =>
-      mutate(
-        db,
-        owner,
-        "config",
-        { stockMinimums: JSON.stringify(value) },
-        "",
-        today,
-      );
-    expect(() => save({ "foodiva|m1": "1" })).toThrow("ขั้นต่ำสต็อก");
-    expect(() => save({ "central|": "1" })).toThrow("ขั้นต่ำสต็อก");
-    expect(() => save({ "central|m1": "-1" })).toThrow("ขั้นต่ำสต็อก");
-    expect(() => save({ "central|m1": "x" })).toThrow("ขั้นต่ำสต็อก");
-    expect(() => save([])).toThrow("ขั้นต่ำสต็อก");
-    expect(() =>
-      mutate(db, owner, "config", { stockMinimums: "{" }, "", today),
-    ).toThrow("ขั้นต่ำสต็อก");
-    const saved = save({ [stockMinimumKey(minburi, "m2")]: "0" });
-    expect(stockMinimums(saved.config)).toMatchObject({ [`${minburi}|m2`]: 0 });
-  });
-});
-
-describe("daily use, minimum and refill", () => {
-  const db = withRecipe(sampleData(today));
-
-  it("a branch's use is its last 14 days of boxes over 14; the centre's both", () => {
-    // ศาลาแดง also gave 6 boxes away 3 days ago.
-    const sold = (bi: number) =>
-      Array.from({ length: 14 }, (_, i) => boxes(i + 1, bi)).reduce(
-        (a, b) => a + b,
-      );
-    const sala = (sold(0) + 6) / 14;
-    const min = sold(1) / 14;
-    expect(dailyUse(db, saladaeng, "m1", today)).toBeCloseTo(sala);
-    expect(dailyUse(db, minburi, "m1", today)).toBeCloseTo(min);
-    expect(dailyUse(db, centralPlace, "m1", today)).toBeCloseTo(sala + min);
-    // Nothing in the recipe, and no sale before the first.
-    expect(dailyUse(db, saladaeng, "m4", today)).toBe(0);
-    expect(dailyUse(db, saladaeng, "m1", ago(35))).toBe(0);
-    // Two days after the first sale: over 2 days, not 14.
-    expect(dailyUse(db, saladaeng, "m1", ago(33))).toBeCloseTo(
-      (boxes(35, 0) + boxes(34, 0)) / 2,
-    );
-  });
-
-  it("defaults the minimum to 2 days at a branch and 5 at the centre, rounded up", () => {
-    const use = dailyUse(db, saladaeng, "m2", today);
-    expect(minLevel(db, saladaeng, "m2", today)).toEqual({
-      min: Math.ceil(use * 2),
-      custom: false,
-    });
-    const central = dailyUse(db, centralPlace, "m2", today);
-    expect(minLevel(db, centralPlace, "m2", today).min).toBe(
-      Math.ceil(central * 5),
-    );
-    // The sample's own minimum wins.
-    expect(minLevel(db, centralPlace, "m1", today)).toEqual({
-      min: 500,
-      custom: true,
-    });
-    expect(roundUpQty(1.21, "กก.")).toBe(1.3);
-    expect(roundUpQty(1.21)).toBe(1.3);
-    expect(roundUpQty(1.21, "ชิ้น")).toBe(2);
-    expect(roundUpQty(3, "ชิ้น")).toBe(3);
-    expect(Object.is(roundUpQty(0), 0)).toBe(true);
-    expect(Object.is(roundUpQty(-0.5, "ชิ้น"), 0)).toBe(true);
-  });
-
-  it("marks out and low, the days left and what to refill", () => {
-    const rows = inventoryOverview(db, today);
-    const at = (id: string, place: string) =>
-      rows
-        .find((row) => row.item.id === id)!
-        .places.find((p) => p.place === place)!;
-    const m1 = at("m1", centralPlace);
-    expect(m1).toMatchObject({ balance: 0, min: 500, status: "out" });
-    expect(m1.refill).toBe(Math.max(500, Math.ceil(m1.dailyUse * 10)));
-    const m2 = at("m2", saladaeng);
-    expect(m2.balance).toBe(branchItem(db, saladaeng, "m2", today).remaining);
-    expect(m2.daysLeft).toBeCloseTo(m2.balance / m2.dailyUse);
-    expect(m2.refill).toBe(
-      Math.max(0, Math.ceil(m2.dailyUse * 5 - m2.balance)),
-    );
-    // No minimum, no use, nothing there: no status.
-    expect(at("m20", saladaeng).status).toBeNull();
-    const refill = needRefill(rows);
-    expect(
-      refill.some((r) => r.item.id === "m1" && r.place === centralPlace),
-    ).toBe(true);
-    expect(refill.every((r) => r.status === "out" || r.status === "low")).toBe(
-      true,
-    );
-  });
-
-  it("refills up to the minimum when there is no use", () => {
-    // The sample has no recipe: no use, but its own minimum of 500 at the centre.
-    const plain = sampleData(today);
-    const m1 = inventoryOverview(plain, today)
-      .find((row) => row.item.id === "m1")!
-      .places.find((p) => p.place === centralPlace)!;
-    expect(m1).toMatchObject({
-      dailyUse: 0,
-      min: 500,
-      balance: 0,
-      status: "out",
-      refill: 500,
-    });
-  });
-
-  it("counts what is on its way to a branch as incoming, not at the branch", () => {
-    // 300 ถุงสูญญากาศ sent to ศาลาแดง yesterday wait for its receipt.
+  it("counts what was sent to a branch at the branch at once", () => {
+    // 300 ถุงสูญญากาศ sent to ศาลาแดง yesterday.
     const bag = itemBalances(db, "demo-vacuum-bag", today);
-    expect(bag.incoming[saladaeng]).toBe(300);
-    expect(bag.inTransit).toBe(300);
     expect(bag.at[centralPlace]).toBe(700);
-    expect(bag.at[saladaeng]).toBe(0);
+    expect(bag.at[saladaeng]).toBe(300);
   });
 });
 
@@ -262,11 +107,11 @@ describe("stock card", () => {
     expect(all.rows.map((r) => [r.type, r.qty])).toEqual([
       [stockTypes.buy, 1000],
     ]);
-    // 700 at the centre and 300 on its way.
+    // 700 at the centre and 300 at ศาลาแดง.
     expect(all).toMatchObject({ opening: 0, balance: 1000 });
     const central = stockCard(db, "demo-vacuum-bag", centralPlace, today);
     expect(central.rows.at(-1)).toMatchObject({
-      type: stockTypes.transit,
+      type: stockTypes.out,
       qty: -300,
       balance: 700,
     });
@@ -359,61 +204,116 @@ describe("stock card", () => {
   });
 });
 
-describe("usage between counts", () => {
-  const db = withRecipe(sampleData(today));
-
-  it("works out the actual use against the recipe between the two latest counts", () => {
-    const usage = usageBetween(db, saladaeng, "m2")!;
-    // Boxes sold after the first count up to the second, and the 6 given away 3 days ago.
-    const theoretical =
-      Array.from({ length: 6 }, (_, i) => boxes(i + 1, 0)).reduce(
-        (a, b) => a + b,
-      ) + 6;
-    expect(usage).toMatchObject({
-      d1: ago(7),
-      d2: ago(1),
-      open: 816,
-      inQty: 0,
-      outQty: 0,
-      close: 630,
-      actual: 186,
-      theoretical,
-      waste: 0,
-      diff: 186 - theoretical,
-    });
-    expect(usage.pct).toBeCloseTo(((186 - theoretical) / theoretical) * 100);
-    // No purchase of ซองเนื้อ: no cost.
-    expect(usage).toMatchObject({ unitCost: null, value: null });
-  });
-
-  it("is null at the centre and with fewer than two counts", () => {
-    expect(usageBetween(db, centralPlace, "m2")).toBeNull();
-    expect(usageBetween(db, saladaeng, "m1")).toBeNull();
-  });
-
-  it("sums a branch's items", () => {
-    const summary = usageSummary(db, minburi);
-    expect(summary.rows.map((r) => r.item.id).sort()).toEqual([
-      "ing-chili",
-      "m1",
-      "m2",
-    ]);
-    expect(summary).toMatchObject({ from: ago(7), to: ago(1), meatPct: null });
-  });
-});
-
 describe("unit cost", () => {
   const db = sampleData(today);
 
-  it("is the latest purchase price, the PO รมควัน's cost a kg, or null", () => {
-    // 3,200 for 1,000 bags.
-    expect(unitCost(db, "demo-vacuum-bag")).toBeCloseTo(3.2);
-    expect(unitCost(db, "m4")).toBeCloseTo(3.5);
+  it("is a moving average over the purchases; one after the stock ran out restarts it", () => {
+    const m20 = inventoryItems(db).find((i) => i.id === "m20")!;
     expect(unitCost(db, "m20")).toBeNull();
-    const cost = shipments(db)
+    const buy = (d: Database, qty: number, amount: number, date: string) =>
+      mutate(
+        d,
+        owner,
+        "expense",
+        {
+          source: "transfer",
+          itemType: "วัสดุบรรจุภัณฑ์",
+          item: m20.name,
+          purpose: "project",
+          project: "Nerdnuea x LINE MAN",
+          qty: String(qty),
+          amount: String(amount),
+          warehouse: centralPlace,
+        },
+        "",
+        date,
+      );
+    // 100 at 10, then 100 at 20 with the first 100 still held: (1,000 + 2,000) ÷ 200.
+    let d = buy(db, 100, 1000, ago(10));
+    expect(unitCost(d, "m20")).toBeCloseTo(10);
+    d = buy(d, 100, 2000, ago(8));
+    expect(unitCost(d, "m20")).toBeCloseTo(15);
+    // Two the same day: the second lays over the first.
+    expect(
+      unitCost(buy(buy(db, 100, 1000, ago(10)), 100, 2000, ago(10)), "m20"),
+    ).toBeCloseTo(15);
+    // A transfer out of the centre leaves it.
+    d = mutate(
+      d,
+      owner,
+      "transfer",
+      { item: m20.name, from: centralPlace, to: saladaeng, qty: "50" },
+      "",
+      ago(7),
+    );
+    expect(unitCost(d, "m20")).toBeCloseTo(15);
+    // Counted down to none everywhere, then 10 at 30: it restarts at 30.
+    d = adjustStock(
+      d,
+      owner,
+      { sku: m20.code, place: centralPlace, qty: "0", note: "นับ" },
+      ago(6),
+    );
+    d = adjustStock(
+      d,
+      owner,
+      { sku: m20.code, place: saladaeng, qty: "0", note: "นับ" },
+      ago(6),
+    );
+    d = buy(d, 10, 300, ago(4));
+    expect(unitCost(d, "m20")).toBeCloseTo(30);
+    // The sample's meat: one PO รมควัน with a cost, laid over no PO เนื้อ.
+    const costs = shipments(db)
       .map((lot) => lotInfo(db, lot.id).costPerKg)
-      .findLast((c) => c !== null);
-    expect(unitCost(db, "meat")).toBe(cost);
+      .filter((c) => c !== null);
+    expect(costs).toHaveLength(1);
+    expect(unitCost(db, "meat")).toBe(costs[0]);
+  });
+
+  it("lays a PO เนื้อ over the raw meat the seller still holds of the earlier ones", () => {
+    const po = (d: Database, kg: number, price: number, date: string) =>
+      mutate(
+        d,
+        owner,
+        "purchase",
+        { supplier: "Foodiva", orderedKg: String(kg), price: String(price) },
+        "",
+        date,
+      );
+    let d = po(seed, 100, 100, ago(10));
+    const raw = meatTypeOf(d.lots[0]);
+    expect(unitCost(d, raw)).toBeCloseTo(100);
+    // The first 100 kg still at the seller: (10,000 + 20,000) ÷ 200.
+    d = po(d, 100, 200, ago(5));
+    expect(unitCost(d, raw)).toBeCloseTo(150);
+    // 40 kg of the first sent to smoke: after the second buy it was still held then.
+    const first = d.lots[0].id;
+    const send = (date: string) => {
+      let x = mutate(
+        d,
+        owner,
+        "smokeOrder",
+        { rawKg: "40", outputMeatType: "meat-cooked" },
+        "",
+        date,
+      );
+      const so = x.entries.at(-1)!.lotId;
+      x = mutate(
+        x,
+        owner,
+        "dispatch",
+        {
+          poLines: JSON.stringify([{ poLotId: first, kg: "40" }]),
+          dispatchKg: "40",
+        },
+        so,
+        date,
+      );
+      return unitCost(x, raw);
+    };
+    expect(send(ago(3))).toBeCloseTo(150);
+    // Before it: 60 kg held, (6,000 + 20,000) ÷ 160.
+    expect(send(ago(7))).toBeCloseTo(162.5);
   });
 
   it("lists raw meat, cooked meat, ingredients and materials, in that order", () => {
@@ -429,7 +329,7 @@ describe("unit cost", () => {
     expect([...groups]).toEqual(["meat", "cooked", "ingredient", "material"]);
   });
 
-  it("gives a balance below zero with no minimum or use the status หมด", () => {
+  it("gives a place at zero or below the status หมด, above zero มีของ", () => {
     const m20 = inventoryItems(db).find((i) => i.id === "m20")!;
     // Sent out of the central warehouse with nothing there.
     const sent = mutate(
@@ -443,7 +343,15 @@ describe("unit cost", () => {
     const p = inventoryOverview(sent, today)
       .find((row) => row.item.id === "m20")!
       .places.find((x) => x.place === centralPlace)!;
-    expect(p).toMatchObject({ balance: -3, min: 0, status: "out" });
+    expect(p).toEqual({ place: centralPlace, balance: -3, status: "out" });
+    const bag = inventoryOverview(db, today).find(
+      (row) => row.item.id === "demo-vacuum-bag",
+    )!;
+    expect(bag.places.map((x) => [x.place, x.balance, x.status])).toEqual([
+      [centralPlace, 700, "ok"],
+      [saladaeng, 300, "ok"],
+      [minburi, 0, "out"],
+    ]);
   });
 
   it("adds an item from Inventory as the Product page does", () => {

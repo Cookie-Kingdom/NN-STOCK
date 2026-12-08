@@ -1,6 +1,6 @@
 import { directMeatDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { Composer } from "@/components/organisms/workspace/Composer";
 import {
   WithWorkspace,
@@ -196,7 +196,7 @@ export const NewBranch: Story = {
  *  และหมายเหตุเป็นข้อความ พิมพ์ไม่ได้ · ปุ่มที่หัวการ์ดเป็น「แก้ไขบันทึก」·
  *  ถุงกระดาษมี Waste 4 พร้อมสาเหตุ (ถุงเปียกน้ำ) ในช่อง Waste · ถุงซีลรับเพิ่มเอง 50 ·
  *  เปลี่ยนวันที่เป็นวันที่ยังไม่บันทึก ช่องเปิดให้พิมพ์ · รายการจัดการจาก Product เท่านั้น ·
- *  ด้านบนมีกล่อง「รอยืนยันรับสินค้า」ด้านล่างมี「สินทรัพย์อื่นของสาขา」 */
+ *  ด้านล่างมี「สินทรัพย์อื่นของสาขา」 */
 export const TodaySaved: Story = { ...saved };
 
 /** กด「แก้ไขบันทึก」: ช่องกลับมาพิมพ์ได้ พร้อมค่าที่บันทึกไว้ · ปุ่มที่หัวการ์ดเป็น「ยกเลิก」
@@ -287,34 +287,21 @@ export const PhoneSoldFromSales: Story = {
   parameters: { ...phone.parameters, db: soldDb },
 };
 
-/** Inventory ของศาลาแดง: บนสุดคือกล่องสีเหลือง「รอยืนยันรับสินค้า」แถวละรายการที่ส่งมาแบบ
- *  「สาขาต้องกดยืนยันรับ」(วันที่ · รายการพร้อมรหัส · จำนวน · คลังต้นทาง · ปุ่ม「ยืนยันรับ」) ·
- *  ใต้ใบสต๊อกคือ「สินทรัพย์อื่นของสาขา」ดูได้อย่างเดียว: ของที่ไม่ใช่วัสดุบรรจุภัณฑ์ในรายการและสาขามียอดไม่เป็น 0 */
-export const PendingReceipt: Story = {
+/** Inventory ของศาลาแดง: ตู้เย็นที่ Owner ส่งมาเข้ายอดของสาขาในวันที่ส่งเลย ไม่มีกล่องรอยืนยันรับ ·
+ *  ใต้ใบสต๊อกคือ「สินทรัพย์อื่นของสาขา」ดูได้อย่างเดียว: ของที่ไม่ใช่วัสดุบรรจุภัณฑ์ในรายการและ
+ *  สาขามียอดไม่เป็น 0 (ตู้เย็น 1 · เครื่องซีลสูญญากาศ 1) */
+export const SentToBranch: Story = {
   args: saladaeng,
   parameters: { db: dbFor("saladaeng") },
-};
-
-/** กด「ยืนยันรับ」: กล่องรอยืนยันรับหายไป (ไม่มีรายการค้างแล้ว) ถุงสูญญากาศ (วัสดุบรรจุภัณฑ์ในใบสต๊อก)
- *  คงเหลือ 300 พร้อม「รับเข้าอัตโนมัติ 300」 และมีข้อความ「จดแล้ว: ยืนยันรับสินค้า」 */
-export const ConfirmReceipt: Story = {
-  ...PendingReceipt,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const others = () =>
-      within(canvas.getByRole("region", { name: "สินทรัพย์อื่นของสาขา" }));
-    await expect(others().queryByText("ถุงสูญญากาศ")).toBeNull();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "ยืนยันรับ ถุงสูญญากาศ" }),
-    );
-    await waitFor(() =>
-      expect(
-        canvas.queryByRole("region", { name: "รอยืนยันรับสินค้า" }),
-      ).toBeNull(),
+    const others = within(
+      await canvas.findByRole("region", { name: "สินทรัพย์อื่นของสาขา" }),
     );
     await expect(
-      canvas.getByRole("row", { name: /^ถุงสูญญากาศ/ }),
-    ).toHaveTextContent("รับเข้าอัตโนมัติ 300");
+      others.getByRole("row", { name: /ตู้เย็น/ }),
+    ).toHaveTextContent(/1$/);
+    await expect(canvas.queryByText("รอยืนยันรับสินค้า")).toBeNull();
   },
 };
 
@@ -356,7 +343,7 @@ export const StockSentToNewBranch: Story = {
         },
         accountById("owner")!,
         "transfer",
-        { to: "มีนบุรี", qty: "5", receive: "now" },
+        { to: "มีนบุรี", qty: "5" },
         sampleDb.lots.find((lot) => lot.kind === "shipment")!.id,
         today(),
       ),
@@ -415,15 +402,14 @@ export const Phone: Story = { ...phone };
 /** จอ 390px กด「แก้ไขบันทึก」แล้ว: 「ยกเลิก」กับ「บันทึกการใช้วันนี้」อยู่แถวเดียวกัน */
 export const PhoneUnlockedForEdit: Story = { ...phoneSaved, play: unlock };
 
-/** จอ 390px ของศาลาแดง บันทึกวันนี้แล้ว (ล็อก): กล่องรอยืนยันรับเหลือ รายการ จำนวน และปุ่ม「ยืนยันรับ」·
- *  ตารางเป็นข้อความ แถวที่มี Waste มีสาเหตุใต้ตัวเลข · ปุ่ม「แก้ไขบันทึก」ที่หัวการ์ด */
-export const PhonePendingReceipt: Story = { ...phoneSaved };
+/** จอ 390px ของศาลาแดง บันทึกวันนี้แล้ว (ล็อก): ตารางเป็นข้อความ แถวที่มี Waste มีสาเหตุใต้ตัวเลข · ปุ่ม「แก้ไขบันทึก」ที่หัวการ์ด */
+export const PhoneTodaySaved: Story = { ...phoneSaved };
 
 /** จอ 390px หน้า Stock */
 export const StockPhone: Story = { ...phone, args: stock };
 
-/** A direct meat transfer waits on Stock, away from the materials Inventory. */
-export const DirectMeatPending: Story = {
+/** A direct meat transfer is in the branch's Stock at once, away from the materials Inventory. */
+export const DirectMeatSent: Story = {
   args: { account: "saladaeng", page: "stock" },
   parameters: { db: dbFor("saladaeng", directMeatDb(today(), true)) },
 };

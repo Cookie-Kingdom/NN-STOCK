@@ -871,27 +871,12 @@ export function nextNumberPreview(
   return null;
 }
 
-/** The live receipt of a `transfer` sent with "confirm": the destination branch's own. */
-const receiptOf = (db: Database, transfer: Entry) =>
-  entries(db, "transferReceive", undefined, transfer.values.to).find(
-    (e) => e.values.transferId === transfer.id,
-  );
-const awaitsReceipt = (e: Entry) =>
-  e.values.to !== centralPlace && e.values.receive === "confirm";
-/** The `transfer` entries still waiting for `branch` to confirm, oldest first. */
-export const pendingTransfers = (db: Database, branch: string) =>
-  entries(db, "transfer")
-    .filter(
-      (e) => e.values.to === branch && awaitsReceipt(e) && !receiptOf(db, e),
-    )
-    .sort(byDateAt);
 /** What a stock card (`stockCard`) calls each kind of move. */
 export const stockTypes = {
   buy: "ซื้อเข้า",
   set: "ตั้งยอด/นับ",
   out: "จัดสรรออก",
   in: "รับจากจัดสรร",
-  transit: "ระหว่างส่ง",
   sale: "ขาย",
   gift: "กล่องแจก",
   received: "รับเพิ่ม",
@@ -919,17 +904,16 @@ export type StockMove = {
 };
 /** Every move of SKU stock in the log: what an `expense` of the shop project bought goes into
  *  its warehouse (the central one unless it names a branch; a cancelled row buys nothing), and
- *  a `transfer` leaves `from` on its date and arrives at `to`, at once or, sent with "confirm",
- *  when the branch's receipt says so. Until then it is in `transit`, in neither place. The
- *  Owner's `stockAdjust` sets the balance at its `warehouse` to its `qty` (`set`): whoever
- *  reads the moves (`stockLines`, `branchItem`) walks them in date order and counts the
- *  difference from the balance before, so a set balance holds whatever is backdated. Only a
+ *  a `transfer` leaves `from` and arrives at `to` on its date (one sent with the retired
+ *  "confirm" too: a branch's `transferReceive` no longer moves anything). The Owner's
+ *  `stockAdjust` sets the balance at its `warehouse` to its `qty` (`set`): whoever reads
+ *  the moves (`stockLines`, `branchItem`) walks them in date order and counts the difference
+ *  from the balance before, so a set balance holds whatever is backdated. Only a
  *  SKU with a typed quantity moves. Nothing is refused: a balance may go below zero.
  *  ponytail: walks the expenses and transfers per call; cache per log (as entryIndex) if a
  *  long one gets slow. */
 export function stockMoves(db: Database) {
   const moves: StockMove[] = [];
-  const transit: Entry[] = [];
   const move = (
     v: Values,
     place: string,
@@ -990,14 +974,10 @@ export function stockMoves(db: Database) {
   for (const e of entries(db, "transfer")) {
     const v = e.values;
     if (!v.sku || !typed(v, "qty")) continue;
-    const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
-    const out = arrived ? stockTypes.out : stockTypes.transit;
-    move(v, v.from, -1, e, e, out, placeLabel(v.to ?? ""));
-    if (arrived)
-      move(v, v.to, 1, arrived, e, stockTypes.in, placeLabel(v.from));
-    else transit.push(e);
+    move(v, v.from, -1, e, e, stockTypes.out, placeLabel(v.to ?? ""));
+    move(v, v.to, 1, e, e, stockTypes.in, placeLabel(v.from));
   }
-  return { moves, transit };
+  return { moves };
 }
 /** The material list in use: the one Settings last saved (`configMaterials`) with the
  *  branches' live `stockItem` notes since then laid over it in log order. One naming an id of
@@ -1214,23 +1194,20 @@ export function branchDays(
           // From a PO รมควัน the centre's stock: a receipt with none is the branch's alone.
           internal: !!e.lotId,
         });
-    // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the day it arrived.
+    // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the transfer's date.
     for (const e of entries(db, "transfer"))
       if (
         (e.lotId || e.values.meatType) &&
         e.values.to === branch &&
         !old(e.lotId) &&
         ofKind(e)
-      ) {
-        const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
-        if (arrived)
-          add(arrived.date, num(e.values, "qty"), {
-            type: stockTypes.in,
-            ref: lots.get(e.lotId)?.poId ?? "",
-            entryId: e.id,
-            internal: true,
-          });
-      }
+      )
+        add(e.date, num(e.values, "qty"), {
+          type: stockTypes.in,
+          ref: lots.get(e.lotId)?.poId ?? "",
+          entryId: e.id,
+          internal: true,
+        });
   }
   for (const e of entries(db, "pay", undefined, branch))
     if (e.values.item === itemId)

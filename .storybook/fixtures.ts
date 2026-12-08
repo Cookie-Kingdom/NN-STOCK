@@ -519,8 +519,8 @@ export function sheetsDb(on = day): Database {
 /** The name the Owner's stock stories still import: rename there, then drop this. */
 export const countedDb = sheetsDb;
 
-/** Direct meat stock has no PO or cost; its transfer follows the usual branch receipt. */
-export function directMeatDb(on = day, pending = false): Database {
+/** Direct meat stock has no PO or cost. `sent`: 20 kg of it sent to ศาลาแดง, there at once. */
+export function directMeatDb(on = day, sent = false): Database {
   const owner = accountById("owner")!;
   let db = mutate(
     structuredClone(seed),
@@ -534,12 +534,12 @@ export function directMeatDb(on = day, pending = false): Database {
     "",
     on,
   );
-  if (pending)
+  if (sent)
     db = mutate(
       db,
       owner,
       "transfer",
-      { meatType: "meat-cooked", qty: "20", to: "ศาลาแดง", receive: "confirm" },
+      { meatType: "meat-cooked", qty: "20", to: "ศาลาแดง" },
       "",
       on,
     );

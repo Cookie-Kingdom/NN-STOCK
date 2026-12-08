@@ -1,26 +1,15 @@
 "use client";
 
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
 import { PaginatedTable } from "@/components/molecules/PaginatedTable";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
-import { FormError } from "@/components/molecules/FormError";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
-import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { dateLabel, qty as fmt, thaiDay } from "@/lib/format";
-import { latestDatabase } from "@/lib/persistence";
-import {
-  mutate,
-  pendingTransfers,
-  placeLabel,
-  stockLines,
-  titles,
-  type Entry,
-} from "@/lib/store";
+import { qty as fmt, thaiDay } from "@/lib/format";
+import { stockLines } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { DailySheet } from "./DailySheet";
 
@@ -156,7 +145,7 @@ export function StatusCell({
 }
 
 /** A row's total and status over `places`. `extra` is what the row holds where nothing is
- *  counted (the central warehouse, in transit): in the total, never late. */
+ *  counted (the central warehouse): in the total, never late. */
 export function StatusCells({
   at,
   places,
@@ -188,108 +177,24 @@ export function StatusCells({
   );
 }
 
-/** A branch's Stock: the smoked meat sent to it waiting to be confirmed (a transfer on a PO
- *  รมควัน, only while there is any), then the daily sheet of its meat, its raw rice (a branch
- *  that steams its own, V2-BR-08) and its chili. */
+/** A branch's Stock: the daily sheet of its meat, its raw rice (a branch that steams its
+ *  own, V2-BR-08) and its chili. */
 export function BranchMeatStock({ ws }: { ws: Workspace }) {
-  const pending = pendingTransfers(ws.db, ws.account.branch ?? "").filter(
-    (e) => e.lotId || e.values.meatType,
-  );
   return (
     <div className="flex flex-col gap-4">
-      {pending.length > 0 && <PendingTransfers ws={ws} rows={pending} />}
       <DailySheet ws={ws} sheet="meat" />
       <Caption>วัสดุบรรจุภัณฑ์อยู่ที่หน้า Inventory</Caption>
     </div>
   );
 }
 
-/** The transfers sent to a branch with "สาขาต้องกดยืนยันรับ" that it has yet to confirm, a row
- *  each. 「ยืนยันรับ」 saves a `transferReceive` dated today for the whole transfer: from then
- *  on the quantity is in the branch's stock. */
-function PendingTransfers({ ws, rows }: { ws: Workspace; rows: Entry[] }) {
-  const { account, today } = ws;
-  const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
-  const receive = async ({ id, values: v }: Entry) => {
-    setError("");
-    const next = await run(() =>
-      mutate(
-        latestDatabase(),
-        account,
-        "transferReceive",
-        { transferId: id },
-        "",
-        today,
-      ),
-    );
-    if (next)
-      ws.setToast(
-        `จดแล้ว: ${titles.transferReceive} · ${v.itemName} ${fmt(Number(v.qty))}`,
-      );
-  };
-  return (
-    <DayCard
-      aria-label="รอยืนยันรับสินค้า"
-      title="รอยืนยันรับสินค้า"
-      tone="warning"
-      className="[&_:is(td,th)+:is(td,th)]:border-l"
-      aside={<Caption>{rows.length} รายการ</Caption>}
-    >
-      {/* A phone keeps the name, the quantity and the button. */}
-      <StockTable
-        columns={["วันที่", "รายการ", "จำนวน", "คลังต้นทาง", "ยืนยัน"]}
-        right={["จำนวน", "ยืนยัน"]}
-        wideOnly={["วันที่", "คลังต้นทาง"]}
-      >
-        {rows.map((e) => (
-          <tr key={e.id}>
-            <Cell className="whitespace-nowrap max-md:hidden">
-              {dateLabel(e.date)}
-            </Cell>
-            <Cell className="font-semibold">
-              {e.values.itemName}
-              <span className="block font-mono text-caption font-normal text-accent">
-                {e.values.sku}
-              </span>
-            </Cell>
-            <Cell right>
-              {fmt(Number(e.values.qty))}
-              {(e.lotId || e.values.meatType) && " กก."}
-            </Cell>
-            <Cell className="whitespace-nowrap max-md:hidden">
-              {placeLabel(e.values.from)}
-            </Cell>
-            <Cell right className="py-1.5">
-              <Button
-                tone="success"
-                variant="primary"
-                aria-label={`ยืนยันรับ ${e.values.itemName}`}
-                disabled={saving}
-                onClick={() => receive(e)}
-              >
-                ยืนยันรับ
-              </Button>
-            </Cell>
-          </tr>
-        ))}
-      </StockTable>
-      <FormError error={error} className="mx-5 my-3 max-md:mx-4" />
-    </DayCard>
-  );
-}
-
-/** A branch's Inventory: the transfers waiting for it to confirm (`PendingTransfers`, only
- *  while there are any), the daily sheet of its materials and, read-only, whatever else it
+/** A branch's Inventory: the daily sheet of its materials and, read-only, whatever else it
  *  holds: every SKU that is not a material of the list and whose balance at the branch is not
  *  zero. One search over the sheet's rows and that table. */
 export function BranchStock({ ws }: { ws: Workspace }) {
   const { db, today } = ws;
   const branch = ws.account.branch ?? "";
   const [search, setSearch] = useState("");
-  // Smoked meat waits on the Stock page.
-  const pending = pendingTransfers(db, branch).filter(
-    (e) => !e.lotId && !e.values.meatType,
-  );
   const word = search.trim().toLowerCase();
   const others = stockLines(db, today).filter(
     (line) =>
@@ -310,7 +215,6 @@ export function BranchStock({ ws }: { ws: Workspace }) {
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
-      {pending.length > 0 && <PendingTransfers ws={ws} rows={pending} />}
       <DailySheet ws={ws} sheet="materials" word={word} />
       {others.length > 0 && (
         <DayCard
@@ -339,11 +243,6 @@ export function BranchStock({ ws }: { ws: Workspace }) {
       )}
       {/* A line per subject, close together: one note, not four. */}
       <div className="flex flex-col gap-1">
-        <Caption>
-          {
-            '"รอยืนยันรับสินค้า" คือของที่ส่งมาให้สาขา จะเข้ายอดของสาขาเมื่อกด "ยืนยันรับ"'
-          }
-        </Caption>
         <Caption>
           {
             '"สินทรัพย์อื่นของสาขา" คือของที่ซื้อเข้าหรือจัดสรรมาให้สาขา ไม่อยู่ในใบสต๊อกรายวัน ตัวเลขสีแดงคือยอดติดลบ'

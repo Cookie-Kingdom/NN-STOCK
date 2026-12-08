@@ -28,7 +28,6 @@ import {
   rawMeatTypes,
   cookedMeatTypes,
   rawMeatTypeOf,
-  pendingTransfers,
   placeLabel,
   places,
   purchaseLots,
@@ -133,13 +132,10 @@ export function WasteWeekCard({
   db,
   sheet,
   today,
-  hint = true,
 }: {
   db: Database;
   sheet: Sheet;
   today: string;
-  /** The "a day not saved is not 0 waste" note; the Inventory page shows none. */
-  hint?: boolean;
 }) {
   const weeks = branches.map((branch) => ({
     branch,
@@ -168,7 +164,7 @@ export function WasteWeekCard({
       aside={
         <Caption>
           บันทึกแล้ว {saved} จาก {branches.length * 7} ใบ ({branches.length}{" "}
-          สาขา × 7 วัน){hint && " · วันที่ไม่บันทึกไม่ถือว่า waste เป็น 0"}
+          สาขา × 7 วัน) · วันที่ไม่บันทึกไม่ถือว่า waste เป็น 0
         </Caption>
       }
     >
@@ -261,7 +257,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     (e.kind === "stockAdjust" &&
       (ingredients.has(e.values.sku ?? "") ||
         types.some((type) => type.code === e.values.sku)));
-  const where = [...places.map(placeLabel), "ระหว่างส่ง", "รวม", "สถานะ"];
+  const where = [...places.map(placeLabel), "รวม", "สถานะ"];
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a row edit.
   const { smoked, waiting, held, whereOf, legacyHeld } = useMemo(() => {
     const { central: smoked, waiting } = meatStock(db);
@@ -273,31 +269,20 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     const lines = new Map(
       stockLines(db, today).map((line) => [line.sku, line]),
     );
-    const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
-    const sent = branches.flatMap((branch) => pendingTransfers(db, branch));
     /** Where an item is besides the branches: a kind of meat in the smoked meat kept at Foodiva
-     *  (its คลังกลาง) and on its way to a branch, by its meat code; an ingredient in the central
-     *  warehouse and on its way, by its ING code (`stockLines`). */
-    const whereOf = (item: Material) => {
-      if (!isMeatItem(item.id)) {
-        const line = lines.get(item.code);
-        return {
-          code: item.code,
-          central: line?.at[centralPlace] ?? 0,
-          transit: line?.inTransit ?? 0,
-        };
-      }
-      const ofKind = (lotId: string) => meatTypeOf(lots.get(lotId)) === item.id;
-      return {
-        code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
-        central: centralMeatStock(db, item.id),
-        transit: sent
-          .filter((e) =>
-            e.lotId ? ofKind(e.lotId) : e.values.meatType === item.id,
-          )
-          .reduce((a, e) => a + Number(e.values.qty || 0), 0),
-      };
-    };
+     *  (its คลังกลาง), by its meat code; an ingredient in the central warehouse, by its ING code
+     *  (`stockLines`). */
+    const whereOf = (item: Material) =>
+      isMeatItem(item.id)
+        ? {
+            code: meatTypes(db.config).find((type) => type.id === item.id)
+              ?.code,
+            central: centralMeatStock(db, item.id),
+          }
+        : {
+            code: item.code,
+            central: lines.get(item.code)?.at[centralPlace] ?? 0,
+          };
     /** Whether any kind of meat still holds an old (unsplit) figure somewhere. */
     const legacyHeld = rawMeatTypes(db.config).some((type) => {
       const stock = whereOf({
@@ -308,7 +293,6 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       });
       return (
         stock.central !== 0 ||
-        stock.transit !== 0 ||
         branches.some(
           (branch) => branchItem(db, branch, type.id, today).remaining !== 0,
         )
@@ -499,21 +483,18 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   }))
                 : sheetItems(db, "meat").filter((item) => !isMeatItem(item.id))
               ).map((item) => {
-                const { code, central, transit } = whereOf(item);
+                const { code, central } = whereOf(item);
                 const sheets = branches.map((b) =>
                   branchItem(db, b, item.id, today),
                 );
                 if (
                   group.legacy &&
                   !central &&
-                  !transit &&
                   sheets.every((sheet) => !sheet.remaining)
                 )
                   return null;
                 const total =
-                  central +
-                  transit +
-                  sheets.reduce((a, sheet) => a + sheet.remaining, 0);
+                  central + sheets.reduce((a, sheet) => a + sheet.remaining, 0);
                 // Never set at a branch and nothing anywhere: no figure yet, grey (as Inventory).
                 const unset = sheets.every((sheet) => !sheet.set) && !total;
                 // A row deleted in Settings only while it has a figure.
@@ -637,7 +618,6 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                         />
                       ),
                     )}
-                    <Cell right>{transit ? qty(transit) : none}</Cell>
                     <Cell right tone={total < 0 ? "danger" : undefined}>
                       {qty(total)} {item.unit}
                     </Cell>
@@ -680,11 +660,11 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       <StockNotes ws={ws} title="บันทึกเนื้อและวัตถุดิบ" pick={fedBy} />
       <Caption className="flex flex-col gap-1">
         {[
-          'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรร" ส่งเนื้อรมควันจาก Foodiva ไปสาขา เข้าสต๊อกสาขาทันทีหรือเมื่อสาขากดยืนยันรับ',
+          'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรร" ส่งเนื้อรมควันจาก Foodiva ไปสาขา เข้าสต๊อกสาขาทันที',
           "ไอคอนแก้ไขท้ายแถวของวัตถุดิบเปิดช่องยอดคงเหลือของคลังกลางและแต่ละสาขาในแถว พร้อมปุ่มบันทึกและยกเลิก ใช้วันที่ปัจจุบันอัตโนมัติ ยอดที่ตั้งเป็นยอดสิ้นวันนั้นและคงอยู่แม้มีการบันทึกย้อนหลัง บันทึกเนื้อและวัตถุดิบท้ายหน้าแก้ไขหรือลบได้",
           "เพิ่มเนื้อได้โดยตรง กดไอคอนแก้ไขท้ายแถวเพื่อเปลี่ยนชื่อและยอดในแถว (ใช้วันที่ปัจจุบันอัตโนมัติ) เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน ชื่อชนิดเนื้อใช้ร่วมกับ Settings",
           "PO จากไฟล์เดิมไม่นับเป็นสต๊อก · SO เดิมที่ไม่ได้ระบุเนื้อปรุงสุกยังนับในชนิดเนื้อเดิมจนกว่าจะย้ายข้อมูลอย่างชัดเจน",
-          "เนื้อปรุงสุกหนึ่งแถวต่อรหัส รวม SO และเนื้อที่เพิ่มโดยตรงครั้งเดียว กางรายละเอียดเพื่อจัดสรรจากแต่ละ Lot คลังกลางของเนื้อคือเนื้อรมควันที่ Foodiva ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย",
+          "เนื้อปรุงสุกหนึ่งแถวต่อรหัส รวม SO และเนื้อที่เพิ่มโดยตรงครั้งเดียว กางรายละเอียดเพื่อจัดสรรจากแต่ละ Lot คลังกลางของเนื้อคือเนื้อรมควันที่ Foodiva ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก",
           "คงเหลือ = ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขาย ของใบสต๊อกรายวัน Waste นับรวมอยู่ในยอดใช้ไปแล้ว",
           "ตัดจากยอดขาย: เว็บตัดให้เองจากยอดขายและกล่องที่แจก ตามส่วนประกอบของสินค้าใน Settings ยกเว้นเนื้อ ที่สาขาชั่งแล้วกรอกเองในยอดใช้ไป",
           "วันนี้ยังไม่บันทึก: คงเหลือคือยอดล่าสุดที่ยกมา",

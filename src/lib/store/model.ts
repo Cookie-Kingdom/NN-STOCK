@@ -173,7 +173,7 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
     "smokingInvoice",
   ],
   // A branch's Stock and Inventory. It has no Finance, so `pay` stands on both. The Owner's
-  // two pages have none. The daily sheet (`daily`) is saved on the page, like `transferReceive`.
+  // two pages have none. The daily sheet (`daily`) is saved on the page.
   meatStock: ["receive", "pay"],
   stock: ["pay"],
   // A branch's Sales (the Owner has no such page, and may jot neither).
@@ -199,7 +199,7 @@ export const kindsFor = (by: Actor): NoteKind[] =>
 export const kindsForPage = (by: Actor, page: string): NoteKind[] => {
   // The Owner's `pay` is jotted from Finance, not from the Stock and Inventory it only looks
   // at; on Inventory it moves stock between the warehouses. A branch's receipt of a transfer
-  // (`transferReceive`) is on no page's buttons: the pending transfer has its own.
+  // (`transferReceive`) is retired (2026-12-08): a transfer is at the branch on its date.
   if (page === "meatStock" && by.role !== "branch") return [];
   if (page === "stock" && by.role !== "branch") return ["transfer"];
   const may = kindsFor(by);
@@ -850,10 +850,9 @@ export const rawRiceBranches = (config: Values): string[] => {
     } catch {}
   return [];
 };
-/** The Owner's minimum level of an item at a place (Inventory 「ต้องเติม」), by
- *  `stockMinimumKey`: `config.stockMinimums`, a JSON object of numbers as text. A place and
- *  item with none takes the default worked out from its daily use (`stockStatus`). Missing or
- *  unreadable is `{}`. Kept off a branch's copy (`branchScope.configKeys` lists what it gets). */
+/** `config.stockMinimums` (a JSON object of numbers as text), from the retired minimum stock
+ *  levels: no page reads it; kept for `scripts/migrate-material-codes.mjs`. Missing or
+ *  unreadable is `{}`. */
 export const stockMinimums = (config: Values): Record<string, number> => {
   try {
     const parsed: unknown = JSON.parse(config.stockMinimums ?? "{}");
@@ -866,8 +865,6 @@ export const stockMinimums = (config: Values): Record<string, number> => {
   } catch {}
   return {};
 };
-export const stockMinimumKey = (place: string, itemId: string) =>
-  `${place}|${itemId}`;
 /** The payer the shop's own payments name: an older note's payer field offers it. */
 export const companyPayer = "บริษัท";
 export const seed: Database = {

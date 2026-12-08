@@ -33,7 +33,6 @@ import {
   plBetween,
   mutate,
   netSalesByBranch,
-  pendingTransfers,
   poInfo,
   productCosts,
   pieceUnit,
@@ -90,6 +89,15 @@ const owner: Actor = { role: "owner" };
 const saladaeng: Actor = { role: "branch", branch: "ศาลาแดง" };
 const minburi: Actor = { role: "branch", branch: "มีนบุรี" };
 const last = (d: Database) => d.entries.at(-1)!;
+/** `d` with its last entry, a transfer, as saved before 2026-12-08 with 「รอสาขายืนยันรับ」. */
+const oldConfirm = (d: Database): Database => ({
+  ...d,
+  entries: d.entries.map((e, i, all) =>
+    i === all.length - 1
+      ? { ...e, values: { ...e.values, receive: "confirm" } }
+      : e,
+  ),
+});
 // Financial fixtures register their master data through Product before recording a note.
 const registeredItems = (
   db: Database,
@@ -3145,7 +3153,6 @@ describe("central warehouse: stock per place", () => {
       name: "ตู้เย็น",
       materialId: "",
       at: { central: 3, ศาลาแดง: 0, มีนบุรี: 2 },
-      inTransit: 0,
     });
     // Every Settings material is a line, bought or not.
     expect(stockLines(seed, day)).toHaveLength(23);
@@ -3174,7 +3181,7 @@ describe("central warehouse: stock per place", () => {
     expect(line(d, fridge).at).toMatchObject({ central: 2, มีนบุรี: 0 });
   });
 
-  it("a transfer arrives at once, or when the branch confirms; a balance may go below zero", () => {
+  it("a transfer arrives at once (an old one sent with confirm too); a balance may go below zero", () => {
     let d = buy(seed, { item: "ตู้เย็น", qty: "3" });
     d = send(d, { item: "ตู้เย็น", to: "ศาลาแดง", qty: "1" });
     expect(last(d)).toMatchObject({
@@ -3189,41 +3196,35 @@ describe("central warehouse: stock per place", () => {
       },
     });
     expect(line(d, fridge).at).toEqual({ central: 2, ศาลาแดง: 1, มีนบุรี: 0 });
-    // Over-allocated, and waiting for the branch: in neither place.
-    d = send(d, {
-      item: "ตู้เย็น",
-      to: "มีนบุรี",
-      qty: "4",
-      receive: "confirm",
-    });
+    // Over-allocated. One saved before 2026-12-08 with "confirm" is there at once too.
+    d = oldConfirm(send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "4" }));
     const sent = last(d).id;
-    expect(line(d, fridge)).toMatchObject({
-      at: { central: -2, ศาลาแดง: 1, มีนบุรี: 0 },
-      inTransit: 4,
-    });
-    expect(pendingTransfers(d, "มีนบุรี").map((e) => e.id)).toEqual([sent]);
-    expect(pendingTransfers(d, "ศาลาแดง")).toEqual([]);
-    // Only the branch it was sent to confirms it, all of it, once.
-    expect(() => receive(d, saladaeng, sent)).toThrow(
-      "ไม่พบรายการจัดสรรที่รอสาขานี้ยืนยันรับ",
-    );
+    expect(line(d, fridge).at).toEqual({ central: -2, ศาลาแดง: 1, มีนบุรี: 4 });
+    // Nothing waits for a receipt: a new one is refused.
+    expect(() => receive(d, minburi, sent)).toThrow("ไม่ต้องยืนยันรับแล้ว");
     expect(() => receive(d, owner, sent)).toThrow(
       "บัญชีนี้ไม่มีสิทธิ์จดรายการนี้",
     );
-    const got = receive(d, minburi, sent);
-    expect(last(got)).toMatchObject({ role: "branch", branch: "มีนบุรี" });
-    expect(line(got, fridge)).toMatchObject({
-      at: { central: -2, ศาลาแดง: 1, มีนบุรี: 4 },
-      inTransit: 0,
-    });
-    expect(pendingTransfers(got, "มีนบุรี")).toEqual([]);
-    expect(() => receive(got, minburi, sent)).toThrow("รายการนี้ยืนยันรับแล้ว");
-    // The receipt is the branch's (or the Owner's) to delete: the transfer waits again. Only
-    // the Owner edits it, its date and note, never the transfer it is of.
-    const receipt = { targetId: last(got).id };
-    expect(
-      pendingTransfers(mutate(got, owner, "void", receipt, "", day), "มีนบุรี"),
-    ).toHaveLength(1);
+    // An old receipt stays readable and moves nothing. Only the Owner edits it, its date
+    // and note, never the transfer it is of; the branch or the Owner deletes it.
+    const got: Database = {
+      ...d,
+      entries: [
+        ...d.entries,
+        {
+          id: "old-receipt",
+          kind: "transferReceive",
+          role: "branch",
+          lotId: "",
+          branch: "มีนบุรี",
+          date: "2026-09-04",
+          at: "09:00",
+          values: { transferId: sent },
+        },
+      ],
+    };
+    expect(line(got, fridge)).toEqual(line(d, fridge));
+    const receipt = { targetId: "old-receipt" };
     expect(() => mutate(got, minburi, "entryEdit", receipt, "", day)).toThrow(
       "รายการชนิดนี้แก้ไขย้อนหลังไม่ได้",
     );
@@ -3240,11 +3241,7 @@ describe("central warehouse: stock per place", () => {
       ).values["to.note"],
     ).toBe("x");
     const back = mutate(got, minburi, "void", receipt, "", day);
-    expect(line(back, fridge)).toMatchObject({
-      at: { มีนบุรี: 0 },
-      inTransit: 4,
-    });
-    expect(pendingTransfers(back, "มีนบุรี").map((e) => e.id)).toEqual([sent]);
+    expect(line(back, fridge)).toEqual(line(d, fridge));
     // Branch to branch, and back to the central warehouse (there at once, whatever is asked).
     d = send(got, {
       item: "ตู้เย็น",
@@ -3259,18 +3256,16 @@ describe("central warehouse: stock per place", () => {
       qty: "2",
       receive: "confirm",
     });
+    // The retired 「การรับของ」 is no field: a value given for it is not saved.
     expect(last(d).values.receive).toBeUndefined();
-    expect(line(d, fridge)).toMatchObject({
-      at: { central: 0, ศาลาแดง: 0, มีนบุรี: 3 },
-      inTransit: 0,
-    });
+    expect(line(d, fridge).at).toEqual({ central: 0, ศาลาแดง: 0, มีนบุรี: 3 });
     // The Owner edits and deletes one.
     expect(line(edit(d, last(d).id, { qty: "3" }), fridge).at.central).toBe(1);
     const gone = mutate(d, owner, "void", { targetId: last(d).id }, "", day);
     expect(line(gone, fridge).at).toMatchObject({ central: -2, มีนบุรี: 5 });
   });
 
-  it("a material's transfers come in by themselves on its sheet, a waiting one on the day the branch confirms", () => {
+  it("a material's transfers come in by themselves on its sheet on their date", () => {
     const m1 = (x: Database, date = day) =>
       branchItem(x, "ศาลาแดง", "m1", date);
     // The material's name: its SKU.
@@ -3324,26 +3319,15 @@ describe("central warehouse: stock per place", () => {
       },
       "2026-09-05",
     );
-    // Sent with "confirm": not in the branch until it says so.
-    d = send(
-      d,
-      { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "7", receive: "confirm" },
-      "2026-09-05",
+    // One saved before 2026-12-08 with "confirm": in on its own date all the same.
+    d = oldConfirm(
+      send(d, { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "7" }, "2026-09-05"),
     );
-    expect(m1(d, "2026-09-05").autoReceived).toBe(20);
-    expect(m1(d).remaining).toBe(60);
+    expect(m1(d, "2026-09-05").autoReceived).toBe(27);
+    expect(m1(d).remaining).toBe(67);
     expect(line(d, "MAT-0001")).toMatchObject({
       materialId: "m1",
-      at: { central: 58, ศาลาแดง: 60, มีนบุรี: 0 },
-      inTransit: 7,
-    });
-    // Confirmed (the receipt is dated the 4th): it comes in on the receipt's day.
-    const got = receive(d, saladaeng, pendingTransfers(d, "ศาลาแดง")[0].id);
-    expect(m1(got, "2026-09-04").autoReceived).toBe(2);
-    expect(m1(got).remaining).toBe(67);
-    expect(line(got, "MAT-0001")).toMatchObject({
-      at: { ศาลาแดง: 67 },
-      inTransit: 0,
+      at: { central: 58, ศาลาแดง: 67, มีนบุรี: 0 },
     });
     expect(branchItem(d, "มีนบุรี", "m1", day).remaining).toBe(0);
   });
@@ -3412,10 +3396,13 @@ describe("central warehouse: stock per place", () => {
     expect(stockLines(empty, day)).toEqual(stockLines(d, day));
     // One that came in at once has nothing to confirm; nor has one that is not there.
     const now = send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "1" });
-    for (const transferId of [last(now).id, "nope", ""])
+    for (const transferId of [last(now).id, ""])
       expect(() => receive(now, minburi, transferId)).toThrow(
-        "ไม่พบรายการจัดสรรที่รอสาขานี้ยืนยันรับ",
+        "ไม่ต้องยืนยันรับแล้ว",
       );
+    expect(() => receive(now, minburi, "nope")).toThrow(
+      "ไม่พบรายการจัดสรรที่รอสาขานี้ยืนยันรับ",
+    );
   });
 
   it("a branch's copy works out its own stock and names what it was sent", () => {
@@ -3427,12 +3414,7 @@ describe("central warehouse: stock per place", () => {
       amount: "800",
     });
     d = send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "1" });
-    d = send(d, {
-      item: "ตู้เย็น",
-      to: "มีนบุรี",
-      qty: "2",
-      receive: "confirm",
-    });
+    d = oldConfirm(send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "2" }));
     d = send(d, { item: "ตู้เย็น", to: "ศาลาแดง", qty: "1" });
     const copy = scopeDatabase(d, ["มีนบุรี"]);
     expect(copy.entries.some((entry) => entry.branch === "ศาลาแดง")).toBe(
@@ -3447,16 +3429,12 @@ describe("central warehouse: stock per place", () => {
     const own = (x: Database) =>
       stockLines(x, day)
         .filter((row) => !row.materialId)
-        .map((row) => [row.name, row.at["มีนบุรี"], row.inTransit]);
+        .map((row) => [row.name, row.at["มีนบุรี"]]);
     expect(own(copy)).toEqual([
-      ["เก้าอี้", 4, 0],
-      ["ตู้เย็น", 1, 2],
+      ["เก้าอี้", 4],
+      ["ตู้เย็น", 3],
     ]);
     expect(own(d).sort()).toEqual(own(copy).sort());
-    expect(pendingTransfers(copy, "มีนบุรี")).toHaveLength(1);
-    // Its receipt is checked on its copy.
-    const got = receive(copy, minburi, pendingTransfers(copy, "มีนบุรี")[0].id);
-    expect(line(got, fridge).at["มีนบุรี"]).toBe(3);
   });
 });
 
@@ -3869,9 +3847,9 @@ describe("Stock: จัดสรร smoked meat from Foodiva to a branch", () =>
   const send = (d: Database, values: Values) =>
     mutate(d, owner, "transfer", values, lot.lot.id, day);
 
-  it("leaves Foodiva at once and reaches the branch now or when it confirms", () => {
+  it("leaves Foodiva and reaches the branch at once (an old one sent with confirm too)", () => {
     expect(lot.centralKg).toBe(14);
-    let d = send(db, { to: "ศาลาแดง", qty: "5", receive: "now" });
+    let d = send(db, { to: "ศาลาแดง", qty: "5" });
     expect(last(d)).toMatchObject({
       lotId: lot.lot.id,
       values: {
@@ -3884,12 +3862,8 @@ describe("Stock: จัดสรร smoked meat from Foodiva to a branch", () =>
     expect(meat(d, "ศาลาแดง")).toBe(meat(db, "ศาลาแดง") + 5);
     // No SKU: no warehouse's balance moves.
     expect(stockLines(d, day)).toEqual(stockLines(db, day));
-    d = send(d, { to: "มีนบุรี", qty: "4", receive: "confirm" });
-    const id = last(d).id;
+    d = oldConfirm(send(d, { to: "มีนบุรี", qty: "4" }));
     expect(lotInfo(d, lot.lot.id).centralKg).toBe(5);
-    expect(meat(d, "มีนบุรี")).toBe(meat(db, "มีนบุรี"));
-    expect(pendingTransfers(d, "มีนบุรี").map((e) => e.id)).toEqual([id]);
-    d = mutate(d, minburi, "transferReceive", { transferId: id }, "", day);
     expect(meat(d, "มีนบุรี")).toBe(meat(db, "มีนบุรี") + 4);
     // Only a branch: the central warehouse is no place for smoked meat.
     expect(() => send(db, { to: "central", qty: "1" })).toThrow();

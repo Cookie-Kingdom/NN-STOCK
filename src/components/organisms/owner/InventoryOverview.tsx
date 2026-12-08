@@ -1,15 +1,23 @@
 "use client";
 
-import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { Pencil, Plus } from "lucide-react";
+import {
+  Fragment,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Check, Pencil, Plus, X } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
-import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { Panel } from "@/components/atoms/Panel";
-import { Select } from "@/components/atoms/Select";
+import { Select, type Option } from "@/components/atoms/Select";
+import { Spinner } from "@/components/atoms/Spinner";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption, Muted } from "@/components/atoms/Text";
+import { ActionWithError } from "@/components/molecules/ActionWithError";
 import { DayCard } from "@/components/molecules/DayCard";
+import { EditCell } from "@/components/molecules/EditCell";
 import {
   TablePagination,
   usePagination,
@@ -21,17 +29,13 @@ import {
   StockTable,
 } from "@/components/organisms/branch/BranchStock";
 import { td, tf } from "@/components/organisms/shared/tableCell";
-import {
-  useRowEdit,
-  type RowEdit,
-} from "@/components/organisms/shared/useRowEdit";
+import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, qty } from "@/lib/format";
+import { qty } from "@/lib/format";
+import { latestDatabase } from "@/lib/persistence";
 import {
-  branches,
-  centralPlace,
+  adjustStock,
   isMeatItem,
-  needRefill,
   placeLabel,
   places,
   stockStatuses,
@@ -41,125 +45,136 @@ import {
   type PlaceStock,
   type Sheet,
   type StockStatus,
+  type Values,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { AddItemDialog } from "./AddItemDialog";
 import { balanceBaht } from "./MoneySummary";
-import { SheetStatus, WasteWeekCard } from "./OwnerMeatStock";
+import { SheetStatus } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
 import { StockNotes } from "./StockNotes";
-import { BalanceInput, StockRowActions, setBalances } from "./StockRowEdit";
-import {
-  StatusBadge,
-  amount,
-  codeOf,
-  daysText,
-  groupLabels,
-} from "./inventoryParts";
+import { codeOf, groupLabels } from "./inventoryParts";
 
 const heads = places.map(placeLabel);
-const transit = "ระหว่างส่ง";
-const all = { value: "", label: "ทั้งหมด" };
+const anyOption = { value: "", label: "ทั้งหมด" };
 const none = <Muted as="span">—</Muted>;
-const columns = [
-  "รหัส",
-  "รายการ",
-  ...heads,
-  transit,
-  "รวม",
-  "มูลค่า",
-  "พออีก",
-  "แก้ไข",
-];
+const columns = ["รหัส", "รายการ", ...heads, "รวม", "มูลค่า"];
 const wideOnly = ["รหัส", "มูลค่า"];
 const wide = (column: string) => wideOnly.includes(column) && "max-md:hidden";
-const refillColumns = [
-  "ที่",
-  "รายการ",
-  "คงเหลือ",
-  "ขั้นต่ำ",
-  "ใช้ต่อวัน",
-  "พออีก",
-  "กำลังมา",
-  "แนะนำ",
-  // StockTable heads are text (it is shared): a visible name, not an sr-only one.
-  "จัดสรร",
-];
-// The worst first: a row's status is its worst place's.
-const order: StockStatus[] = ["out", "low", "ok"];
-const worst = (row: InventoryRow) =>
-  order.find((s) => row.places.some((p) => p.status === s));
-/** A row's use a day, the shop over: the central warehouse's is the branches' together. */
-const dailyUseOf = (row: InventoryRow) =>
-  row.places.find((p) => p.place === centralPlace)?.dailyUse ?? 0;
-/** The 「Stock」 table's: meat, cooked meat and ingredients; packaging is 「Inventory」's. */
-const inStock = (row: InventoryRow) => row.item.group !== "material";
+const statuses: StockStatus[] = ["out", "ok"];
+/** A row is หมด with nothing in the shop (every place). */
+const statusOf = (row: InventoryRow): StockStatus =>
+  row.total <= 0 ? "out" : "ok";
+/** The 「Stock」 table's groups: meat, cooked meat and ingredients; packaging is 「Inventory」's. */
+const stockGroup = (group: string) => group !== "material";
+const inStock = (row: InventoryRow) => stockGroup(row.item.group);
+/** The 「Stock」 table's 「ประเภท」 choices. */
+const stockGroups = Object.entries(groupLabels)
+  .filter(([group]) => stockGroup(group))
+  .map(([value, label]) => ({ value, label }));
+/** Meat is read only here: it is set on the Stock page. */
+const editable = (item: Material) => !isMeatItem(item.id) && !!item.code;
+/** A balance field's key in a table's draft. */
+const cellKey = (sku: string, place: string) => `${sku}|${place}`;
 
-/** 「ภาพรวม Stock」: the stock's value, what needs refilling and what was used over the
- *  recipe, with 「เพิ่มรายการ」; then 「ต้องเติม」 (every item and place out or below its
- *  minimum, with the minimum's edit and 「จัดสรร」 from the central warehouse for what is not
- *  meat), and every item at every place, searched and filtered, in two tables: 「Stock」 (meat,
- *  cooked meat and ingredients, each under its group's heading) and 「Inventory」 (packaging),
- *  each row's balances set in the row (not meat). An item's name opens its 「ประวัติรายการ」. */
+/**
+ * A table of the overview edited whole: its 「แก้ไข」 turns every editable row's places into
+ * balance fields at once, one table at a time. The draft holds only what was typed (by
+ * `cellKey`), so it survives paging and the filters; a field starts from the balance its row
+ * shows. `save` sets, in one save, each typed balance that differs from the one shown: a
+ * `stockAdjust` as of today. Nothing changed closes the table; a refusal (`mutate`'s Thai
+ * message) is `error` and the table stays open.
+ */
+function useTableEdit(ws: Workspace) {
+  const [open, setOpen] = useState<{ table: string; draft: Values } | null>(
+    null,
+  );
+  const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
+  const cancel = () => {
+    // A save in flight is not dropped.
+    if (saving) return;
+    setError("");
+    setOpen(null);
+  };
+  const save = async (rows: InventoryRow[]) => {
+    if (!open) return;
+    const changed = rows.flatMap(({ item, places }) =>
+      editable(item)
+        ? places.flatMap(({ place, balance }) => {
+            const typed = open.draft[cellKey(item.code, place)];
+            return typed !== undefined && Number(typed) !== balance
+              ? [{ sku: item.code, place, qty: typed }]
+              : [];
+          })
+        : [],
+    );
+    if (!changed.length) return cancel();
+    const next = await run(() =>
+      changed.reduce(
+        (db, change) =>
+          adjustStock(
+            db,
+            ws.account,
+            { ...change, note: "ปรับยอดจากตาราง" },
+            ws.today,
+          ),
+        latestDatabase(),
+      ),
+    );
+    if (!next) return;
+    ws.setToast("บันทึกแล้ว: ตั้งยอด");
+    setOpen(null);
+  };
+  return {
+    /** The table being edited, or null. */
+    table: open?.table ?? null,
+    draft: open?.draft ?? {},
+    error,
+    saving,
+    start: (table: string) => {
+      setError("");
+      setOpen({ table, draft: {} });
+    },
+    set: (key: string, value: string) => {
+      setError("");
+      setOpen(
+        (last) => last && { ...last, draft: { ...last.draft, [key]: value } },
+      );
+    },
+    cancel,
+    save,
+  };
+}
+type TableEdit = ReturnType<typeof useTableEdit>;
+
+/** 「ภาพรวม Stock」: the stock's value, with 「เพิ่มรายการ」; then every item at every place in
+ *  two tables, each with its own search and filters: 「Stock」 (meat, cooked meat and
+ *  ingredients, each under its group's heading) and 「Inventory」 (packaging), each with a
+ *  「แก้ไข」 at its head that sets the balances of all its rows at once (not meat). An item's name opens its 「ประวัติรายการ」. */
 export function InventoryOverview({
   ws,
   rows,
-  overspend,
   onItem,
-  onMin,
 }: {
   ws: Workspace;
   rows: InventoryRow[];
-  /** What the branches used over the recipe between their latest counts, in baht. */
-  overspend: number;
   onItem: (itemId: string) => void;
-  onMin: (item: Material, place: string) => void;
 }) {
-  const { db, today } = ws;
-  const [search, setSearch] = useState("");
-  const [group, setGroup] = useState("");
-  const [status, setStatus] = useState("");
-  const [place, setPlace] = useState("");
   const [adding, setAdding] = useState(false);
-  const edit = useRowEdit(
-    (sku, draft) => setBalances(ws, sku, draft),
-    () => ws.setToast("บันทึกแล้ว: ตั้งยอด"),
-  );
+  const edit = useTableEdit(ws);
   // Worked out per rows, not on every keystroke of a filter or a balance field.
-  const { refill, value } = useMemo(
-    () => ({
-      refill: needRefill(rows),
-      value: rows.reduce((a, row) => a + (row.value ?? 0), 0),
-    }),
+  const value = useMemo(
+    () => rows.reduce((a, row) => a + (row.value ?? 0), 0),
     [rows],
   );
   // Every move or set balance of a coded item (meat's included: its set balances carry its code).
   const fedBy = (e: Entry) =>
     (e.kind === "transfer" || e.kind === "stockAdjust") && !!e.values.sku;
-  const word = search.trim().toLowerCase();
-  const shown = useMemo(
-    () =>
-      rows.filter(
-        (row) =>
-          (!group || row.item.group === group) &&
-          (!status || worst(row) === status) &&
-          (!place ||
-            (place === transit
-              ? row.inTransit !== 0
-              : row.places.find((p) => p.place === place)?.balance !== 0)) &&
-          (!word ||
-            [row.item.name, codeOf(db, row.item)].some((text) =>
-              text.toLowerCase().includes(word),
-            )),
-      ),
-    [rows, db, group, status, place, word],
-  );
-  const filters = [group, status, place, word].join("|");
-  /** The item's name, opening its 「ประวัติรายการ」; `place` names a line of 「ต้องเติม」. */
-  const name = (item: Material, place?: string) => (
+  /** The item's name, opening its 「ประวัติรายการ」. */
+  const name = (item: Material) => (
     <button
       type="button"
-      aria-label={`ดูประวัติ ${item.name}${place ? ` ${placeLabel(place)}` : ""}`}
+      aria-label={`ดูประวัติ ${item.name}`}
       className="text-left font-semibold text-accent hover:underline"
       onClick={() => onItem(item.id)}
     >
@@ -171,10 +186,8 @@ export function InventoryOverview({
       ws={ws}
       title={title}
       sheet={stock ? "meat" : "materials"}
-      grouped={stock}
-      rows={shown.filter((row) => inStock(row) === stock)}
-      total={rows.filter((row) => inStock(row) === stock).length}
-      filters={filters}
+      groups={stock ? stockGroups : []}
+      rows={rows.filter((row) => inStock(row) === stock)}
       edit={edit}
       name={name}
     />
@@ -184,24 +197,7 @@ export function InventoryOverview({
     <div className="flex flex-col gap-4">
       <Panel className={figureGrid} aria-label="สรุป Stock">
         <Stat label="มูลค่า Stock รวม" value={balanceBaht(value)} />
-        <Stat
-          label="ต้องเติม"
-          value={
-            <span className={refill.length ? "text-danger" : "text-accent"}>
-              {qty(refill.length)} รายการ
-            </span>
-          }
-          note={`${stockStatuses.out} ${refill.filter((r) => r.status === "out").length} · ${stockStatuses.low} ${refill.filter((r) => r.status === "low").length}`}
-        />
-        <Stat
-          label="ใช้เกินสูตร (รอบนับล่าสุด)"
-          value={
-            <span className={overspend > 0 ? "text-danger" : "text-accent"}>
-              {baht(overspend)}
-            </span>
-          }
-        />
-        {/* The page's add button (the shell draws none here). */}
+        {/* The page's add button (the shell's header holds only 「จัดสรรสินค้า」). */}
         <div
           role="group"
           aria-label="เพิ่มรายการ"
@@ -218,145 +214,198 @@ export function InventoryOverview({
         </div>
       </Panel>
 
-      <DayCard aria-label="ต้องเติม" title="ต้องเติม">
-        <StockTable
-          columns={refillColumns}
-          right={refillColumns.slice(2)}
-          wideOnly={["ใช้ต่อวัน", "กำลังมา"]}
-        >
-          {refill.map((r) => (
-            <RefillRow
-              key={`${r.place}|${r.item.id}`}
-              ws={ws}
-              stock={r}
-              item={r.item}
-              meat={isMeatItem(r.item.id)}
-              name={name(r.item, r.place)}
-              onMin={() => onMin(r.item, r.place)}
-            />
-          ))}
-          {refill.length === 0 && (
-            <tr>
-              <Cell
-                colSpan={refillColumns.length}
-                className="py-8 text-center text-text-secondary"
-              >
-                ทุกที่มีของพอ
-              </Cell>
-            </tr>
-          )}
-        </StockTable>
-      </DayCard>
-
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <Input
-          type="search"
-          variant="filter"
-          aria-label="ค้นหา"
-          placeholder="ค้นหารายการ หรือรหัส"
-          className="min-w-64 flex-1 max-md:basis-full"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        <TableFilter label="ประเภท">
-          <Select
-            variant="filter"
-            value={group}
-            onChange={setGroup}
-            options={[
-              all,
-              ...Object.entries(groupLabels).map(([value, label]) => ({
-                value,
-                label,
-              })),
-            ]}
-          />
-        </TableFilter>
-        <TableFilter label="สถานะ">
-          <Select
-            variant="filter"
-            value={status}
-            onChange={setStatus}
-            options={[
-              all,
-              ...order.map((value) => ({
-                value,
-                label: stockStatuses[value],
-              })),
-            ]}
-          />
-        </TableFilter>
-        {/* The rows that hold something there (a balance that is not zero). */}
-        <TableFilter label="ที่เก็บ">
-          <Select
-            variant="filter"
-            value={place}
-            onChange={setPlace}
-            options={[
-              all,
-              ...places.map((value) => ({ value, label: placeLabel(value) })),
-              { value: transit },
-            ]}
-          />
-        </TableFilter>
-      </div>
       {table("Stock", true)}
       {table("Inventory", false)}
-      <WasteWeekCard db={db} sheet="materials" today={today} hint={false} />
       <StockNotes ws={ws} title="บันทึกการจัดสรรและปรับยอด" pick={fedBy} />
       {adding && <AddItemDialog ws={ws} onClose={() => setAdding(false)} />}
     </div>
   );
 }
 
-/** A table card of the overview: its rows at every place, paged, with their total and value
- *  below; `grouped`, a heading row before each group (เนื้อ, เนื้อปรุงสุก, วัตถุดิบ). */
+/** A table card of the overview: its own search and filters, then its rows at every place, paged,
+ *  with their total and value below. With `groups` (more than one), a 「ประเภท」 filter and a
+ *  heading row before each group (เนื้อ, เนื้อปรุงสุก, วัตถุดิบ). */
 function ItemTable({
   ws,
   title,
   sheet,
-  grouped,
-  rows,
-  total,
-  filters,
+  groups,
+  rows: all,
   edit,
   name,
 }: {
   ws: Workspace;
   title: string;
   sheet: Sheet;
-  grouped: boolean;
-  /** The rows the filters left. */
+  /** The groups the table holds; none, no 「ประเภท」 filter and no group headings. */
+  groups: Option[];
+  /** The table's rows, before its search and filters. */
   rows: InventoryRow[];
-  /** The table's rows before the filters. */
-  total: number;
-  filters: string;
-  edit: RowEdit;
+  edit: TableEdit;
   name: (item: Material) => ReactNode;
 }) {
   const { db, today } = ws;
-  const pagination = usePagination(rows.length, filters);
+  const [search, setSearch] = useState("");
+  const [group, setGroup] = useState("");
+  const [status, setStatus] = useState("");
+  const [place, setPlace] = useState("");
+  const word = search.trim().toLowerCase();
+  const grouped = groups.length > 0;
+  const total = all.length;
+  const rows = all.filter(
+    (row) =>
+      (!group || row.item.group === group) &&
+      (!status || statusOf(row) === status) &&
+      (!place || row.places.find((p) => p.place === place)?.balance !== 0) &&
+      (!word ||
+        [row.item.name, codeOf(db, row.item)].some((text) =>
+          text.toLowerCase().includes(word),
+        )),
+  );
+  const pagination = usePagination(
+    rows.length,
+    [group, status, place, word].join("|"),
+  );
   const value = rows.reduce((a, row) => a + (row.value ?? 0), 0);
   const noCost = rows.some((row) => row.total > 0 && row.value === null);
   const page = rows.slice(pagination.start, pagination.end);
+  const editing = edit.table === title;
+  // In a balance field: Escape drops the drafts, Enter saves; Escape on the edit buttons
+  // drops them too. Not in the search or the filters.
+  const onKeyDown = (event: KeyboardEvent) => {
+    // A list open in the card handles its own keys first.
+    if (!editing || edit.saving || event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    const field = target instanceof HTMLInputElement && !!target.closest("td");
+    if (
+      event.key === "Escape" &&
+      (field || target.closest("[data-edit-actions]"))
+    ) {
+      event.preventDefault();
+      edit.cancel();
+    } else if (event.key === "Enter" && field) {
+      event.preventDefault();
+      void edit.save(all);
+    }
+  };
   return (
     <DayCard
       aria-label={title}
       title={title}
       className="md:[&_:is(td,th)]:px-2 [&_:is(td,th)+:is(td,th)]:border-l"
+      data-editing={editing ? "" : undefined}
+      onKeyDown={onKeyDown}
       aside={
         <>
           <SheetStatus db={db} sheet={sheet} today={today} />
           <Caption aria-live="polite">
             {rows.length} จาก {total} รายการ
           </Caption>
+          {/* At the card's head, so a phone reaches it without scrolling to a row. */}
+          <ActionWithError
+            data-edit-actions=""
+            error={editing ? edit.error : undefined}
+            errorClassName="max-w-64 whitespace-normal text-right"
+          >
+            {editing ? (
+              <span className="inline-flex gap-1.5">
+                <Button
+                  size="sm"
+                  tone="danger"
+                  icon={<X aria-hidden />}
+                  aria-label={`ยกเลิก ${title}`}
+                  disabled={edit.saving}
+                  onClick={edit.cancel}
+                >
+                  ยกเลิก
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  tone="success"
+                  icon={edit.saving ? <Spinner /> : <Check aria-hidden />}
+                  aria-label={`บันทึก ${title}`}
+                  disabled={edit.saving}
+                  onClick={() => void edit.save(all)}
+                >
+                  บันทึก
+                </Button>
+              </span>
+            ) : (
+              <Button
+                size="sm"
+                icon={<Pencil aria-hidden />}
+                aria-label={`แก้ไข ${title}`}
+                // One table at a time.
+                disabled={edit.table !== null}
+                onClick={() => edit.start(title)}
+              >
+                แก้ไข
+              </Button>
+            )}
+          </ActionWithError>
         </>
       }
     >
+      {/* The card header's inset, so the toolbar lines up with the title. */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4 max-md:px-4">
+        <Input
+          type="search"
+          variant="filter"
+          aria-label={`ค้นหา ${title}`}
+          placeholder="ค้นหารายการ หรือรหัส"
+          className="min-w-64 flex-1 max-md:basis-full"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        {/* One block, so the dropdowns wrap together under the search, never split. */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          {/* Each control named with its table's, like the search: both tables have them. */}
+          {grouped && (
+            <TableFilter label="ประเภท">
+              <Select
+                variant="filter"
+                aria-label={`ประเภท ${title}`}
+                value={group}
+                onChange={setGroup}
+                options={[anyOption, ...groups]}
+              />
+            </TableFilter>
+          )}
+          <TableFilter label="สถานะ">
+            <Select
+              variant="filter"
+              aria-label={`สถานะ ${title}`}
+              value={status}
+              onChange={setStatus}
+              options={[
+                anyOption,
+                ...statuses.map((value) => ({
+                  value,
+                  label: stockStatuses[value],
+                })),
+              ]}
+            />
+          </TableFilter>
+          {/* The rows that hold something there (a balance that is not zero). */}
+          <TableFilter label="ที่เก็บ">
+            <Select
+              variant="filter"
+              aria-label={`ที่เก็บ ${title}`}
+              value={place}
+              onChange={setPlace}
+              options={[
+                anyOption,
+                ...places.map((value) => ({ value, label: placeLabel(value) })),
+              ]}
+            />
+          </TableFilter>
+        </div>
+      </div>
       <StockTable
         paginate={false}
         columns={columns}
-        right={[...heads, transit, "รวม", "มูลค่า", "พออีก", "แก้ไข"]}
+        right={[...heads, "รวม", "มูลค่า"]}
         wideOnly={wideOnly}
         foot={
           rows.length > 0 && (
@@ -391,10 +440,7 @@ function ItemTable({
       >
         {page.map((row, index) => {
           const { item } = row;
-          // Meat is read only here: it is set on the Stock page.
-          const editable = !isMeatItem(item.id) && !!item.code;
-          const open = editable && edit.editing(item.code);
-          const use = dailyUseOf(row);
+          const open = editing && editable(item);
           // A group's heading before its first row on the page.
           const heading = grouped && page[index - 1]?.item.group !== item.group;
           return (
@@ -413,7 +459,7 @@ function ItemTable({
                   </th>
                 </tr>
               )}
-              <tr {...(editable ? edit.rowProps(item.code) : {})}>
+              <tr>
                 <Cell
                   className={cn(
                     "font-mono whitespace-nowrap text-accent",
@@ -432,17 +478,29 @@ function ItemTable({
                 </Cell>
                 {row.places.map((p) =>
                   open ? (
-                    <BalanceInput
-                      key={p.place}
-                      edit={edit}
-                      place={p.place}
-                      name={item.name}
-                    />
+                    // Room for a 7-digit figure: the whole table opens at once, so no read
+                    // width (EditCell's floor) holds the column open.
+                    <Cell key={p.place} right className="min-w-28">
+                      {/* A native fieldset turns the field off during the save. */}
+                      <fieldset disabled={edit.saving} className="contents">
+                        <EditCell
+                          editing
+                          type="number"
+                          label={`ยอดคงเหลือ${placeLabel(p.place)} ${item.name}`}
+                          value={
+                            edit.draft[cellKey(item.code, p.place)] ??
+                            String(p.balance)
+                          }
+                          onChange={(value) =>
+                            edit.set(cellKey(item.code, p.place), value)
+                          }
+                        />
+                      </fieldset>
+                    </Cell>
                   ) : (
-                    <PlaceCell key={p.place} stock={p} unit={item.unit} />
+                    <PlaceCell key={p.place} stock={p} />
                   ),
                 )}
-                <Cell right>{row.inTransit ? qty(row.inTransit) : none}</Cell>
                 <Left n={row.total} />
                 <Cell right className="max-md:hidden">
                   {row.value !== null ? (
@@ -451,28 +509,6 @@ function ItemTable({
                     <span className="text-caption text-text-secondary">
                       ยังไม่มีต้นทุน
                     </span>
-                  ) : (
-                    none
-                  )}
-                </Cell>
-                <Cell right>{daysText(use > 0 ? row.total / use : null)}</Cell>
-                <Cell right className="py-1.5">
-                  {editable ? (
-                    <StockRowActions
-                      ws={ws}
-                      edit={edit}
-                      id={item.code}
-                      name={item.name}
-                      // What the row shows, so only the places typed over change.
-                      start={() =>
-                        Object.fromEntries(
-                          row.places.flatMap((p) => [
-                            [p.place, String(p.balance)],
-                            [`previous.${p.place}`, String(p.balance)],
-                          ]),
-                        )
-                      }
-                    />
                   ) : (
                     none
                   )}
@@ -497,116 +533,18 @@ function ItemTable({
   );
 }
 
-/** One place of a row: red out (zero or below), amber below the minimum; the minimum and the
- *  days it lasts under the figure. */
-function PlaceCell({ stock, unit }: { stock: PlaceStock; unit: string }) {
-  const tone =
-    stock.status === "out"
-      ? "danger"
-      : stock.status === "low"
-        ? "warning"
-        : undefined;
+/** One place of a row: red with the word หมด at zero or below. */
+function PlaceCell({ stock }: { stock: PlaceStock }) {
+  const out = stock.status === "out";
   return (
-    <Cell right tone={tone}>
+    <Cell right tone={out ? "danger" : undefined}>
       {qty(stock.balance)}
-      {/* Visible, not on hover: a phone has none. */}
       {/* Not by colour alone: the word too. */}
-      {(stock.status === "out" || stock.status === "low") && (
+      {out && (
         <span className="block text-caption font-semibold whitespace-nowrap">
-          {stockStatuses[stock.status]}
+          {stockStatuses.out}
         </span>
       )}
-      <span className="block text-caption font-normal whitespace-nowrap text-text-secondary">
-        ขั้นต่ำ {amount(stock.min, unit)}
-        {stock.daysLeft !== null && ` · ${daysText(stock.daysLeft)}`}
-      </span>
     </Cell>
-  );
-}
-
-/** A line of 「ต้องเติม」: an item at a place out or below its minimum. */
-function RefillRow({
-  ws,
-  stock,
-  item,
-  meat,
-  name,
-  onMin,
-}: {
-  ws: Workspace;
-  stock: PlaceStock & { status: StockStatus | null };
-  item: Material;
-  meat: boolean;
-  name: ReactNode;
-  onMin: () => void;
-}) {
-  const { unit } = item;
-  // From the central warehouse to a branch: not meat (sent from its PO รมควัน on Stock).
-  const send = !meat && !!item.code && branches.includes(stock.place);
-  return (
-    <tr>
-      <Cell className="whitespace-nowrap">{placeLabel(stock.place)}</Cell>
-      <Cell>
-        <span className="inline-flex flex-wrap items-center gap-2">
-          {name}
-          {stock.status && <StatusBadge status={stock.status} />}
-        </span>
-      </Cell>
-      <Left n={stock.balance} />
-      <Cell right>
-        <span className="inline-flex items-center gap-1">
-          {amount(stock.min, unit)}
-          {!stock.custom && (
-            <span className="text-caption font-normal text-text-secondary">
-              (ตั้งต้น)
-            </span>
-          )}
-          <IconButton
-            label={`ตั้งขั้นต่ำ ${item.name} ${placeLabel(stock.place)}`}
-            icon={<Pencil size={14} />}
-            onClick={onMin}
-          />
-        </span>
-      </Cell>
-      <Cell right className="max-md:hidden">
-        {stock.dailyUse ? amount(stock.dailyUse, unit) : none}
-      </Cell>
-      <Cell right>{daysText(stock.daysLeft)}</Cell>
-      <Cell right className="max-md:hidden">
-        {stock.incoming ? amount(stock.incoming, unit) : none}
-      </Cell>
-      <Cell right>
-        {stock.refill ? (
-          amount(stock.refill, unit)
-        ) : (
-          <span className="text-caption font-normal text-text-secondary">
-            {stock.incoming ? "ของที่กำลังมาพอแล้ว" : "—"}
-          </span>
-        )}
-      </Cell>
-      <Cell right className="py-1.5">
-        {send ? (
-          <Button
-            size="sm"
-            aria-label={`จัดสรร ${item.name} ไป${placeLabel(stock.place)}`}
-            onClick={() =>
-              ws.jot({
-                kind: "transfer",
-                values: {
-                  item: item.name,
-                  from: centralPlace,
-                  to: stock.place,
-                  ...(stock.refill > 0 && { qty: String(stock.refill) }),
-                },
-              })
-            }
-          >
-            จัดสรร
-          </Button>
-        ) : (
-          none
-        )}
-      </Cell>
-    </tr>
   );
 }

@@ -142,7 +142,7 @@ export function useWorkspace(account: Account) {
     /** The section Accounting shows: book, payables, pl or assets. */
     accountingSection,
     setAccountingSection,
-    /** The section Inventory shows: overview, history or usage. */
+    /** The section Inventory shows: overview or history. */
     stockSection,
     setStockSection,
     /** Goes to the Lots page with the PO (or Lot) `lotId` picked. */

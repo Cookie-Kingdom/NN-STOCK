@@ -18,13 +18,10 @@ import {
   payCategories,
   placeLabel,
   places,
-  products,
   salesChannels,
   seed,
   shopProject,
   stampedCodes,
-  stockMinimumKey,
-  stockMinimums,
   type Database,
   type Entry,
   type Material,
@@ -35,14 +32,14 @@ import {
   branchItem,
   byDateAt,
   centralMeatStock,
+  dispatchLines,
   entries,
   invoiceOf,
   liveEntries,
   lotInfo,
   materialList,
-  noteTakes,
   outflows,
-  pendingTransfers,
+  poInfo,
   poTerms,
   purchaseLots,
   sheetItems,
@@ -781,8 +778,6 @@ export type StockLine = {
   materialId: string;
   /** Balance per place: "central" and every branch name. */
   at: Record<string, number>;
-  /** Sent with "confirm" and not yet received. */
-  inTransit: number;
 };
 /** The stock of every SKU that an expense of the shop project or a transfer ever moved, plus
  *  every Settings material and ingredient with a SKU: what came in less what went out, per
@@ -806,21 +801,19 @@ export function stockLines(db: Database, today: string): StockLine[] {
       name: names.get(sku) ?? "",
       materialId,
       at: Object.fromEntries(places.map((place) => [place, 0])),
-      inTransit: 0,
     };
     lines.set(sku, made);
     return made;
   };
   for (const m of [...materialList(db), ...ingredientList(db.config)])
     if (m.code) line(m.code, m.id);
-  const { moves, transit } = stockMoves(db);
+  const { moves } = stockMoves(db);
   for (const move of moves.sort((a, b) =>
     moveOrder(a).localeCompare(moveOrder(b)),
   )) {
     const at = line(move.sku).at;
     at[move.place] = move.set ? move.qty : (at[move.place] ?? 0) + move.qty;
   }
-  for (const e of transit) line(e.values.sku).inTransit += Number(e.values.qty);
   for (const made of lines.values())
     if (made.materialId)
       for (const branch of branches)
@@ -984,8 +977,7 @@ export const ledgerAssets = (rows: LedgerRow[]) =>
   );
 
 /* Inventory (`/owner/inventory`): the materials, the ingredients and the meat, at every place:
- * what is there, how fast it goes, what to refill, each item's moves and what a branch used
- * against the recipe between its two latest counts. All read from the log as the pages above. */
+ * what is there and each item's moves. All read from the log as the pages above. */
 
 export type InventoryGroup = "meat" | "cooked" | "ingredient" | "material";
 export type InventoryItem = Material & { group: InventoryGroup };
@@ -1041,104 +1033,17 @@ export type InventoryLog = {
   moves?: StockMove[];
   ledger?: LedgerRow[];
   items?: InventoryItem[];
-  /** Each branch's first `sale` date (`firstSale`). */
-  firstSales?: Record<string, string | undefined>;
 };
-const firstSale = (db: Database, branch: string) =>
-  entries(db, "sale", undefined, branch).reduce<string | undefined>(
-    (first, e) => (first && first <= e.date ? first : e.date),
-    undefined,
-  );
 const itemOf = (db: Database, itemId: string, pre: InventoryLog = {}) =>
   (pre.items ?? inventoryItems(db)).find((item) => item.id === itemId);
-const dayShift = (date: string, days: number) =>
-  new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
-/** What a branch's `sale` and `influencerBox` notes dated `from` … `to` (both included) took of
- *  an item by the recipe (`noteTakes`). */
-function takenBetween(
-  db: Database,
-  branch: string,
-  itemId: string,
-  from: string,
-  to: string,
-) {
-  const list = products(db.config);
-  return (["sale", "influencerBox"] as const)
-    .flatMap((kind) => entries(db, kind, undefined, branch))
-    .filter((e) => e.date >= from && e.date <= to)
-    .reduce((a, e) => a + noteTakes(list, itemId, e.values), 0);
-}
-/** An item's use a day at a place: at a branch, what its `sale` and `influencerBox` notes of
- *  the 14 days before `today` took by the recipe, over min(14, the days since its first
- *  `sale`); 0 before any sale. The central warehouse's is the branches' together. */
-export function dailyUse(
-  db: Database,
-  place: string,
-  itemId: string,
-  today: string,
-  pre: InventoryLog = {},
-): number {
-  if (place === centralPlace)
-    return branches.reduce(
-      (a, b) => a + dailyUse(db, b, itemId, today, pre),
-      0,
-    );
-  const first = pre.firstSales ? pre.firstSales[place] : firstSale(db, place);
-  if (!first) return 0;
-  const days = Math.min(14, (Date.parse(today) - Date.parse(first)) / 86400000);
-  if (days <= 0) return 0;
-  return (
-    takenBetween(db, place, itemId, dayShift(today, -14), dayShift(today, -1)) /
-    days
-  );
-}
-/** Up to the item's step: a kg-like unit (or none known) by 0.1, any other by 1. */
-export function roundUpQty(qty: number, unit = "") {
-  const step = !unit || /กก|kg|กิโล/i.test(unit) ? 10 : 1;
-  // + 0: never −0.
-  return Math.ceil(qty * step - 1e-9) / step + 0;
-}
-/** The minimum level of an item at a place: the Owner's (`stockMinimums`, `custom`), else 2
- *  days of use at a branch and 5 at the central warehouse (`dailyUse`), rounded up. */
-export function minLevel(
-  db: Database,
-  place: string,
-  itemId: string,
-  today: string,
-  use = dailyUse(db, place, itemId, today),
-  pre: InventoryLog = {},
-) {
-  const own = stockMinimums(db.config)[stockMinimumKey(place, itemId)];
-  if (own !== undefined) return { min: own, custom: true };
-  const days = place === centralPlace ? 5 : 2;
-  return {
-    min: roundUpQty(use * days, itemOf(db, itemId, pre)?.unit),
-    custom: false,
-  };
-}
 export const stockStatuses = {
   out: "หมด",
-  low: "ต่ำกว่าขั้นต่ำ",
-  ok: "พอ",
+  ok: "มีของ",
 } as const;
 export type StockStatus = keyof typeof stockStatuses;
-/** What is on its way to `branch` of an item: its `transfer`s still waiting for the receipt. */
-function incomingTo(db: Database, item: Material, branch: string) {
-  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
-  return pendingTransfers(db, branch)
-    .filter((e) =>
-      isMeatItem(item.id)
-        ? !e.values.sku &&
-          (e.lotId ? meatTypeOf(lots.get(e.lotId)) : e.values.meatType) ===
-            item.id
-        : !!item.code && e.values.sku === item.code,
-    )
-    .reduce((a, e) => a + (Number(e.values.qty) || 0), 0);
-}
 /** An item's balance at each place on `today`, as the Stock and Inventory pages read it: a
  *  branch's is its daily sheet's (`branchItem`); the central warehouse's is the SKU's moves
- *  there (`stockMoves`), or for meat the smoked and direct meat there (`centralMeatStock`).
- *  `incoming`: per place, what is on its way to it; `inTransit` their sum. */
+ *  there (`stockMoves`), or for meat the smoked and direct meat there (`centralMeatStock`). */
 export function itemBalances(
   db: Database,
   itemId: string,
@@ -1148,114 +1053,144 @@ export function itemBalances(
   const item = itemOf(db, itemId, pre);
   const moves = pre.moves ?? stockMoves(db).moves;
   const at: Record<string, number> = {};
-  const incoming: Record<string, number> = { [centralPlace]: 0 };
   at[centralPlace] = isMeatItem(itemId)
     ? centralMeatStock(db, itemId)
     : centralBalance(moves, item?.code, today);
-  for (const branch of branches) {
+  for (const branch of branches)
     at[branch] = branchItem(db, branch, itemId, today, moves).remaining;
-    incoming[branch] = item ? incomingTo(db, item, branch) : 0;
-  }
-  const inTransit = branches.reduce((a, b) => a + incoming[b], 0);
-  return { at, incoming, inTransit };
+  return { at };
 }
-/** The last price paid a unit of an item: a material's or an ingredient's latest purchase row
- *  with its SKU, a quantity and money (paid ÷ qty); a cooked meat's cost a kg of its newest PO
- *  รมควัน that has one (`lotInfo`); a raw meat's price a kg of its newest PO เนื้อ. Null with
- *  none: the page shows "ยังไม่มีต้นทุน". */
+/** A purchase with a cost. `stocked`: it enters the stock card (a row the card never holds,
+ *  as a company-scope purchase, is not counted as held). `poLotId`: a PO เนื้อ, whose meat the
+ *  seller holds. */
+type Buy = {
+  date: string;
+  at: string;
+  qty: number;
+  money: number;
+  stocked: boolean;
+  poLotId?: string;
+};
+/** An item's purchases with a cost, oldest first: a material's or an ingredient's purchase
+ *  rows with its SKU, a quantity and money; a meat's PO รมควัน rounds (each round's smoked kg,
+ *  the ones the stock card counts, at its PO's cost a kg, on the round's day), else its POs
+ *  เนื้อ (kg × price). */
+function buysOf(db: Database, itemId: string, pre: InventoryLog): Buy[] {
+  const buys: Buy[] = [];
+  if (isMeatItem(itemId)) {
+    for (const lot of shipments(db)) {
+      if (lot.old || meatTypeOf(lot) !== itemId) continue;
+      const { costPerKg, backKg } = lotInfo(db, lot.id);
+      if (costPerKg === null || !(backKg > 0)) continue;
+      const rounds = new Set(entries(db, "dispatch", lot.id).map((e) => e.id));
+      for (const e of entries(db, "smoked", lot.id)) {
+        const kg = Number(e.values.smokedKg) || 0;
+        if (rounds.has(e.values.dispatchId) && kg > 0)
+          buys.push({
+            date: e.date,
+            at: e.at,
+            qty: kg,
+            money: kg * costPerKg,
+            stocked: true,
+          });
+      }
+    }
+    // A kind of meat a PO รมควัน made (one saved before the raw/cooked split names its raw kind)
+    // is costed by its POs รมควัน, whose cost holds the meat; the POs เนื้อ only with none.
+    for (const lot of buys.length ? [] : purchaseLots(db)) {
+      if (lot.old || meatTypeOf(lot) !== itemId) continue;
+      const { meatKg, price } = poTerms(db, lot.id);
+      const po = entries(db, "purchase", lot.id).at(-1);
+      if (po && meatKg > 0 && price > 0)
+        buys.push({
+          date: po.date,
+          at: po.at,
+          qty: meatKg,
+          money: meatKg * price,
+          stocked: true,
+          poLotId: lot.id,
+        });
+    }
+  } else {
+    const sku = itemOf(db, itemId, pre)?.code;
+    for (const row of sku ? (pre.ledger ?? ledgerRows(db)) : [])
+      if (
+        row.sku === sku &&
+        row.direction === "out" &&
+        row.status !== "cancelled" &&
+        (row.qty ?? 0) > 0 &&
+        (row.paid ?? 0) > 0
+      )
+        buys.push({
+          date: row.date,
+          at: row.at,
+          qty: row.qty!,
+          money: row.paid!,
+          // As `stockMoves` reads a purchase into the stock.
+          stocked:
+            row.entry?.kind === "expense" &&
+            row.purpose === "project" &&
+            row.project.trim() === shopProject,
+        });
+  }
+  return buys.sort(byDateAt);
+}
+/** What the seller still held of a PO เนื้อ at the end of the day before `date`: what it holds
+ *  now (`poInfo`) and what was sent to smoke from it on `date` or after. */
+// shortcut: the past held is heldKg now plus later dispatches; the waiting and sliced weights have no date and count as always there. Upgrade when those notes get a date.
+function sellerHeld(db: Database, poLotId: string, date: string) {
+  let kg = poInfo(db, poLotId).heldKg;
+  for (const e of entries(db, "dispatch"))
+    if (e.date >= date)
+      for (const line of dispatchLines(e.values))
+        if (line.poLotId === poLotId) kg += line.kg;
+  // An over-sent PO holds none; it must not take from the other stock.
+  return Math.max(0, kg);
+}
+/** The moving average cost a unit of an item (`buysOf`): each purchase lays its money over what
+ *  the shop held just before it: (held × average + money) ÷ (held + qty). Held is every place
+ *  and on its way at the end of the day before (`stockCard` "all"), the raw meat the seller
+ *  still held then of the earlier POs เนื้อ (`sellerHeld`), and the same day's earlier
+ *  purchases that enter the stock. The first purchase, or one when nothing was held, starts it
+ *  at its own price. A sale, a use or a transfer leaves it as is. Null with no purchase: the
+ *  page shows "ยังไม่มีต้นทุน". */
 export function unitCost(
   db: Database,
   itemId: string,
   pre: InventoryLog = {},
 ): number | null {
-  if (isMeatItem(itemId)) {
-    // Newest first, stopping at the first with a cost.
-    const lots = shipments(db);
-    for (let i = lots.length - 1; i >= 0; i--) {
-      const lot = lots[i];
-      if (meatTypeOf(lot) !== itemId) continue;
-      const cost = lotInfo(db, lot.id).costPerKg;
-      if (cost !== null) return cost;
+  const buys = buysOf(db, itemId, pre);
+  // One purchase is its own price: the card is read only for two or more.
+  const card =
+    buys.length > 1 ? stockCard(db, itemId, "all", "9999-12-31", pre) : null;
+  let avg: number | null = null;
+  buys.forEach((buy, i) => {
+    let held = 0;
+    if (card) {
+      held =
+        card.rows.findLast((r) => r.date < buy.date)?.balance ?? card.opening;
+      for (const b of buys.slice(0, i))
+        if (b.date === buy.date) held += b.stocked ? b.qty : 0;
+        else if (b.poLotId) held += sellerHeld(db, b.poLotId, buy.date);
     }
-    const price = purchaseLots(db)
-      .filter((lot) => meatTypeOf(lot) === itemId)
-      .map((lot) => poTerms(db, lot.id).price)
-      .findLast((price) => price > 0);
-    return price ?? null;
-  }
-  const sku = itemOf(db, itemId, pre)?.code;
-  if (!sku) return null;
-  // ledgerRows is newest first.
-  const row = (pre.ledger ?? ledgerRows(db)).find(
-    (row) =>
-      row.sku === sku &&
-      row.direction === "out" &&
-      row.status !== "cancelled" &&
-      (row.qty ?? 0) > 0 &&
-      (row.paid ?? 0) > 0,
-  );
-  return row ? row.paid! / row.qty! : null;
+    avg =
+      avg === null || held <= 0
+        ? buy.money / buy.qty
+        : (held * avg + buy.money) / (held + buy.qty);
+  });
+  return avg;
 }
 export type PlaceStock = {
   place: string;
   balance: number;
-  /** On its way to the place (a branch), not in `balance`. */
-  incoming: number;
-  dailyUse: number;
-  min: number;
-  /** The Owner set `min` (`stockMinimums`); else it is the default from `dailyUse`. */
-  custom: boolean;
-  /** Null: no minimum, no use and nothing there. */
-  status: StockStatus | null;
-  /** balance ÷ dailyUse; null with no use. */
-  daysLeft: number | null;
-  /** What to send: up to `min` or 5 days of use at a branch (10 at the central warehouse),
-   *  whichever is more, less what is there and on its way, rounded up; never below 0. */
-  refill: number;
+  /** หมด at zero or below. */
+  status: StockStatus;
 };
-/** One item at one place: its figures for 「ต้องเติม」 and the item's card. */
-function placeStock(
-  db: Database,
-  item: Material,
-  place: string,
-  today: string,
-  balance: number,
-  incoming: number,
-  use: number,
-  pre: InventoryLog = {},
-): PlaceStock {
-  const { min, custom } = minLevel(db, place, item.id, today, use, pre);
-  // No minimum and no use: nothing there has no status; below zero is หมด too.
-  const status: StockStatus | null = !(min > 0 || use > 0)
-    ? balance > 0
-      ? "ok"
-      : balance < 0
-        ? "out"
-        : null
-    : balance <= 0
-      ? "out"
-      : balance < min
-        ? "low"
-        : "ok";
-  const target = Math.max(min, use * (place === centralPlace ? 10 : 5));
-  return {
-    place,
-    balance,
-    incoming,
-    dailyUse: use,
-    min,
-    custom,
-    status,
-    daysLeft: use > 0 ? balance / use : null,
-    refill: Math.max(0, roundUpQty(target - balance - incoming, item.unit)),
-  };
-}
 export type InventoryRow = {
   item: InventoryItem;
   /** One per place, in `places` order. */
   places: PlaceStock[];
-  inTransit: number;
-  /** Every place and on its way. */
+  /** Every place. */
   total: number;
   unitCost: number | null;
   /** total × unitCost; null with no cost. */
@@ -1269,39 +1204,24 @@ export function inventoryOverview(db: Database, today: string): InventoryRow[] {
     moves: stockMoves(db).moves,
     ledger: ledgerRows(db),
     items,
-    firstSales: Object.fromEntries(branches.map((b) => [b, firstSale(db, b)])),
   };
   return items.map((item) => {
-    const { at, incoming, inTransit } = itemBalances(db, item.id, today, pre);
-    const total = places.reduce((a, p) => a + at[p], 0) + inTransit;
+    const { at } = itemBalances(db, item.id, today, pre);
+    const total = places.reduce((a, p) => a + at[p], 0);
     const cost = unitCost(db, item.id, pre);
-    // Each branch's use once; the central warehouse's is theirs together.
-    const use: Record<string, number> = {};
-    for (const b of branches) use[b] = dailyUse(db, b, item.id, today, pre);
-    use[centralPlace] = branches.reduce((a, b) => a + use[b], 0);
     return {
       item,
-      places: places.map((p) =>
-        placeStock(db, item, p, today, at[p], incoming[p], use[p], pre),
-      ),
-      inTransit,
+      places: places.map((place): PlaceStock => ({
+        place,
+        balance: at[place],
+        status: at[place] <= 0 ? "out" : "ok",
+      })),
       total,
       unitCost: cost,
       value: cost === null ? null : total * cost,
     };
   });
 }
-/** 「ต้องเติม」: every item and place that is out or below its minimum, the fewest days left
- *  first (none counts as 0). */
-export const needRefill = (rows: InventoryRow[]) =>
-  rows
-    .flatMap((row) =>
-      row.places
-        .filter((p) => p.status === "out" || p.status === "low")
-        .map((p) => ({ item: row.item, ...p })),
-    )
-    .sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
-
 export type StockCardRow = StockEvent & { place: string; balance: number };
 /** In date order, a day's set balance (`stockAdjust`) after its other moves: it holds. */
 const moveOrder = (m: { date: string; set?: boolean; at: string }) =>
@@ -1394,11 +1314,6 @@ function placeCard(
     at.set(made, `${e.date}${e.at}`);
     rows.push(made);
   };
-  const pending = new Set(
-    branches.flatMap((b) => pendingTransfers(db, b)).map((e) => e.id),
-  );
-  const sent = (e: Entry) =>
-    pending.has(e.id) ? stockTypes.transit : stockTypes.out;
   const kg = (e: Entry, key: string) => Number(e.values[key]) || 0;
   for (const lot of shipments(db)) {
     if (lot.old || meatTypeOf(lot) !== itemId) continue;
@@ -1410,14 +1325,26 @@ function placeCard(
     for (const e of entries(db, "receive", lot.id))
       row(e, stockTypes.out, 0 - kg(e, "kg"), placeLabel(e.branch), true);
     for (const e of entries(db, "transfer", lot.id))
-      row(e, sent(e), 0 - kg(e, "qty"), placeLabel(e.values.to ?? ""), true);
+      row(
+        e,
+        stockTypes.out,
+        0 - kg(e, "qty"),
+        placeLabel(e.values.to ?? ""),
+        true,
+      );
   }
   for (const e of entries(db, "meatStock"))
     if (e.values.meatType === itemId)
       row(e, stockTypes.meatAdjust, kg(e, "qty"), e.values.note ?? "");
   for (const e of entries(db, "transfer"))
     if (!e.lotId && e.values.meatType === itemId)
-      row(e, sent(e), 0 - kg(e, "qty"), placeLabel(e.values.to ?? ""), true);
+      row(
+        e,
+        stockTypes.out,
+        0 - kg(e, "qty"),
+        placeLabel(e.values.to ?? ""),
+        true,
+      );
   rows.sort((a, b) => at.get(a)!.localeCompare(at.get(b)!));
   return {
     rows: rows.filter((r) => r.date <= today),
@@ -1427,8 +1354,7 @@ function placeCard(
 /** 「ประวัติรายการ」: an item's moves at `place` (or the shop as a whole: `"all"`) up to `today`,
  *  oldest first, each with the balance after it (`rows`), from the balance before the first
  *  (`opening`, ยกมา) to the one now (`balance`). The shop as a whole leaves out the moves
- *  between its places (a transfer, a branch's receipt of meat): what is on its way still counts
- *  in its `balance`. */
+ *  between its places (a transfer, a branch's receipt of meat). */
 export function stockCard(
   db: Database,
   itemId: string,
@@ -1448,10 +1374,7 @@ export function stockCard(
         .map((r) => ({ ...r, place: card.place })),
     )
     .sort((a, b) => a.date.localeCompare(b.date));
-  const item = place === "all" ? itemOf(db, itemId, shared) : undefined;
-  const balance =
-    cards.reduce((a, card) => a + card.balance, 0) +
-    (item ? branches.reduce((a, b) => a + incomingTo(db, item, b), 0) : 0);
+  const balance = cards.reduce((a, card) => a + card.balance, 0);
   // Snapped: decimal kg must not show as 1e-16 or −0.
   const opening =
     Math.round((balance - moves.reduce((a, r) => a + r.qty, 0)) * 1e9) / 1e9 +
@@ -1461,100 +1384,5 @@ export function stockCard(
     opening,
     rows: moves.map((r) => ({ ...r, balance: (running += r.qty) })),
     balance,
-  };
-}
-
-/** 「ใช้จริงเทียบสูตร」 of an item at a branch between its two latest counts (the Owner's
- *  `stockAdjust` there, d1 < d2): `open` and `close` are the counts; `inQty` what came in after
- *  d1 up to d2 (bought, sent in, typed in), `outQty` what was sent out; `actual` = open + in −
- *  out − close; `theoretical` what the `sale` and `influencerBox` notes of (d1, d2] took by the
- *  recipe; `waste` what the sheets recorded; `diff` = actual − theoretical, `pct` of
- *  theoretical (null at 0), `value` = diff × `unitCost` (null with none). Null at the central
- *  warehouse or with fewer than 2 counts. */
-export function usageBetween(
-  db: Database,
-  place: string,
-  itemId: string,
-  pre: InventoryLog = {},
-) {
-  if (!branches.includes(place)) return null;
-  const sku = isMeatItem(itemId)
-    ? meatTypes(db.config).find((type) => type.id === itemId)?.code
-    : itemOf(db, itemId, pre)?.code;
-  if (!sku) return null;
-  const counts = [
-    ...new Set(
-      entries(db, "stockAdjust")
-        .filter(
-          (e) =>
-            e.values.sku === sku &&
-            e.values.warehouse === place &&
-            (e.values.qty ?? "") !== "",
-        )
-        .map((e) => e.date),
-    ),
-  ].sort();
-  if (counts.length < 2) return null;
-  const [d1, d2] = counts.slice(-2);
-  const card = stockCard(db, itemId, place, d2, pre);
-  const open = card.rows.findLast((r) => r.date <= d1)?.balance ?? card.opening;
-  const between = card.rows.filter((r) => r.date > d1);
-  const total = (rows: StockEvent[]) => rows.reduce((a, r) => a + r.qty, 0);
-  // Out as a positive figure (never −0).
-  const taken = (rows: StockEvent[]) => rows.reduce((a, r) => a - r.qty, 0);
-  const inQty = total(
-    between.filter((r) => r.qty > 0 && r.type !== stockTypes.set),
-  );
-  const outQty = taken(
-    between.filter(
-      (r) => r.type === stockTypes.out || r.type === stockTypes.transit,
-    ),
-  );
-  const close = card.balance;
-  const actual = open + inQty - outQty - close;
-  const theoretical = takenBetween(db, place, itemId, dayShift(d1, 1), d2);
-  const diff = actual - theoretical;
-  const cost = unitCost(db, itemId, pre);
-  return {
-    itemId,
-    place,
-    d1,
-    d2,
-    open,
-    inQty,
-    outQty,
-    close,
-    actual,
-    theoretical,
-    waste: taken(between.filter((r) => r.type === stockTypes.waste)),
-    diff,
-    pct: theoretical ? (diff / theoretical) * 100 : null,
-    unitCost: cost,
-    value: cost === null ? null : diff * cost,
-  };
-}
-/** A branch's 「ใช้จริงเทียบสูตร」 over every item with two counts: the items (`rows`), the
- *  first and last count dates among them, the value of the differences with a cost (`value`)
- *  and the meat's difference as % of its recipe use (`meatPct`, null with none). */
-export function usageSummary(db: Database, branch: string) {
-  const items = inventoryItems(db);
-  const pre = { moves: stockMoves(db).moves, ledger: ledgerRows(db), items };
-  const rows = items.flatMap((item) => {
-    const usage = usageBetween(db, branch, item.id, pre);
-    return usage ? [{ item, ...usage }] : [];
-  });
-  const meat = rows.filter((r) => isMeatItem(r.item.id));
-  const theo = meat.reduce((a, r) => a + r.theoretical, 0);
-  return {
-    branch,
-    rows,
-    from: rows.map((r) => r.d1).sort()[0] ?? null,
-    to:
-      rows
-        .map((r) => r.d2)
-        .sort()
-        .at(-1) ?? null,
-    value: rows.reduce((a, r) => a + (r.value ?? 0), 0),
-    meatPct: theo ? (meat.reduce((a, r) => a + r.diff, 0) / theo) * 100 : null,
   };
 }

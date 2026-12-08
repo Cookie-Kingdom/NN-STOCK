@@ -95,41 +95,37 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
     "0 กก.",
     "0 กก.ยังไม่บันทึกวันนี้",
     "0 กก.ยังไม่บันทึกวันนี้",
-    "—",
     "0 กก.",
     "ยังไม่ตั้งยอด",
     "",
   ]);
   await expect(jotButtons(page)).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
-  // Inventory: one table, a row per item and a column per place.
+  // Inventory: packaging in its own table, a row per item and a column per place; nothing
+  // waits on its way, so no 「ระหว่างส่ง」 column.
   await openPage(page, "Inventory");
-  const table = region(page, "รายการทั้งหมด");
+  const table = region(page, "Inventory");
   await expect(table.getByRole("columnheader")).toHaveText([
-    "SKU",
+    "รหัส",
     "รายการ",
-    "รายละเอียด / สเปก",
     "คลังกลาง",
     "สาขาศาลาแดง",
     "สาขามีนบุรี",
-    "ระหว่างส่ง",
     "รวม",
-    "สถานะ",
-    "ผู้ขาย",
-    "วันที่ซื้อล่าสุด",
-    "จำนวนซื้อ",
-    "แก้ไข",
+    "มูลค่า",
   ]);
   const boxes = table
-    .getByRole("row", { name: /^SKU-0001 กล่องบรรจุ/ })
+    .getByRole("row")
+    .filter({
+      has: page.getByRole("button", {
+        name: "ดูประวัติ กล่องบรรจุ",
+        exact: true,
+      }),
+    })
     .getByRole("cell");
-  // Nothing was bought into the central warehouse, and nothing is on its way.
-  await expect(boxes.nth(3)).toHaveText("0");
-  await expect(boxes.nth(5)).toHaveText("0 กล่องยังไม่บันทึกวันนี้");
-  await expect(boxes.nth(6)).toHaveText("—");
-  await expect(boxes.nth(7)).toHaveText("0");
-  // No branch set it and nothing moved it: not "หมด".
-  await expect(boxes.nth(8)).toHaveText("ยังไม่ตั้งยอด");
+  // Nothing was bought into the central warehouse.
+  await expect(boxes.nth(2)).toHaveText(/^0/);
+  await expect(boxes.nth(5)).toHaveText("0");
   await openPage(page, "Finance");
   await jot(page, "จ่ายเงิน");
   await fill(
@@ -142,12 +138,13 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   );
   await save(page);
   await openPage(page, "Inventory");
-  await expect(boxes.nth(7)).toHaveText("50");
-  // The search takes the SKU the web issued (a material's own id is never shown).
-  await page.getByLabel("ค้นหา").fill("sku-0001");
+  await expect(boxes.nth(4)).toHaveText(/^50/);
+  await expect(boxes.nth(5)).toHaveText("50");
+  // The search takes the code the web issued (a material's own id is never shown).
+  await page.getByLabel("ค้นหา Inventory").fill("mat-0001");
   await expect(table).toContainText("1 จาก 23 รายการ");
   await expect(
-    table.getByRole("button", { name: "แก้ไข กล่องบรรจุ", exact: true }),
+    table.getByRole("button", { name: "แก้ไข Inventory", exact: true }),
   ).toBeVisible();
   await expect(table.getByRole("textbox")).toHaveCount(0);
 
@@ -861,7 +858,7 @@ test.describe("phone, 390px wide", () => {
   });
 });
 
-test("Stock: the Owner allocates smoked meat from Foodiva to a branch, which confirms it on its Stock page", async ({
+test("Stock: the Owner allocates smoked meat from Foodiva to a branch, where it is at once on its Stock page", async ({
   page,
 }) => {
   await start(page, "sample");
@@ -893,28 +890,19 @@ test("Stock: the Owner allocates smoked meat from Foodiva to a branch, which con
   );
   // It starts at all that is left there.
   await expect(form(page).getByLabel(/^น้ำหนัก/)).toHaveValue(String(before));
-  await fill(
-    page,
-    [/^สาขาปลายทาง/, "สาขามีนบุรี"],
-    [/^น้ำหนัก/, "4"],
-    [/^การรับของ/, "รอสาขายืนยันรับ"],
-  );
+  await fill(page, [/^สาขาปลายทาง/, "สาขามีนบุรี"], [/^น้ำหนัก/, "4"]);
+  await expect(form(page).getByLabel(/^การรับของ/)).toHaveCount(0);
   await save(page);
   // It leaves Foodiva at once.
   await expect(left).toHaveText(
     `${so} · Foodiva ${+(before - 4).toFixed(2)} กก.`,
   );
 
+  // The branch has it at once on its Stock sheet: nothing to confirm.
   await signInAs(page, "minburi");
   await openPage(page, "Stock");
-  const waiting = region(page, "รอยืนยันรับสินค้า");
-  await expect(waiting).toContainText("4 กก.");
-  await waiting.getByRole("button", { name: /^ยืนยันรับ เนื้อรมควัน/ }).click();
-  await expect(toast(page, "ยืนยันรับสินค้า")).toBeVisible();
-  await expect(waiting).toHaveCount(0);
-  // Meat is not on the branch's Inventory.
-  await openPage(page, "Inventory");
   await expect(region(page, "รอยืนยันรับสินค้า")).toHaveCount(0);
+  await expect(page.getByRole("main")).toContainText("รับเข้าอัตโนมัติ 4");
 });
 
 test("the composer: its calendar offers no future day, and 「บันทึกและจดต่อ」 saves and opens a fresh form of the same kind", async ({

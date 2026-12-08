@@ -8,7 +8,6 @@ import {
   configMaterials,
   ingredientList,
   seed,
-  stockMinimumKey,
   type Actor,
   type Database,
   type NoteKind,
@@ -389,8 +388,8 @@ export function sampleData(endDate: string): Database {
     warehouse: centralPlace,
   });
   /* The project's stock (Inventory): a Settings material bought into the central warehouse, an
-   * asset there and one bought straight into ศาลาแดง; then three transfers to ศาลาแดง: one in
-   * at once (auto received on its sheet that day), one it confirmed, one it has yet to. */
+   * asset there and one bought straight into ศาลาแดง; then three transfers to ศาลาแดง, each in
+   * at once (a material is received on its sheet that day). */
   const project = { purpose: "project", project: "Nerdnuea x LINE MAN" };
   add(owner, "expense", 12, "14:20", {
     ...project,
@@ -435,16 +434,11 @@ export function sampleData(endDate: string): Database {
     item: "ตู้เย็น",
     to: saladaeng,
     qty: 1,
-    receive: "confirm",
-  });
-  add(saladaeng, "transferReceive", 4, "09:15", {
-    transferId: db.entries.at(-1)!.id,
   });
   add(owner, "transfer", 1, "16:30", {
     item: "ถุงสูญญากาศ",
     to: saladaeng,
     qty: 300,
-    receive: "confirm",
   });
   /* Money in (V2-PAY-09): other income of the project, one of the office and one still
    * awaited; and LINE MAN's weekly payouts, each a week's sales after GP. The last week is
@@ -495,9 +489,8 @@ export function sampleData(endDate: string): Database {
       amount,
     });
   add(owner, "smokeOrder", 1, "09:00", { rawKg: 50 });
-  /* Inventory: the Owner counted a few materials and the chili at each branch a week ago and yesterday (a
-   * little short of the sheets: 「ใช้จริงเทียบสูตร」), and set four minimums, so 「ต้องเติม」
-   * has an item out and one low at each kind of place. */
+  /* Inventory: the Owner counted a few materials and the chili at each branch a week ago and
+   * yesterday (a little short of the sheets). */
   const dayAgo = (days: number) =>
     new Date(Date.parse(endDate) - days * 86400000).toISOString().slice(0, 10);
   const codeOf = (id: string) =>
@@ -526,21 +519,6 @@ export function sampleData(endDate: string): Database {
       `${dayAgo(daysAgo)}T22:00:00+07:00`,
     ).toISOString();
   }
-  db = mutate(
-    db,
-    owner,
-    "config",
-    {
-      stockMinimums: JSON.stringify({
-        [stockMinimumKey(centralPlace, "m1")]: "500",
-        [stockMinimumKey(minburi, "m4")]: "50",
-        [stockMinimumKey(saladaeng, chili)]: "100",
-        [stockMinimumKey(minburi, rice)]: "10",
-      }),
-    },
-    "",
-    endDate,
-  );
   for (let d = 35; d >= 1; d--)
     for (const [bi, branch] of branches.entries()) {
       // Closed that day: no note at all, so no sale is due.

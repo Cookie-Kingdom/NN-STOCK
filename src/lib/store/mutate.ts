@@ -66,7 +66,6 @@ import {
   materialList,
   sheetItems,
   nextNumberPreview,
-  pendingTransfers,
   poInfo,
   poLines,
   purchaseLots,
@@ -650,30 +649,6 @@ function checkConfig(v: Values, before: Values, stored: Values = before) {
       `${label}: ราคาและต้นทุน${figure}`,
     );
   }
-  if (v.stockMinimums !== undefined) {
-    let minimums: unknown;
-    try {
-      minimums = JSON.parse(v.stockMinimums);
-    } catch {}
-    const broken = "ขั้นต่ำสต็อก: อ่านรายการไม่ได้";
-    assert(
-      minimums && typeof minimums === "object" && !Array.isArray(minimums),
-      broken,
-    );
-    for (const [key, value] of Object.entries(minimums)) {
-      const split = key.indexOf("|");
-      assert(
-        split > 0 &&
-          places.includes(key.slice(0, split)) &&
-          split < key.length - 1,
-        broken,
-      );
-      assert(
-        typeof value === "string" && amount(value),
-        `ขั้นต่ำสต็อก: ${figure}`,
-      );
-    }
-  }
   if (v.skuNames !== undefined) {
     let rows: unknown;
     try {
@@ -1152,16 +1127,11 @@ export function mutate(
       branches.includes(v.warehouse)
     )
       branch = v.warehouse;
-    // A receipt is all of one transfer still waiting for this branch, once.
-    if (kind === "transferReceive")
-      assert(
-        pendingTransfers(db, own).some((e) => e.id === v.transferId),
-        entries(db, "transferReceive", undefined, own).some(
-          (e) => e.values.transferId === v.transferId,
-        )
-          ? "รายการนี้ยืนยันรับแล้ว"
-          : selectError.transferId,
-      );
+    // No transfer waits for a receipt (2026-12-08): it is at the branch on its date.
+    assert(
+      kind !== "transferReceive",
+      "ไม่ต้องยืนยันรับแล้ว ของที่ส่งเข้าสาขาทันที",
+    );
     const day = date.slice(2).replaceAll("-", "");
     if (kind === "purchase") {
       // V2-PO-01: a PO opens its own lot, `F<yymmdd>-NNN` with the next `PO-YYYY-NNNN`.

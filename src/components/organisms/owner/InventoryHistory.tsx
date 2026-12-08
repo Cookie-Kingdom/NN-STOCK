@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/atoms/Badge";
-import { Button } from "@/components/atoms/Button";
 import { Panel } from "@/components/atoms/Panel";
 import { Select } from "@/components/atoms/Select";
 import { Stat } from "@/components/atoms/Stat";
@@ -28,23 +27,16 @@ import {
   stockCard,
   type Entry,
   type InventoryRow,
-  type Material,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { figureGrid } from "./PlTable";
 import { StockNotes } from "./StockNotes";
-import {
-  StatusBadge,
-  amount,
-  codeOf,
-  daysText,
-  groupLabels,
-} from "./inventoryParts";
+import { StatusBadge, amount, codeOf, groupLabels } from "./inventoryParts";
 
 const none = <Muted as="span">—</Muted>;
 
 /** 「ประวัติรายการ」: one item (`itemId`) at one place or the shop as a whole: each place's
- *  balance, minimum (with 「ตั้งขั้นต่ำ」), days left and status, then its moves newest first
+ *  balance (หมด at zero or below), then its moves newest first
  *  (`stockCard`) down to the balance brought forward (ยกมา), and the item's transfer and set
  *  balance notes to edit or delete (not meat: it is on the Stock page). */
 export function InventoryHistory({
@@ -52,13 +44,11 @@ export function InventoryHistory({
   rows,
   itemId,
   onItem,
-  onMin,
 }: {
   ws: Workspace;
   rows: InventoryRow[];
   itemId: string;
   onItem: (itemId: string) => void;
-  onMin: (item: Material, place: string) => void;
 }) {
   const { db, today } = ws;
   const [place, setPlace] = useState("all");
@@ -130,30 +120,11 @@ export function InventoryHistory({
             key={p.place}
             label={placeLabel(p.place)}
             value={amount(p.balance, item.unit)}
-            note={
-              <span className="flex flex-col items-start gap-2">
-                <span>
-                  ขั้นต่ำ {amount(p.min, item.unit)}
-                  {!p.custom && " (ตั้งต้น)"} · พออีก {daysText(p.daysLeft)}
-                </span>
-                {p.status && <StatusBadge status={p.status} />}
-                <Button
-                  size="sm"
-                  aria-label={`ตั้งขั้นต่ำ ${item.name} ${placeLabel(p.place)}`}
-                  onClick={() => onMin(item, p.place)}
-                >
-                  ตั้งขั้นต่ำ
-                </Button>
-              </span>
-            }
+            note={p.status === "out" && <StatusBadge status={p.status} />}
           />
         ))}
-        {/* The table's balance of the shop as a whole counts what is on its way too. */}
         {every && (
-          <>
-            <Stat label="ระหว่างส่ง" value={amount(row.inTransit, item.unit)} />
-            <Stat label="รวมทุกที่" value={amount(row.total, item.unit)} />
-          </>
+          <Stat label="รวมทุกที่" value={amount(row.total, item.unit)} />
         )}
       </Panel>
       <DayCard

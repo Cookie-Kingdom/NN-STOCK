@@ -166,7 +166,7 @@ export const RawAndCooked: Story = {
     const cells = row.getAllByRole("cell", { hidden: true });
     // 70 kg + 80 kg from two SOs + 25 kg direct, counted once.
     await expect(cells[2]).toHaveTextContent(/^175 กก\.$/);
-    await expect(cells[6]).toHaveTextContent(/^175 กก\.$/);
+    await expect(cells[5]).toHaveTextContent(/^175 กก\.$/);
     const summary = cooked.getByText("รายละเอียด Lot และจัดสรร");
     const details = summary.closest("details")!;
     await expect(details).not.toHaveAttribute("open");
@@ -195,7 +195,9 @@ export const RawAndCookedPhone: Story = {
   parameters: { ...phone.parameters, db: rawCookedStockDb(today()) },
 };
 
-export const RawAndCookedPendingTransfer: Story = {
+/** 10 กก. sent to ศาลาแดง leaves the central balance and is at the branch at once: the row's
+ *  total stays 175 กก. */
+export const RawAndCookedTransfer: Story = {
   parameters: {
     db: (() => {
       const db = rawCookedStockDb(today());
@@ -206,7 +208,6 @@ export const RawAndCookedPendingTransfer: Story = {
         {
           to: "ศาลาแดง",
           qty: "10",
-          receive: "confirm",
         },
         shipments(db)[0].id,
         today(),
@@ -222,8 +223,7 @@ export const RawAndCookedPendingTransfer: Story = {
     );
     const cells = row.getAllByRole("cell", { hidden: true });
     await expect(cells[2]).toHaveTextContent(/^165 กก\.$/);
-    await expect(cells[5]).toHaveTextContent(/^10$/);
-    await expect(cells[6]).toHaveTextContent(/^175 กก\.$/);
+    await expect(cells[5]).toHaveTextContent(/^175 กก\.$/);
   },
 };
 
