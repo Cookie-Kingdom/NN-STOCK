@@ -40,6 +40,7 @@ import {
   isProductKey,
   missingKeys,
   noBranch,
+  knownSku,
   skuName,
   titles,
   voidBlock,
@@ -281,13 +282,15 @@ export function NoteValues({ entry: e, ws }: { entry: Entry; ws: Workspace }) {
           return [[label, fieldText(db, f, value)]];
         }),
         ...addedKeys
-          .filter((key) => v[key])
-          .map((key): [string, ReactNode] => [
+          // A code on no list (a typed item's old SKU-/ITM-) is not shown.
+          .map((key) => [key, key === "sku" ? knownSku(db, v.sku) : v[key]])
+          .filter(([, value]) => value)
+          .map(([key, value]): [string, ReactNode] => [
             fieldLabel(list, key),
             // A PO รมควัน renamed (`lotEdit`) after its orderNumber was saved reads its new number.
             (key === "orderNumber" &&
               db.lots.find((lot) => lot.id === e.lotId)?.poId) ||
-              v[key],
+              value,
           ]),
       ]
     : Object.entries(v).filter(([, value]) => value);

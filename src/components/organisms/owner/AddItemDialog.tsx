@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/atoms/Button";
+import { Combobox } from "@/components/atoms/Combobox";
 import { Input } from "@/components/atoms/Input";
 import { Select } from "@/components/atoms/Select";
 import { Spinner } from "@/components/atoms/Spinner";
@@ -9,8 +10,10 @@ import { Dialog } from "@/components/molecules/Dialog";
 import { FormField } from "@/components/molecules/FormField";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
+import { unitOptions } from "@/lib/forms";
 import { newId } from "@/lib/id";
 import { latestDatabase } from "@/lib/persistence";
+import { meatUnit } from "@/lib/store/model";
 import {
   ingredientList,
   materialList,
@@ -24,12 +27,13 @@ import { groupLabels } from "./inventoryParts";
 
 /** The `config` note that adds `name` to its list, as the Product page adds a row: a kind of
  *  meat (raw or cooked, its stage fixed for good) at the end of 「รายการเนื้อ」, an ingredient
- *  or a material on top of its list, in ชิ้น. `mutate` issues the code (RM-, CM-, ING-, MAT-)
- *  and refuses a name the list already holds. */
+ *  or a material on top of its list, counted in `unit`. `mutate` issues the code (RM-, CM-,
+ *  ING-, MAT-) and refuses a name the list already holds or an empty unit. */
 export function addItemInput(
   db: Database,
   group: InventoryGroup,
   name: string,
+  unit: string,
 ): Values {
   // ponytail: the clock as the short id, as the Product page; one Owner adds one row at a time.
   const stamp = Date.now().toString(36);
@@ -40,6 +44,7 @@ export function addItemInput(
         {
           id: `meat-${stamp}`,
           name,
+          unit,
           stage: group === "cooked" ? "cooked" : "raw",
         },
       ]),
@@ -47,13 +52,13 @@ export function addItemInput(
   return group === "ingredient"
     ? {
         ingredientList: JSON.stringify([
-          { id: `ing-${newId()}`, name, unit: "ชิ้น" },
+          { id: `ing-${newId()}`, name, unit },
           ...ingredientList(db.config),
         ]),
       }
     : {
         materialList: JSON.stringify([
-          { id: `m${stamp}`, name, unit: "ชิ้น" },
+          { id: `m${stamp}`, name, unit },
           ...materialList(db),
         ]),
       };
@@ -64,8 +69,9 @@ const groups = Object.entries(groupLabels).map(([value, label]) => ({
   label,
 }));
 
-/** 「เพิ่มรายการ」: a new item by its name and type; meat, cooked meat and ingredients go to
- *  the 「Stock」 table, packaging to 「Inventory」. Meat counts in กก., the others in ชิ้น. */
+/** 「เพิ่มรายการ」: a new item by its name, type and unit (หน่วยนับ, required; locked to กก. for
+ *  meat and cooked meat); meat, cooked meat and ingredients go to the 「Stock」 table,
+ *  packaging to 「Inventory」. */
 export function AddItemDialog({
   ws,
   onClose,
@@ -75,8 +81,11 @@ export function AddItemDialog({
 }) {
   const [name, setName] = useState("");
   const [group, setGroup] = useState<InventoryGroup>("meat");
+  const [unit, setUnit] = useState("");
+  const [units] = useState(() => unitOptions(latestDatabase()));
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
-  const valid = name.trim() !== "";
+  const meat = group === "meat" || group === "cooked";
+  const valid = name.trim() !== "" && (meat || unit.trim() !== "");
   // A name the list holds shows under the name box; any other refusal stays by the buttons.
   const nameError = error.includes("มีรายการนี้อยู่แล้ว");
   const save = async () => {
@@ -86,7 +95,7 @@ export function AddItemDialog({
         latest,
         ws.account,
         "config",
-        addItemInput(latest, group, name.trim()),
+        addItemInput(latest, group, name.trim(), meat ? meatUnit : unit.trim()),
         "",
         ws.today,
       );
@@ -133,10 +142,27 @@ export function AddItemDialog({
               value={group}
               onChange={(value) => {
                 setGroup(value as InventoryGroup);
+                setUnit("");
                 setError("");
               }}
               options={groups}
             />
+          </FormField>
+          <FormField label="หน่วยนับ">
+            {meat ? (
+              <Input aria-label="หน่วยนับ" value={meatUnit} disabled />
+            ) : (
+              <Combobox
+                aria-label="หน่วยนับ"
+                required
+                options={units}
+                value={unit}
+                onChange={(value) => {
+                  setUnit(value);
+                  setError("");
+                }}
+              />
+            )}
           </FormField>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-6.5 py-3 max-md:px-4">

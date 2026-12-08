@@ -46,6 +46,7 @@ import {
   expenseTypes,
   labourType,
   packagingType,
+  knownSku,
   skuCatalogue,
   ledgerPurposes,
   jotSources,
@@ -160,7 +161,7 @@ const skuOptions = (db: Database, kept: Values, ingredient?: boolean) => {
     options.push({
       value: kept.item,
       label: kept.item,
-      hint: kept.sku || "รายการเดิม",
+      hint: knownSku(db, kept.sku) || "รายการเดิม",
     });
   return options;
 };
@@ -188,7 +189,7 @@ const expenseItems = (db: Database, kept: Values, type: string) => {
     options.push({
       value: kept.item,
       label: kept.item,
-      hint: kept.sku || "รายการเดิม",
+      hint: knownSku(db, kept.sku) || "รายการเดิม",
     });
   return options;
 };

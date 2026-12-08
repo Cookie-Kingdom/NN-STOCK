@@ -40,12 +40,13 @@ import {
   materialsTitle,
 } from "./MaterialsDialog";
 import { isNegative } from "./MoneySummary";
-import { assetsTitle, SkuDialog, skuTitle } from "./SkuDialog";
+import { assetsTitle, SkuDialog } from "./SkuDialog";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { logoAccept, saveLogo, useLogoSrc } from "@/lib/attachment-store";
 import { fmt } from "@/lib/format";
+import { unitOptions } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   ingredientList,
@@ -211,7 +212,9 @@ const rowsOf = (db: Database, section: ListSection): Values[] =>
 /** The values a row of `section` is edited by: its name and its extras. */
 const editable = (section: ListSection, row: Values): Values => ({
   name: row.name ?? "",
-  ...(section === "meats" ? { stage: row.stage || "raw" } : {}),
+  ...(section === "meats"
+    ? { stage: row.stage || "raw", unit: row.unit ?? "" }
+    : {}),
   ...Object.fromEntries(
     (lists[section].extras ?? []).map((extra) => [
       extra.key,
@@ -320,7 +323,7 @@ export function SettingsPage({
   /** The open section's plain values. */
   const [draft, setDraft] = useState<Values>({});
   const [message, setMessage] = useState("");
-  const [skusOpen, setSkusOpen] = useState<boolean | "assets">(false);
+  const [skusOpen, setSkusOpen] = useState(false);
   const [listOpen, setListOpen] = useState<OrderedList | null>(null);
   const [materialsOpen, setMaterialsOpen] = useState<
     "materials" | "ingredients" | null
@@ -329,6 +332,8 @@ export function SettingsPage({
   const [product, setProduct] = useState<ProductDraft | null>(null);
   /** A new kind of meat waiting on its popup: its stage can never change once saved. */
   const [confirmMeat, setConfirmMeat] = useState(false);
+  /** The units a kind of meat's 「หน่วยนับ」 offers. */
+  const [units] = useState(() => unitOptions(latestDatabase()));
   /** The row whose 「ลบ」 was pressed: a popup asks once before it is deleted. */
   const [removing, setRemoving] = useState<{
     list: OrderedList;
@@ -415,6 +420,8 @@ export function SettingsPage({
   const askMeat = (section: ListSection) =>
     section === "meats" &&
     !!rowEdit.draft.name?.trim() &&
+    // With no unit the ✓ saves, and `mutate`'s refusal is said on the row.
+    !!rowEdit.draft.unit?.trim() &&
     !rowEdit.error &&
     !rowEdit.saving;
   /** Another row open, a section open or a save in flight: a row's actions wait. */
@@ -783,6 +790,18 @@ export function SettingsPage({
               )}
             </Cell>
           )}
+          {section === "meats" && (
+            <Cell>
+              <EditCell
+                editing={open}
+                type="combo"
+                label={`หน่วยนับ ${row.name || "ใหม่"}`}
+                options={units}
+                value={values.unit ?? ""}
+                onChange={(value) => rowEdit.set("unit", value)}
+              />
+            </Cell>
+          )}
           {extras.map((extra) => (
             <Cell
               key={extra.key}
@@ -815,7 +834,7 @@ export function SettingsPage({
           columns={[
             ...(code ? [code] : []),
             name,
-            ...(section === "meats" ? ["ประเภท"] : []),
+            ...(section === "meats" ? ["ประเภท", "หน่วยนับ"] : []),
             ...extras.map((extra) => extra.label),
             "",
           ]}
@@ -1008,9 +1027,8 @@ export function SettingsPage({
   };
   const stockItems = productItems(db);
   const productRows = allRows(db, "products");
-  // An ingredient's code is not a SKU of this card: 「รายการวัตถุดิบ」 holds it.
-  const skus = skuCatalogue(db).filter(
-    (item) => !item.ingredient && !item.removed,
+  const assets = skuCatalogue(db).filter(
+    (item) => !item.ingredient && !item.material && !item.removed,
   );
   const logo = logoOf(editing === "header" ? draft : db.config);
 
@@ -1029,27 +1047,10 @@ export function SettingsPage({
             {card("channels", listNotes.channels)}
             {card("categories", listNotes.categories)}
             <DayCard
-              aria-label={skuTitle}
-              title={skuTitle}
-              aside={
-                <Button size="sm" onClick={() => setSkusOpen(true)}>
-                  เปิดรายการ
-                </Button>
-              }
-            >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                รหัสออกให้อัตโนมัติ หนึ่งรายการมีเลขเดียวและไม่ใช้ซ้ำ
-                เพิ่มรายการใหม่ได้จาก Product เท่านั้น หน้า Accounting
-                เลือกจากรายการที่มีอยู่ เมื่อแก้ชื่อในรายการ แถวเดิมในหน้า
-                Accounting จะเปลี่ยนชื่อตาม ส่วนรหัสยังเป็นเลขเดิม
-              </p>
-              {preview(skus)}
-            </DayCard>
-            <DayCard
               aria-label={assetsTitle}
               title={assetsTitle}
               aside={
-                <Button size="sm" onClick={() => setSkusOpen("assets")}>
+                <Button size="sm" onClick={() => setSkusOpen(true)}>
                   เปิดรายการ
                 </Button>
               }
@@ -1059,7 +1060,7 @@ export function SettingsPage({
                 แต่ละรายการมีรหัสของตัวเอง หน้า Inventory ใช้รหัส
                 นี้ย้ายสินทรัพย์ไปสาขา
               </p>
-              {preview(skus.filter((item) => !item.material))}
+              {preview(assets)}
             </DayCard>
             {card("meats", listNotes.meats)}
             <DayCard
@@ -1328,13 +1329,7 @@ export function SettingsPage({
           บันทึกแล้วเปลี่ยนประเภทและรหัสไม่ได้
         </ConfirmDialog>
       )}
-      {skusOpen && (
-        <SkuDialog
-          ws={ws}
-          assets={skusOpen === "assets"}
-          onClose={() => setSkusOpen(false)}
-        />
-      )}
+      {skusOpen && <SkuDialog ws={ws} onClose={() => setSkusOpen(false)} />}
       {materialsOpen && (
         <MaterialsDialog
           ws={ws}

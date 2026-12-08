@@ -66,6 +66,7 @@ import {
   type NoteKind,
   type Values,
 } from "@/lib/store";
+import { nextSku } from "@/lib/store/ledger";
 import { defaults, fields } from "@/lib/forms";
 import { navFor } from "@/lib/nav";
 import { purchaseOrderRows } from "@/components/organisms/shared/documentRows";
@@ -116,7 +117,7 @@ const registeredItems = (
     if (!rows.some((row) => row.name.toLowerCase() === name.toLowerCase()))
       save({
         ingredientList: JSON.stringify([
-          ...rows.map((row) => ({ ...row, code: row.sku })),
+          ...rows,
           { id: `ing-test-${rows.length}`, name, unit: "ชิ้น" },
         ]),
       });
@@ -165,7 +166,7 @@ const historicalMaterial = (
         values: {
           ...values,
           id: values.id || `old-material-${db.entries.length}`,
-          sku: had?.sku || skuFor(db, values.name).sku,
+          sku: had?.code || nextSku(db),
           name: values.name.trim(),
         },
       },
@@ -2013,7 +2014,7 @@ describe("figures (V2-CAL)", () => {
       items: [
         {
           id: "meat",
-          sku: "",
+          code: "",
           name: "เนื้อ",
           unit: "กก.",
           total: 0.3,
@@ -2021,7 +2022,7 @@ describe("figures (V2-CAL)", () => {
         },
         {
           id: "ing-chili",
-          sku: "ING-0002",
+          code: "ING-0002",
           name: "น้ำพริก",
           unit: "หลอด",
           total: 2,
@@ -2079,7 +2080,7 @@ describe("figures (V2-CAL)", () => {
       day,
     );
     const [rice] = ingredientList(registered.config);
-    expect(rice.sku).toBe("ING-0001");
+    expect(rice.code).toBe("ING-0001");
     const d = mutate(
       registered,
       owner,
@@ -2095,7 +2096,7 @@ describe("figures (V2-CAL)", () => {
       day,
     );
     expect(ingredientList(d.config)).toEqual(ingredientList(registered.config));
-    expect(last(d).values.sku).toBe(rice.sku);
+    expect(last(d).values.sku).toBe(rice.code);
     const sent = mutate(
       d,
       owner,
@@ -2106,7 +2107,7 @@ describe("figures (V2-CAL)", () => {
     );
     expect(branchItem(sent, "ศาลาแดง", rice.id, day).remaining).toBe(3);
     expect(
-      stockLines(sent, day).find((line) => line.sku === rice.sku)!.at,
+      stockLines(sent, day).find((line) => line.sku === rice.code)!.at,
     ).toMatchObject({ central: 17, ศาลาแดง: 3 });
     expect(() =>
       mutate(
@@ -2126,6 +2127,7 @@ describe("figures (V2-CAL)", () => {
       id: "meat",
       code: "RM-0001",
       name: "เนื้อ",
+      unit: "กก.",
       stage: "raw",
     });
     const save = (d: Database, rows: Values[]) =>
@@ -2137,18 +2139,18 @@ describe("figures (V2-CAL)", () => {
         config: { ...seed.config, meatTypes: '[{"id":"meat","name":"เนื้อ"}]' },
       },
       [
-        { id: "meat", name: "เนื้อ" },
-        { id: "meat-a", name: "วากิว" },
+        { id: "meat", name: "เนื้อ", unit: "กก." },
+        { id: "meat-a", name: "วากิว", unit: "กก." },
       ],
     );
     expect(meatTypes(d.config).map((m) => m.code)).toEqual([
       "RM-0001",
       "RM-0002",
     ]);
-    d = save(d, [{ id: "meat", name: "เนื้อ" }]);
+    d = save(d, [{ id: "meat", name: "เนื้อ", unit: "กก." }]);
     d = save(d, [
-      { id: "meat", name: "เนื้อ" },
-      { id: "meat-b", name: "ออสเตรเลีย" },
+      { id: "meat", name: "เนื้อ", unit: "กก." },
+      { id: "meat-b", name: "ออสเตรเลีย", unit: "กก." },
     ]);
     // meat-a is out of the list: its RM-0002 is free again.
     expect(meatTypes(d.config)[1].code).toBe("RM-0002");
@@ -2205,8 +2207,8 @@ describe("SKU: materials and ledger items", () => {
   const name = (d: Database, code: string) =>
     skuCatalogue(d).find((item) => item.sku === code)?.name;
 
-  it("the seed's materials are MAT-0001 to MAT-0023, each with its unit, and a new ledger item is the next", () => {
-    expect(materialList(seed).map((m) => m.sku)).toEqual(
+  it("the seed's materials are MAT-0001 to MAT-0023, each with its unit, and a new asset is the next ITM-", () => {
+    expect(materialList(seed).map((m) => m.code)).toEqual(
       Array.from(
         { length: 23 },
         (_, i) => `MAT-${String(i + 1).padStart(4, "0")}`,
@@ -2214,7 +2216,7 @@ describe("SKU: materials and ledger items", () => {
     );
     expect(materialList(seed)[0]).toEqual({
       id: "m1",
-      sku: "MAT-0001",
+      code: "MAT-0001",
       name: "กล่องบรรจุ",
       unit: "กล่อง",
     });
@@ -2229,7 +2231,8 @@ describe("SKU: materials and ledger items", () => {
     // The same name, trimmed, any case: the same item.
     d = jot(d, "  กระดาษ a4 ");
     expect(sku(d)).toBe("ITM-0001");
-    expect(skuFor(d, "ยางลบ")).toEqual({ sku: "ITM-0003", isNew: true });
+    // A name of no list gets no code: an asset is added in รายการสินทรัพย์ first.
+    expect(skuFor(d, "ยางลบ")).toEqual({ sku: "", isNew: false });
     expect(skuFor(d, " ")).toEqual({ sku: "", isNew: false });
   });
 
@@ -2285,21 +2288,21 @@ describe("SKU: materials and ledger items", () => {
     expect(skuOf(d, id)).toBe("ITM-0004");
     d = edit(d, id, { item: "กระดาษ a4" });
     expect(skuOf(d, id)).toBe("ITM-0001");
-    expect(skuFor(d, "ลวดเย็บ").sku).toBe("ITM-0005");
+    expect(nextSku(d)).toBe("ITM-0005");
     // A material added in Settings takes the next number, whatever the save sends; one
     // taken out of the list gives its number back.
     const rows = JSON.parse(d.config.materialList);
     d = config(d, {
       materialList: JSON.stringify([
         ...rows,
-        { id: "mx", sku: "MAT-0001", name: "เชือก", perBox: "" },
-        { id: "my", name: "เทป", perBox: "" },
+        { id: "mx", code: "MAT-0001", name: "เชือก", unit: "ชิ้น", perBox: "" },
+        { id: "my", name: "เทป", unit: "ชิ้น", perBox: "" },
       ]),
     });
     expect(materialList(d).slice(-3)).toMatchObject([
-      { id: "m23", sku: "MAT-0023" },
-      { id: "mx", sku: "MAT-0024" },
-      { id: "my", sku: "MAT-0025" },
+      { id: "m23", code: "MAT-0023" },
+      { id: "mx", code: "MAT-0024" },
+      { id: "my", code: "MAT-0025" },
     ]);
     d = config(d, { materialList: JSON.stringify(rows) });
     expect(jot(d, "ลวดเย็บ").entries.at(-1)!.values.sku).toBe("ITM-0005");
@@ -2312,13 +2315,13 @@ describe("SKU: materials and ledger items", () => {
     d = config(d, {
       materialList: JSON.stringify(
         rows.map((row) =>
-          row.id === "m3" ? { ...row, name: "ซองข้าว", sku: "" } : row,
+          row.id === "m3" ? { ...row, name: "ซองข้าว", code: "" } : row,
         ),
       ),
     });
     expect(materialList(d)[2]).toMatchObject({
       id: "m3",
-      sku: "MAT-0003",
+      code: "MAT-0003",
       name: "ซองข้าว",
     });
     d = config(d, {
@@ -2342,7 +2345,12 @@ describe("SKU: materials and ledger items", () => {
     const rename = (to: string, by?: Actor) =>
       config(
         d,
-        { skuNames: JSON.stringify([{ sku: "ITM-0001", name: to }]) },
+        {
+          skuNames: JSON.stringify([
+            { sku: "ITM-0001", name: to },
+            { sku: "ITM-0002", name: "ปากกา" },
+          ]),
+        },
         by,
       );
     expect(() => rename("ปากกา")).toThrow("มีรายการนี้อยู่แล้ว");
@@ -2350,17 +2358,16 @@ describe("SKU: materials and ledger items", () => {
     expect(() => rename("ซองข้าวเหนียว")).toThrow("มีรายการนี้อยู่แล้ว");
     expect(() => rename(" ")).toThrow("ยังไม่ได้ใส่ชื่อ");
     expect(() => config(d, { skuNames: "x" })).toThrow("อ่านรายการไม่ได้");
-    // 2026-10-14: a new material named as a ledger item is that item, under its SKU.
+    // 2026-12-08: a material never takes an asset's code; an asset's name is taken.
     const rows: Values[] = JSON.parse(d.config.materialList);
-    const pen = config(d, {
-      materialList: JSON.stringify([
-        ...rows,
-        { id: "mz", name: "ปากกา", perBox: "" },
-      ]),
-    });
-    expect(materialList(pen).find((m) => m.id === "mz")?.sku).toBe(
-      entries(d, "expense").find((e) => e.values.item === "ปากกา")?.values.sku,
-    );
+    expect(() =>
+      config(d, {
+        materialList: JSON.stringify([
+          ...rows,
+          { id: "mz", name: "ปากกา", unit: "ชิ้น", perBox: "" },
+        ]),
+      }),
+    ).toThrow("มีรายการนี้อยู่แล้ว");
   });
 
   it("a materials list stored before SKUs has none until it is saved again", () => {
@@ -2373,9 +2380,9 @@ describe("SKU: materials and ledger items", () => {
         ]),
       },
     };
-    expect(materialList(old)[0].sku).toBe("");
+    expect(materialList(old)[0].code).toBe("");
     const saved = config(old, { materialList: old.config.materialList });
-    expect(materialList(saved)[0].sku).toBe("MAT-0001");
+    expect(materialList(saved)[0].code).toBe("MAT-0001");
   });
 
   it("is jotted by the Owner only", () => {
@@ -2391,7 +2398,7 @@ describe("SKU: materials and ledger items", () => {
     expect(row).toMatchObject({
       name: "ช้อนพลาสติก",
       unit: "แพ็ค",
-      sku: "ITM-0001",
+      code: "ITM-0001",
     });
     const renamed = historicalMaterial(added, minburi, {
       id: row.id,
@@ -2404,7 +2411,7 @@ describe("SKU: materials and ledger items", () => {
       unit: "กล่อง",
     });
     expect(stockLines(added, day).at(-1)).toMatchObject({
-      sku: row.sku,
+      sku: row.code,
       materialId: row.id,
     });
     for (const by of [owner, saladaeng, minburi]) {
@@ -2451,7 +2458,7 @@ describe("SKU: materials and ledger items", () => {
     expect(materialList(d).map((m) => m.id)).not.toContain("m3");
     expect(materialList(d).find((m) => m.id === id)).toEqual({
       id,
-      sku: "ITM-0001",
+      code: "ITM-0001",
       name: "ช้อนส้อม",
       unit: "แพ็ค",
     });
@@ -2460,8 +2467,8 @@ describe("SKU: materials and ledger items", () => {
     d = item(d, minburi, { id, name: "ช้อนไม้" });
     d = item(d, minburi, { name: "หลอด", unit: "ห่อ" });
     expect(materialList(d).slice(-2)).toMatchObject([
-      { id, name: "ช้อนไม้", sku: "ITM-0001" },
-      { name: "หลอด", unit: "ห่อ", sku: "ITM-0002" },
+      { id, name: "ช้อนไม้", code: "ITM-0001" },
+      { name: "หลอด", unit: "ห่อ", code: "ITM-0002" },
     ]);
     // A branch's copy holds the same list.
     expect(materialList(scopeDatabase(d, ["ศาลาแดง"]))).toEqual(
@@ -3968,8 +3975,8 @@ describe("Stock: a round waits for its after-smoking note", () => {
 
 describe("รายการเนื้อ: each kind of meat bought, smoked and stocked apart", () => {
   const types = JSON.stringify([
-    { id: "meat", name: "เนื้อ" },
-    { id: "meat-wagyu", name: "วากิว · ใบพาย" },
+    { id: "meat", name: "เนื้อ", unit: "กก." },
+    { id: "meat-wagyu", name: "วากิว · ใบพาย", unit: "กก." },
   ]);
   const listed = mutate(seed, owner, "config", { meatTypes: types }, "", day);
   const buy = (d: Database, meatType: string) =>
@@ -4055,12 +4062,12 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
         "",
         day,
       );
-    expect(() => save([{ id: "meat-wagyu", name: "วากิว" }])).toThrow(
-      "รายการเนื้อ: อ่านรายการไม่ได้",
-    );
+    expect(() =>
+      save([{ id: "meat-wagyu", name: "วากิว", unit: "กก." }]),
+    ).toThrow("รายการเนื้อ: อ่านรายการไม่ได้");
     expect(() =>
       save([
-        { id: "meat", name: "เนื้อ" },
+        { id: "meat", name: "เนื้อ", unit: "กก." },
         { id: "x", name: "y" },
       ]),
     ).toThrow("รายการเนื้อ: อ่านรายการไม่ได้");
@@ -4146,14 +4153,17 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     );
 
   it("a kind of meat: no longer offered, still named and stocked", () => {
-    const wagyu = { id: "meat-wagyu", name: "วากิว" };
+    const wagyu = { id: "meat-wagyu", name: "วากิว", unit: "กก." };
     let d = save(seed, {
-      meatTypes: JSON.stringify([{ id: "meat", name: "เนื้อ" }, wagyu]),
+      meatTypes: JSON.stringify([
+        { id: "meat", name: "เนื้อ", unit: "กก." },
+        wagyu,
+      ]),
     });
     d = historicalReceive(d, wagyu.id);
     d = save(d, {
       meatTypes: JSON.stringify([
-        { id: "meat", name: "เนื้อ" },
+        { id: "meat", name: "เนื้อ", unit: "กก." },
         { ...wagyu, removed: "1" },
       ]),
     });
@@ -4220,8 +4230,8 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     // seed's categories stay in their list, as rows deleted or not, in any order.
     const d = save(seed, {
       meatTypes: JSON.stringify([
-        { id: "meat-a", name: "วากิว" },
-        { id: "meat", name: "เนื้อ", removed: "1" },
+        { id: "meat-a", name: "วากิว", unit: "กก." },
+        { id: "meat", name: "เนื้อ", unit: "กก.", removed: "1" },
       ]),
       products: JSON.stringify([
         { id: "box", name: "กล่องมาตรฐาน", removed: true, items: [] },
@@ -4287,7 +4297,7 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
         .slice(0, 2)
         .map((m) => m.id),
     ).toEqual(["m3", "m1"]);
-    expect(materialList(moved)[0].sku).toBe("MAT-0003");
+    expect(materialList(moved)[0].code).toBe("MAT-0003");
   });
 });
 

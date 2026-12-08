@@ -108,7 +108,7 @@ test("loading a v9 payload keeps its history and fills missing settings from the
     boxPrice: "999",
     boxRecipe: "[]",
     meatTypes: JSON.stringify([
-      { id: "meat", code: "RM-0001", name: "เนื้อ", stage: "raw" },
+      { id: "meat", code: "RM-0001", name: "เนื้อ", unit: "กก.", stage: "raw" },
     ]),
   });
 });
@@ -230,7 +230,7 @@ test("saving sends the stored history back untouched and appends only the new en
     boxPrice: "999",
     boxRecipe: "[]",
     meatTypes: JSON.stringify([
-      { id: "meat", code: "RM-0001", name: "เนื้อ", stage: "raw" },
+      { id: "meat", code: "RM-0001", name: "เนื้อ", unit: "กก.", stage: "raw" },
     ]),
   });
   mocks.rpc.mockResolvedValueOnce({ data: [{ revision: 5 }], error: null });

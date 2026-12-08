@@ -174,6 +174,7 @@ export {
   packagingType,
   shopProject,
   type LedgerRow,
+  knownSku,
   skuCatalogue,
   skuFor,
   skuName,

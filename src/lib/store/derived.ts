@@ -1016,7 +1016,7 @@ export function materialList(db: Database): Material[] {
     else
       list.push({
         id: v.id,
-        sku: v.sku ?? "",
+        code: v.sku ?? "",
         name: v.name,
         unit: v.unit || "ชิ้น",
       });
@@ -1056,7 +1056,7 @@ export function sheetItems(db: Database, sheet: Sheet): Material[] {
       .filter((type) => type.stage === "cooked" || referenced.has(type.id))
       .map((type) => ({
         id: type.id,
-        sku: "",
+        code: "",
         name: type.name,
         unit: "กก.",
         removed: type.removed,
@@ -1244,8 +1244,8 @@ export function branchDays(
       ? ingredientList(db.config)
       : sheet === "materials"
         ? materialList(db)
-        : meatTypes(db.config).map((type) => ({ id: type.id, sku: type.code }))
-  ).find((m) => m.id === itemId)?.sku;
+        : meatTypes(db.config)
+  ).find((m) => m.id === itemId)?.code;
   if (sku)
     for (const move of moves)
       if (move.sku !== sku || move.place !== branch) continue;

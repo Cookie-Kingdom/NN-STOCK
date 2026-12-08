@@ -48,7 +48,7 @@ const at = (section: string) => ({
   nextjs: { navigation: { pathname: `/owner/inventory/${section}` } },
 });
 
-/** 「ภาพรวม Stock」: แถบเลือกสามแท็บ · การ์ด มูลค่า Stock ทุกที่ (สีน้ำเงิน) · ต้องเติม n รายการ
+/** 「ภาพรวม Stock」: แถบเลือกสามแท็บ · การ์ด มูลค่า Stock รวม (สีน้ำเงิน) · ต้องเติม n รายการ
  *  (หมด · ต่ำกว่าขั้นต่ำ) · ใช้เกินสูตร (รอบนับล่าสุด) · ปุ่ม「เพิ่มรายการ」 ·
  *  ตาราง「ต้องเติม」: ที่ · รายการ + ป้ายสถานะ · คงเหลือ · ขั้นต่ำ (ดินสอเปิดตั้งขั้นต่ำ) · ใช้ต่อวัน ·
  *  พออีก · กำลังมา · แนะนำ ·「จัดสรร」เฉพาะของที่ไม่ใช่เนื้อที่สาขา ·
@@ -140,12 +140,12 @@ export const ByType: Story = {
   },
 };
 
-const material = materialList(sampleDb).find((m) => m.sku)!;
+const material = materialList(sampleDb).find((m) => m.code)!;
 /** ดินสอท้ายแถวเปลี่ยนยอดแต่ละคลังเป็นช่องกรอก พร้อมบันทึกและยกเลิก */
 export const AdjustBalance: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(canvas.getByLabelText("ค้นหา"), material.sku);
+    await userEvent.type(canvas.getByLabelText("ค้นหา"), material.code);
     await userEvent.click(
       canvas.getByRole("button", { name: `แก้ไข ${material.name}` }),
     );
@@ -175,7 +175,7 @@ export const History: Story = {
     db: adjustStock(
       sampleDb,
       accountById("owner")!,
-      { sku: material.sku, place: branches[0], qty: "7", note: "นับจริง" },
+      { sku: material.code, place: branches[0], qty: "7", note: "นับจริง" },
       today(),
     ),
   },

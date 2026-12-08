@@ -51,7 +51,7 @@ export const DeleteConfirm: Story = {
         ? ingredientList(sampleDb.config)
         : materialList(sampleDb)
     ).find((row) => !row.removed)!;
-    await userEvent.type(await canvas.findByRole("searchbox"), item.sku);
+    await userEvent.type(await canvas.findByRole("searchbox"), item.code);
     await userEvent.click(
       await canvas.findByRole("button", { name: `ลบ ${item.name}` }),
     );
@@ -119,4 +119,38 @@ export const CancelThenDelete: Story = {
 export const CancelThenDeleteIngredient: Story = {
   ...CancelThenDelete,
   args: { list: "ingredients" },
+};
+
+/** 「เพิ่มวัสดุบรรจุภัณฑ์」 แล้วใส่แต่ชื่อ:「✓ บันทึก」ขึ้นข้อความสีแดง「ยังไม่ได้ใส่หน่วยนับ」ใต้ปุ่มของแถว
+ *  ไม่บันทึก · เลือกหน่วยนับแล้วบันทึกได้ */
+export const AddNeedsUnit: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "เพิ่มวัสดุบรรจุภัณฑ์" }),
+    );
+    await userEvent.type(
+      await canvas.findByRole("textbox", { name: "ชื่อวัสดุบรรจุภัณฑ์ ใหม่" }),
+      "ถุงทดสอบ",
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "บันทึก ถุงทดสอบ" }),
+    );
+    await expect(await canvas.findByText(/ยังไม่ได้ใส่หน่วยนับ/)).toBeVisible();
+    await expect(latestDatabase()).toEqual(sampleDb);
+    await userEvent.type(
+      canvas.getByRole("combobox", {
+        name: "หน่วยนับ วัสดุบรรจุภัณฑ์ใหม่",
+      }),
+      "ถุง",
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "บันทึก ถุงทดสอบ" }),
+    );
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "บันทึกแล้ว: ถุงทดสอบ",
+    );
+    await expect(
+      materialList(latestDatabase()).find((m) => m.name === "ถุงทดสอบ"),
+    ).toMatchObject({ unit: "ถุง", code: expect.stringMatching(/^MAT-/) });
+  },
 };

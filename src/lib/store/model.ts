@@ -430,12 +430,12 @@ const removedOf = (row: unknown): Removed =>
 export const live = <T extends { removed?: unknown }>(rows: T[]) =>
   rows.filter((row) => !row.removed);
 type Channel = { key: string; name: string; gp: number } & Removed;
-/** `id` is what entries name (`used.<id>`, a payment's `item`) and never changes; `sku` is the
- *  code people read, issued by `mutate` when the list is saved ("" until then); `unit` is what
- *  the item is counted in. */
+/** `id` is what entries name (`used.<id>`, a payment's `item`) and never changes; `code` is the
+ *  code people read (its SKU), issued by `mutate` when the list is saved ("" until then); `unit`
+ *  is what the item is counted in. */
 export type Material = {
   id: string;
-  sku: string;
+  code: string;
   name: string;
   unit: string;
 } & Removed;
@@ -449,7 +449,9 @@ export const codeText = (prefix: string, n: number) =>
   `${prefix}-${String(n).padStart(4, "0")}`;
 const listDefaults = {
   // รายการเนื้อ: one kind until the Owner adds another (meatTypes).
-  meatTypes: JSON.stringify([{ id: "meat", code: "RM-0001", name: "เนื้อ" }]),
+  meatTypes: JSON.stringify([
+    { id: "meat", code: "RM-0001", name: "เนื้อ", unit: "กก." },
+  ]),
   /* รายชื่อผู้ขาย: Foodiva until the Owner adds another (suppliers). No contact or address
    * keys: the reader takes them from the settings kept before the list. */
   suppliers: JSON.stringify([{ id: "foodiva", name: "Foodiva" }]),
@@ -486,7 +488,7 @@ const listDefaults = {
       ["ถุงหิ้วพลาสติกใส 12x20", "ห่อ"],
     ].map(([name, unit], index) => ({
       id: `m${index + 1}`,
-      sku: codeText("MAT", index + 1),
+      code: codeText("MAT", index + 1),
       name,
       unit,
     })),
@@ -543,11 +545,12 @@ export const incomeTypes = {
 export const noBranch = "ไม่ระบุสาขา";
 /** The material list as Settings last saved it. The list in use is `materialList(db)`
  *  (derived.ts): this one with the branches' `stockItem` notes since laid over. A row saved
- *  before units has none: it reads as ชิ้น, what a count was in. */
+ *  before units has none: it reads as ชิ้น, what a count was in. A row saved before the code
+ *  was `code` keeps it as `sku` (scripts/migrate-material-codes.mjs renames it). */
 export const configMaterials = (config: Values): Material[] =>
   list(config, "materialList").map((m) => ({
     id: m.id,
-    sku: m.sku ?? "",
+    code: m.code ?? m.sku ?? "",
     name: m.name,
     unit: m.unit || "ชิ้น",
     ...removedOf(m),
@@ -562,8 +565,13 @@ export type MeatType = {
   id: string;
   code: string;
   name: string;
+  /** What the meat is counted in, as shown; a row saved before units reads as กก. Recipes
+   *  still take it in grams a piece and sheets in kg (`isGramItem`). */
+  unit: string;
   stage: "raw" | "cooked";
 } & Removed;
+/** The unit of a kind of meat with none saved. */
+export const meatUnit = "กก.";
 export const meatItem = "meat";
 const firstMeatCode = "RM-0001";
 export const isMeatItem = (id: string) =>
@@ -578,6 +586,7 @@ export const meatTypes = (config: Values): MeatType[] => {
       code:
         String(row.code ?? "") || (row.id === meatItem ? firstMeatCode : ""),
       name: String(row.name ?? "").trim() || "เนื้อ",
+      unit: String(row.unit ?? "").trim() || meatUnit,
       stage: (row.stage === "raw" || row.stage === "cooked"
         ? row.stage
         : String(row.code ?? "").startsWith("CM-")
@@ -588,7 +597,13 @@ export const meatTypes = (config: Values): MeatType[] => {
   return rows.some((row) => row.id === meatItem)
     ? rows
     : [
-        { id: meatItem, code: firstMeatCode, name: "เนื้อ", stage: "raw" },
+        {
+          id: meatItem,
+          code: firstMeatCode,
+          name: "เนื้อ",
+          unit: meatUnit,
+          stage: "raw",
+        },
         ...rows,
       ];
 };
@@ -660,7 +675,7 @@ export const meatTypeName = (config: Values, id: string) =>
  *  bought on Accounting (ประเภท วัตถุดิบ, which adds it) and stocked like a material, but on a
  *  branch's Stock sheet beside the meat. Its `code` (`ING-0001` up, issued by `mutate`) is its
  *  SKU: what an expense, a transfer and the warehouses' moves name it by. `id` is `ing-<id>`,
- *  so `sheetOf` tells it apart with no list at hand. Read as a `Material` (`sku` = the code). */
+ *  so `sheetOf` tells it apart with no list at hand. Read as a `Material`. */
 export const isIngredientItem = (id: string) => id.startsWith("ing-");
 /** The ประเภทสินค้า of an Accounting `expense` that buys an ingredient. */
 export const ingredientType = "วัตถุดิบ";
@@ -669,7 +684,7 @@ export const ingredientList = (config: Values): Material[] =>
     .filter((row) => isIngredientItem(String(row?.id ?? "")))
     .map((row) => ({
       id: row.id,
-      sku: row.code ?? "",
+      code: row.code ?? "",
       name: row.name,
       unit: row.unit || "ชิ้น",
       ...removedOf(row),
@@ -871,11 +886,12 @@ export const seed: Database = {
     smokeRate1500: "180",
     ...listDefaults,
     meatTypes: JSON.stringify([
-      { id: "meat", code: "RM-0001", name: "เนื้อ", stage: "raw" },
+      { id: "meat", code: "RM-0001", name: "เนื้อ", unit: "กก.", stage: "raw" },
       {
         id: "meat-cooked",
         code: "CM-0001",
         name: "เนื้อรมควัน",
+        unit: "กก.",
         stage: "cooked",
       },
     ]),
@@ -928,7 +944,7 @@ export const lastCode = (
     ...[
       ...(key === "meatTypes"
         ? meatTypes(db.config).map((row) => row.code)
-        : ingredientList(db.config).map((row) => row.sku)),
+        : ingredientList(db.config).map((row) => row.code)),
       ...stampedCodes(db),
     ].map((code) => codeNumber(prefix, code)),
   );

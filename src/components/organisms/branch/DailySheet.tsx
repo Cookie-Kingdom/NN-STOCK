@@ -475,7 +475,7 @@ export function DailySheet({
     (item) =>
       !word ||
       item.name.toLowerCase().includes(word) ||
-      item.sku.toLowerCase().includes(word),
+      item.code.toLowerCase().includes(word),
   );
   return (
     <div className="flex flex-col gap-4">

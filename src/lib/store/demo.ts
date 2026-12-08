@@ -71,13 +71,10 @@ export function sampleData(endDate: string): Database {
         { id: "ing-ground-chili", name: "พริกป่น", unit: "ชิ้น" },
       ]),
       skuNames: JSON.stringify(
-        [
-          "กระดาษ A4",
-          "ถุงสูญญากาศ",
-          "เครื่องชั่งดิจิทัล",
-          "ตู้เย็น",
-          "เครื่องซีลสูญญากาศ",
-        ].map((name) => ({ sku: "", name })),
+        ["เครื่องชั่งดิจิทัล", "ตู้เย็น", "เครื่องซีลสูญญากาศ"].map((name) => ({
+          sku: "",
+          name,
+        })),
       ),
       suppliers: JSON.stringify([
         { id: "foodiva", name: "Foodiva" },
@@ -506,7 +503,7 @@ export function sampleData(endDate: string): Database {
   const codeOf = (id: string) =>
     [...configMaterials(db.config), ...ingredientList(db.config)].find(
       (item) => item.id === id,
-    )!.sku;
+    )!.code;
   for (const [daysAgo, branch, id, qty] of [
     [7, saladaeng, "m2", 816],
     [7, saladaeng, chili, 108],

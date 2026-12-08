@@ -193,8 +193,8 @@ export const meatTypesDb: Database = (() => {
     "config",
     {
       meatTypes: JSON.stringify([
-        { id: "meat", name: "เนื้อ" },
-        { id: "meat-wagyu", name: "วากิว · ใบพาย" },
+        { id: "meat", name: "เนื้อ", unit: "กก." },
+        { id: "meat-wagyu", name: "วากิว · ใบพาย", unit: "กก." },
       ]),
     },
     "",

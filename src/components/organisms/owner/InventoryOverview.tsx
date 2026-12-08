@@ -126,11 +126,10 @@ export function InventoryOverview({
     () => ws.setToast("บันทึกแล้ว: ตั้งยอด"),
   );
   // Worked out per rows, not on every keystroke of a filter or a balance field.
-  const { refill, value, noCost } = useMemo(
+  const { refill, value } = useMemo(
     () => ({
       refill: needRefill(rows),
       value: rows.reduce((a, row) => a + (row.value ?? 0), 0),
-      noCost: rows.some((row) => row.total > 0 && row.value === null),
     }),
     [rows],
   );
@@ -184,11 +183,7 @@ export function InventoryOverview({
   return (
     <div className="flex flex-col gap-4">
       <Panel className={figureGrid} aria-label="สรุป Stock">
-        <Stat
-          label="มูลค่า Stock ทุกที่"
-          value={balanceBaht(value)}
-          note={noCost ? "บางรายการยังไม่มีต้นทุน ไม่รวมในยอดนี้" : undefined}
-        />
+        <Stat label="มูลค่า Stock รวม" value={balanceBaht(value)} />
         <Stat
           label="ต้องเติม"
           value={
@@ -397,8 +392,8 @@ function ItemTable({
         {page.map((row, index) => {
           const { item } = row;
           // Meat is read only here: it is set on the Stock page.
-          const editable = !isMeatItem(item.id) && !!item.sku;
-          const open = editable && edit.editing(item.sku);
+          const editable = !isMeatItem(item.id) && !!item.code;
+          const open = editable && edit.editing(item.code);
           const use = dailyUseOf(row);
           // A group's heading before its first row on the page.
           const heading = grouped && page[index - 1]?.item.group !== item.group;
@@ -418,7 +413,7 @@ function ItemTable({
                   </th>
                 </tr>
               )}
-              <tr {...(editable ? edit.rowProps(item.sku) : {})}>
+              <tr {...(editable ? edit.rowProps(item.code) : {})}>
                 <Cell
                   className={cn(
                     "font-mono whitespace-nowrap text-accent",
@@ -466,7 +461,7 @@ function ItemTable({
                     <StockRowActions
                       ws={ws}
                       edit={edit}
-                      id={item.sku}
+                      id={item.code}
                       name={item.name}
                       // What the row shows, so only the places typed over change.
                       start={() =>
@@ -547,7 +542,7 @@ function RefillRow({
 }) {
   const { unit } = item;
   // From the central warehouse to a branch: not meat (sent from its PO รมควัน on Stock).
-  const send = !meat && !!item.sku && branches.includes(stock.place);
+  const send = !meat && !!item.code && branches.includes(stock.place);
   return (
     <tr>
       <Cell className="whitespace-nowrap">{placeLabel(stock.place)}</Cell>

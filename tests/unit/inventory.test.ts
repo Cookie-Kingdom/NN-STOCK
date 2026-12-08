@@ -27,6 +27,8 @@ import {
   usageSummary,
   adjustStock,
   meatTypes,
+  ingredientList,
+  type Values,
   seed,
   type Database,
   type InventoryGroup,
@@ -419,7 +421,7 @@ describe("unit cost", () => {
       db,
       owner,
       "config",
-      addItemInput(db, "cooked", "อกไก่รมควัน"),
+      addItemInput(db, "cooked", "อกไก่รมควัน", "กก."),
       "",
       today,
     );
@@ -445,14 +447,22 @@ describe("unit cost", () => {
   });
 
   it("adds an item from Inventory as the Product page does", () => {
-    const add = (group: InventoryGroup, name: string) =>
-      mutate(db, owner, "config", addItemInput(db, group, name), "", today);
-    const cooked = inventoryItems(add("cooked", "อกไก่รมควัน")).find(
+    const add = (group: InventoryGroup, name: string, unit = "ชิ้น") =>
+      mutate(
+        db,
+        owner,
+        "config",
+        addItemInput(db, group, name, unit),
+        "",
+        today,
+      );
+    // A kind of meat shows the unit it was added with.
+    const cooked = inventoryItems(add("cooked", "อกไก่รมควัน", "แพ็ก")).find(
       (i) => i.name === "อกไก่รมควัน",
     )!;
     expect(cooked.group).toBe("cooked");
-    expect(cooked.unit).toBe("กก.");
-    const raw = add("meat", "อกไก่สด");
+    expect(cooked.unit).toBe("แพ็ก");
+    const raw = add("meat", "อกไก่สด", "กก.");
     expect(inventoryItems(raw).find((i) => i.name === "อกไก่สด")).toMatchObject(
       { group: "meat", unit: "กก." },
     );
@@ -460,15 +470,37 @@ describe("unit cost", () => {
       meatTypes(raw.config).find((t) => t.name === "อกไก่สด")?.code,
     ).toMatch(/^RM-/);
     expect(
-      inventoryItems(add("ingredient", "ผงปาปริก้าทดสอบ")).find(
+      inventoryItems(add("ingredient", "ผงปาปริก้าทดสอบ", "ถุง")).find(
         (i) => i.name === "ผงปาปริก้าทดสอบ",
       ),
-    ).toMatchObject({ group: "ingredient", unit: "ชิ้น", sku: /^ING-/ });
+    ).toMatchObject({ group: "ingredient", unit: "ถุง", code: /^ING-/ });
     expect(
       inventoryItems(add("material", "ถุงซิปใหม่")).find(
         (i) => i.name === "ถุงซิปใหม่",
       ),
-    ).toMatchObject({ group: "material", unit: "ชิ้น", sku: /^MAT-/ });
+    ).toMatchObject({ group: "material", unit: "ชิ้น", code: /^MAT-/ });
+    // A new row of any of the three lists names its unit.
+    for (const group of ["meat", "ingredient", "material"] as const)
+      expect(() => add(group, "ไม่มีหน่วย", " ")).toThrow(
+        "ยังไม่ได้ใส่หน่วยนับ",
+      );
+    // A row that has a unit cannot have it cleared.
+    const ingredient = add("ingredient", "ผงปาปริก้าทดสอบ", "ถุง");
+    const cleared = (key: "ingredientList" | "meatTypes", rows: Values[]) =>
+      mutate(
+        ingredient,
+        owner,
+        "config",
+        { [key]: JSON.stringify(rows.map((row) => ({ ...row, unit: "" }))) },
+        "",
+        today,
+      );
+    expect(() =>
+      cleared("ingredientList", ingredientList(ingredient.config)),
+    ).toThrow("ยังไม่ได้ใส่หน่วยนับ");
+    expect(() => cleared("meatTypes", meatTypes(ingredient.config))).toThrow(
+      "ยังไม่ได้ใส่หน่วยนับ",
+    );
     const taken = inventoryItems(db).find((i) => i.group === "material")!;
     expect(() => add("material", taken.name)).toThrow("มีรายการนี้อยู่แล้ว");
   });

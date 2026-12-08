@@ -33,6 +33,7 @@ import {
   salesChannels,
   sheetItems,
   sheets,
+  knownSku,
   skuName,
   unpack,
   type Actor,
@@ -155,6 +156,9 @@ export function editDiff(
     ...from,
     ...to,
   });
+  // A code on no list (a typed item's old SKU-/ITM-) is no code: its change is not shown.
+  const val = (key: string, raw = "") =>
+    key === "sku" ? knownSku(db, raw) : raw;
   const shown = (key: string, value = "") =>
     value
       ? fieldText(
@@ -170,11 +174,11 @@ export function editDiff(
         (key) =>
           key !== "missing" &&
           !key.endsWith("StorageKey") &&
-          (from[key] ?? "") !== to[key],
+          val(key, from[key]) !== val(key, to[key]),
       )
       .map((key): [string, string] => [
         fieldLabel(list, key),
-        `${shown(key, from[key])} → ${shown(key, to[key])}`,
+        `${shown(key, val(key, from[key]))} → ${shown(key, val(key, to[key]))}`,
       ]),
     ...(values.toDate
       ? [
@@ -315,7 +319,10 @@ export function noteLine(db: Database, e: Entry): string {
       return join(
         v.itemType,
         // The name the item goes by now: a rename shows on old rows.
-        v.item && (v.sku ? `${skuName(db, v.sku, v.item)} (${v.sku})` : v.item),
+        v.item &&
+          (knownSku(db, v.sku)
+            ? `${skuName(db, v.sku, v.item)} (${v.sku})`
+            : v.item),
         v.vendor,
         v.reference,
       );

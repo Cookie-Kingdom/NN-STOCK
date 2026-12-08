@@ -8,12 +8,15 @@ import {
   mutate,
   seed,
   skuCatalogue,
+  skuName,
+  ledgerRows,
   entries,
   removeSku,
   purgeSku,
   type Database,
 } from "@/lib/store";
 import { nextSku } from "@/lib/store/ledger";
+import { editDiff } from "@/components/organisms/shared/noteText";
 
 const owner = accountById("owner")!;
 const branch = accountById("saladaeng")!;
@@ -105,14 +108,66 @@ describe("Product-only catalogue creation", () => {
     });
     expect(materialList(db)).toContainEqual({
       id: "old-material",
-      sku: "MAT-0040",
+      code: "MAT-0040",
       name: "ของเดิม",
       unit: "ชิ้น",
     });
   });
 
-  it("preserves the SKU when editing a legacy note after its item was renamed", () => {
-    let db = structuredClone(seed);
+  it("keeps an asset's code when a note of it is edited after a rename", () => {
+    let db = saveSku(seed, "ชื่อเดิม");
+    const code = skuCatalogue(db).find((row) => row.name === "ชื่อเดิม")!.sku;
+    db = mutate(
+      db,
+      owner,
+      "expense",
+      filled("expense", {
+        item: "ชื่อเดิม",
+        itemType: "สินทรัพย์",
+        amount: "100",
+      }),
+      "",
+      day,
+    );
+    const id = db.entries.at(-1)!.id;
+    db = mutate(
+      db,
+      owner,
+      "config",
+      { skuNames: JSON.stringify([{ sku: code, name: "ชื่อปัจจุบัน" }]) },
+      "",
+      day,
+    );
+    const saved = mutate(
+      db,
+      owner,
+      "entryEdit",
+      {
+        targetId: id,
+        values: JSON.stringify({ item: "ชื่อปัจจุบัน", amount: "110" }),
+      },
+      "",
+      day,
+    );
+    expect(entries(saved, "expense")[0].values).toMatchObject({
+      sku: code,
+      item: "ชื่อปัจจุบัน",
+      amount: "110",
+    });
+    expect(() =>
+      mutate(
+        db,
+        owner,
+        "entryEdit",
+        { targetId: id, values: JSON.stringify({ item: "ชื่อใหม่" }) },
+        "",
+        day,
+      ),
+    ).toThrow();
+  });
+
+  it("an old note's code of no list shows the typed name with no code, and an edit drops it", () => {
+    const db = structuredClone(seed);
     db.entries.push({
       id: "legacy",
       kind: "expense",
@@ -122,50 +177,79 @@ describe("Product-only catalogue creation", () => {
       date: day,
       at: `${day}T00:00:00Z`,
       values: filled("expense", {
-        item: "ชื่อเดิม",
-        sku: "ITM-0040",
-        itemType: "สินทรัพย์",
+        item: "ชื่อเก่า",
+        sku: "SKU-0040",
+        itemType: "อื่นๆ",
         amount: "100",
       }),
     });
-    db = mutate(
+    expect(skuName(db, "SKU-0040", "ชื่อเก่า")).toBe("ชื่อเก่า");
+    expect(ledgerRows(db).find((row) => row.id === "legacy")).toMatchObject({
+      item: "ชื่อเก่า",
+      sku: "",
+    });
+    const edited = mutate(
+      db,
+      owner,
+      "entryEdit",
+      { targetId: "legacy", values: JSON.stringify({ amount: "110" }) },
+      "",
+      day,
+    );
+    expect(entries(edited, "expense")[0].values.sku).toBe("");
+    // The edit's before → after does not show the dropped code.
+    const change = edited.entries.at(-1)!;
+    expect(change.kind).toBe("entryEdit");
+    const labels = editDiff(edited, change, owner).map(([label]) => label);
+    expect(labels).toContain("ยอดจ่าย");
+    expect(labels).not.toContain("รหัส");
+  });
+
+  it("a new expense of a typed item saves no code and issues none", () => {
+    const db = mutate(
+      seed,
+      owner,
+      "expense",
+      filled("expense", { item: "ค่าน้ำมัน", itemType: "อื่นๆ", amount: "50" }),
+      "",
+      day,
+    );
+    expect(db.entries.at(-1)!.values.sku).toBe("");
+    expect(skuCatalogue(db)).toEqual(skuCatalogue(seed));
+    expect(nextSku(db)).toBe(nextSku(seed));
+  });
+
+  it("a new material takes the next MAT- code, never an asset's", () => {
+    const db = saveSku(seed, "เครื่องชั่ง");
+    const saved = mutate(
       db,
       owner,
       "config",
       {
-        skuNames: JSON.stringify([
-          { sku: "ITM-0040", name: "ชื่อปัจจุบัน", removed: "1" },
+        materialList: JSON.stringify([
+          ...materialList(db),
+          { id: "new-material", name: "ถุงใหม่", unit: "ชิ้น" },
         ]),
       },
       "",
       day,
     );
-    const saved = mutate(
-      db,
-      owner,
-      "entryEdit",
-      {
-        targetId: "legacy",
-        values: JSON.stringify({ item: "ชื่อปัจจุบัน", amount: "110" }),
-      },
-      "",
-      day,
-    );
-    expect(entries(saved, "expense")[0].values).toMatchObject({
-      sku: "ITM-0040",
-      item: "ชื่อปัจจุบัน",
-      amount: "110",
-    });
+    expect(materialList(saved).at(-1)!.code).toBe(nextSku(db, "MAT"));
     expect(() =>
       mutate(
         db,
         owner,
-        "entryEdit",
-        { targetId: "legacy", values: JSON.stringify({ item: "ชื่อใหม่" }) },
+        "config",
+        {
+          materialList: JSON.stringify([
+            ...materialList(db),
+            { id: "same-name", name: "เครื่องชั่ง", unit: "ชิ้น" },
+          ]),
+        },
         "",
         day,
       ),
-    ).toThrow();
+    ).toThrow("มีรายการนี้อยู่แล้ว");
   });
 
   it("keeps Accounting item choices strict and includes an unchanged legacy item", () => {
@@ -177,10 +261,11 @@ describe("Product-only catalogue creation", () => {
       (row) => row.key === "item" && row.when?.({ itemType: "สินทรัพย์" }),
     )!;
     expect(field.type).toBe("select");
+    // An old code of no list is not shown.
     expect(field.options).toContainEqual({
       value: "ชื่อเก่า",
       label: "ชื่อเก่า",
-      hint: "ITM-0040",
+      hint: "รายการเดิม",
     });
   });
 
@@ -230,32 +315,12 @@ describe("Product-only catalogue creation", () => {
     expect(item.options?.some((row) => row.value === "กระดาษ A4")).toBe(false);
   });
 
-  it("purges an unused standalone SKU and does not resurrect a SKU adopted as a material", () => {
-    let db = saveSku(seed, "อุปกรณ์ใหม่");
+  it("purges an unused asset", () => {
+    const db = saveSku(seed, "อุปกรณ์ใหม่");
     const sku = skuCatalogue(db).find((row) => row.name === "อุปกรณ์ใหม่")!.sku;
     const removed = removeSku(db, owner, sku, true, day);
     expect(
       skuCatalogue(purgeSku(removed, owner, sku, day)).some(
-        (row) => row.sku === sku,
-      ),
-    ).toBe(false);
-    db = mutate(
-      db,
-      owner,
-      "config",
-      {
-        materialList: JSON.stringify([
-          ...materialList(db),
-          { id: "adopted", name: "อุปกรณ์ใหม่", unit: "ชิ้น" },
-        ]),
-      },
-      "",
-      day,
-    );
-    expect(JSON.parse(db.config.skuNames)).toEqual([]);
-    db = removeSku(db, owner, sku, true, day);
-    expect(
-      skuCatalogue(purgeSku(db, owner, sku, day)).some(
         (row) => row.sku === sku,
       ),
     ).toBe(false);

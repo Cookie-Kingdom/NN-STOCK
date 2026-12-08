@@ -29,13 +29,16 @@ const save = (d: Database, values: Values) =>
 const lastId = (d: Database) => d.entries.at(-1)!.id;
 const voided = (d: Database, id: string) =>
   mutate(d, owner, "void", { targetId: id }, "", day);
-const wagyu = { id: "meat-a", name: "วากิว" };
+const wagyu = { id: "meat-a", name: "วากิว", unit: "กก." };
 const withWagyu = save(seed, {
-  meatTypes: JSON.stringify([{ id: "meat", name: "เนื้อ" }, wagyu]),
+  meatTypes: JSON.stringify([
+    { id: "meat", name: "เนื้อ", unit: "กก." },
+    wagyu,
+  ]),
 });
 const wagyuGone = save(withWagyu, {
   meatTypes: JSON.stringify([
-    { id: "meat", name: "เนื้อ" },
+    { id: "meat", name: "เนื้อ", unit: "กก." },
     { ...wagyu, removed: "1" },
   ]),
 });
@@ -47,7 +50,9 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
     );
     expect(purgeBlock(seed, "meatTypes", "nope")).toBe("ไม่พบแถวนี้ในรายการ");
     const fixed = save(seed, {
-      meatTypes: JSON.stringify([{ id: "meat", name: "เนื้อ", removed: "1" }]),
+      meatTypes: JSON.stringify([
+        { id: "meat", name: "เนื้อ", unit: "กก.", removed: "1" },
+      ]),
       salesChannels: JSON.stringify([
         { key: "lineMan", name: "LINE MAN", gp: "10", removed: "1" },
       ]),
@@ -87,8 +92,8 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
     // Its RM-0002 is free again; the name too.
     d = save(d, {
       meatTypes: JSON.stringify([
-        { id: "meat", name: "เนื้อ" },
-        { id: "meat-b", name: "วากิว" },
+        { id: "meat", name: "เนื้อ", unit: "กก." },
+        { id: "meat-b", name: "วากิว", unit: "กก." },
       ]),
     });
     expect(meatTypes(d.config)[1].code).toBe("RM-0002");
@@ -164,7 +169,7 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
     // Gone from the log: out of its list.
     const clean = removeSku(seed, owner, "MAT-0023", true, day);
     const purged = purgeSku(clean, owner, "MAT-0023", day);
-    expect(materialList(purged).map((m) => m.sku)).not.toContain("MAT-0023");
+    expect(materialList(purged).map((m) => m.code)).not.toContain("MAT-0023");
     expect(suppliers(d.config)).toHaveLength(2);
     expect(salesChannels(d.config)).toHaveLength(2);
   });
@@ -173,9 +178,12 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
     // Materials: MAT-0024 added, deleted, deleted for good, given again.
     const rows = materialList(seed);
     let d = save(seed, {
-      materialList: JSON.stringify([...rows, { id: "mx", name: "เชือก" }]),
+      materialList: JSON.stringify([
+        ...rows,
+        { id: "mx", name: "เชือก", unit: "ชิ้น" },
+      ]),
     });
-    expect(materialList(d).at(-1)!.sku).toBe("MAT-0024");
+    expect(materialList(d).at(-1)!.code).toBe("MAT-0024");
     d = purgeSku(
       removeSku(d, owner, "MAT-0024", true, day),
       owner,
@@ -183,9 +191,12 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       day,
     );
     d = save(d, {
-      materialList: JSON.stringify([...rows, { id: "my", name: "เทป" }]),
+      materialList: JSON.stringify([
+        ...rows,
+        { id: "my", name: "เทป", unit: "ชิ้น" },
+      ]),
     });
-    expect(materialList(d).at(-1)!.sku).toBe("MAT-0024");
+    expect(materialList(d).at(-1)!.code).toBe("MAT-0024");
     // Products: the deleted one still holds its code until it is deleted for good.
     const box = { id: "box", name: "กล่องมาตรฐาน", items: [] };
     d = save(seed, {
@@ -245,9 +256,9 @@ describe("a name a list already holds", () => {
     expect(() =>
       save(wagyuGone, {
         meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ" },
+          { id: "meat", name: "เนื้อ", unit: "กก." },
           { ...wagyu, removed: "1" },
-          { id: "meat-b", name: " วากิว" },
+          { id: "meat-b", name: " วากิว", unit: "กก." },
         ]),
       }),
     ).toThrow("รายการเนื้อ: 「วากิว」มีรายการนี้อยู่แล้ว (ลบไว้ กู้คืนได้)");

@@ -244,7 +244,7 @@ describe("direct meat stock", () => {
       {
         meatTypes: JSON.stringify([
           ...meatTypes(seed.config),
-          { id: "meat-cut", name: "สันคอ", stage: "cooked" },
+          { id: "meat-cut", name: "สันคอ", unit: "กก.", stage: "cooked" },
         ]),
       },
       "",
@@ -265,7 +265,7 @@ describe("direct meat stock", () => {
       {
         meatTypes: JSON.stringify([
           ...meatTypes(seed.config),
-          { id: "meat-cut", name: "สันคอใหม่", stage: "cooked" },
+          { id: "meat-cut", name: "สันคอใหม่", unit: "กก.", stage: "cooked" },
         ]),
       },
       "",
@@ -447,7 +447,7 @@ describe("edit a meat stock row", () => {
       {
         meatTypes: JSON.stringify([
           ...meatTypes(opened.config),
-          { id: "meat-cut", name: "สันคอ", stage: "cooked" },
+          { id: "meat-cut", name: "สันคอ", unit: "กก.", stage: "cooked" },
         ]),
       },
       "",
@@ -540,7 +540,7 @@ describe("edit a meat stock row", () => {
       {
         meatTypes: JSON.stringify([
           ...meatTypes(db.config),
-          { id: "meat-new", name: "เนื้อใหม่", stage: "cooked" },
+          { id: "meat-new", name: "เนื้อใหม่", unit: "กก.", stage: "cooked" },
         ]),
       },
       "",

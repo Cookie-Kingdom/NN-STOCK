@@ -30,33 +30,26 @@ import {
   type Database,
 } from "@/lib/store";
 
-export const skuTitle = "รายการสินค้า (รหัส)";
-/** The codes that are no material: what the `expense` form's สินทรัพย์ picks from.
- *  ponytail: the standalone codes stand in for the asset list until it is built. */
+/** The assets (`skuNames`, ITM- codes): what the `expense` form's สินทรัพย์ picks from. */
 export const assetsTitle = "รายการสินทรัพย์";
 
-// An ingredient is named in รายการวัตถุดิบ, under its ING code: not one of these.
 const catalogue = (db: Database) =>
-  skuCatalogue(db).filter((item) => !item.ingredient);
+  skuCatalogue(db).filter((item) => !item.ingredient && !item.material);
 
-/** Settings 「รายการสินค้า (รหัส)」 as a popup: every code with its name, ten rows at a time,
- *  under a search by code or name. A ledger item's name is edited in place (「แก้ไข」, then ✓
- *  saves it as one `config` note, `skuNames`; a name `mutate` refuses is said on the row); a
- *  material's is read-only, it is named in รายการวัสดุบรรจุภัณฑ์. 「ลบ」 of a row deletes its code
- *  after confirmation (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」 and 「ลบถาวร」 (`purgeSku`:
- *  off, with the reason, while a note still names it). */
+/** Settings 「รายการสินทรัพย์」 as a popup: every asset with its code, ten rows at a time,
+ *  under a search by code or name. A name is edited in place (「แก้ไข」, then ✓ saves it as
+ *  one `config` note, `skuNames`; a name `mutate` refuses is said on the row). 「ลบ」 of a row
+ *  deletes it after confirmation (`removeSku`); 「แสดงรายการที่ลบ」 shows them with 「กู้คืน」
+ *  and 「ลบถาวร」 (`purgeSku`: off, with the reason, while a note still names it). */
 export function SkuDialog({
   ws,
-  assets,
   onClose,
 }: {
   ws: Workspace;
-  /** 「รายการสินทรัพย์」: only the codes that are no material. */
-  assets?: boolean;
   onClose: () => void;
 }) {
   const { account, today } = ws;
-  const all = catalogue(ws.db).filter((item) => !assets || !item.material);
+  const all = catalogue(ws.db);
   const [removing, setRemoving] = useState<(typeof all)[number] | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
   const items = showRemoved ? all : live(all);
@@ -71,16 +64,13 @@ export function SkuDialog({
         account,
         "config",
         {
-          // Only the ledger items' names: a material's is in รายการวัสดุบรรจุภัณฑ์. A deleted one
-          // keeps its `removed`, so a rename does not bring it back.
+          // A deleted one keeps its `removed`, so a rename does not bring it back.
           skuNames: JSON.stringify([
-            ...catalogue(latest)
-              .filter((item) => !item.material)
-              .map((item) => ({
-                sku: item.sku,
-                name: item.sku === sku ? draft.name.trim() : item.name,
-                ...(item.removed && { removed: item.removed }),
-              })),
+            ...catalogue(latest).map((item) => ({
+              sku: item.sku,
+              name: item.sku === sku ? draft.name.trim() : item.name,
+              ...(item.removed && { removed: item.removed }),
+            })),
             ...(sku === "new" ? [{ sku: "", name: draft.name.trim() }] : []),
           ]),
         },
@@ -89,10 +79,12 @@ export function SkuDialog({
       );
     },
     (_, draft) => ws.setToast(`บันทึกแล้ว: ${draft.name.trim()}`),
-    // A name the catalogue already holds, a deleted item's too: said as it is typed.
+    // A name a material or an asset already holds, a deleted one's too: said as it is typed.
     (sku, draft) =>
       nameTaken(
-        catalogue(latestDatabase()).map((item) => ({ ...item, id: item.sku })),
+        skuCatalogue(latestDatabase())
+          .filter((item) => !item.ingredient)
+          .map((item) => ({ ...item, id: item.sku })),
         sku,
         draft.name ?? "",
       ),
@@ -120,7 +112,7 @@ export function SkuDialog({
     }
   };
 
-  /** Takes a deleted material out of its list for good (`purgeSku`). */
+  /** Takes a deleted asset out of its list for good (`purgeSku`). */
   const purge = async (item: (typeof all)[number]) => {
     const next = await run(() =>
       purgeSku(latestDatabase(), account, item.sku, today),
@@ -132,7 +124,7 @@ export function SkuDialog({
   return (
     <Dialog
       size="lg"
-      title={assets ? assetsTitle : skuTitle}
+      title={assetsTitle}
       subtitle={`ทั้งหมด ${live(all).length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อ ส่วนรหัสออกให้อัตโนมัติ`}
       onClose={onClose}
     >
@@ -152,14 +144,11 @@ export function SkuDialog({
           disabled={busy}
           onClick={() => edit.start("new", { name: "" })}
         >
-          {assets ? "เพิ่มสินทรัพย์" : "เพิ่มรายการ"}
+          เพิ่มสินทรัพย์
         </Button>
       </div>
       <div className="min-h-0 flex-auto scroll-area overflow-y-auto">
-        <StockTable
-          paginate={false}
-          columns={["รหัส", "ชื่อรายการ", "ประเภท", ""]}
-        >
+        <StockTable paginate={false} columns={["รหัส", "ชื่อรายการ", ""]}>
           {adding && (
             <tr {...edit.rowProps("new")}>
               <Cell>
@@ -173,9 +162,6 @@ export function SkuDialog({
                   value={edit.draft.name ?? ""}
                   onChange={(name) => edit.set("name", name)}
                 />
-              </Cell>
-              <Cell>
-                <Caption>รายการทั่วไป</Caption>
               </Cell>
               <Cell right>
                 <RowEditActions
@@ -206,14 +192,6 @@ export function SkuDialog({
                   {item.removed && <Badge className="ml-2">ลบแล้ว</Badge>}
                 </EditCell>
               </Cell>
-              {/* A floor, so the long note does not stand as a tower on a phone. */}
-              <Cell className="min-w-36">
-                <Caption as="span">
-                  {item.material
-                    ? 'วัสดุบรรจุภัณฑ์ (แก้ชื่อได้ที่ "รายการวัสดุบรรจุภัณฑ์" ใน Product)'
-                    : "รายการทั่วไป"}
-                </Caption>
-              </Cell>
               <Cell right className="py-0">
                 {item.removed ? (
                   <span className="inline-flex items-center justify-end">
@@ -239,12 +217,7 @@ export function SkuDialog({
                     saving={saving}
                     error={error}
                     disabled={busy}
-                    // A material is named in รายการวัสดุบรรจุภัณฑ์.
-                    onEdit={
-                      item.material
-                        ? undefined
-                        : () => edit.start(item.sku, { name: item.name })
-                    }
+                    onEdit={() => edit.start(item.sku, { name: item.name })}
                     onSave={edit.save}
                     onCancel={edit.cancel}
                   >
@@ -268,12 +241,10 @@ export function SkuDialog({
           {found.length === 0 && !adding && (
             <tr>
               <Cell
-                colSpan={4}
+                colSpan={3}
                 className="py-6 text-center text-text-secondary"
               >
-                {items.length
-                  ? "ไม่พบรายการที่ค้นหา"
-                  : "ยังไม่มีรายการที่มีรหัส"}
+                {items.length ? "ไม่พบรายการที่ค้นหา" : "ยังไม่มีสินทรัพย์"}
               </Cell>
             </tr>
           )}

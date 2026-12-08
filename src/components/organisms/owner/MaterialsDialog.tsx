@@ -61,7 +61,7 @@ const lists = {
 };
 
 /** Settings 「รายการวัสดุบรรจุภัณฑ์」 (or, with `list="ingredients"`, 「รายการวัตถุดิบ」, the same way) as a
- *  popup, as 「รายการสินค้า (รหัส)」 is: every material (the rows a branch added on its sheet
+ *  popup, as 「รายการสินทรัพย์」 is: every material (the rows a branch added on its sheet
  *  with them), ten rows at a time, under a search by code or name. A row's name and unit are
  *  edited in place (「แก้ไข」, then ✓ saves the list with that row changed as one `config`
  *  note; what `mutate` refuses is said on the row), its code never (`mutate` issues it on the
@@ -122,7 +122,7 @@ export function MaterialsDialog({
   const found = visible.filter(
     (row) =>
       !word ||
-      (row.sku ?? "").toLowerCase().includes(word) ||
+      (row.code ?? "").toLowerCase().includes(word) ||
       row.name.toLowerCase().includes(word),
   );
   /** Moves row `id` past the next live row up or down. */
@@ -174,13 +174,13 @@ export function MaterialsDialog({
     return (
       <>
         <Cell className="font-mono whitespace-nowrap text-accent">
-          {row.sku || <Muted as="span">รอบันทึก</Muted>}
+          {row.code || <Muted as="span">รอบันทึก</Muted>}
         </Cell>
         <Cell>
           <EditCell
             editing={open}
             autoFocus
-            label={`ชื่อ${what} ${row.sku ?? "ใหม่"}`}
+            label={`ชื่อ${what} ${row.code ?? "ใหม่"}`}
             value={values.name ?? ""}
             onChange={(value) => edit.set("name", value)}
           >
@@ -193,7 +193,7 @@ export function MaterialsDialog({
             editing={open}
             type="combo"
             label={`หน่วยนับ ${name}`}
-            placeholder="ชิ้น"
+            placeholder="ระบุหน่วยนับ"
             options={units}
             value={values.unit ?? ""}
             onChange={(value) => edit.set("unit", value)}

@@ -14,6 +14,7 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { qty } from "@/lib/format";
 import { newId } from "@/lib/id";
 import { latestDatabase } from "@/lib/persistence";
+import { meatUnit } from "@/lib/store/model";
 import {
   centralMeatStock,
   cookedMeatTypes,
@@ -62,7 +63,12 @@ export function MeatStockDialog({
           {
             meatTypes: JSON.stringify([
               ...meatTypes(db.config),
-              { id: newTypeId, name: name.trim(), stage: "cooked" },
+              {
+                id: newTypeId,
+                name: name.trim(),
+                unit: meatUnit,
+                stage: "cooked",
+              },
             ]),
           },
           "",
@@ -128,6 +134,11 @@ export function MeatStockDialog({
                   setError("");
                 }}
               />
+            </FormField>
+          )}
+          {newType && (
+            <FormField label="หน่วยนับ">
+              <Input aria-label="หน่วยนับ" value={meatUnit} disabled />
             </FormField>
           )}
           <Caption>คงเหลือคลังกลางรวมวันนี้ {qty(balance)} กก.</Caption>

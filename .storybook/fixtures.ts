@@ -55,7 +55,7 @@ export function legacyDb(on = day): Database {
 /** A new system: the settings, and nothing jotted yet. */
 export const emptyDb: Database = structuredClone(seed);
 
-/** Product creates a ledger item before a story records a purchase of it. */
+/** Settings adds an asset before a story records a purchase of it. */
 export const withSku = (db: Database, name: string, on = day): Database =>
   mutate(
     db,
@@ -110,6 +110,7 @@ export function denseSettingsDb(on = day): Database {
         ...extra.map((i) => ({
           id: `meat-preview-${i}`,
           name: `เนื้อรายการทดสอบ ${i} ชื่อยาวสำหรับตรวจการตัดข้อความในหน้าตั้งค่า`,
+          unit: "กก.",
           stage: "raw",
         })),
       ]),
@@ -168,7 +169,7 @@ export function rawCookedDb(on = day): Database {
     {
       meatTypes: JSON.stringify([
         ...meatTypes(seed.config),
-        { id: "meat-wagyu", name: "วากิว · ใบพาย", stage: "raw" },
+        { id: "meat-wagyu", name: "วากิว · ใบพาย", unit: "กก.", stage: "raw" },
       ]),
     },
     "",

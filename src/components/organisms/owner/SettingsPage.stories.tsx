@@ -74,6 +74,11 @@ export const AddCookedMeat: Story = {
     await userEvent.click(
       await canvas.findByRole("option", { name: "เนื้อปรุงสุก (CM)" }),
     );
+    // A new kind of meat names its unit.
+    await userEvent.type(
+      await canvas.findByRole("combobox", { name: "หน่วยนับ ใหม่" }),
+      "กก.",
+    );
     await userEvent.click(
       await canvas.findByRole("button", { name: "บันทึก เนื้อปรุงสุกใหม่" }),
     );
@@ -105,7 +110,7 @@ export const AddCookedProduct: Story = {
  *  เพิ่มช่องทางขายแล้วบรรทัดล่างสุดมีช่องยอดขายของช่องทางนั้นเพิ่ม ·
  *  「รายการวัสดุบรรจุภัณฑ์」(หน้า Product): จำนวนวัสดุบรรจุภัณฑ์ กด「เปิดรายการ」เพื่อดูและแก้ใน popup
  *  (MaterialsDialog) ·
- *  「รายการสินค้า (รหัส)」: จำนวนรายการ กด「เปิดรายการ」เพื่อดูและแก้ชื่อใน popup (SkuDialog) */
+ *  「รายการสินทรัพย์」(หน้า Product): จำนวนสินทรัพย์ กด「เปิดรายการ」เพื่อดูและแก้ชื่อใน popup (SkuDialog) */
 export const Default: Story = {
   play: async ({ canvas }) => {
     for (const name of [
@@ -138,7 +143,7 @@ export const Product: Story = {
       "รายการสินค้า",
       "รายการวัตถุดิบ",
       "รายการวัสดุบรรจุภัณฑ์",
-      "รายการสินค้า (รหัส)",
+      "รายการสินทรัพย์",
       "รายชื่อผู้ขาย",
       "ช่องทางขาย",
       "หมวดจ่ายเงิน",
@@ -168,8 +173,8 @@ export const MeatTypes: Story = {
       "config",
       {
         meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ" },
-          { id: "meat-wagyu", name: "วากิว · ใบพาย" },
+          { id: "meat", name: "เนื้อ", unit: "กก." },
+          { id: "meat-wagyu", name: "วากิว · ใบพาย", unit: "กก." },
         ]),
       },
       "",
@@ -423,9 +428,14 @@ export const RemovedRows: Story = {
         "config",
         {
           meatTypes: JSON.stringify([
-            { id: "meat", name: "เนื้อ" },
-            { id: "meat-wagyu", name: "วากิว · ใบพาย", removed: "1" },
-            { id: "meat-kobe", name: "โกเบ · สันใน" },
+            { id: "meat", name: "เนื้อ", unit: "กก." },
+            {
+              id: "meat-wagyu",
+              name: "วากิว · ใบพาย",
+              unit: "กก.",
+              removed: "1",
+            },
+            { id: "meat-kobe", name: "โกเบ · สันใน", unit: "กก." },
           ]),
         },
         "",
@@ -607,13 +617,13 @@ export const EditProductRow: Story = {
   },
 };
 
-/** กด「เปิดรายการ」ของ「รายการสินค้า (รหัส)」: popup ค้นหาและแก้ชื่อ */
+/** กด「เปิดรายการ」ของ「รายการสินทรัพย์」: popup ค้นหาและแก้ชื่อ */
 export const OpenSkus: Story = {
   args: { catalogue: true },
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
       within(
-        await canvas.findByRole("region", { name: "รายการสินค้า (รหัส)" }),
+        await canvas.findByRole("region", { name: "รายการสินทรัพย์" }),
       ).getByRole("button", { name: "เปิดรายการ" }),
     ),
 };

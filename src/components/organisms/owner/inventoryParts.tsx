@@ -27,7 +27,7 @@ export const daysText = (days: number | null) =>
 
 /** The code the item goes by: its MAT- / ING- code, or a meat's RM- / CM- code. */
 export const codeOf = (db: Database, item: InventoryItem) =>
-  item.sku ||
+  item.code ||
   meatTypes(db.config).find((type) => type.id === item.id)?.code ||
   "";
 

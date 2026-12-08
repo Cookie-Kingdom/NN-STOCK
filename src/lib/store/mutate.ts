@@ -380,8 +380,9 @@ function noteValues(
       !v.item || !list || unchanged || selected,
       "เลือกรายการที่มีอยู่ หรือเพิ่มรายการใหม่ที่เมนู Product",
     );
+    // A typed item's old code (none of the catalogue's) is not kept.
     v.sku = unchanged
-      ? kept.sku || (selected && selected.sku) || ""
+      ? (previous && kept.sku) || (selected && selected.sku) || ""
       : (selected && selected.sku) || "";
   }
   if (kind === "meatStock") {
@@ -569,8 +570,9 @@ function storedList(config: Values, key: string): Values[] {
 }
 /** The settings of a `config` entry, checked: whatever a figure or a form reads must be
  *  readable. `before` is the settings it is saved over (the material list as it stands): a row
- *  added or renamed must not take a name its list holds (`listNameError`). */
-function checkConfig(v: Values, before: Values) {
+ *  added or renamed must not take a name its list holds (`listNameError`). `stored` is the
+ *  settings as saved, whose rows show which had a unit. */
+function checkConfig(v: Values, before: Values, stored: Values = before) {
   if (v.cashOpeningBalances !== undefined)
     for (const opening of cashOpeningBalances(v.cashOpeningBalances))
       checkDay(opening.date);
@@ -678,7 +680,7 @@ function checkConfig(v: Values, before: Values) {
       rows = JSON.parse(v.skuNames);
     } catch {}
     // The names themselves are checked over the whole catalogue (skuNameError).
-    assert(Array.isArray(rows), "รายการสินค้า (รหัส): อ่านรายการไม่ได้");
+    assert(Array.isArray(rows), "รายการสินทรัพย์: อ่านรายการไม่ได้");
   }
   for (const [key, { label, id }] of Object.entries(settingLists)) {
     if (v[key] === undefined) continue;
@@ -764,6 +766,26 @@ function checkConfig(v: Values, before: Values) {
         seeded.every((id) => ids.includes(id)),
         `${label}: หมวดตั้งต้นต้องอยู่ในรายการ (ลบได้ด้วยการซ่อน)`,
       );
+    }
+    // A row added from now on names its unit; one saved before units reads as its default.
+    if (
+      key === "meatTypes" ||
+      key === "ingredientList" ||
+      key === "materialList"
+    ) {
+      // A new row names its unit, and a row that has one keeps one; an old row saved
+      // before units may still go without.
+      const units = (config: Values) =>
+        storedList(config, key).map((row): [string, string] => [
+          row?.[id],
+          String(row?.unit ?? "").trim(),
+        ]);
+      // The material list as it stands reads ชิ้น for a row saved without: ask the saved one.
+      const had = new Map([...units(before), ...units(stored)]);
+      const none = rows.find(
+        (row) => had.get(row[id]) !== "" && !String(row.unit ?? "").trim(),
+      );
+      assert(!none, `${label}: ยังไม่ได้ใส่หน่วยนับของ「${none?.name}」`);
     }
   }
 }
@@ -1023,7 +1045,7 @@ export function mutate(
     // An unchanged legacy logo (a data URL, up to ~1.4 MB) would be copied into every
     // config entry of the append-only log. Left out, the merge below keeps it.
     if (v.logoData === db.config.logoData) delete v.logoData;
-    checkConfig(v, settingsNow(db));
+    checkConfig(v, settingsNow(db), db.config);
     if (v.skuNames !== undefined) {
       const existing = new Set(skuCatalogue(db).map((item) => item.sku));
       let sku = nextSku(db);
@@ -1033,7 +1055,7 @@ export function mutate(
         rows.map((row) => {
           assert(
             row && typeof row === "object" && typeof row.name === "string",
-            "รายการสินค้า (รหัส): อ่านรายการไม่ได้",
+            "รายการสินทรัพย์: อ่านรายการไม่ได้",
           );
           assert(
             !row.sku || existing.has(row.sku),
@@ -1041,7 +1063,7 @@ export function mutate(
           );
           const issued = row.sku || sku;
           if (!row.sku) sku = skuAfter(sku);
-          assert(!used.has(issued), "รายการสินค้า (รหัส): รหัสซ้ำกัน");
+          assert(!used.has(issued), "รายการสินทรัพย์: รหัสซ้ำกัน");
           used.add(issued);
           return { ...row, sku: issued, name: row.name.trim() };
         }),
@@ -1049,48 +1071,25 @@ export function mutate(
     }
     if (v.materialList !== undefined) {
       // V2-LED-03: a material keeps its code (whatever is sent), a new one gets the next MAT-.
-      const had = new Map(materialList(db).map((m) => [m.id, m.sku]));
-      // A new material named as an item of the ledger is that item: it takes its code.
-      const ledger = new Map(
-        skuCatalogue(db)
-          .filter((item) => !item.material && !item.ingredient)
-          .map((item) => [norm(item.name), item.sku]),
-      );
-      let sku = nextSku(
-        {
-          ...db,
-          config: {
-            ...db.config,
-            ...(v.skuNames !== undefined && { skuNames: v.skuNames }),
-          },
-        },
-        "MAT",
-      );
+      const had = new Map(materialList(db).map((m) => [m.id, m.code]));
+      let sku = nextSku(db, "MAT");
       const rows: Values[] = JSON.parse(v.materialList);
       v.materialList = JSON.stringify(
         rows.map((row) => {
-          const kept = had.get(row.id) || ledger.get(norm(row.name));
-          if (kept) return { ...row, sku: kept };
+          const kept = had.get(row.id);
+          // A row read before the rename may still carry its code as `sku`.
+          const rest = { ...row };
+          delete rest.sku;
+          if (kept) return { ...rest, code: kept };
           const issued = sku;
           sku = skuAfter(sku);
-          return { ...row, sku: issued };
+          return { ...rest, code: issued };
         }),
       );
       // The list saved is the list from now on: the branches' `stockItem` notes so far are
       // in it (or were taken out of it), so only later ones are laid over it.
       v.materialListAfter =
         db.entries.findLast((e) => e.kind === "stockItem")?.id ?? "";
-      // A standalone SKU adopted as a material now belongs to the material list alone.
-      const materialSkus = new Set(
-        (JSON.parse(v.materialList) as Values[]).map((row) => row.sku),
-      );
-      const named: Values[] = JSON.parse(
-        v.skuNames ?? db.config.skuNames ?? "[]",
-      );
-      if (named.some((row) => materialSkus.has(row.sku)))
-        v.skuNames = JSON.stringify(
-          named.filter((row) => !materialSkus.has(row.sku)),
-        );
     }
     // A kind of meat and an ingredient keep their code; a row with none gets the next.
     if (v.meatTypes !== undefined)
@@ -1104,7 +1103,7 @@ export function mutate(
           "ingredientList",
           "ING",
           v.ingredientList,
-          ingredientList(db.config).map((i) => ({ ...i, code: i.sku })),
+          ingredientList(db.config),
         ).map(({ id, code, name, unit, removed }) => ({
           id,
           code,
@@ -1127,7 +1126,7 @@ export function mutate(
       );
     }
     next.config = { ...db.config, ...v };
-    // One name, one SKU: over the materials and the ledger items, renames included.
+    // One name, one code: over the materials and the assets, renames included.
     if (v.materialList !== undefined || v.skuNames !== undefined) {
       const error = skuNameError(next, db);
       assert(!error, error);
@@ -1203,8 +1202,8 @@ export function mutate(
     entry = { kind, role: by.role, lotId, branch, date, values: v };
   }
   next.entries.push({ id: newId(), at: new Date().toISOString(), ...entry });
-  /* A branch holds no ledger item of the Owner's that never reached it, so it cannot tell the
-   * highest ledger item code (`ITM-`) from its log alone: the Owner's saves keep it in the
+  /* A branch holds no asset of the Owner's that never reached it, so it cannot tell the
+   * highest asset code (`ITM-`) from its log alone: the Owner's saves keep it in the
    * settings a branch receives, and `nextSku` reads it. */
   if (by.role === "owner" && skuHigh(next, false) !== next.config.skuHigh)
     next.config.skuHigh = skuHigh(next, false);
@@ -1554,8 +1553,8 @@ export function purgeConfigRow(
   assert(!reason, reason ?? "");
   return saveList(db, by, key, id, (rows, at) => rows.toSpliced(at, 1), date);
 }
-/** A SKU of 「รายการสินค้า (รหัส)」, where it is kept: a material's or an ingredient's row of
- *  its own list (`id`), or a ledger item's row of `skuNames` (no `key`). */
+/** A code of the catalogue, where it is kept: a material's or an ingredient's row of its own
+ *  list (`id`), or an asset's row of `skuNames` (no `key`). */
 function skuRow(db: Database, sku: string) {
   const item = skuCatalogue(db).find((i) => i.sku === sku);
   assert(item, "ไม่พบรายการนี้ กรุณาเปิดรายการใหม่");
@@ -1568,11 +1567,11 @@ function skuRow(db: Database, sku: string) {
     ? (key === "materialList"
         ? materialList(db)
         : ingredientList(db.config)
-      ).find((m) => m.sku === sku)!.id
+      ).find((m) => m.code === sku)!.id
     : "";
   return { item, key, id };
 }
-/** `purgeBlock` of a SKU of 「รายการสินค้า (รหัส)」, including unused standalone rows. */
+/** `purgeBlock` of a code of the catalogue, an unused asset's included. */
 export function skuPurgeBlock(db: Database, sku: string): string | undefined {
   try {
     const { item, key, id } = skuRow(db, sku);
@@ -1584,7 +1583,7 @@ export function skuPurgeBlock(db: Database, sku: string): string | undefined {
     return (caught as Error).message;
   }
 }
-/** A material's or an ingredient's SKU taken out of its list for good (`purgeConfigRow`). */
+/** A material's, an ingredient's or an asset's code taken out of its list for good. */
 export function purgeSku(
   db: Database,
   by: Actor,
@@ -1608,8 +1607,8 @@ export function purgeSku(
   return purgeConfigRow(db, by, key!, id, date);
 }
 
-/** Deletes (`removed` true) or restores a SKU of 「รายการสินค้า (รหัส)」: a material's or an
- *  ingredient's row of its own list, a ledger item's row of `skuNames`. Still named on what was
+/** Deletes (`removed` true) or restores a code of the catalogue: a material's or an
+ *  ingredient's row of its own list, an asset's row of `skuNames`. Still named on what was
  *  jotted of it; offered nowhere new. */
 export function removeSku(
   db: Database,

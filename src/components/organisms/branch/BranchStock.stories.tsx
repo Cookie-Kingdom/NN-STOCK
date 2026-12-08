@@ -368,7 +368,7 @@ export const StockSentToNewBranch: Story = {
     ).toBeVisible(),
 };
 
-const adjusted = materialList(sampleDb).find((m) => m.sku)!;
+const adjusted = materialList(sampleDb).find((m) => m.code)!;
 /** Inventory ของมีนบุรี ที่ Owner ตั้งยอดวัสดุบรรจุภัณฑ์แถวแรกวันนี้เป็น 3: คงเหลือ 3 และใต้ตัวเลขมี
  *  「ปรับยอดโดย Owner」กับส่วนต่างที่ปรับ (มีเครื่องหมาย) แยกจาก「รับเข้าอัตโนมัติ」 */
 export const AdjustedByOwner: Story = {
@@ -378,7 +378,7 @@ export const AdjustedByOwner: Story = {
       adjustStock(
         sampleDb,
         accountById("owner")!,
-        { sku: adjusted.sku, place: "มีนบุรี", qty: "3", note: "นับจริง" },
+        { sku: adjusted.code, place: "มีนบุรี", qty: "3", note: "นับจริง" },
         today(),
       ),
     ),

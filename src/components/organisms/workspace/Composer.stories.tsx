@@ -372,9 +372,14 @@ export const PurchaseMeatChoices: Story = {
       "config",
       {
         meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ" },
-          { id: "meat-wagyu", name: "วากิว · ใบพาย" },
-          { id: "meat-removed", name: "เนื้อที่เลิกใช้", removed: "1" },
+          { id: "meat", name: "เนื้อ", unit: "กก." },
+          { id: "meat-wagyu", name: "วากิว · ใบพาย", unit: "กก." },
+          {
+            id: "meat-removed",
+            name: "เนื้อที่เลิกใช้",
+            unit: "กก.",
+            removed: "1",
+          },
         ]),
       },
       "",

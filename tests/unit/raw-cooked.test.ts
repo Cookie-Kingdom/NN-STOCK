@@ -65,7 +65,12 @@ it("a newer SO whose output is absent from the box does not replace its box cost
   const first = pipeline(seed);
   const withOther = save(first.db, [
     ...meatTypes(first.db.config),
-    { id: "meat-other-cooked", name: "Other cooked", stage: "cooked" },
+    {
+      id: "meat-other-cooked",
+      name: "Other cooked",
+      unit: "กก.",
+      stage: "cooked",
+    },
   ]);
   const second = pipeline(withOther, "meat", "meat-other-cooked");
   expect(lotInfo(second.db, second.so).meatPerBox).toBeNull();
@@ -114,8 +119,8 @@ describe("raw and cooked meat", () => {
     };
     const d = save(stamped, [
       ...meatTypes(seed.config),
-      { id: "meat-r", name: "raw 2", stage: "raw" },
-      { id: "meat-c", name: "cooked 2", stage: "cooked" },
+      { id: "meat-r", name: "raw 2", unit: "กก.", stage: "raw" },
+      { id: "meat-c", name: "cooked 2", unit: "กก.", stage: "cooked" },
     ]);
     expect(meatTypes(d.config).map((row) => row.code)).toEqual([
       "RM-0001",
@@ -141,13 +146,25 @@ describe("raw and cooked meat", () => {
     expect(() =>
       save(seed, [
         ...meatTypes(seed.config),
-        { id: "meat-dup", name: "duplicate", code: "CM-0001", stage: "cooked" },
+        {
+          id: "meat-dup",
+          name: "duplicate",
+          unit: "กก.",
+          code: "CM-0001",
+          stage: "cooked",
+        },
       ]),
     ).toThrow("รหัสเนื้อซ้ำกัน");
     expect(() =>
       save(seed, [
         ...meatTypes(seed.config),
-        { id: "meat-bad", name: "bad", code: "CM-no", stage: "cooked" },
+        {
+          id: "meat-bad",
+          name: "bad",
+          unit: "กก.",
+          code: "CM-no",
+          stage: "cooked",
+        },
       ]),
     ).toThrow("รหัสเนื้อไม่ถูกต้อง");
   });
@@ -155,7 +172,7 @@ describe("raw and cooked meat", () => {
   it("aggregates different raw inputs into one cooked code, retaining lots and output costs", () => {
     const configured = save(seed, [
       ...meatTypes(seed.config),
-      { id: "meat-other", name: "raw 2", stage: "raw" },
+      { id: "meat-other", name: "raw 2", unit: "กก.", stage: "raw" },
     ]);
     const first = pipeline(configured);
     const second = pipeline(first.db, "meat-other");

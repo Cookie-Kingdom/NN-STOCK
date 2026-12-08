@@ -251,7 +251,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     () => ws.setToast("บันทึกแล้ว"),
   );
   const types = meatTypes(db.config);
-  const ingredients = new Set(ingredientList(db.config).map((i) => i.sku));
+  const ingredients = new Set(ingredientList(db.config).map((i) => i.code));
   /** The notes this page is worked out from: the meat added or set directly, the meat sent to
    *  a branch (no SKU), and an ingredient's moves and set balances. */
   const fedBy = (e: Entry) =>
@@ -280,9 +280,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
      *  warehouse and on its way, by its ING code (`stockLines`). */
     const whereOf = (item: Material) => {
       if (!isMeatItem(item.id)) {
-        const line = lines.get(item.sku);
+        const line = lines.get(item.code);
         return {
-          code: item.sku,
+          code: item.code,
           central: line?.at[centralPlace] ?? 0,
           transit: line?.inTransit ?? 0,
         };
@@ -302,9 +302,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     const legacyHeld = rawMeatTypes(db.config).some((type) => {
       const stock = whereOf({
         id: type.id,
-        sku: type.code,
+        code: type.code,
         name: type.name,
-        unit: "กก.",
+        unit: type.unit,
       });
       return (
         stock.central !== 0 ||
@@ -492,9 +492,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
               {(group.types
                 ? group.types.map((type): Material => ({
                     id: type.id,
-                    sku: type.code,
+                    code: type.code,
                     name: type.name,
-                    unit: "กก.",
+                    unit: type.unit,
                     removed: type.removed,
                   }))
                 : sheetItems(db, "meat").filter((item) => !isMeatItem(item.id))
@@ -522,7 +522,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                 const meat = isMeatItem(item.id)
                   ? meatEdit(item.id, item.name, central, "central")
                   : null;
-                const key = meat ? `central:${item.id}` : `sku:${item.sku}`;
+                const key = meat ? `central:${item.id}` : `sku:${item.code}`;
                 const open = edit.editing(key);
                 const meatLots = smoked.filter(
                   ({ lot }) => meatTypeOf(lot) === item.id,
@@ -659,14 +659,14 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     <Cell right className="py-1.5">
                       {group.legacy ? null : meat ? (
                         meat.actions
-                      ) : item.sku ? (
+                      ) : item.code ? (
                         <StockRowActions
                           ws={ws}
                           edit={edit}
                           id={key}
                           name={item.name}
                           disabled={!!item.removed}
-                          start={() => balancesOf(ws, item.sku)}
+                          start={() => balancesOf(ws, item.code)}
                         />
                       ) : null}
                     </Cell>

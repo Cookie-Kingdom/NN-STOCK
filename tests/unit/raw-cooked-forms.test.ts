@@ -35,7 +35,7 @@ describe("raw/cooked form boundaries", () => {
         {
           meatTypes: JSON.stringify([
             ...before,
-            { id: "meat-same", name: "เนื้อรมควัน", stage },
+            { id: "meat-same", name: "เนื้อรมควัน", unit: "กก.", stage },
           ]),
         },
         "",
@@ -55,7 +55,12 @@ describe("raw/cooked form boundaries", () => {
       {
         meatTypes: JSON.stringify([
           ...before,
-          { id: "meat-cooked-new", name: "เนื้อปรุงสุกใหม่", stage: "cooked" },
+          {
+            id: "meat-cooked-new",
+            name: "เนื้อปรุงสุกใหม่",
+            unit: "กก.",
+            stage: "cooked",
+          },
         ]),
       },
       "",

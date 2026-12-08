@@ -88,7 +88,7 @@ export function InventoryHistory({
     "คงเหลือ",
   ];
   const shownPlaces = row.places.filter((p) => every || p.place === place);
-  const sku = !isMeatItem(item.id) && item.sku;
+  const sku = !isMeatItem(item.id) && item.code;
   const ofItem = (e: Entry) =>
     (e.kind === "transfer" || e.kind === "stockAdjust") &&
     !!sku &&
