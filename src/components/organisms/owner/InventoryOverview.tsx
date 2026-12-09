@@ -39,6 +39,7 @@ import {
   placeLabel,
   places,
   stockStatuses,
+  titles,
   type Entry,
   type InventoryRow,
   type Material,
@@ -147,7 +148,7 @@ function useTableEdit(ws: Workspace) {
 }
 type TableEdit = ReturnType<typeof useTableEdit>;
 
-/** 「ภาพรวม Stock」: the stock's value, with 「เพิ่มรายการ」; then every item at every place in
+/** 「ภาพรวม Stock」: the stock's value, with 「จัดสรรสินค้า」 and 「เพิ่มรายการ」; then every item at every place in
  *  two tables, each with its own search and filters: 「Stock」 (meat, cooked meat and
  *  ingredients, each under its group's heading) and 「Inventory」 (packaging), each with a
  *  「แก้ไข」 at its head that sets the balances of all its rows at once (not meat). An item's name opens its 「ประวัติรายการ」. */
@@ -179,6 +180,7 @@ export function InventoryOverview({
       onClick={() => onItem(item.id)}
     >
       {item.name}
+      {item.unit && ` (${item.unit})`}
     </button>
   );
   const table = (title: string, stock: boolean) => (
@@ -197,16 +199,28 @@ export function InventoryOverview({
     <div className="flex flex-col gap-4">
       <Panel className={figureGrid} aria-label="สรุป Stock">
         <Stat label="มูลค่า Stock รวม" value={balanceBaht(value)} />
-        {/* The page's add button (the shell's header holds only 「จัดสรรสินค้า」). */}
+        {/* The page's buttons: 「จัดสรรสินค้า」 (the shell draws no jot button here) and 「เพิ่มรายการ」. */}
         <div
           role="group"
           aria-label="เพิ่มรายการ"
-          className="grid max-md:col-span-2"
+          className="flex flex-wrap gap-2 max-md:col-span-2"
         >
+          <div role="group" aria-label="จดบันทึก" className="flex flex-1">
+            <Button
+              variant="primary"
+              icon={<Plus />}
+              className="flex-1 whitespace-nowrap"
+              // Not while the seed stands in for the server payload: a form would read it.
+              disabled={!ws.loaded}
+              onClick={() => ws.jot({ kind: "transfer" })}
+            >
+              {titles.transfer}
+            </Button>
+          </div>
           <Button
             variant="primary"
             icon={<Plus />}
-            className="h-full"
+            className="flex-1 whitespace-nowrap"
             onClick={() => setAdding(true)}
           >
             เพิ่มรายการ
@@ -289,66 +303,9 @@ function ItemTable({
     }
   };
   return (
-    <DayCard
-      aria-label={title}
-      title={title}
-      className="md:[&_:is(td,th)]:px-2 [&_:is(td,th)+:is(td,th)]:border-l"
-      data-editing={editing ? "" : undefined}
-      onKeyDown={onKeyDown}
-      aside={
-        <>
-          <SheetStatus db={db} sheet={sheet} today={today} />
-          <Caption aria-live="polite">
-            {rows.length} จาก {total} รายการ
-          </Caption>
-          {/* At the card's head, so a phone reaches it without scrolling to a row. */}
-          <ActionWithError
-            data-edit-actions=""
-            error={editing ? edit.error : undefined}
-            errorClassName="max-w-64 whitespace-normal text-right"
-          >
-            {editing ? (
-              <span className="inline-flex gap-1.5">
-                <Button
-                  size="sm"
-                  tone="danger"
-                  icon={<X aria-hidden />}
-                  aria-label={`ยกเลิก ${title}`}
-                  disabled={edit.saving}
-                  onClick={edit.cancel}
-                >
-                  ยกเลิก
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  tone="success"
-                  icon={edit.saving ? <Spinner /> : <Check aria-hidden />}
-                  aria-label={`บันทึก ${title}`}
-                  disabled={edit.saving}
-                  onClick={() => void edit.save(all)}
-                >
-                  บันทึก
-                </Button>
-              </span>
-            ) : (
-              <Button
-                size="sm"
-                icon={<Pencil aria-hidden />}
-                aria-label={`แก้ไข ${title}`}
-                // One table at a time.
-                disabled={edit.table !== null}
-                onClick={() => edit.start(title)}
-              >
-                แก้ไข
-              </Button>
-            )}
-          </ActionWithError>
-        </>
-      }
-    >
-      {/* The card header's inset, so the toolbar lines up with the title. */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4 max-md:px-4">
+    <div className="flex flex-col gap-4">
+      {/* Above its table's card, like the branch's Inventory search. */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <Input
           type="search"
           variant="filter"
@@ -402,134 +359,194 @@ function ItemTable({
           </TableFilter>
         </div>
       </div>
-      <StockTable
-        paginate={false}
-        columns={columns}
-        right={[...heads, "รวม", "มูลค่า"]}
-        wideOnly={wideOnly}
-        foot={
-          rows.length > 0 && (
-            <tr>
-              {columns.map((column) => (
-                <td
-                  key={column}
-                  className={cn(
-                    td,
-                    tf,
-                    "whitespace-nowrap",
-                    column === "มูลค่า" && "text-right",
-                    wide(column),
-                  )}
+      <DayCard
+        aria-label={title}
+        title={title}
+        className="md:[&_:is(td,th)]:px-2 [&_:is(td,th)+:is(td,th)]:border-l"
+        data-editing={editing ? "" : undefined}
+        onKeyDown={onKeyDown}
+        aside={
+          <>
+            <SheetStatus db={db} sheet={sheet} today={today} />
+            <Caption aria-live="polite">
+              {rows.length} จาก {total} รายการ
+            </Caption>
+            {/* At the card's head, so a phone reaches it without scrolling to a row. */}
+            <ActionWithError
+              data-edit-actions=""
+              error={editing ? edit.error : undefined}
+              errorClassName="max-w-64 whitespace-normal text-right"
+            >
+              {editing ? (
+                <span className="inline-flex gap-1.5">
+                  <Button
+                    size="sm"
+                    tone="danger"
+                    icon={<X aria-hidden />}
+                    aria-label={`ยกเลิก ${title}`}
+                    disabled={edit.saving}
+                    onClick={edit.cancel}
+                  >
+                    ยกเลิก
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    tone="success"
+                    icon={edit.saving ? <Spinner /> : <Check aria-hidden />}
+                    aria-label={`บันทึก ${title}`}
+                    disabled={edit.saving}
+                    onClick={() => void edit.save(all)}
+                  >
+                    บันทึก
+                  </Button>
+                </span>
+              ) : (
+                <Button
+                  size="sm"
+                  icon={<Pencil aria-hidden />}
+                  aria-label={`แก้ไข ${title}`}
+                  // One table at a time.
+                  disabled={edit.table !== null}
+                  onClick={() => edit.start(title)}
                 >
-                  {column === "รายการ" && `รวม ${rows.length} รายการ`}
-                  {column === "มูลค่า" && (
-                    <>
-                      {balanceBaht(value)}
-                      {noCost && (
-                        <span className="block text-caption font-normal text-text-secondary">
-                          ยังไม่รวมบางรายการ
-                        </span>
-                      )}
-                    </>
-                  )}
-                </td>
-              ))}
-            </tr>
-          )
+                  แก้ไข
+                </Button>
+              )}
+            </ActionWithError>
+          </>
         }
       >
-        {page.map((row, index) => {
-          const { item } = row;
-          const open = editing && editable(item);
-          // A group's heading before its first row on the page.
-          const heading = grouped && page[index - 1]?.item.group !== item.group;
-          return (
-            <Fragment key={item.id}>
-              {heading && (
-                <tr>
-                  <th
-                    scope="rowgroup"
-                    colSpan={columns.length}
+        <StockTable
+          paginate={false}
+          columns={columns}
+          right={[...heads, "รวม", "มูลค่า"]}
+          wideOnly={wideOnly}
+          foot={
+            rows.length > 0 && (
+              <tr>
+                {columns.map((column) => (
+                  <td
+                    key={column}
                     className={cn(
                       td,
-                      "bg-surface-head py-2 text-left text-caption font-semibold text-text-secondary",
+                      tf,
+                      "whitespace-nowrap",
+                      column === "มูลค่า" && "text-right",
+                      wide(column),
                     )}
                   >
-                    {groupLabels[item.group]}
-                  </th>
-                </tr>
-              )}
-              <tr>
-                <Cell
-                  className={cn(
-                    "font-mono whitespace-nowrap text-accent",
-                    wide("รหัส"),
-                  )}
-                >
-                  {codeOf(db, item) || none}
-                </Cell>
-                <Cell className="md:min-w-32">
-                  {name(item)}
-                  <span className="block text-caption text-text-secondary">
-                    {[item.unit, item.removed && "ลบแล้ว"]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </Cell>
-                {row.places.map((p) =>
-                  open ? (
-                    // Room for a 7-digit figure: the whole table opens at once, so no read
-                    // width (EditCell's floor) holds the column open.
-                    <Cell key={p.place} right className="min-w-28">
-                      {/* A native fieldset turns the field off during the save. */}
-                      <fieldset disabled={edit.saving} className="contents">
-                        <EditCell
-                          editing
-                          type="number"
-                          label={`ยอดคงเหลือ${placeLabel(p.place)} ${item.name}`}
-                          value={
-                            edit.draft[cellKey(item.code, p.place)] ??
-                            String(p.balance)
-                          }
-                          onChange={(value) =>
-                            edit.set(cellKey(item.code, p.place), value)
-                          }
-                        />
-                      </fieldset>
-                    </Cell>
-                  ) : (
-                    <PlaceCell key={p.place} stock={p} />
-                  ),
-                )}
-                <Left n={row.total} />
-                <Cell right className="max-md:hidden">
-                  {row.value !== null ? (
-                    balanceBaht(row.value)
-                  ) : row.total ? (
-                    <span className="text-caption text-text-secondary">
-                      ยังไม่มีต้นทุน
-                    </span>
-                  ) : (
-                    none
-                  )}
-                </Cell>
+                    {column === "รายการ" && `รวม ${rows.length} รายการ`}
+                    {column === "มูลค่า" && (
+                      <>
+                        {balanceBaht(value)}
+                        {noCost && (
+                          <span className="block text-caption font-normal text-text-secondary">
+                            ยังไม่รวมบางรายการ
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </td>
+                ))}
               </tr>
-            </Fragment>
-          );
-        })}
-        {rows.length === 0 && (
-          <tr>
-            <Cell
-              colSpan={columns.length}
-              className="py-8 text-center text-text-secondary"
-            >
-              {total ? "ไม่พบรายการที่ค้นหา" : "ยังไม่มีรายการ"}
-            </Cell>
-          </tr>
-        )}
-      </StockTable>
-      <TablePagination total={rows.length} {...pagination} />
-    </DayCard>
+            )
+          }
+        >
+          {page.map((row, index) => {
+            const { item } = row;
+            const open = editing && editable(item);
+            // A group's heading before its first row on the page.
+            const heading =
+              grouped && page[index - 1]?.item.group !== item.group;
+            return (
+              <Fragment key={item.id}>
+                {heading && (
+                  <tr>
+                    <th
+                      scope="rowgroup"
+                      colSpan={columns.length}
+                      className={cn(
+                        td,
+                        "bg-surface-head py-2 text-left text-caption font-semibold text-text-secondary",
+                      )}
+                    >
+                      {groupLabels[item.group]}
+                    </th>
+                  </tr>
+                )}
+                <tr>
+                  <Cell
+                    className={cn(
+                      "font-mono whitespace-nowrap text-accent",
+                      wide("รหัส"),
+                    )}
+                  >
+                    {codeOf(db, item) || none}
+                  </Cell>
+                  <Cell className="md:min-w-32">
+                    {name(item)}
+                    {item.removed && (
+                      <span className="block text-caption text-text-secondary">
+                        ลบแล้ว
+                      </span>
+                    )}
+                  </Cell>
+                  {row.places.map((p) =>
+                    open ? (
+                      // Room for a 7-digit figure: the whole table opens at once, so no read
+                      // width (EditCell's floor) holds the column open.
+                      <Cell key={p.place} right className="min-w-28">
+                        {/* A native fieldset turns the field off during the save. */}
+                        <fieldset disabled={edit.saving} className="contents">
+                          <EditCell
+                            editing
+                            type="number"
+                            label={`ยอดคงเหลือ${placeLabel(p.place)} ${item.name}`}
+                            value={
+                              edit.draft[cellKey(item.code, p.place)] ??
+                              String(p.balance)
+                            }
+                            onChange={(value) =>
+                              edit.set(cellKey(item.code, p.place), value)
+                            }
+                          />
+                        </fieldset>
+                      </Cell>
+                    ) : (
+                      <PlaceCell key={p.place} stock={p} />
+                    ),
+                  )}
+                  <Left n={row.total} />
+                  <Cell right className="max-md:hidden">
+                    {row.value !== null ? (
+                      balanceBaht(row.value)
+                    ) : row.total ? (
+                      <span className="text-caption text-text-secondary">
+                        ยังไม่มีต้นทุน
+                      </span>
+                    ) : (
+                      none
+                    )}
+                  </Cell>
+                </tr>
+              </Fragment>
+            );
+          })}
+          {rows.length === 0 && (
+            <tr>
+              <Cell
+                colSpan={columns.length}
+                className="py-8 text-center text-text-secondary"
+              >
+                {total ? "ไม่พบรายการที่ค้นหา" : "ยังไม่มีรายการ"}
+              </Cell>
+            </tr>
+          )}
+        </StockTable>
+        <TablePagination total={rows.length} {...pagination} />
+      </DayCard>
+    </div>
   );
 }
 

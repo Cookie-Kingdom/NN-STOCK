@@ -13,6 +13,7 @@ import {
   adjustStock,
   branches,
   materialList,
+  placeLabel,
   seed,
   type Database,
 } from "@/lib/store";
@@ -48,7 +49,7 @@ const at = (section: string) => ({
   nextjs: { navigation: { pathname: `/owner/inventory/${section}` } },
 });
 
-/** 「ภาพรวม Stock」: แถบเลือกสองแท็บ · การ์ด มูลค่า Stock รวม (สีน้ำเงิน) · ปุ่ม「เพิ่มรายการ」 ·
+/** 「ภาพรวม Stock」: แถบเลือกสองแท็บ · การ์ด มูลค่า Stock รวม (สีน้ำเงิน) · ปุ่ม「จัดสรรสินค้า」และ「เพิ่มรายการ」 ·
  *  ตาราง「Stock」: หัวกลุ่ม เนื้อ · เนื้อปรุงสุก · วัตถุดิบ และตาราง「Inventory」: วัสดุบรรจุภัณฑ์ ·
  *  แต่ละตารางมีช่องค้นหา ตัวกรอง ประเภท (เฉพาะ Stock) · สถานะ (หมด / มีของ) · ที่เก็บ ·
  *  รหัส · ยอดแต่ละที่ (แดง「หมด」เมื่อ 0 หรือติดลบ) · รวม · มูลค่า ·
@@ -71,11 +72,14 @@ export const Overview: Story = {
     await expect(
       canvas.getByRole("region", { name: "Inventory" }),
     ).toBeVisible();
+    const add = within(canvas.getByRole("group", { name: "เพิ่มรายการ" }));
     await expect(
-      within(canvas.getByRole("group", { name: "เพิ่มรายการ" })).getByRole(
-        "button",
-        { name: "เพิ่มรายการ" },
-      ),
+      add.getByRole("button", { name: "เพิ่มรายการ" }),
+    ).toBeVisible();
+    await expect(
+      within(add.getByRole("group", { name: "จดบันทึก" })).getByRole("button", {
+        name: "จัดสรรสินค้า",
+      }),
     ).toBeVisible();
   },
 };
@@ -173,48 +177,66 @@ export const Phone: Story = { ...phone };
 /** จอ 1920px */
 export const Wide: Story = { ...wide };
 
-/** 「ประวัติรายการ」: เลือกรายการและที่ · การ์ดของแต่ละที่ (คงเหลือ, ป้าย「หมด」เมื่อ 0 หรือติดลบ) ·
- *  ทั้งหมด: การ์ด รวมทุกที่ ด้วย · ตาราง วันที่ · สถานที่ · ประเภท · อ้างอิง · เข้า (เขียว) · ออก (แดง) · คงเหลือ ใหม่สุดก่อน แถว「ยกมา」ท้ายหน้าสุดท้าย · จอแคบซ่อนอ้างอิง ·
- *  บันทึกการจัดสรรและปรับยอดของรายการนั้น (ไม่ใช่เนื้อ) */
+/** 「ประวัติรายการ」 (เริ่มที่คลังกลาง เดือนนี้): แถบเลือก สถานที่ (เด่นกว่าตัวกรอง) · ตัวกรอง เดือน · ค้นหา ·
+ *  ตาราง รายการ (หัวกลุ่ม) · ยกมา · ช่องเฉพาะที่สถานที่นั้นมี (คลังกลาง: รับเข้า · ส่งออก; สาขา: รับเข้า · ใช้ไป · Waste;
+ *  การปรับยอดนับเป็นรับเข้าหรือออกตามเครื่องหมาย) ·
+ *  คงเหลือ · การ์ด「มูลค่า…」ช่องละใบ · เฉพาะรายการที่มียอดยกมาหรือเคลื่อนไหวในเดือน · กดตัวเลขเปิดบรรทัดของช่องนั้น */
 export const History: Story = {
   parameters: {
     ...at("history"),
     db: adjustStock(
       sampleDb,
       accountById("owner")!,
-      { sku: material.code, place: branches[0], qty: "7", note: "นับจริง" },
+      // Counted far above any balance: the set balance adds, so it shows under รับเข้า.
+      { sku: material.code, place: branches[0], qty: "9999", note: "นับจริง" },
       today(),
     ),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("region", { name: "ประวัติรายการ" }),
-    ).toBeVisible();
-    // ยกมา closes the last page.
-    await userEvent.click(
-      canvas.getAllByRole("button", { name: /^ไปหน้า / }).at(-1)!,
+    const table = within(canvas.getByRole("region", { name: "ประวัติรายการ" }));
+    const heads = () =>
+      table.getAllByRole("columnheader").map((th) => th.textContent);
+    await expect(heads()).toEqual(
+      expect.arrayContaining([
+        "รายการ",
+        "ยกมา",
+        "รับเข้า",
+        "ส่งออก",
+        "คงเหลือ",
+      ]),
     );
-    await expect(canvas.getByText("ยกมา")).toBeInTheDocument();
+    await expect(heads()).not.toContain("ใช้ไป");
+    await expect(
+      canvas.getByRole("region", { name: "สรุปการเคลื่อนไหว" }),
+    ).toHaveTextContent("มูลค่ารับเข้า");
+    await userEvent.click(
+      within(canvas.getByRole("radiogroup", { name: "สถานที่" })).getByRole(
+        "radio",
+        { name: placeLabel(branches[0]) },
+      ),
+    );
+    await userEvent.type(canvas.getByLabelText("ค้นหารายการ"), material.code);
+    await expect(heads()).toEqual([
+      "รายการ",
+      "ยกมา",
+      "รับเข้า",
+      "ใช้ไป",
+      "Waste",
+      "คงเหลือ",
+    ]);
+    const adjust = `รับเข้า ${material.name} ${placeLabel(branches[0])}`;
+    // The button's name ends with its quantity.
+    await userEvent.click(
+      table.getByRole("button", { name: (name) => name.startsWith(adjust) }),
+    );
+    await expect(table.getByRole("list", { name: adjust })).toHaveTextContent(
+      "ตั้งยอด/นับ",
+    );
   },
 };
 
-/** ประวัติรายการของคลังเดียว: ไม่มีคอลัมน์「สถานที่」 การ์ดเหลือใบเดียว ไม่มีการ์ดรวมทุกที่ */
-export const HistoryOnePlace: Story = {
-  parameters: at("history"),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByLabelText("สถานที่"));
-    await userEvent.click(
-      within(canvasElement.ownerDocument.body).getByRole("option", {
-        name: "คลังกลาง",
-      }),
-    );
-    await expect(
-      within(canvas.getByRole("region", { name: "ประวัติรายการ" })).queryByRole(
-        "columnheader",
-        { name: "สถานที่" },
-      ),
-    ).not.toBeInTheDocument();
-  },
+/** เดือนที่ไม่มีการเคลื่อนไหว: 「ไม่มีการเคลื่อนไหวในเดือนนี้」 */
+export const HistoryEmpty: Story = {
+  parameters: { ...at("history"), db: emptyDb },
 };

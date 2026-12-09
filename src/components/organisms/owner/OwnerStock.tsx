@@ -15,8 +15,8 @@ type Section = keyof typeof sections;
 
 /** Inventory as the Owner sees it: the meat, the ingredients and the materials at every place,
  *  in two sections picked at the top, each at its own address: 「ภาพรวม Stock」 (every item at
- *  every place) and 「ประวัติรายการ」 (an item's moves). An item's name on the overview opens
- *  its history. */
+ *  every place) and 「ประวัติรายการ」 (a month's moves in and out at one place). An item's
+ *  name on the overview opens the history searched for it. */
 export function OwnerStock({ ws }: { ws: Workspace }) {
   const { db, today } = ws;
   const section = ws.stockSection as Section;
@@ -29,7 +29,11 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         label="ส่วนของหน้า Inventory"
         className="self-start"
         value={section}
-        onChange={ws.setStockSection}
+        onChange={(next) => {
+          // The tab opens the history unsearched; an item's name opens it searched for the item.
+          setItemId("");
+          ws.setStockSection(next);
+        }}
         options={Object.entries(sections).map(([value, label]) => ({
           value: value as Section,
           label,
@@ -46,12 +50,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         />
       )}
       {section === "history" && (
-        <InventoryHistory
-          ws={ws}
-          rows={rows}
-          itemId={itemId}
-          onItem={setItemId}
-        />
+        <InventoryHistory ws={ws} rows={rows} itemId={itemId} />
       )}
     </div>
   );

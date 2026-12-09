@@ -176,6 +176,31 @@ describe("direct meat stock", () => {
     ).toThrow();
   });
 
+  it("a meat sent from the Stock page leaves no item or source unjotted", () => {
+    expect(last(send(add(fresh()))).values.missing).toBeUndefined();
+  });
+
+  it("an old meat transfer keeps its meat on an edit, though the form no longer has the field", () => {
+    const sent = send(add(fresh()));
+    const old = entries(sent, "transfer")[0];
+    const edited = mutate(
+      sent,
+      owner,
+      "entryEdit",
+      { targetId: old.id, values: JSON.stringify({ qty: "15" }) },
+      "",
+      day,
+    );
+    expect(entries(edited, "transfer")[0].values).toMatchObject({
+      meatType: "meat-cooked",
+      qty: "15",
+    });
+    expect(directMeatStock(edited, "meat-cooked")).toBe(85);
+    expect(
+      branchItem(edited, branch.branch!, "meat-cooked", day).remaining,
+    ).toBe(15);
+  });
+
   it("moves direct stock immediately and preserves branch scoping", () => {
     const db = send(add(fresh()));
     expect(directMeatStock(db, "meat-cooked")).toBe(80);

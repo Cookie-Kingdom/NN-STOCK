@@ -141,7 +141,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await fill(
     page,
     [/^รายการ/, "กล่องบรรจุ"],
-    [/^คลังปลายทาง/, "สาขาศาลาแดง"],
+    [/^ปลายทาง/, "สาขาศาลาแดง"],
     [/^จำนวน/, "5"],
   );
   await save(page);

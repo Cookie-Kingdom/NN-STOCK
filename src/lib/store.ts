@@ -142,6 +142,7 @@ export {
   stockValue,
   cashBalances,
   salesDue,
+  stockMoves,
 } from "./store/derived";
 export {
   visibleEntries,
@@ -200,6 +201,11 @@ export {
   type InventoryRow,
   inventoryOverview,
   stockCard,
+  type StockBucket,
+  stockSummary,
+  inventoryItems,
+  itemBalances,
+  skuItem,
 } from "./store/ledger";
 export {
   mutate,

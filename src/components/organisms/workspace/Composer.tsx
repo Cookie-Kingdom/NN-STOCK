@@ -35,6 +35,7 @@ import {
   FormFooter,
   SaveButton,
   fullDay,
+  type Figure,
   type Figures,
 } from "@/components/organisms/shared/formParts";
 import {
@@ -76,6 +77,12 @@ import {
   skuFor,
   ingredientList,
   ingredientType,
+  inventoryItems,
+  skuItem,
+  itemBalances,
+  placeLabel,
+  places,
+  type InventoryItem,
   assetType,
   packagingType,
   materialList,
@@ -394,6 +401,29 @@ function NoteForm({
     () => (kind === "pay" ? poPayment(db, values.poLotId, target?.id) : null),
     [kind, db, values.poLotId, target?.id],
   );
+  // จัดสรรสินค้า: the item moved (a meat without PO, or the catalogue item `mutate` resolves)
+  // and its balance at each place today, the note being edited taken out.
+  const stock = useMemo(() => {
+    if (kind !== "transfer" || lotId) return null;
+    const base = target
+      ? { ...db, entries: db.entries.filter((e) => e.id !== target.id) }
+      : db;
+    const items = inventoryItems(base);
+    const sku =
+      !values.meatType && skuItem(db, values.item ?? "", target?.values)?.sku;
+    const item = values.meatType
+      ? items.find((i) => i.id === values.meatType)
+      : sku
+        ? items.find(
+            (i) =>
+              i.code === sku &&
+              (i.group === "ingredient" || i.group === "material"),
+          )
+        : undefined;
+    return item
+      ? { item, at: itemBalances(base, item.id, today, { items }).at }
+      : null;
+  }, [kind, lotId, db, target, today, values.meatType, values.item]);
   const visible = fields(kind, db, by, lotId, target?.values)
     .filter((f) => !f.when || f.when(values))
     .filter((f) => (poPay ? f.key === "amount" : f.key !== "poLotId"))
@@ -474,7 +504,7 @@ function NoteForm({
       )
     : poPay
       ? poPayFigures(poPay.left, paying || 0)
-      : noteFigures(kind, db, lotId, values, target);
+      : noteFigures(kind, db, lotId, values, target, stock);
   const size = figures || shown.length > 8 ? "lg" : "md";
   /** 「ตัวเลขสรุป」 beside the fields, not over them (the expense and pay forms). */
   const rail = kind === "expense" || kind === "pay";
@@ -1186,8 +1216,41 @@ function noteFigures(
   lotId: string,
   v: Values,
   target?: Entry,
+  /** จัดสรรสินค้า (no lot): every item's balance at each place, without this note. */
+  stock?: { item: InventoryItem; at: Record<string, number> } | null,
 ): Figures | null {
   const typed = (key: string) => v[key] && Number.isFinite(Number(v[key]));
+  if (kind === "transfer" && !lotId) {
+    // The item at its source and its destination, now and after this move.
+    const moved = Number(v.qty);
+    // A meat without PO has no 「รายการ」 field: the panel names it.
+    const meat =
+      v.meatType && stock ? [{ label: "เนื้อ", value: stock.item.name }] : [];
+    if (!stock || !v.to || !(moved > 0))
+      return {
+        rows: meat,
+        note: "ตัวเลขจะขึ้นเมื่อเลือกรายการ ปลายทาง และใส่จำนวน",
+      };
+    const unit = stock.item.unit ? ` ${stock.item.unit}` : "";
+    const at = (side: string, place: string, sign: 1 | -1): Figure => {
+      const now = stock.at[place] ?? 0;
+      const after = now + sign * moved;
+      return {
+        label: `${side} · ${placeLabel(place)}`,
+        value: `${qty(now)} → ${qty(after)} (${sign > 0 ? "+" : "−"}${qty(moved)})${unit}`,
+        tone: after < 0 ? "danger" : undefined,
+      };
+    };
+    // A meat transfer (no PO) leaves from Foodiva, which keeps no stock of an item.
+    const from = !v.meatType && places.includes(v.from) ? v.from : "";
+    return {
+      rows: [
+        ...meat,
+        ...(from ? [at("ต้นทาง", from, -1)] : []),
+        at("ปลายทาง", v.to, 1),
+      ],
+    };
+  }
   if (kind === "dispatch") {
     // Whether the PO เนื้อ lines add up, and what the PO รมควัน has room for.
     const lines = lineCheck(v);

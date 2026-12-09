@@ -112,7 +112,7 @@ describe("raw/cooked form boundaries", () => {
     expect(
       options("purchase", "meatType").options?.map((row) => row.value),
     ).toEqual(["meat"]);
-    for (const kind of ["meatStock", "receive", "transfer"] as const) {
+    for (const kind of ["meatStock", "receive"] as const) {
       expect(
         options(kind, "meatType").options?.map((row) => row.value),
       ).toEqual(["meat-cooked"]);
@@ -122,6 +122,10 @@ describe("raw/cooked form boundaries", () => {
         ),
       ).toContain("meat");
     }
+    // The transfer form no longer offers a meat without PO (2026-12-09).
+    expect(
+      fields("transfer", seed, owner).some((field) => field.key === "meatType"),
+    ).toBe(false);
   });
 
   it("editing a legacy SO keeps its historical output and does not require migration", () => {

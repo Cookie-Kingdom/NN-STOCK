@@ -13,6 +13,7 @@ import {
   mutate,
   shipments,
   stockCard,
+  stockSummary,
   adjustStock,
   meatTypes,
   meatTypeOf,
@@ -201,6 +202,79 @@ describe("stock card", () => {
   it("every label avoids the bare word วัสดุ", () => {
     for (const label of Object.values(stockTypes))
       expect(label.replace("วัสดุบรรจุภัณฑ์", "")).not.toContain("วัสดุ");
+  });
+});
+
+describe("monthly summary", () => {
+  const db = sampleData(today);
+  const sum = (s: ReturnType<typeof stockSummary>) =>
+    Object.values(s.buckets).reduce((a, b) => a + b.qty, s.opening);
+
+  it("brings the month before forward and adds every bucket up to the close", () => {
+    const nov = stockSummary(db, "m4", centralPlace, "2026-11", today);
+    expect(nov).toMatchObject({ opening: 0, closing: 1500 });
+    expect(nov.buckets.in.qty).toBe(2000);
+    expect(nov.buckets.out.qty).toBe(-500);
+    const dec = stockSummary(db, "m4", centralPlace, "2026-12", today);
+    expect(dec).toMatchObject({ opening: 1500, closing: 1500 });
+    for (const item of inventoryItems(db))
+      for (const place of [...branches, centralPlace, "all"])
+        for (const month of ["2026-11", "2026-12"]) {
+          const s = stockSummary(db, item.id, place, month, today);
+          expect(sum(s)).toBeCloseTo(s.closing);
+        }
+    // This month's close is the balance now.
+    expect(stockSummary(db, "m4", saladaeng, "2026-12", today).closing).toBe(
+      stockCard(db, "m4", saladaeng, today).balance,
+    );
+  });
+
+  it("the shop as a whole leaves out the moves between its places", () => {
+    // 300 sent from the centre to ศาลาแดง yesterday.
+    const month = ago(1).slice(0, 7);
+    const central = stockSummary(
+      db,
+      "demo-vacuum-bag",
+      centralPlace,
+      month,
+      today,
+    );
+    expect(central.buckets.out.qty).toBe(-300);
+    const all = stockSummary(db, "demo-vacuum-bag", "all", month, today);
+    expect(all.buckets.out.lines).toEqual([]);
+    expect(all.buckets.in.lines.some((l) => l.internal)).toBe(false);
+    expect(all.closing).toBe(1000);
+  });
+
+  it("counts an adjustment in or out by its sign: out at the centre, used at a branch", () => {
+    const month = today.slice(0, 7);
+    const setTo = (place: string, n: number) =>
+      stockSummary(
+        adjustStock(
+          db,
+          owner,
+          { sku: "MAT-0004", place, qty: String(n), note: "นับ" },
+          today,
+        ),
+        "m4",
+        place,
+        month,
+        today,
+      );
+    const set = (s: ReturnType<typeof stockSummary>) =>
+      Object.entries(s.buckets).flatMap(([b, { lines }]) =>
+        lines.filter((l) => l.type === stockTypes.set).map((l) => [b, l.qty]),
+      );
+    // The centre holds 1,500.
+    expect(set(setTo(centralPlace, 1600))).toEqual([["in", 100]]);
+    expect(set(setTo(centralPlace, 1400))).toEqual([["out", -100]]);
+    const held = stockCard(db, "m4", saladaeng, today).balance;
+    expect(held).toBeGreaterThan(0);
+    expect(set(setTo(saladaeng, held + 5))).toEqual([["in", 5]]);
+    const down = setTo(saladaeng, 0);
+    expect(set(down)).toEqual([["used", -held]]);
+    expect(sum(down)).toBeCloseTo(down.closing);
+    expect(down.closing).toBe(0);
   });
 });
 

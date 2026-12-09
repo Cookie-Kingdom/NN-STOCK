@@ -78,7 +78,7 @@ export const ElevenRows: Story = {
   },
 };
 export const Paging: Story = {
-  play: async ({ canvas, canvasElement, userEvent }) => {
+  play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByText("1–10 จาก 47 รายการ")).toBeInTheDocument();
     await expect(
       canvas.getByRole("button", { name: "หน้าก่อนหน้า" }),
@@ -95,15 +95,10 @@ export const Paging: Story = {
     await expect(canvas.getByText("11–20 จาก 47 รายการ")).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "ไปหน้า 1" }));
     await expect(canvas.getByText("1–10 จาก 47 รายการ")).toBeInTheDocument();
-    await userEvent.click(
-      canvas.getByRole("combobox", { name: "จำนวนแถวต่อหน้า" }),
-    );
-    const body = within(canvasElement.ownerDocument.body);
-    await expect(body.getAllByRole("option")).toHaveLength(5);
-    await userEvent.click(body.getByRole("option", { name: "20" }));
-    await expect(canvas.getByText("1–20 จาก 47 รายการ")).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "หน้าถัดไป" }));
-    await userEvent.click(canvas.getByRole("button", { name: "หน้าถัดไป" }));
+    await expect(
+      canvas.queryByRole("combobox", { name: "จำนวนแถวต่อหน้า" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "ไปหน้า 5" }));
     await expect(canvas.getByText("41–47 จาก 47 รายการ")).toBeInTheDocument();
     await expect(
       canvas.getByRole("button", { name: "หน้าถัดไป" }),
@@ -116,9 +111,6 @@ export const Paging: Story = {
       canvas.getByRole("button", { name: "เปลี่ยนหน้าจอ" }),
     );
     await expect(canvas.getByText("1–10 จาก 11 รายการ")).toBeInTheDocument();
-    await expect(
-      canvas.getByRole("combobox", { name: "จำนวนแถวต่อหน้า" }),
-    ).toHaveAttribute("data-value", "10");
   },
 };
 

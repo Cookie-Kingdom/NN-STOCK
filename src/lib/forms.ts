@@ -894,24 +894,9 @@ export function fields(
           note,
         ];
       return [
-        select(
-          "meatType",
-          "ชนิดเนื้อ (ไม่ผ่าน PO)",
-          Object.fromEntries(
-            meatTypes(db.config)
-              .filter(
-                (type) =>
-                  type.id === kept.meatType ||
-                  (!type.removed &&
-                    cookedMeatTypes(db.config).some(
-                      (row) => row.id === type.id,
-                    )),
-              )
-              .map((type) => [type.id, `${type.code} · ${type.name}`]),
-          ),
-        ),
         core(
           text("item", "รายการ", {
+            // A meat without PO (the Stock page sends it, `mutate` reads it) has no item.
             when: (values) => !values.meatType,
             // Searched by name or SKU; only an item of the catalogue stands (`mutate` checks).
             strict: true,
@@ -919,11 +904,9 @@ export function fields(
           }),
         ),
         core(
-          placeField("from", "คลังต้นทาง", {
-            when: (values) => !values.meatType,
-          }),
+          placeField("from", "ต้นทาง", { when: (values) => !values.meatType }),
         ),
-        core(placeField("to", "คลังปลายทาง")),
+        core(placeField("to", "ปลายทาง")),
         core(number("qty", "จำนวน")),
         note,
       ];

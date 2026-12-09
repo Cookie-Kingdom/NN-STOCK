@@ -46,7 +46,8 @@ export const dropdownFocus =
  * Shows the list of an open dropdown in the top layer (so a dialog never clips it) and
  * keeps it under its `anchor`, or above it when there is more room there. On a touch
  * screen the list is not in the top layer: it sits in the page right under the box (see
- * `OptionList`'s `inline`), so a scroll or the keyboard moves both as one. A press
+ * `OptionList`'s `inline`), so a scroll or the keyboard moves both as one; it brings
+ * itself into view once as it opens, so no dialog footer or tab bar covers it. A press
  * anywhere but the anchor and the list calls `onAway`: iOS focuses no button on a tap,
  * so a blur alone never closes a `Select` there. Returns the ref of the list.
  */
@@ -85,7 +86,8 @@ export function useDropdown(
     const control = anchor.current;
     if (!open || !el || !control) return;
     // Once per render (the active row moved), never on a scroll; inside the list only:
-    // scrollIntoView would also scroll the page under an inline list.
+    // scrollIntoView would also scroll the page under an inline list (OptionList does
+    // that once, on open).
     const row = el.querySelector<HTMLElement>("[data-active]");
     if (row && row.offsetTop < el.scrollTop) el.scrollTop = row.offsetTop;
     else if (
@@ -157,11 +159,20 @@ export function OptionList({
   active: number;
   mark?: string;
   /** In the page under the control, in place of the top layer: the control's wrapper
-   *  is `relative`. A touch screen's, at one height, never moved to fit the screen. */
+   *  is `relative`. A touch screen's, at one height, never moved to fit the screen; as
+   *  it opens it scrolls its page or dialog body so the whole list is in view. */
   inline?: boolean;
   onActive: (index: number) => void;
   onChoose: (index: number) => void;
 }) {
+  // Once, as the list opens: an inline list lies under a dialog's footer or the phone's tab
+  // bar until its scroll container scrolls for it (its scroll margin clears the tab bar).
+  // Not while the on-screen keyboard is up: iOS pans the page for the field itself then.
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!inline || (view && window.innerHeight - view.height > 120)) return;
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, [inline, ref]);
   return (
     <div
       ref={ref}
@@ -170,7 +181,8 @@ export function OptionList({
       popover={inline ? undefined : "manual"}
       className={cn(
         inline
-          ? "absolute top-full left-0 z-50 mt-1.5 max-h-84 min-w-full"
+          ? // The tab bar's height, as WorkspaceShell's toast offset.
+            "absolute top-full left-0 z-50 mt-1.5 max-h-84 min-w-full max-lg:scroll-mb-[calc(4.5rem+env(safe-area-inset-bottom))]"
           : "fixed inset-auto m-0",
         "w-max max-w-[calc(100vw-1rem)] animate-fade-in scroll-area overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 font-normal text-popover-foreground shadow-lg",
       )}

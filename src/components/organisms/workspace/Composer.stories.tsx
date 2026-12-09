@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { rawCookedDb } from "../../../../.storybook/fixtures";
+import { directMeatDb, rawCookedDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, waitFor, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
@@ -482,6 +482,42 @@ export const MeatTransfer: Story = {
       lotId: shipments(sampleDb)[0].id,
       values: { qty: "14" },
     },
+  },
+};
+
+/** จัดสรรสินค้า: แถบ 「ตัวเลขสรุป」 บอกยอดของรายการที่ต้นทางและปลายทาง ตอนนี้ → หลังจัดสรร
+ *  ยอดต้นทางที่ติดลบเป็นสีแดง · ลบต้นทางออกเหลือแถวปลายทางแถวเดียว */
+export const ItemTransfer: Story = {
+  args: {
+    open: {
+      kind: "transfer",
+      values: { item: "ถุงกระดาษ", from: "central", to: "ศาลาแดง", qty: "5" },
+    },
+  },
+  play: async ({ canvas }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    const panel = within(form.getByLabelText("ตัวเลขสรุป"));
+    await expect(panel.getByText("ต้นทาง · คลังกลาง")).toBeVisible();
+    await expect(panel.getByText("ปลายทาง · สาขาศาลาแดง")).toBeVisible();
+  },
+};
+
+/** จัดสรรเนื้อที่เพิ่มโดยตรง (ปุ่ม「จัดสรร」ใต้ เพิ่มโดยตรง ในหน้า Stock ของ Owner): ไม่มีช่องรายการและต้นทาง
+ *  แถบ 「ตัวเลขสรุป」 บอกชื่อเนื้อ และยอดที่สาขาปลายทาง ตอนนี้ → หลังจัดสรร */
+export const DirectMeatTransfer: Story = {
+  args: {
+    open: {
+      kind: "transfer",
+      values: { meatType: "meat-cooked", qty: "20", to: "ศาลาแดง" },
+    },
+  },
+  parameters: { db: directMeatDb(today()) },
+  play: async ({ canvas }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await expect(form.queryByLabelText(/^รายการ/)).toBeNull();
+    const panel = within(form.getByLabelText("ตัวเลขสรุป"));
+    await expect(panel.getByText("เนื้อ")).toBeVisible();
+    await expect(panel.getByText("ปลายทาง · สาขาศาลาแดง")).toBeVisible();
   },
 };
 

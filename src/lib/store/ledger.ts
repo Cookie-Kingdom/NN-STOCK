@@ -1386,3 +1386,53 @@ export function stockCard(
     balance,
   };
 }
+
+/** The columns of 「ประวัติรายการ」's monthly summary, each the `stockTypes` it sums. */
+const stockBuckets = {
+  in: [stockTypes.buy, stockTypes.in, stockTypes.received, stockTypes.smoked],
+  used: [stockTypes.sale, stockTypes.gift, stockTypes.used],
+  out: [stockTypes.out],
+  waste: [stockTypes.waste],
+} as const;
+export type StockBucket = keyof typeof stockBuckets;
+/** A line's bucket. An adjustment (a set balance, a meat adjustment, or a type no bucket names
+ *  yet: never dropped) goes in when it adds and out when it takes: `out` at the central
+ *  warehouse, `used` at a branch or at `"all"` (whose columns are a branch's). */
+const bucketOf = (type: string, qty: number, place: string): StockBucket =>
+  (Object.keys(stockBuckets) as StockBucket[]).find((b) =>
+    (stockBuckets[b] as readonly string[]).includes(type),
+  ) ?? (qty > 0 ? "in" : place === centralPlace ? "out" : "used");
+/** 「ประวัติรายการ」: an item's moves at `place` (or `"all"`, as `stockCard`) in `month`
+ *  (`YYYY-MM`), up to `today`: the balance at the end of the month before (`opening`, ยกมา),
+ *  each bucket's signed total and lines, and the balance at the month's end, or now
+ *  (`closing`) = opening + every bucket. */
+export function stockSummary(
+  db: Database,
+  itemId: string,
+  place: string,
+  month: string,
+  today: string,
+  pre: InventoryLog = {},
+) {
+  const card = stockCard(db, itemId, place, today, pre);
+  const snap = (n: number) => Math.round(n * 1e9) / 1e9 + 0;
+  const opening = snap(
+    card.rows.findLast((r) => r.date < `${month}-01`)?.balance ?? card.opening,
+  );
+  const buckets = Object.fromEntries(
+    Object.keys(stockBuckets).map((b) => [
+      b,
+      { qty: 0, lines: [] as StockCardRow[] },
+    ]),
+  ) as Record<StockBucket, { qty: number; lines: StockCardRow[] }>;
+  for (const r of card.rows)
+    if (r.date.startsWith(month)) {
+      const bucket = buckets[bucketOf(r.type, r.qty, place)];
+      bucket.qty = snap(bucket.qty + r.qty);
+      bucket.lines.push(r);
+    }
+  const closing = snap(
+    Object.values(buckets).reduce((a, b) => a + b.qty, opening),
+  );
+  return { opening, buckets, closing };
+}

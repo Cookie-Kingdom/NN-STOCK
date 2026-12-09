@@ -36,7 +36,7 @@ test("V2-CAL-10 the Owner sends a material from Inventory to a branch: it leaves
   await fill(
     page,
     [/^รายการ/, item],
-    [/^คลังปลายทาง/, "สาขาศาลาแดง"],
+    [/^ปลายทาง/, "สาขาศาลาแดง"],
     [/^จำนวน/, "5"],
   );
   await save(page);

@@ -141,8 +141,8 @@ const selectError: Record<string, string> = {
   category: "เลือกหมวด",
   item: "เลือกรายการ",
   branch: "เลือกสาขา",
-  from: "ไม่พบคลังต้นทางที่เลือก",
-  to: "ไม่พบคลังปลายทางที่เลือก",
+  from: "ไม่พบต้นทางที่เลือก",
+  to: "ไม่พบปลายทางที่เลือก",
   transferId: "ไม่พบรายการจัดสรรที่รอสาขานี้ยืนยันรับ",
 };
 /** A note's values as saved: one pass over the kind's fields for `by` (on `lotId`). A field
@@ -242,6 +242,11 @@ function noteValues(
     v[legacySale.key] = kept[legacySale.key];
   // The pay form no longer names a payable (retired 2026-12-07): an edit keeps the one it paid.
   if (kind === "pay" && kept.payableId) v.payableId = kept.payableId;
+  // The transfer form no longer offers a meat without PO (2026-12-09): still read, so an old
+  // meat transfer keeps its meat on an edit and a caller may still send one.
+  const meat =
+    kind === "transfer" && !lotId && (input.meatType ?? kept.meatType);
+  if (meat) v.meatType = meat;
   // A sale's products are rows of one list: none is not jotted while any has a count.
   if (
     kind === "sale" &&
@@ -407,10 +412,7 @@ function noteValues(
       v.itemName = `เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`;
     v.sku = "";
   } else if (kind === "transfer") {
-    assert(
-      !v.from || v.from !== v.to,
-      "คลังต้นทางและปลายทางเป็นที่เดียวกันไม่ได้",
-    );
+    assert(!v.from || v.from !== v.to, "ต้นทางและปลายทางเป็นที่เดียวกันไม่ได้");
     // Only an item of the catalogue moves, under the name it goes by now. `itemName`: a
     // branch's copy has no catalogue to look an item up in.
     const item = skuItem(db, v.item, kept);

@@ -1,6 +1,11 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
+import { Button } from "@/components/atoms/Button";
+import { Input } from "@/components/atoms/Input";
+import { Dialog } from "@/components/molecules/Dialog";
+import { FormField } from "@/components/molecules/FormField";
+import { phone } from "@/components/organisms/workspace/storyWorkspace";
 import { Select } from "./Select";
 
 const meta = {
@@ -97,5 +102,42 @@ export const Filter: Story = {
     await expect(
       canvas.getByRole("option", { name: "ทั้งหมด" }),
     ).toBeInTheDocument();
+  },
+};
+
+/** The last field of a phone form, right above the dialog's footer. With a touch screen
+ *  (DevTools: device toolbar) the list sits in the page under the box and, as it opens,
+ *  scrolls the dialog's body until the whole list is above 「บันทึก」. */
+export const PhoneInDialog: Story = {
+  // A modal <dialog> would cover the Docs page.
+  tags: ["!autodocs"],
+  ...phone,
+  args: {
+    placeholder: "เลือกประเภท",
+    options: ["วัตถุดิบ", "บรรจุภัณฑ์", "อุปกรณ์", "อื่น ๆ"].map((value) => ({
+      value,
+    })),
+  },
+  render: function Render(args) {
+    const [value, setValue] = useState(args.value);
+    return (
+      <Dialog title="เพิ่มรายการ" onClose={() => {}}>
+        <div className="grid min-h-0 flex-auto scroll-area content-start gap-4 overflow-y-auto p-4">
+          {Array.from({ length: 6 }, (_, i) => (
+            <FormField key={i} label={`ช่อง ${i + 1}`}>
+              <Input />
+            </FormField>
+          ))}
+          <FormField label="ประเภท">
+            <Select {...args} value={value} onChange={setValue} />
+          </FormField>
+        </div>
+        <footer className="flex justify-end border-t border-border bg-bg px-4 py-3">
+          <Button tone="success" variant="primary">
+            บันทึก
+          </Button>
+        </footer>
+      </Dialog>
+    );
   },
 };
