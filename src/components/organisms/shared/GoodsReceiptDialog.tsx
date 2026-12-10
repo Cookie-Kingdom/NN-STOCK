@@ -40,8 +40,13 @@ import {
 import { cn } from "@/lib/utils";
 
 const blankItem: ReceiptLine = { name: "", unit: "", qty: "", price: "" };
-/** A4 in CSS px (210 × 297mm at 96 per inch) and the gap between pages, as RECEIPT_CSS lays them. */
-const A4 = { width: (210 * 96) / 25.4, height: (297 * 96) / 25.4, gap: 24 };
+/** The paper in CSS px (A4, 210 × 297mm at 96 per inch, / 1.26: the PO's units) and the gap between
+ *  pages, as RECEIPT_CSS lays them. */
+const A4 = {
+  width: (210 * 96) / 25.4 / 1.26,
+  height: (297 * 96) / 25.4 / 1.26,
+  gap: 24,
+};
 
 /**
  * A ใบรับสินค้า (`goodsReceipt` note) as a document, laid out like `PoDocumentDialog`: the form
@@ -93,13 +98,13 @@ export function GoodsReceiptDialog({
   const [dirty, setDirty] = useState(false);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const { remove } = useEntryActions(ws);
-  // The preview lays the pages out at true A4 and scales them to the column's width.
+  // The preview shows the pages 1:1, as the PO's, and scales them down only to fit a narrower column.
   const frame = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   useEffect(() => {
     const box = frame.current;
     if (!box) return;
-    const fit = () => setScale(box.clientWidth / A4.width);
+    const fit = () => setScale(Math.min(1, box.clientWidth / A4.width));
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(box);
@@ -213,7 +218,8 @@ export function GoodsReceiptDialog({
           save();
         }}
       >
-        <div className="min-h-0 flex-auto overflow-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+        {/* xl: the preview column holds the 630px paper, its 26px padding and a scrollbar, so it shows 1:1 like the PO's. */}
+        <div className="min-h-0 flex-auto overflow-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_minmax(700px,0.95fr)]">
           <div className="flex flex-col gap-5 border-b border-border p-6.5 max-md:p-4 lg:overflow-auto lg:border-r lg:border-b-0">
             <FormGrid className="my-0">
               <FormField label="วันที่เอกสาร">
@@ -328,7 +334,7 @@ export function GoodsReceiptDialog({
               }}
             >
               <div
-                className="origin-top-left"
+                className="mx-auto origin-top-left"
                 style={{ width: A4.width, transform: `scale(${scale})` }}
                 // Escaped by receiptPaperHtml: the same markup the print popup writes.
                 dangerouslySetInnerHTML={{

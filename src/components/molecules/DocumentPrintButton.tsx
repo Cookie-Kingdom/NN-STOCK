@@ -53,8 +53,8 @@ export function poPaperHtml({
     `<div class="po-party-grid"><section><span>ผู้ซื้อ / Buyer</span><strong>${f("ลูกค้า")}</strong><p>${f("ที่อยู่")}</p><p>Attention: ${f("Attention")}</p><p>โทร. ${f("โทร.")}</p><p>Tax ID: ${f("Tax ID")}</p></section><section><span>${isSmoke ? "ผู้ให้บริการ / Service provider" : "ผู้ขาย / Supplier"}</span><strong>${f("Supplier")}</strong><p>ผู้รับออเดอร์: ${f("ผู้รับออเดอร์")}</p><p>ที่อยู่: ${f("ที่อยู่ผู้ให้บริการ")}</p>${isSmoke ? `<p>บริการรมควันเนื้อตามคำสั่งซื้อ</p><p>อ้างอิง Packing List: ${f("Packing List")}</p>` : ""}</section></div>` +
     `<div class="po-meta-grid"><div><span>วันที่ออก PO</span><strong>${escape(dateLabel(field("วันที่ PO")))}</strong></div><div><span>${isSmoke ? "กำหนดเสร็จ" : "กำหนดชำระ"}</span><strong>${isSmoke ? escape(dateLabel(field("กำหนดเสร็จ"))) : "ตามข้อตกลง"}</strong></div><div><span>${isSmoke ? "เลขที่การส่ง" : "อ้างอิงผู้ขาย"}</span><strong>${f(isSmoke ? "เลขที่การส่ง" : "อ้างอิงผู้ขาย")}</strong></div></div>` +
     `<table class="po-item-table"><thead><tr><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>ราคา / กก.</th><th>รวม</th></tr></thead><tbody><tr><td>${f("สินค้า")}</td><td>${isSmoke ? `เนื้อที่ส่งไปรมควัน<br><strong>${f("เนื้อที่ส่งไปรมควัน")}</strong><br>เนื้อที่จะได้รับกลับ<br><strong>${f("เนื้อที่จะได้รับกลับ")}</strong><br>` : ""}${f("ขนาดบรรจุ")}</td><td>${f("จำนวน")}</td><td>${f("ราคา / กก.")}</td><td>${f("ยอดรวมก่อน VAT")}</td></tr>` +
-    `</tbody></table><div class="po-total"><span>ยอดรวมประมาณการ</span><strong>${f("ยอดรวมก่อน VAT")}</strong></div>` +
-    `<div class="po-note"><strong>หมายเหตุ</strong><p>${f("หมายเหตุ")}</p></div><div class="po-paper-footer"><span>ผู้จัดทำ: ${f("Attention")}</span><span>${status(draft)}</span></div></article>`
+    `</tbody></table><div class="po-foot"><div class="po-total"><span>ยอดรวมประมาณการ</span><strong>${f("ยอดรวมก่อน VAT")}</strong></div>` +
+    `<div class="po-note"><strong>หมายเหตุ</strong><p>${f("หมายเหตุ")}</p></div><div class="po-paper-footer"><span>ผู้จัดทำ: ${f("Attention")}</span><span>${status(draft)}</span></div></div></article>`
   );
 }
 
@@ -168,14 +168,59 @@ export function DocumentPrintButton({
       );
       return;
     }
+    // The app's own font faces (app/font.ts), read off the page, so the paper prints as its preview:
+    // Google's copy of the font has other metrics and widths. Its URLs made absolute, as the popup is
+    // about:blank. Google's, weights 400–600 like the app's (700 renders at 600), stays as a fallback.
+    const family = getComputedStyle(document.body).fontFamily;
+    const faces = [...document.styleSheets]
+      .flatMap((sheet) => {
+        try {
+          return [...sheet.cssRules].map((rule) => ({ rule, sheet }));
+        } catch {
+          return [];
+        }
+      })
+      .filter(
+        ({ rule }) =>
+          rule instanceof CSSFontFaceRule &&
+          family
+            .replace(/["']/g, "")
+            .includes(
+              rule.style.getPropertyValue("font-family").replace(/["']/g, ""),
+            ),
+      )
+      .map(({ rule, sheet }) =>
+        rule.cssText.replace(
+          /url\("([^"]+)"\)/g,
+          (_, url) => `url("${new URL(url, sheet.href ?? location.href)}")`,
+        ),
+      )
+      .join("");
     popup.document.open();
     popup.document.write(
-      `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${escape(number)}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai+Looped:wght@400;600;700&display=swap"><style>${receipt ? RECEIPT_PAGE_CSS : isPurchaseOrder ? PO_PAGE_CSS : SHEET_CSS}</style></head><body>${receipt ? `<div class="gr-pages">${receiptPaperHtml({ receipt, logo, draft })}</div>` : isPurchaseOrder ? `<div class="po-page">${poPaperHtml({ title, number, rows, logo, draft })}</div>` : sheetHtml}<button type="button" class="print-button">พิมพ์ / ดาวน์โหลด PDF</button></body></html>`,
+      `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${escape(number)}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai+Looped:wght@400..600&display=swap"><style>${faces}${receipt ? RECEIPT_PAGE_CSS : isPurchaseOrder ? PO_PAGE_CSS : SHEET_CSS}body{font-family:${family},'Noto Sans Thai Looped',Arial,sans-serif}</style></head><body>${receipt ? `<div class="gr-pages">${receiptPaperHtml({ receipt, logo, draft })}</div>` : isPurchaseOrder ? `<div class="po-page">${poPaperHtml({ title, number, rows, logo, draft })}</div>` : sheetHtml}<button type="button" class="print-button">พิมพ์ / ดาวน์โหลด PDF</button></body></html>`,
     );
     popup.document.close();
+    // A PO paper whose content runs past its locked 760px is shrunk to fit (PO_PAGE_CSS); only its
+    // bottom padding past 760px is cut, as before. Measured once the font is in (reading the height
+    // first starts the loading fonts.ready waits for), and again on a print before that.
+    const paper = popup.document.querySelector<HTMLElement>(".po-paper");
+    const fit = () => {
+      if (!paper) return;
+      const height = paper.scrollHeight;
+      const padding = parseFloat(popup.getComputedStyle(paper).paddingBottom);
+      if (height - padding <= 760) return;
+      paper.style.setProperty("--po-h", `${height}px`);
+      paper.style.setProperty("--po-fit", String(760 / height));
+    };
+    if (paper?.scrollHeight)
+      popup.document.fonts.ready.then(fit).catch(() => {}); // the popup was closed first
     popup.document
       .querySelector(".print-button")
-      ?.addEventListener("click", () => popup.print());
+      ?.addEventListener("click", () => {
+        fit();
+        popup.print();
+      });
     popup.focus();
   };
   return (
