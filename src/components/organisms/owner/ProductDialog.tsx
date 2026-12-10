@@ -10,11 +10,14 @@ import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { Dialog } from "@/components/molecules/Dialog";
 import { FormField } from "@/components/molecules/FormField";
 import { FormGrid } from "@/components/molecules/FormGrid";
+import { balanceBaht, isNegative } from "./MoneySummary";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { unitOptions } from "@/lib/forms";
+import { baht } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
+  channelMargin,
   isGramItem,
   isMeatItem,
   cookedMeatTypes,
@@ -29,6 +32,7 @@ import {
   productMoney,
   productUnit,
   products,
+  recipeCost,
   salesChannels,
   type Database,
   type Values,
@@ -214,6 +218,22 @@ export function ProductDialog({
     });
   // The unit as typed words the popup; left empty it is the product's default.
   const unit = draft.unit.trim() || productUnit(draft.id);
+  // Worked out live from the draft: what one piece costs, and what each channel leaves of it.
+  const cost = recipeCost(
+    ws.db,
+    draft.items.map((item) => ({ id: item.id, qty: Number(item.qty) || 0 })),
+    Number(draft.cost) || 0,
+  );
+  const margins = channels.map((channel) => {
+    const typed =
+      (draft.prices[channel.key] ?? "").trim() || draft.price.trim();
+    return typed === ""
+      ? null
+      : channelMargin(Number(typed) || 0, channel.gp, cost.total);
+  });
+  const losing = channels.filter(
+    (_, at) => margins[at] && isNegative(margins[at].margin),
+  );
   const left = all.filter(
     (item) =>
       item.offered &&
@@ -294,7 +314,7 @@ export function ProductDialog({
             ราคาขายแยกตามช่องทางขาย
           </h3>
           <Caption>ช่องทางที่เว้นว่างใช้ราคาขายด้านบน</Caption>
-          {channels.map((channel) => (
+          {channels.map((channel, at) => (
             <div
               key={channel.key}
               className="grid grid-cols-[minmax(0,1fr)_5.5rem_3rem] items-center gap-2"
@@ -316,6 +336,13 @@ export function ProductDialog({
                 }
               />
               <Caption as="span">บาท</Caption>
+              {margins[at] && (
+                <Caption as="span" className="col-span-full block">
+                  GP {channel.gp}% {baht(margins[at].gp)} · รับสุทธิ{" "}
+                  {baht(margins[at].net)} · กำไร{" "}
+                  {balanceBaht(margins[at].margin)}
+                </Caption>
+              )}
             </div>
           ))}
         </section>
@@ -330,6 +357,7 @@ export function ProductDialog({
             // A material since removed from the list still reads by its id.
             const known = all.find((x) => x.id === item.id);
             const name = known?.name ?? item.id;
+            const row = cost.rows[draft.items.indexOf(item)];
             return (
               <div
                 key={item.id}
@@ -354,6 +382,13 @@ export function ProductDialog({
                 >
                   ลบ
                 </Button>
+                <Caption as="span" className="col-span-full block">
+                  ต้นทุนเฉลี่ย/หน่วย{" "}
+                  {row.unitCost === null
+                    ? "ยังไม่มีต้นทุน"
+                    : `${baht(row.unitCost)}/${isGramItem(item.id) ? "กก." : (known?.unit ?? "")}`}
+                  {row.rowCost !== null && <> · รวม {baht(row.rowCost)}</>}
+                </Caption>
               </div>
             );
           })}
@@ -374,6 +409,17 @@ export function ProductDialog({
             />
           )}
         </section>
+        <dl
+          aria-label="ต้นทุนต่อชิ้น"
+          className="mb-4.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1"
+        >
+          <dt className="text-text-secondary">ต้นทุนวัตถุดิบ</dt>
+          <dd className="m-0 text-right">{baht(cost.food)}</dd>
+          <dt className="text-text-secondary">ต้นทุนอื่น</dt>
+          <dd className="m-0 text-right">{baht(cost.other)}</dd>
+          <dt className="font-semibold">ต้นทุนรวมต่อ{unit}</dt>
+          <dd className="m-0 text-right font-semibold">{baht(cost.total)}</dd>
+        </dl>
         <label className="flex min-h-11 w-fit items-center gap-2 font-semibold">
           <input
             type="checkbox"
@@ -392,6 +438,17 @@ export function ProductDialog({
         {error && (
           <span role="alert" className="w-full text-body-sm text-danger">
             {error}
+          </span>
+        )}
+        {/* Said, never blocking: a price or a cost may be set later. */}
+        {losing.length > 0 && (
+          <span role="status" className="w-full text-body-sm text-warning">
+            ขาดทุนต่อชิ้นเมื่อขายผ่าน {losing.map((c) => c.name).join(", ")}
+          </span>
+        )}
+        {cost.missing.length > 0 && (
+          <span role="status" className="w-full text-body-sm text-warning">
+            ยังไม่มีต้นทุนของ {cost.missing.join(", ")} — ต้นทุนรวมต่ำกว่าจริง
           </span>
         )}
         {removing && (

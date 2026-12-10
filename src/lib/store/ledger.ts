@@ -10,6 +10,7 @@ import {
   codeText,
   incomeTypes,
   ingredientList,
+  isGramItem,
   isMeatItem,
   lastCode,
   listNameError,
@@ -18,6 +19,8 @@ import {
   payCategories,
   placeLabel,
   places,
+  productQty,
+  products,
   salesChannels,
   seed,
   shopProject,
@@ -1473,4 +1476,69 @@ export function stockSummary(
     Object.values(buckets).reduce((a, b) => a + b.qty, opening),
   );
   return { opening, buckets, closing };
+}
+
+/** `unitCost` of each item, once per database (a save makes a new one). */
+const costCache = new WeakMap<Database, Map<string, number | null>>();
+const cachedCost = (db: Database, id: string) => {
+  let known = costCache.get(db);
+  if (!known) costCache.set(db, (known = new Map()));
+  if (!known.has(id)) known.set(id, unitCost(db, id));
+  return known.get(id)!;
+};
+/** Menu & Recipe: the cost of one piece built from `items` (`qty` as typed: grams of meat, else
+ *  the item's own unit) at each item's moving average cost now (`unitCost`, meat per kg), plus
+ *  `other` baht. `food` adds the rows with a cost; `missing` names those with a quantity and
+ *  none, so `total` is short of the real cost while it has any. */
+export function recipeCost(
+  db: Database,
+  items: { id: string; qty: number }[],
+  other: number,
+) {
+  const named = [
+    ...meatTypes(db.config),
+    ...ingredientList(db.config),
+    ...materialList(db),
+  ];
+  const rows = items.map(({ id, qty }) => {
+    const cost = cachedCost(db, id);
+    return {
+      id,
+      name: named.find((item) => item.id === id)?.name ?? id,
+      unitCost: cost,
+      rowCost:
+        cost === null ? null : (isGramItem(id) ? qty / 1000 : qty) * cost,
+    };
+  });
+  const food = rows.reduce((a, row) => a + (row.rowCost ?? 0), 0);
+  return {
+    rows,
+    food,
+    other,
+    total: food + other,
+    missing: rows
+      .filter((row, i) => items[i].qty > 0 && row.unitCost === null)
+      .map((row) => row.name),
+  };
+}
+/** What a sales channel leaves of `price` after its GP (`gp` %), and the profit over `cost`. */
+export const channelMargin = (price: number, gp: number, cost: number) => {
+  const gpAmount = (price * gp) / 100;
+  return {
+    gp: gpAmount,
+    net: price - gpAmount,
+    margin: price - gpAmount - cost,
+  };
+};
+/** The pieces of each product (by id) in every live `sale` note. */
+export function soldPieces(db: Database) {
+  const sold = new Map<string, number>();
+  const list = products(db.config);
+  for (const sale of entries(db, "sale"))
+    for (const product of list)
+      sold.set(
+        product.id,
+        (sold.get(product.id) ?? 0) + productQty(product, sale.values),
+      );
+  return sold;
 }

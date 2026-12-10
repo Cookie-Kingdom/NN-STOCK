@@ -48,7 +48,6 @@ test("pages not built yet are under maintenance; the Owner's Sales too", () => {
     "feasibility",
     "investment",
     "staff",
-    "menu",
     "costBreakdown",
     "sales",
     "paragonOverview",

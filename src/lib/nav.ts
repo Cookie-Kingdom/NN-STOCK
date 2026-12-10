@@ -100,7 +100,6 @@ export const pages: Record<Tab, Page> = {
     label: "Menu & Recipe",
     description: "สูตรต่อเมนู ต้นทุน และกำไรต่อช่องทาง",
     icon: ChefHat,
-    maintenance: true,
   },
   costBreakdown: {
     label: "Cost Breakdown",
