@@ -876,8 +876,6 @@ export const seed: Database = {
     taxId: "",
     foodivaContact: "",
     foodivaAddress: "",
-    chefHouseContact: "",
-    chefHouseAddress: "",
     /* Legacy: a data URL kept only so logos saved before the move to storage still show.
      * New uploads set logoStorageKey (`branding/…`, see attachment-store.ts) instead. */
     logoData: "",

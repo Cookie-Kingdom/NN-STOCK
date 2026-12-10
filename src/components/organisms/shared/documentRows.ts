@@ -101,17 +101,7 @@ export function smokeOrderPrintRows(
   };
   return [
     ...company(db),
-    // Settings holds a contact and an address for Chef House only.
-    ...seller(
-      v.smoker || "Chef House",
-      (v.smoker || "Chef House").replace(/\s/g, "").toLowerCase() ===
-        "chefhouse"
-        ? {
-            contact: db.config.chefHouseContact ?? "",
-            address: db.config.chefHouseAddress ?? "",
-          }
-        : undefined,
-    ),
+    ...seller(v.smoker || "Chef House"),
     ["วันที่ PO", v.requestedSmokeDate || order.date],
     ["กำหนดเสร็จ", v.expectedFinishedDate || "—"],
     // The print's smoke layout reads this label for the PO รมควัน number.

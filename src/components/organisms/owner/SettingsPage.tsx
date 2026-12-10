@@ -96,20 +96,13 @@ const numbers: Setting[] = [
   { key: "smokeRate1000", label: "ค่ารมต่อกก. ตั้งแต่ 1,000 กก.", unit: "บาท" },
   { key: "smokeRate1500", label: "ค่ารมต่อกก. ตั้งแต่ 1,500 กก.", unit: "บาท" },
 ];
-/** In the order a PO prints them: the buyer, then Chef House (a PO เนื้อ's sellers are a list). */
+/** The buyer's block, in the order a PO prints it (a PO เนื้อ's sellers are a list). */
 const header: Setting[] = [
   { key: "companyName", label: "ชื่อบริษัท" },
   { key: "companyAddress", label: "ที่อยู่", wide: true },
   { key: "attention", label: "ผู้ติดต่อ" },
   { key: "companyPhone", label: "เบอร์ติดต่อ" },
   { key: "taxId", label: "เลขผู้เสียภาษี" },
-  { key: "chefHouseContact", label: "ผู้รับออเดอร์ Chef House", row: true },
-  {
-    key: "chefHouseAddress",
-    label: "ที่อยู่ Chef House",
-    wide: true,
-    lines: true,
-  },
 ];
 const logoKeys = ["logoStorageKey", "logoData", "logoName"];
 /** A list setting: the `config` key that holds it as JSON, the value that names a row, the
@@ -177,7 +170,7 @@ const lists: Record<
 };
 const titles: Record<Section, string> = {
   numbers: "ตัวเลขสำหรับคำนวณ",
-  header: "ข้อมูลหัวเอกสาร",
+  header: "ข้อมูลเอกสาร",
   channels: lists.channels.title,
   categories: lists.categories.title,
   meats: lists.meats.title,

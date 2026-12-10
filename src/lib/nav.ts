@@ -117,7 +117,7 @@ export const pages: Record<
   },
   settings: {
     label: "Settings",
-    description: "ช่องทางขาย หมวดจ่ายเงิน รายการสินค้า และข้อมูลหัวเอกสาร",
+    description: "ช่องทางขาย หมวดจ่ายเงิน รายการสินค้า และข้อมูลเอกสาร",
     icon: Settings,
   },
 };

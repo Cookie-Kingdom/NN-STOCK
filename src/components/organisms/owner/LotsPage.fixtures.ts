@@ -34,8 +34,6 @@ export const documentsDb: Database = (() => {
           address: "88 ถนนพระราม 3 กรุงเทพฯ",
         },
       ]),
-      chefHouseContact: "เชฟต้น",
-      chefHouseAddress: "12 ถนนนิมมานเหมินท์ เชียงใหม่",
     },
     "",
     today(),
