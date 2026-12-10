@@ -1,5 +1,6 @@
 /** The fields of every note form. `mutate` validates a save with one pass over the same list,
  *  so this file imports the store's parts, never `./store` itself. */
+import type { ReactNode } from "react";
 import {
   branchCategories,
   branches,
@@ -56,7 +57,8 @@ export type Field = {
   key: string;
   label: string;
   unit?: string;
-  hint?: string;
+  /** Under the control; a form may pass a node (a warning in its tone). */
+  hint?: ReactNode;
   type?:
     | "number"
     | "text"
@@ -442,8 +444,8 @@ export function fields(
         ),
         core(text("note", "เหตุผล", { type: "textarea" })),
       ];
-    /* The Owner sets an item's balance at one place (Inventory): saved as the balance at the
-     * end of the day; stockMoves works out the change from the balance before. */
+    /* The Owner sets an item's balance at one place (Inventory): saved as the balance when saved
+     * (at a branch: the day's end); stockMoves works out the change from the balance before. */
     case "stockAdjust":
       return [
         core(
@@ -896,16 +898,20 @@ export function fields(
       return [
         core(
           text("item", "รายการ", {
-            // A meat without PO (the Stock page sends it, `mutate` reads it) has no item.
-            when: (values) => !values.meatType,
-            // Searched by name or SKU; only an item of the catalogue stands (`mutate` checks).
+            // Searched by name or code: every item of Inventory's Stock and Inventory tables,
+            // each kind of meat (no PO: one pooled stock, `transferItem`) then the catalogue.
+            // Only one of them stands (`mutate` checks).
             strict: true,
-            options: skuOptions(db, kept),
+            options: [
+              ...meatTypes(db.config)
+                .filter((t) => !t.removed || t.id === kept.meatType)
+                .map((t) => ({ value: t.name, label: t.name, hint: t.code })),
+              // An edited meat's name is among the meats, not 「รายการเดิม」.
+              ...skuOptions(db, kept.meatType ? { ...kept, item: "" } : kept),
+            ],
           }),
         ),
-        core(
-          placeField("from", "ต้นทาง", { when: (values) => !values.meatType }),
-        ),
+        core(placeField("from", "ต้นทาง")),
         core(placeField("to", "ปลายทาง")),
         core(number("qty", "จำนวน")),
         note,

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  branches,
+  centralPlace,
+  foodivaPlace,
+  itemBalances,
+  stockCard,
   branchItem,
   directMeatStock,
   centralMeatStock,
@@ -14,6 +19,8 @@ import {
   type Database,
 } from "@/lib/store";
 import { sampleData } from "@/lib/store/demo";
+import { unitCost } from "@/lib/store/ledger";
+import { noteLine } from "@/components/organisms/shared/noteText";
 import { scopeDatabase } from "@/lib/role-scope";
 import { accountById } from "@/lib/accounts";
 import {
@@ -566,5 +573,108 @@ describe("edit a meat stock row", () => {
     ).toBeTruthy();
     expect(changed.lots).toEqual([]);
     expect(db.entries).toEqual([]);
+  });
+});
+
+describe("meat moved between places with no PO (2026-12-09)", () => {
+  const [saladaeng, minburi] = branches;
+  const move = (
+    db: Database,
+    item: string,
+    from: string,
+    to: string,
+    qty: string,
+  ) => mutate(db, owner, "transfer", { item, from, to, qty }, "", day);
+  const at = (db: Database, meat = "meat-cooked") =>
+    itemBalances(db, meat, day).at;
+
+  it("picked by name in 「รายการ」: one pooled meat, each place's balance follows it", () => {
+    let db = add(fresh());
+    db = move(db, "เนื้อรมควัน", centralPlace, saladaeng, "30");
+    expect(last(db).values).toMatchObject({
+      meatType: "meat-cooked",
+      item: "เนื้อรมควัน",
+      from: centralPlace,
+      sku: "",
+    });
+    // Its line in the Daily Log goes by kg.
+    expect(noteLine(db, last(db))).toContain("30 กก.");
+    expect(at(db)).toEqual({
+      [centralPlace]: 70,
+      [saladaeng]: 30,
+      [minburi]: 0,
+    });
+    db = move(db, "เนื้อรมควัน", saladaeng, minburi, "10");
+    expect(at(db)).toEqual({
+      [centralPlace]: 70,
+      [saladaeng]: 20,
+      [minburi]: 10,
+    });
+    db = move(db, "เนื้อรมควัน", minburi, centralPlace, "4");
+    expect(at(db)).toEqual({
+      [centralPlace]: 74,
+      [saladaeng]: 20,
+      [minburi]: 6,
+    });
+    // The shop as a whole holds the same; each place's card ends on its balance.
+    expect(stockCard(db, "meat-cooked", "all", day).balance).toBe(100);
+    expect(stockCard(db, "meat-cooked", "all", day).rows).toHaveLength(1);
+    expect(
+      stockCard(db, "meat-cooked", centralPlace, day).rows.map((r) => r.qty),
+    ).toEqual([100, -30, 4]);
+    expect(stockCard(db, "meat-cooked", saladaeng, day).balance).toBe(20);
+    expect(stockCard(db, "meat-cooked", minburi, day).balance).toBe(6);
+    // A branch's own copy holds the moves out of and into it.
+    expect(
+      branchItem(scopeDatabase(db, [saladaeng]), saladaeng, "meat-cooked", day)
+        .remaining,
+    ).toBe(20);
+  });
+
+  it("moves raw meat too and leaves its moving average cost as it was", () => {
+    const db = cookedSample();
+    const before = itemBalances(db, "meat-cooked", day).at[centralPlace];
+    const cost = unitCost(db, "meat-cooked");
+    expect(cost).toBeGreaterThan(0);
+    const moved = move(db, "เนื้อรมควัน", centralPlace, saladaeng, "1");
+    expect(
+      itemBalances(moved, "meat-cooked", day).at[centralPlace],
+    ).toBeCloseTo(before - 1);
+    expect(unitCost(moved, "meat-cooked")).toBe(cost);
+    const raw = move(sampleData(day), "เนื้อ", centralPlace, saladaeng, "1");
+    expect(last(raw).values.meatType).toBe("meat");
+  });
+
+  it("an old note from Foodiva still leaves the central warehouse", () => {
+    const sent = send(add(fresh()));
+    const db: Database = {
+      ...sent,
+      entries: sent.entries.map((e) =>
+        e === last(sent)
+          ? { ...e, values: { ...e.values, from: foodivaPlace } }
+          : e,
+      ),
+    };
+    expect(at(db)).toEqual({
+      [centralPlace]: 80,
+      [saladaeng]: 20,
+      [minburi]: 0,
+    });
+    expect(() =>
+      mutate(
+        db,
+        owner,
+        "entryEdit",
+        { targetId: last(db).id, values: JSON.stringify({ to: centralPlace }) },
+        "",
+        day,
+      ),
+    ).toThrow("ที่เดียวกัน");
+  });
+
+  it("refuses a meat moved to where it is", () => {
+    expect(() =>
+      move(add(fresh()), "เนื้อรมควัน", saladaeng, saladaeng, "1"),
+    ).toThrow("ที่เดียวกัน");
   });
 });

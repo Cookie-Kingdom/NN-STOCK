@@ -6,6 +6,7 @@ import {
   capexCategory,
   centralPlace,
   changeKinds,
+  foodivaPlace,
   coreLotKinds,
   type CoreLotKind,
   isRoundKind,
@@ -794,12 +795,24 @@ export function meatStock(db: Database) {
       ),
   };
 }
-/** Manual central stock, kept apart from PO quantities and costs; a transfer leaves on its date. */
+/** Where a meat transfer with no PO (`values.meatType`) leaves from: its `from`, but the
+ *  central warehouse for one saved before 2026-12-09 (from Foodiva, or none): those took the
+ *  meat from the central pool. */
+export const meatSource = (e: Entry) =>
+  e.values.from && e.values.from !== foodivaPlace
+    ? e.values.from
+    : centralPlace;
+/** Manual central stock, kept apart from PO quantities and costs: the meat added or set
+ *  directly, less the meat moved out of the central warehouse with no PO, plus the meat moved
+ *  back into it, each on its date. */
 export function directMeatStock(
   db: Database,
   meatType: string,
   date = "9999-12-31",
 ) {
+  const moved = entries(db, "transfer").filter(
+    (e) => !e.lotId && e.values.meatType === meatType && e.date <= date,
+  );
   return (
     sum(
       entries(db, "meatStock").filter(
@@ -808,9 +821,11 @@ export function directMeatStock(
       "qty",
     ) -
     sum(
-      entries(db, "transfer").filter(
-        (e) => !e.lotId && e.values.meatType === meatType && e.date <= date,
-      ),
+      moved.filter((e) => meatSource(e) === centralPlace),
+      "qty",
+    ) +
+    sum(
+      moved.filter((e) => e.values.to === centralPlace),
       "qty",
     )
   );
@@ -892,7 +907,10 @@ export type StockMove = {
   qty: number;
   date: string;
   at: string;
-  /** A `stockAdjust`: `qty` is the balance the place holds at the end of `date`, not a change. */
+  /** Its note's place in the log (an edit keeps the note's): orders the moves of one day. */
+  seq: number;
+  /** A `stockAdjust`: `qty` is the balance the place holds then (a branch's: at the end of
+   *  `date`), not a change. */
   set?: boolean;
   /** The note that moved it: the expense, the stockAdjust or the transfer (both legs). */
   entryId: string;
@@ -908,12 +926,15 @@ export type StockMove = {
  *  "confirm" too: a branch's `transferReceive` no longer moves anything). The Owner's
  *  `stockAdjust` sets the balance at its `warehouse` to its `qty` (`set`): whoever reads
  *  the moves (`stockLines`, `branchItem`) walks them in date order and counts the difference
- *  from the balance before, so a set balance holds whatever is backdated. Only a
+ *  from the balance before, so a set balance holds whatever is backdated. At the central
+ *  warehouse a move of the set's own day saved after it applies on top (ledger `moveOrder`);
+ *  a branch's set balance is still its day's end (`branchDays`). Only a
  *  SKU with a typed quantity moves. Nothing is refused: a balance may go below zero.
  *  ponytail: walks the expenses and transfers per call; cache per log (as entryIndex) if a
  *  long one gets slow. */
 export function stockMoves(db: Database) {
   const moves: StockMove[] = [];
+  const seq = new Map(db.entries.map((e, i) => [e.id, i]));
   const move = (
     v: Values,
     place: string,
@@ -932,6 +953,7 @@ export function stockMoves(db: Database) {
         qty: sign * num(v, "qty") + 0,
         date: on.date,
         at: on.at,
+        seq: seq.get(of.id) ?? 0,
         set,
         entryId: of.id,
         type,
@@ -1205,6 +1227,20 @@ export function branchDays(
         add(e.date, num(e.values, "qty"), {
           type: stockTypes.in,
           ref: lots.get(e.lotId)?.poId ?? "",
+          entryId: e.id,
+          internal: true,
+        });
+    // Meat the branch sent on (a transfer with no PO from it), on the transfer's date.
+    for (const e of entries(db, "transfer"))
+      if (
+        !e.lotId &&
+        e.values.meatType &&
+        e.values.from === branch &&
+        ofKind(e)
+      )
+        add(e.date, -num(e.values, "qty"), {
+          type: stockTypes.out,
+          ref: placeLabel(e.values.to ?? ""),
           entryId: e.id,
           internal: true,
         });

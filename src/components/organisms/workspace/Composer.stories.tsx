@@ -485,8 +485,33 @@ export const MeatTransfer: Story = {
   },
 };
 
-/** จัดสรรสินค้า: แถบ 「ตัวเลขสรุป」 บอกยอดของรายการที่ต้นทางและปลายทาง ตอนนี้ → หลังจัดสรร
- *  ยอดต้นทางที่ติดลบเป็นสีแดง · ลบต้นทางออกเหลือแถวปลายทางแถวเดียว */
+/** The 「ตัวเลขสรุป」 of a rail form shown at this width: the rail on desktop, else the strip. */
+const railOf = (form: ReturnType<typeof within>) =>
+  within(
+    form
+      .getAllByLabelText("ตัวเลขสรุป")
+      .find((panel: HTMLElement) => panel.checkVisibility())!,
+  );
+
+/** จัดสรรสินค้า ยังไม่ได้กรอก: แถบขวา 「ตัวเลขสรุป」 มีทุกแถว (จำนวนที่ย้าย · ต้นทาง · ปลายทาง)
+ *  ค่าเป็น 「—」 จนกว่าจะเลือกช่องที่ต้องใช้ */
+export const EmptyTransfer: Story = {
+  args: { open: { kind: "transfer" } },
+  play: async ({ canvas }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    const rail = railOf(form);
+    await expect(rail.getByText("จำนวนที่ย้าย").nextSibling).toHaveTextContent(
+      "—",
+    );
+    await expect(
+      rail.getByText("ปลายทาง หลังย้าย").nextSibling,
+    ).toHaveTextContent("—");
+  },
+};
+
+/** จัดสรรสินค้า: แถบขวา 「ตัวเลขสรุป」 บอกจำนวนที่ย้าย แล้วยอดที่ต้นทางและปลายทาง มีอยู่ / หลังย้าย
+ *  ยอดที่ลดเป็นสีแดง ยอดที่เพิ่มเป็นสีเขียว · ใส่จำนวนเกินที่ต้นทางมี ขึ้น 「ไม่เพียงพอ」 ทั้งในแถบและใต้ช่องจำนวน
+ *  และกดบันทึกไม่ได้ */
 export const ItemTransfer: Story = {
   args: {
     open: {
@@ -494,16 +519,29 @@ export const ItemTransfer: Story = {
       values: { item: "ถุงกระดาษ", from: "central", to: "ศาลาแดง", qty: "5" },
     },
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
     const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
-    const panel = within(form.getByLabelText("ตัวเลขสรุป"));
-    await expect(panel.getByText("ต้นทาง · คลังกลาง")).toBeVisible();
-    await expect(panel.getByText("ปลายทาง · สาขาศาลาแดง")).toBeVisible();
+    const rail = railOf(form);
+    await expect(rail.getByText("ต้นทาง มีอยู่")).toBeInTheDocument();
+    await expect(rail.getByText("ปลายทาง มีอยู่")).toBeInTheDocument();
+    await expect(rail.getByText("ปลายทาง หลังย้าย").nextSibling).toHaveClass(
+      "text-success",
+    );
+    const amount = form.getByLabelText(/^จำนวน/);
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "999999");
+    await waitFor(() =>
+      expect(rail.getByText("ต้นทาง หลังย้าย").nextSibling).toHaveTextContent(
+        "ไม่เพียงพอ",
+      ),
+    );
+    await expect(form.getByText(/^ไม่เพียงพอ · ต้นทางมี/)).toBeInTheDocument();
+    await expect(form.getByRole("button", { name: "บันทึก" })).toBeDisabled();
   },
 };
 
-/** จัดสรรเนื้อที่เพิ่มโดยตรง (ปุ่ม「จัดสรร」ใต้ เพิ่มโดยตรง ในหน้า Stock ของ Owner): ไม่มีช่องรายการและต้นทาง
- *  แถบ 「ตัวเลขสรุป」 บอกชื่อเนื้อ และยอดที่สาขาปลายทาง ตอนนี้ → หลังจัดสรร */
+/** จัดสรรเนื้อที่เพิ่มโดยตรง (ปุ่ม「จัดสรร」ใต้ เพิ่มโดยตรง ในหน้า Stock ของ Owner): รายการขึ้นชื่อเนื้อ
+ *  ต้นทางเป็นคลังกลาง · แถบขวาบอกยอดที่คลังกลางและสาขาปลายทาง มีอยู่ / หลังย้าย */
 export const DirectMeatTransfer: Story = {
   args: {
     open: {
@@ -514,10 +552,18 @@ export const DirectMeatTransfer: Story = {
   parameters: { db: directMeatDb(today()) },
   play: async ({ canvas }) => {
     const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
-    await expect(form.queryByLabelText(/^รายการ/)).toBeNull();
-    const panel = within(form.getByLabelText("ตัวเลขสรุป"));
-    await expect(panel.getByText("เนื้อ")).toBeVisible();
-    await expect(panel.getByText("ปลายทาง · สาขาศาลาแดง")).toBeVisible();
+    await expect(form.getByLabelText(/^รายการ/)).toHaveValue("เนื้อรมควัน");
+    const rail = railOf(form);
+    await expect(rail.getByText("ต้นทาง มีอยู่").nextSibling).toHaveTextContent(
+      "100 กก.",
+    );
+    await expect(
+      rail.getByText("ต้นทาง หลังย้าย").nextSibling,
+    ).toHaveTextContent("80 กก.");
+    await expect(
+      rail.getByText("ปลายทาง หลังย้าย").nextSibling,
+    ).toHaveTextContent("20 กก.");
+    await expect(form.getByRole("button", { name: "บันทึก" })).toBeEnabled();
   },
 };
 

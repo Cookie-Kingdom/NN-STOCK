@@ -78,9 +78,11 @@ import {
   ingredientList,
   ingredientType,
   inventoryItems,
-  skuItem,
+  transferItem,
+  meatTypes,
+  centralPlace,
+  foodivaPlace,
   itemBalances,
-  placeLabel,
   places,
   type InventoryItem,
   assetType,
@@ -121,6 +123,10 @@ const skuTyped = (itemType = "") =>
 /** A kg the web works out, as typed into a field: at most two decimals. */
 const kgValue = (x: number) => String(Math.round(x * 100) / 100);
 const kgText = (x: number) => `${qty(x)} กก.`;
+/** An item's unit after a number: " กก.", or nothing with none. */
+const unitText = (item: { unit?: string }) =>
+  // No break between a number and its unit.
+  item.unit ? ` ${item.unit}` : "";
 
 /** A payment from a PO's row on Accounting 「ค้างชำระ」 (`poLotId`): that PO's ledger row and
  *  what is left to pay on it, the payment `except` (the one being edited) taken out. None
@@ -342,6 +348,17 @@ function NoteForm({
     // รายจ่ายของ / รายรับของ picks บริษัท or the project by its name (`mutate` splits it).
     if ((kind === "expense" || kind === "income") && v.purpose === "project")
       v.purpose = v.project ?? "";
+    // A meat moved with no PO (the Stock page's direct meat, a saved one) shows in 「รายการ」
+    // under its name now, from the central warehouse unless it names another place (an old
+    // one's Foodiva is that warehouse).
+    const meat =
+      kind === "transfer" &&
+      !lotId &&
+      meatTypes(db.config).find((t) => t.id === v.meatType);
+    if (meat) {
+      v.item = meat.name;
+      if (!v.from || v.from === foodivaPlace) v.from = centralPlace;
+    }
     if (!target) return v;
     // A ledger item opens under the name it goes by now (the Owner may have renamed it).
     if (kind === "expense" || kind === "transfer")
@@ -409,10 +426,15 @@ function NoteForm({
       ? { ...db, entries: db.entries.filter((e) => e.id !== target.id) }
       : db;
     const items = inventoryItems(base);
-    const sku =
-      !values.meatType && skuItem(db, values.item ?? "", target?.values)?.sku;
-    const item = values.meatType
-      ? items.find((i) => i.id === values.meatType)
+    const moved = transferItem(
+      db,
+      values.item ?? "",
+      target?.values,
+      values.meatType,
+    );
+    const sku = moved.item?.sku;
+    const item = moved.meat
+      ? items.find((i) => i.id === moved.meat!.id)
       : sku
         ? items.find(
             (i) =>
@@ -424,6 +446,14 @@ function NoteForm({
       ? { item, at: itemBalances(base, item.id, today, { items }).at }
       : null;
   }, [kind, lotId, db, target, today, values.meatType, values.item]);
+  // จัดสรรสินค้า: the source holds less than the quantity moved. Not saved (`blocked`); the
+  // preview and the quantity field say 「ไม่เพียงพอ」.
+  const moving = Number(values.qty);
+  const shortAt =
+    stock && places.includes(values.from) && moving > 0
+      ? (stock.at[values.from] ?? 0)
+      : null;
+  const short = shortAt !== null && moving - shortAt > 1e-9;
   const visible = fields(kind, db, by, lotId, target?.values)
     .filter((f) => !f.when || f.when(values))
     .filter((f) => (poPay ? f.key === "amount" : f.key !== "poLotId"))
@@ -431,6 +461,21 @@ function NoteForm({
     // A field that must be filled is tinted while empty, as a core one is.
     .map((f) => (mustFill(kind, f) ? { ...f, core: true } : f))
     .map((f) => {
+      // จัดสรรสินค้า: the quantity in the item's unit, 「ไม่เพียงพอ」 under it when the source
+      // holds less.
+      if (kind === "transfer" && !lotId && f.key === "qty")
+        return {
+          ...f,
+          ...(stock?.item.unit && { prefix: stock.item.unit }),
+          ...(short && {
+            hint: (
+              <span className="text-danger">
+                ไม่เพียงพอ · ต้นทางมี {qty(shortAt!)}
+                {unitText(stock!.item)}
+              </span>
+            ),
+          }),
+        };
       // A count of an expense's item is in that item's unit.
       if (kind === "expense" && f.key === "qty") {
         const unit = [...materialList(db), ...ingredientList(db.config)].find(
@@ -493,7 +538,8 @@ function NoteForm({
       (!values.amount?.trim() ||
         !(paying > 0) ||
         paying - poPay.left >= 0.005)) ||
-    unfilled;
+    unfilled ||
+    short;
   const figures = multi
     ? giftFigures(
         typedPeople,
@@ -506,8 +552,9 @@ function NoteForm({
       ? poPayFigures(poPay.left, paying || 0)
       : noteFigures(kind, db, lotId, values, target, stock);
   const size = figures || shown.length > 8 ? "lg" : "md";
-  /** 「ตัวเลขสรุป」 beside the fields, not over them (the expense and pay forms). */
-  const rail = kind === "expense" || kind === "pay";
+  /** 「ตัวเลขสรุป」 beside the fields, not over them (the expense, pay and จัดสรรสินค้า forms). */
+  const rail =
+    kind === "expense" || kind === "pay" || (kind === "transfer" && !lotId);
   // A sale's products are not jotted only when none has a count (as `mutate` lists them).
   const core = visible.filter(
     (f) => f.core && !(counts.includes(f) && counts.some((x) => values[x.key])),
@@ -647,6 +694,8 @@ function NoteForm({
         {figures && (
           <FiguresPanel
             figures={figures}
+            // จัดสรรสินค้า's groups (moved · source · destination) read as a column on a phone too.
+            rail={kind === "transfer" && !lotId}
             // A rail form shows the strip only below desktop (phones and tablets).
             className={cn(
               "shrink-0 border-b border-border px-6.5 py-3 max-md:px-4",
@@ -1221,33 +1270,44 @@ function noteFigures(
 ): Figures | null {
   const typed = (key: string) => v[key] && Number.isFinite(Number(v[key]));
   if (kind === "transfer" && !lotId) {
-    // The item at its source and its destination, now and after this move.
-    const moved = Number(v.qty);
-    // A meat without PO has no 「รายการ」 field: the panel names it.
-    const meat =
-      v.meatType && stock ? [{ label: "เนื้อ", value: stock.item.name }] : [];
-    if (!stock || !v.to || !(moved > 0))
-      return {
-        rows: meat,
-        note: "ตัวเลขจะขึ้นเมื่อเลือกรายการ ปลายทาง และใส่จำนวน",
-      };
-    const unit = stock.item.unit ? ` ${stock.item.unit}` : "";
-    const at = (side: string, place: string, sign: 1 | -1): Figure => {
-      const now = stock.at[place] ?? 0;
-      const after = now + sign * moved;
-      return {
-        label: `${side} · ${placeLabel(place)}`,
-        value: `${qty(now)} → ${qty(after)} (${sign > 0 ? "+" : "−"}${qty(moved)})${unit}`,
-        tone: after < 0 ? "danger" : undefined,
-      };
+    // As the pay form's: the quantity moved, then what the source and the destination hold
+    // now and after it. Every row always shows, 「—」 until the fields it needs are filled.
+    const moved = Number(v.qty) > 0 ? Number(v.qty) : null;
+    const unit = stock ? unitText(stock.item) : "";
+    // Short labels that never wrap mid-word: the place is in the field beside them.
+    const side = (name: string, place: string, sign: 1 | -1): Figure[] => {
+      const now =
+        stock && places.includes(place) ? (stock.at[place] ?? 0) : null;
+      const after = now === null || moved === null ? null : now + sign * moved;
+      return [
+        {
+          label: `${name} มีอยู่`,
+          value: now === null ? "—" : `${qty(now)}${unit}`,
+          rule: true,
+        },
+        {
+          label: `${name} หลังย้าย`,
+          // The source must hold what leaves it (`blocked`).
+          value:
+            after === null
+              ? "—"
+              : sign < 0 && moved! - now! > 1e-9
+                ? "ไม่เพียงพอ"
+                : `${qty(after)}${unit}`,
+          // Down red, up green.
+          tone: after === null ? undefined : sign < 0 ? "danger" : "success",
+        },
+      ];
     };
-    // A meat transfer (no PO) leaves from Foodiva, which keeps no stock of an item.
-    const from = !v.meatType && places.includes(v.from) ? v.from : "";
     return {
       rows: [
-        ...meat,
-        ...(from ? [at("ต้นทาง", from, -1)] : []),
-        at("ปลายทาง", v.to, 1),
+        {
+          label: "จำนวนที่ย้าย",
+          value: moved === null ? "—" : `${qty(moved)}${unit}`,
+          tone: moved === null ? undefined : "accent",
+        },
+        ...side("ต้นทาง", v.from, -1),
+        ...side("ปลายทาง", v.to, 1),
       ],
     };
   }

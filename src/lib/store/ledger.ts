@@ -25,6 +25,7 @@ import {
   type Database,
   type Entry,
   type Material,
+  type MeatType,
   type Values,
 } from "./model";
 import {
@@ -38,6 +39,7 @@ import {
   liveEntries,
   lotInfo,
   materialList,
+  meatSource,
   outflows,
   poInfo,
   poTerms,
@@ -306,6 +308,35 @@ export function skuItem(db: Database, name: string, kept: Values = {}) {
   if (had && norm(kept.item) === key) return had;
   // A row deleted in Settings gave up its name: one named so since is that name's.
   return sortLive(all).find((item) => norm(item.name) === key);
+}
+/** What a `transfer` with no PO moves: a kind of meat (one pooled stock per kind, costed by
+ *  its moving average, so no PO is picked) or an item of the catalogue (`skuItem`). The meat
+ *  `meatType` names (a caller's, or the edited note's) while `name` is empty, its name, or
+ *  the name the edited note kept; else the catalogue item of that name; else the live kind
+ *  of meat of that name.
+ *  shortcut: an item named as a kind of meat is taken for the item; tell them apart by code
+ *  if the lists ever share a name. */
+export function transferItem(
+  db: Database,
+  name: string,
+  kept: Values = {},
+  meatType = kept.meatType,
+): { meat?: MeatType; item?: ReturnType<typeof skuItem> } {
+  const types = meatTypes(db.config);
+  const key = norm(name);
+  const named = types.find((type) => type.id === meatType);
+  if (
+    named &&
+    (!key ||
+      key === norm(named.name) ||
+      (meatType === kept.meatType && key === norm(kept.item)))
+  )
+    return { meat: named };
+  if (!key) return {};
+  const item = skuItem(db, name, kept);
+  if (item) return { item };
+  const meat = types.find((type) => !type.removed && norm(type.name) === key);
+  return meat ? { meat } : {};
 }
 /** `rows` with the ones deleted in Settings last. */
 const sortLive = <T extends { removed?: string }>(rows: T[]) =>
@@ -1223,9 +1254,11 @@ export function inventoryOverview(db: Database, today: string): InventoryRow[] {
   });
 }
 export type StockCardRow = StockEvent & { place: string; balance: number };
-/** In date order, a day's set balance (`stockAdjust`) after its other moves: it holds. */
-const moveOrder = (m: { date: string; set?: boolean; at: string }) =>
-  `${m.date}${m.set ? 1 : 0}${m.at}`;
+/** In date order, then in log order (`seq`, which an edit keeps): a set balance
+ *  (`stockAdjust`) is the balance when it was saved, so a move of its day saved before it is
+ *  inside it and one saved after it applies on top (2026-12-09). */
+const moveOrder = (m: { date: string; seq: number }) =>
+  `${m.date}${String(m.seq).padStart(12, "0")}`;
 /** A SKU's balance at the central warehouse on `today`, as its card ends: the latest set
  *  balance (`stockAdjust`) and every other move after it, with no sort. */
 function centralBalance(moves: StockMove[], sku = "", today: string) {
@@ -1336,15 +1369,20 @@ function placeCard(
   for (const e of entries(db, "meatStock"))
     if (e.values.meatType === itemId)
       row(e, stockTypes.meatAdjust, kg(e, "qty"), e.values.note ?? "");
+  // A meat moved with no PO: out when it left the central warehouse, in when it came back.
   for (const e of entries(db, "transfer"))
-    if (!e.lotId && e.values.meatType === itemId)
-      row(
-        e,
-        stockTypes.out,
-        0 - kg(e, "qty"),
-        placeLabel(e.values.to ?? ""),
-        true,
-      );
+    if (!e.lotId && e.values.meatType === itemId) {
+      if (meatSource(e) === centralPlace)
+        row(
+          e,
+          stockTypes.out,
+          0 - kg(e, "qty"),
+          placeLabel(e.values.to ?? ""),
+          true,
+        );
+      if (e.values.to === centralPlace)
+        row(e, stockTypes.in, kg(e, "qty"), placeLabel(meatSource(e)), true);
+    }
   rows.sort((a, b) => at.get(a)!.localeCompare(at.get(b)!));
   return {
     rows: rows.filter((r) => r.date <= today),

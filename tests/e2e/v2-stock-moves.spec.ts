@@ -29,7 +29,18 @@ test("V2-CAL-10 the Owner sends a material from Inventory to a branch: it leaves
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Inventory");
+  // The central warehouse is counted at 8 on the table: a move may not take more, and one
+  // saved after the count applies on top of it.
+  const row = await ownerRow(page);
+  const inventory = region(page, "Inventory");
+  await inventory
+    .getByRole("button", { name: "แก้ไข Inventory", exact: true })
+    .click();
+  await row.getByLabel(`ยอดคงเหลือคลังกลาง ${item}`, { exact: true }).fill("8");
+  await inventory
+    .getByRole("button", { name: "บันทึก Inventory", exact: true })
+    .click();
+  await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
   // The page's one 「จัดสรรสินค้า」 at its head; no 「การรับของ」 to pick.
   await jot(page, "จัดสรรสินค้า");
   await expect(form(page).getByLabel(/^การรับของ/)).toHaveCount(0);
@@ -37,12 +48,18 @@ test("V2-CAL-10 the Owner sends a material from Inventory to a branch: it leaves
     page,
     [/^รายการ/, item],
     [/^ปลายทาง/, "สาขาศาลาแดง"],
-    [/^จำนวน/, "5"],
+    [/^จำนวน/, "9"],
   );
+  // More than the source holds: 「ไม่เพียงพอ」 under the field, and no save.
+  await expect(form(page)).toContainText("ไม่เพียงพอ · ต้นทางมี 8");
+  await expect(
+    form(page).getByRole("button", { name: "บันทึก", exact: true }),
+  ).toBeDisabled();
+  await fill(page, [/^จำนวน/, "5"]);
   await save(page);
   let cells = (await ownerRow(page)).getByRole("cell");
-  // It leaves the central warehouse (nothing is refused below zero) and is at the branch.
-  await expect(cells.nth(2)).toHaveText(/^-5/);
+  // It leaves the central warehouse and is at the branch at once.
+  await expect(cells.nth(2)).toHaveText(/^3/);
   await expect(cells.nth(3)).toHaveText(/^5/);
   await expect(region(page, "Inventory")).not.toContainText("ระหว่างส่ง");
 
@@ -56,7 +73,7 @@ test("V2-CAL-10 the Owner sends a material from Inventory to a branch: it leaves
 
   await signInAs(page, "owner");
   cells = (await ownerRow(page)).getByRole("cell");
-  await expect(cells.nth(2)).toHaveText(/^-5/);
+  await expect(cells.nth(2)).toHaveText(/^3/);
   await expect(cells.nth(3)).toHaveText(/^5/);
 });
 

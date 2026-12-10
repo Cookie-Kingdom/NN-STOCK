@@ -117,8 +117,8 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   const boxes = table
     .getByRole("row")
     .filter({
-      has: page.getByRole("button", {
-        name: "ดูประวัติ กล่องบรรจุ",
+      has: page.getByRole("cell", {
+        name: "กล่องบรรจุ (กล่อง)",
         exact: true,
       }),
     })

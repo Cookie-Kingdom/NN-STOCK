@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  Fragment,
-  useMemo,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { Fragment, useMemo, useState, type KeyboardEvent } from "react";
 import { Check, Pencil, Plus, X } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
@@ -40,7 +34,6 @@ import {
   places,
   stockStatuses,
   titles,
-  type Entry,
   type InventoryRow,
   type Material,
   type PlaceStock,
@@ -53,7 +46,6 @@ import { AddItemDialog } from "./AddItemDialog";
 import { balanceBaht } from "./MoneySummary";
 import { SheetStatus } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
-import { StockNotes } from "./StockNotes";
 import { codeOf, groupLabels } from "./inventoryParts";
 
 const heads = places.map(placeLabel);
@@ -151,15 +143,13 @@ type TableEdit = ReturnType<typeof useTableEdit>;
 /** 「ภาพรวม Stock」: the stock's value, with 「จัดสรรสินค้า」 and 「เพิ่มรายการ」; then every item at every place in
  *  two tables, each with its own search and filters: 「Stock」 (meat, cooked meat and
  *  ingredients, each under its group's heading) and 「Inventory」 (packaging), each with a
- *  「แก้ไข」 at its head that sets the balances of all its rows at once (not meat). An item's name opens its 「ประวัติรายการ」. */
+ *  「แก้ไข」 at its head that sets the balances of all its rows at once (not meat). */
 export function InventoryOverview({
   ws,
   rows,
-  onItem,
 }: {
   ws: Workspace;
   rows: InventoryRow[];
-  onItem: (itemId: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const edit = useTableEdit(ws);
@@ -167,21 +157,6 @@ export function InventoryOverview({
   const value = useMemo(
     () => rows.reduce((a, row) => a + (row.value ?? 0), 0),
     [rows],
-  );
-  // Every move or set balance of a coded item (meat's included: its set balances carry its code).
-  const fedBy = (e: Entry) =>
-    (e.kind === "transfer" || e.kind === "stockAdjust") && !!e.values.sku;
-  /** The item's name, opening its 「ประวัติรายการ」. */
-  const name = (item: Material) => (
-    <button
-      type="button"
-      aria-label={`ดูประวัติ ${item.name}`}
-      className="text-left font-semibold text-accent hover:underline"
-      onClick={() => onItem(item.id)}
-    >
-      {item.name}
-      {item.unit && ` (${item.unit})`}
-    </button>
   );
   const table = (title: string, stock: boolean) => (
     <ItemTable
@@ -191,7 +166,6 @@ export function InventoryOverview({
       groups={stock ? stockGroups : []}
       rows={rows.filter((row) => inStock(row) === stock)}
       edit={edit}
-      name={name}
     />
   );
 
@@ -230,7 +204,6 @@ export function InventoryOverview({
 
       {table("Stock", true)}
       {table("Inventory", false)}
-      <StockNotes ws={ws} title="บันทึกการจัดสรรและปรับยอด" pick={fedBy} />
       {adding && <AddItemDialog ws={ws} onClose={() => setAdding(false)} />}
     </div>
   );
@@ -246,7 +219,6 @@ function ItemTable({
   groups,
   rows: all,
   edit,
-  name,
 }: {
   ws: Workspace;
   title: string;
@@ -256,7 +228,6 @@ function ItemTable({
   /** The table's rows, before its search and filters. */
   rows: InventoryRow[];
   edit: TableEdit;
-  name: (item: Material) => ReactNode;
 }) {
   const { db, today } = ws;
   const [search, setSearch] = useState("");
@@ -485,7 +456,10 @@ function ItemTable({
                     {codeOf(db, item) || none}
                   </Cell>
                   <Cell className="md:min-w-32">
-                    {name(item)}
+                    <span className="font-semibold">
+                      {item.name}
+                      {item.unit && ` (${item.unit})`}
+                    </span>
                     {item.removed && (
                       <span className="block text-caption text-text-secondary">
                         ลบแล้ว

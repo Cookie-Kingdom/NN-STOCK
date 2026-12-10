@@ -30,6 +30,7 @@ import {
   type StockBucket,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { timeOf } from "../shared/noteText";
 import { flowBaht } from "./MoneySummary";
 import { figureGrid } from "./PlTable";
 import { codeOf, groupLabels } from "./inventoryParts";
@@ -51,27 +52,22 @@ const placeBuckets: Record<"central" | "branch", StockBucket[]> = {
 type Line = { row: InventoryRow; summary: ReturnType<typeof stockSummary> };
 
 /** 「ประวัติรายการ」: a month's moves in and out of every item at one place: ยกมา, the place's
- *  buckets of `stockSummary` (`placeBuckets`; an adjustment counts in or out by its sign), คงเหลือ;
- *  a bucket's figure opens its lines. The place is the main choice, above the filters. A card
- *  per bucket values the shown rows at each item's cost now (`unitCost`). `itemId`: the item
- *  whose name was clicked on the overview; the search opens on its code (or name). */
+ *  buckets of `stockSummary` (`placeBuckets`; an adjustment counts in or out by its sign), คงเหลือ.
+ *  Under every item with a move in the month, always shown: all its buckets' lines, oldest first
+ *  (date, then the time its note was saved), each with that time, type and qty (unsigned:
+ *  green in, red out). The place is the main choice, above the filters. A card
+ *  per bucket values the shown rows at each item's cost now (`unitCost`). */
 export function InventoryHistory({
   ws,
   rows,
-  itemId,
 }: {
   ws: Workspace;
   rows: InventoryRow[];
-  itemId: string;
 }) {
   const { db, today } = ws;
   const [place, setPlace] = useState(centralPlace);
   const [month, setMonth] = useState(today.slice(0, 7));
-  const [search, setSearch] = useState(() => {
-    const item = rows.find((r) => r.item.id === itemId)?.item;
-    return item ? codeOf(db, item) || item.name : "";
-  });
-  const [open, setOpen] = useState("");
+  const [search, setSearch] = useState("");
   const pre = useMemo(
     () => ({ moves: stockMoves(db).moves, items: rows.map((r) => r.item) }),
     [db, rows],
@@ -102,6 +98,10 @@ export function InventoryHistory({
             buckets.some((b) => summary.buckets[b].lines.length),
         ),
     [rows, place, month, db, today, pre],
+  );
+  const savedAt = useMemo(
+    () => new Map(db.entries.map((e) => [e.id, e.at])),
+    [db],
   );
   const word = search.trim().toLowerCase();
   const shown = lines.filter(
@@ -204,9 +204,13 @@ export function InventoryHistory({
         <StockTable paginate={false} columns={columns} right={columns.slice(1)}>
           {page.map(({ row, summary }, index) => {
             const { item } = row;
-            const opened = columnsOf.find(
-              (b) => open === [place, month, item.id, b].join("|"),
-            );
+            const moves = buckets
+              .flatMap((b) => summary.buckets[b].lines)
+              .map((l) => ({ ...l, at: savedAt.get(l.entryId ?? "") ?? "" }))
+              .sort(
+                (a, b) =>
+                  a.date.localeCompare(b.date) || a.at.localeCompare(b.at),
+              );
             return (
               <Fragment key={item.id}>
                 {/* A group's heading before its first row on the page. */}
@@ -239,25 +243,15 @@ export function InventoryHistory({
                   <Cell right>{qty(summary.opening)}</Cell>
                   {columnsOf.map((b) => {
                     const { qty: n, lines } = summary.buckets[b];
-                    const key = [place, month, item.id, b].join("|");
                     // In is green, out red. Out goes without its minus.
                     const shownQty = (b === "in" ? n : -n) + 0;
                     const tone = b === "in" ? "text-success" : "text-danger";
                     return (
                       <Cell key={b} right>
                         {lines.length ? (
-                          <button
-                            type="button"
-                            aria-label={`${bucketLabels[b]} ${item.name} ${where} ${qty(shownQty)}`}
-                            aria-expanded={opened === b}
-                            className={cn(
-                              "font-medium hover:underline",
-                              n && tone,
-                            )}
-                            onClick={() => setOpen(opened === b ? "" : key)}
-                          >
+                          <span className={cn("font-medium", n && tone)}>
                             {qty(shownQty)}
-                          </button>
+                          </span>
                         ) : (
                           none
                         )}
@@ -271,36 +265,33 @@ export function InventoryHistory({
                     {qty(summary.closing)}
                   </Cell>
                 </tr>
-                {opened && (
+                {moves.length > 0 && (
                   <tr>
                     <td
                       colSpan={columns.length}
                       className={cn(td, "bg-surface-sunken")}
                     >
                       <ul
-                        aria-label={`${bucketLabels[opened]} ${item.name} ${where}`}
+                        aria-label={`การเคลื่อนไหว ${item.name} ${where}`}
                         className="flex flex-col gap-1.5"
                       >
-                        {summary.buckets[opened].lines.map((l, i) => (
+                        {moves.map((l, i) => (
                           <li
                             key={`${l.entryId ?? ""}|${i}`}
                             className="flex flex-wrap items-center gap-x-3 gap-y-1"
                           >
                             <span className="whitespace-nowrap">
                               {dateLabel(l.date)}
+                              {l.at && ` ${timeOf(l.at)}`}
                             </span>
                             <Badge>{l.type}</Badge>
-                            <span className="text-text-secondary">
-                              {l.ref || none}
-                            </span>
                             <span
                               className={cn(
-                                "ml-auto font-medium whitespace-nowrap tabular-nums",
+                                "font-medium whitespace-nowrap tabular-nums",
                                 l.qty > 0 ? "text-success" : "text-danger",
                               )}
                             >
-                              {l.qty > 0 ? "+" : ""}
-                              {qty(l.qty)}
+                              {qty(Math.abs(l.qty))}
                             </span>
                           </li>
                         ))}

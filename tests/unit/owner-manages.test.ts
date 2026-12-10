@@ -6,6 +6,7 @@ import {
   branchItem,
   deleteLot,
   entries,
+  itemBalances,
   liveEntries,
   logRows,
   mutate,
@@ -14,7 +15,9 @@ import {
   seed,
   shopProject,
   skuCatalogue,
+  stockCard,
   stockLines,
+  stockSummary,
   undoGroup,
   type Actor,
   type Database,
@@ -243,8 +246,57 @@ describe("a set balance", () => {
     d = buy(d, "10", "2026-09-06");
     expect(central(d)).toBe(5000);
     expect(central(set(d, "central", "3", "2026-09-09"))).toBe(3);
-    // A move after the last set balance counts on it; one on its day is in it.
-    expect(central(buy(d, "10", "2026-09-09"))).toBe(5000);
+    // A move after the last set balance counts on it, and so does one of its day saved
+    // after it (2026-12-09).
+    expect(central(buy(d, "10", "2026-09-09"))).toBe(5010);
+  });
+
+  const send = (db: Database, qty: string, date = "2026-09-09") =>
+    mutate(
+      db,
+      owner,
+      "transfer",
+      { item: "กล่องบรรจุ", from: "central", to: "ศาลาแดง", qty },
+      "",
+      date,
+    );
+  const at = (db: Database) => itemBalances(db, "m1", "2026-09-09").at;
+
+  it("at the central warehouse is the balance when saved: a move of its day saved after it applies on top", () => {
+    const d = send(
+      set(structuredClone(seed), "central", "8", "2026-09-09"),
+      "5",
+    );
+    expect(central(d)).toBe(3);
+    expect(at(d)).toMatchObject({ central: 3, ศาลาแดง: 5 });
+    expect(stockCard(d, "m1", "central", "2026-09-09").balance).toBe(3);
+    expect(
+      stockSummary(d, "m1", "central", "2026-09", "2026-09-09").closing,
+    ).toBe(3);
+  });
+
+  it("takes in a move of its day saved before it", () => {
+    const d = set(
+      send(structuredClone(seed), "5"),
+      "central",
+      "8",
+      "2026-09-09",
+    );
+    expect(at(d)).toMatchObject({ central: 8, ศาลาแดง: 5 });
+  });
+
+  it("keeps its place in the log when edited", () => {
+    let d = send(set(structuredClone(seed), "central", "8", "2026-09-09"), "5");
+    const count = entries(d, "stockAdjust")[0];
+    d = mutate(
+      d,
+      owner,
+      "entryEdit",
+      { targetId: count.id, values: '{"qty":"10"}' },
+      "",
+      "2026-09-09",
+    );
+    expect(at(d).central).toBe(5);
   });
 
   it("holds on a branch's sheet, shown as its own figure", () => {

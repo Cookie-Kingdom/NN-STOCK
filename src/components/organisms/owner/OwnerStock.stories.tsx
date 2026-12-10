@@ -180,7 +180,8 @@ export const Wide: Story = { ...wide };
 /** 「ประวัติรายการ」 (เริ่มที่คลังกลาง เดือนนี้): แถบเลือก สถานที่ (เด่นกว่าตัวกรอง) · ตัวกรอง เดือน · ค้นหา ·
  *  ตาราง รายการ (หัวกลุ่ม) · ยกมา · ช่องเฉพาะที่สถานที่นั้นมี (คลังกลาง: รับเข้า · ส่งออก; สาขา: รับเข้า · ใช้ไป · Waste;
  *  การปรับยอดนับเป็นรับเข้าหรือออกตามเครื่องหมาย) ·
- *  คงเหลือ · การ์ด「มูลค่า…」ช่องละใบ · เฉพาะรายการที่มียอดยกมาหรือเคลื่อนไหวในเดือน · กดตัวเลขเปิดบรรทัดของช่องนั้น */
+ *  คงเหลือ · การ์ด「มูลค่า…」ช่องละใบ · เฉพาะรายการที่มียอดยกมาหรือเคลื่อนไหวในเดือน ·
+ *  ใต้แต่ละรายการแสดงทุกบรรทัดของเดือนเสมอ: วันที่ เวลาบันทึก ประเภท จำนวน (ไม่มีเครื่องหมาย เขียวเข้า แดงออก) */
 export const History: Story = {
   parameters: {
     ...at("history"),
@@ -225,14 +226,12 @@ export const History: Story = {
       "Waste",
       "คงเหลือ",
     ]);
-    const adjust = `รับเข้า ${material.name} ${placeLabel(branches[0])}`;
-    // The button's name ends with its quantity.
-    await userEvent.click(
-      table.getByRole("button", { name: (name) => name.startsWith(adjust) }),
-    );
-    await expect(table.getByRole("list", { name: adjust })).toHaveTextContent(
-      "ตั้งยอด/นับ",
-    );
+    const moves = table.getByRole("list", {
+      name: `การเคลื่อนไหว ${material.name} ${placeLabel(branches[0])}`,
+    });
+    await expect(moves).toHaveTextContent("ตั้งยอด/นับ");
+    // Each line shows the time its note was saved.
+    await expect(moves).toHaveTextContent(/\d{2}:\d{2}/);
   },
 };
 

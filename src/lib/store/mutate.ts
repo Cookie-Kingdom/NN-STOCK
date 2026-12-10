@@ -22,6 +22,7 @@ import {
   products,
   listNameError,
   branches,
+  centralPlace,
   changeKinds,
   editLockedKeys,
   isNoteKind,
@@ -80,6 +81,7 @@ import {
   skuCatalogue,
   skuHigh,
   skuItem,
+  transferItem,
   skuNameError,
 } from "./ledger";
 import { editBlock, voidBlock } from "./visibility";
@@ -242,11 +244,21 @@ function noteValues(
     v[legacySale.key] = kept[legacySale.key];
   // The pay form no longer names a payable (retired 2026-12-07): an edit keeps the one it paid.
   if (kind === "pay" && kept.payableId) v.payableId = kept.payableId;
-  // The transfer form no longer offers a meat without PO (2026-12-09): still read, so an old
-  // meat transfer keeps its meat on an edit and a caller may still send one.
+  // A transfer with no PO may move a kind of meat (2026-12-09), picked in 「รายการ」 or named
+  // by `meatType` (the Stock page's direct meat, an old note): it goes by the meat's name and,
+  // with no source, leaves the central warehouse, so neither is left unjotted.
   const meat =
-    kind === "transfer" && !lotId && (input.meatType ?? kept.meatType);
-  if (meat) v.meatType = meat;
+    kind === "transfer" && !lotId
+      ? transferItem(db, v.item ?? "", kept, input.meatType ?? kept.meatType)
+          .meat
+      : undefined;
+  if (meat) {
+    v.meatType = meat.id;
+    v.item = v.itemName = meat.name;
+    v.from ||= centralPlace;
+    for (const key of ["item", "from"])
+      if (missing.includes(key)) missing.splice(missing.indexOf(key), 1);
+  }
   // A sale's products are rows of one list: none is not jotted while any has a count.
   if (
     kind === "sale" &&
@@ -311,11 +323,8 @@ function noteValues(
     );
   if (kind === "smokeOrder")
     checkStage(v.outputMeatType ?? "", "cooked", kept.outputMeatType);
-  if (
-    kind === "meatStock" ||
-    (kind === "transfer" && !lotId) ||
-    (kind === "receive" && !lotId)
-  )
+  // A transfer moves any kind of meat a place holds, raw or cooked (2026-12-09).
+  if (kind === "meatStock" || (kind === "receive" && !lotId))
     checkStage(v.meatType ?? "", "cooked", kept.meatType);
   if (kind === "receive" && lotId) {
     const lot = db.lots.find((lot) => lot.id === lotId);
@@ -398,12 +407,13 @@ function noteValues(
     assert(v.note, "ใส่เหตุผลการเพิ่มหรือปรับยอดเนื้อ");
   }
   if (kind === "transfer" && !lotId && v.meatType) {
-    assert(branches.includes(v.to), "เลือกสาขาปลายทาง");
+    // A kind of meat, kg from one place to another (an old note's Foodiva is the central one).
+    assert(v.to, "เลือกปลายทาง");
+    assert(
+      (v.from === foodivaPlace ? centralPlace : v.from) !== v.to,
+      "ต้นทางและปลายทางเป็นที่เดียวกันไม่ได้",
+    );
     assert(v.qty && Number(v.qty) > 0, "ใส่น้ำหนักมากกว่า 0");
-    v.from = foodivaPlace;
-    v.item = v.itemName = meatTypes(db.config).find(
-      (type) => type.id === v.meatType,
-    )!.name;
     v.sku = "";
   } else if (kind === "transfer" && lotId) {
     // Smoked meat, kg of its PO รมควัน, from Foodiva: no SKU, so no warehouse moves it.
@@ -1267,8 +1277,9 @@ export function editMeatStock(
 }
 
 /** One save from an Inventory row: sets the balance of the item of `sku` at `place` (the
- *  central warehouse or a branch) to `qty` at the end of `date`, as a `stockAdjust` of that
- *  balance. The difference is worked out when read (`stockMoves`), from the balance before
+ *  central warehouse or a branch) to `qty` on `date`, as a `stockAdjust` of that balance: at the central
+ *  warehouse the balance when saved (a move of that day saved after it applies on top), at a
+ *  branch the day's end. The difference is worked out when read (`stockMoves`), from the balance before
  *  in date order, so the set balance holds when an earlier day is set or moved later. */
 export function adjustStock(
   db: Database,

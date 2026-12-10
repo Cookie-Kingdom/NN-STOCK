@@ -17,6 +17,7 @@ import {
   signInAs,
   start,
   theDate,
+  toast,
 } from "./helpers";
 
 /* The Daily Log: one table of everything saved, newest first by when it was saved. The Owner filters it by group, every account by the days of saving;
@@ -135,8 +136,21 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
     [/^ยอดจ่ายจริง/, "500"],
   );
   await save(page);
-  // A move of stock from the central warehouse to a branch.
+  // A move of stock from the central warehouse to a branch, of what it holds (set first:
+  // a move may not take more than the source has).
   await openPage(page, "Inventory");
+  await page.getByLabel("ค้นหา Inventory").fill("กล่องบรรจุ");
+  const inventory = region(page, "Inventory");
+  await inventory
+    .getByRole("button", { name: "แก้ไข Inventory", exact: true })
+    .click();
+  await inventory
+    .getByLabel("ยอดคงเหลือคลังกลาง กล่องบรรจุ", { exact: true })
+    .fill("5");
+  await inventory
+    .getByRole("button", { name: "บันทึก Inventory", exact: true })
+    .click();
+  await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
   await jot(page, "จัดสรรสินค้า");
   await fill(
     page,
@@ -162,7 +176,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
       .getByRole("radio", { name, exact: true });
   const shows = (...kinds: string[]) =>
     expect.poll(() => kindsShown(page)).toEqual(kinds.sort());
-  const all = ["expense", "pay", "purchase", "sale", "transfer"];
+  const all = ["expense", "pay", "purchase", "sale", "stockAdjust", "transfer"];
   await expect(group("ทั้งหมด")).toBeChecked();
   await shows(...all);
   // The Owner's table names the branch of a note.
@@ -174,12 +188,12 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await group("เงิน").click();
   await shows("expense", "pay");
   await group("สาขา").click();
-  await shows("sale", "transfer");
+  await shows("sale", "stockAdjust", "transfer");
   await group("Lot").click();
   await shows("purchase");
   await group("ทั้งหมด").click();
   await shows(...all);
-  await expect(logRows(page, "jot")).toHaveCount(5);
+  await expect(logRows(page, "jot")).toHaveCount(6);
 
   // The filter by day of saving is the Owner's too, over the group picked.
   await group("เงิน").click();

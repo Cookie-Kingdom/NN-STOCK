@@ -329,8 +329,11 @@ export function noteLine(db: Database, e: Entry): string {
     case "transfer":
       return join(
         skuName(db, v.sku, v.itemName),
-        // Smoked meat goes by kg; a SKU by its own count.
-        has("qty") && (v.from === foodivaPlace ? `${n("qty")} กก.` : n("qty")),
+        // Meat (smoked on its PO, or with no PO) goes by kg; a SKU by its own count.
+        has("qty") &&
+          (v.from === foodivaPlace || v.meatType
+            ? `${n("qty")} กก.`
+            : n("qty")),
         has("from") &&
           has("to") &&
           `${placeLabel(v.from)} → ${placeLabel(v.to)}`,
