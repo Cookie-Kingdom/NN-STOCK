@@ -138,6 +138,9 @@ export {
   giftBoxes,
   hasSale,
   saleDue,
+  receiptLines,
+  receiptTotals,
+  type ReceiptLine,
 } from "./store/derived";
 export {
   visibleEntries,

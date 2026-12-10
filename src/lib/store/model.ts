@@ -68,6 +68,7 @@ const entryKinds = [
   "archive",
   "lotEdit",
   "stockAdjust",
+  "goodsReceipt",
 ] as const;
 export type EntryKind = (typeof entryKinds)[number];
 /** The kinds an account jots (v2), in the order the kind picker lists them. `central`,
@@ -89,6 +90,7 @@ export const noteKinds = [
   "smoked",
   "return",
   "smokingInvoice",
+  "goodsReceipt",
   "pay",
   "reimburse",
   "sale",
@@ -143,6 +145,7 @@ export const kindInfo: Record<
   smoked: { group: "lot", lot: "batch" },
   return: { group: "lot", lot: "batch" },
   smokingInvoice: { group: "lot", lot: "batch" },
+  goodsReceipt: { group: "lot" },
   pay: { group: "money" },
   reimburse: { group: "money" },
   income: { group: "money" },
@@ -170,6 +173,7 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
     "smoked",
     "return",
     "smokingInvoice",
+    "goodsReceipt",
   ],
   // A branch's Stock and Inventory. It has no Finance, so `pay` stands on both. The Owner's
   // two pages have none. The daily sheet and a list item (`daily`, `stockItem`) are saved by
@@ -284,6 +288,7 @@ export const titles: Record<EntryKind, string> = {
   smoked: "น้ำหนักหลังรมควัน",
   return: "ส่งกลับ",
   smokingInvoice: "บันทึก Invoice Chef House",
+  goodsReceipt: "ใบรับสินค้า",
   pay: "จ่ายเงิน",
   reimburse: "คืนเงินพนักงาน",
   income: "บันทึกรายรับ",

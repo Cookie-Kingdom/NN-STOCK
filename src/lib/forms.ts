@@ -65,7 +65,10 @@ export type Field = {
     | "file"
     /* PO เนื้อ lines: a JSON list `[{ poLotId, kg }]` (`poLines()` reads it), the POs to pick
      * from in `options`. A PO is picked once; its kg is a number or "" (not typed yet). */
-    | "poLines";
+    | "poLines"
+    /* A ใบรับสินค้า's item lines: a JSON list `[{ name, unit, qty, price }]` (`receiptLines()`
+     * reads it); qty and price a number or "". Its dialog (GoodsReceiptDialog) edits it. */
+    | "receiptLines";
   /** A select's choices (a `poLines` field's POs); on a text field, suggestions (a `<datalist>`). */
   options?: { value: string; label: string }[];
   /** A text field that takes only one of its `options` (searched, not added to). */
@@ -569,6 +572,22 @@ export function fields(
           date("invoiceDate", "วันที่ Invoice"),
           { key: "invoiceDetail", label: "รายละเอียด", type: "textarea" },
         ),
+      ];
+    case "goodsReceipt":
+      // A document only (2026-12-10): no figure reads it. All optional; mutate adds the
+      // receipt's number (`receiptNumber`, GR-YYYY-NNNN) and never changes it.
+      return [
+        // The seller is the shop itself, prefilled from Settings: no supplier list (2026-12-10).
+        text("vendor", "ชื่อผู้ขาย"),
+        text("vendorAddress", "ที่อยู่ผู้ขาย"),
+        { key: "vendorPhone", label: "โทรผู้ขาย", type: "tel" },
+        text("poNumber", "เลขที่ใบสั่งซื้อ"),
+        text("orderNumber", "เลขที่ใบสั่งของ"),
+        { key: "phone", label: "โทร / Tel.", type: "tel" },
+        { key: "items", label: "รายการสินค้า", type: "receiptLines" },
+        // A rate in % (2026-12-10), 7 for a new receipt; 0 is no VAT. An older receipt's `vat`
+        // ("1" = 7%) is read by receiptTotals.
+        number("vatRate", "ภาษีมูลค่าเพิ่ม", "%"),
       ];
     case "pay": {
       // Owner: every category. Branch: its four (V2-ACC).

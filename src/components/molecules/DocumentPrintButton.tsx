@@ -4,10 +4,12 @@ import { FileText } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import {
   PO_PAGE_CSS,
+  RECEIPT_PAGE_CSS,
   SHEET_CSS,
 } from "@/components/organisms/shared/printDocumentCss";
 import { useLogoSrc } from "@/lib/attachment-store";
-import { dateLabel } from "@/lib/format";
+import { bahtText, dateLabel, fmt, qty } from "@/lib/format";
+import { receiptTotals, type ReceiptLine } from "@/lib/store";
 
 const escape = (value: string) =>
   value.replace(
@@ -56,6 +58,71 @@ export function poPaperHtml({
   );
 }
 
+/** What a ใบรับสินค้า (goods receipt) prints: a `goodsReceipt` note, saved or a draft. Every
+ *  field may be empty; figures are the bare text typed ("1200", "35.5"). */
+export type GoodsReceipt = {
+  number: string;
+  date: string;
+  vendor: string;
+  vendorAddress: string;
+  vendorPhone: string;
+  poNumber: string;
+  orderNumber: string;
+  phone: string;
+  items: ReceiptLine[];
+  /** The VAT rate in %, as typed ("7"); empty or 0 is no VAT. */
+  vatRate: string;
+};
+
+/** A typed figure, or NaN when it is empty or not a number. */
+const figure = (text: string) => (text.trim() ? Number(text) : NaN);
+
+/** Item lines on one A4 ใบรับสินค้า; past it the receipt runs onto another page. */
+export const RECEIPT_LINES_PER_PAGE = 6;
+
+/** The ใบรับสินค้า's A4 pages (`RECEIPT_CSS` styles them), for the dialog's preview and its
+ *  print popup. `RECEIPT_LINES_PER_PAGE` item lines a page, numbered on from the page before;
+ *  every page repeats the rest of the paper (head, parties, totals, signatures) and says
+ *  "หน้า n / N" when there is more than one. The head is the logo and the title only: the
+ *  seller (us) is already in the parties block.
+ *  จำนวนเงิน of a line is จำนวน × ราคาต่อหน่วย; VAT is `vatRate`% of the sum. */
+export function receiptPaperHtml({
+  receipt: r,
+  logo,
+  draft,
+}: {
+  receipt: GoodsReceipt;
+  logo?: string;
+  /** Not saved yet: the number is a preview, so it says ฉบับร่าง. */
+  draft?: boolean;
+}) {
+  const e = (value: string) => escape(value.trim() || "—");
+  // Each line rounded to the satang, so the sum equals the printed lines.
+  const { amounts, priced, sum, rate, vat, total } = receiptTotals(r.items, {
+    vatRate: r.vatRate,
+  });
+  const money = (x: number) => (priced ? fmt(x) : "—");
+  const number = (text: string, show: (x: number) => string) => {
+    const x = figure(text);
+    return Number.isFinite(x) ? show(x) : e(text);
+  };
+  const lines = r.items.map(
+    (item, i) =>
+      `<tr><td>${i + 1}</td><td>${e(item.name)}</td><td>${e(item.unit)}</td><td>${number(item.qty, qty)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
+  );
+  const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
+  const sign = (who: string) =>
+    `<div><span class="gr-line"></span><p>${who}</p><p>วันที่ ..../..../....</p></div>`;
+  const page = (at: number) =>
+    `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h3>ใบรับสินค้า</h3></header>` +
+    `<div class="gr-title"><div class="gr-doc"><p><span>เลขที่เอกสาร :</span> <strong>${e(r.number)}</strong></p><p><span>วันที่เอกสาร :</span> <strong>${escape(dateLabel(r.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}${draft ? `<p class="gr-draft">ฉบับร่าง</p>` : ""}</div></div>` +
+    `<div class="gr-parties"><div><p><span>ชื่อผู้ขาย :</span> ${e(r.vendor)}</p><p><span>ที่อยู่ :</span> ${e(r.vendorAddress)}</p><p><span>โทร / Tel. :</span> ${e(r.vendorPhone)}</p></div><div><p><span>เลขที่ใบสั่งซื้อ :</span> ${e(r.poNumber)}</p><p><span>เลขที่ใบสั่งของ :</span> ${e(r.orderNumber)}</p><p><span>โทร / Tel. :</span> ${e(r.phone)}</p></div></div>` +
+    `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
+    `<div class="gr-totals"><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div><dl><div><dt>รวมราคาสินค้า</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>จำนวนเงินรวม</dt><dd>${money(total)}</dd></div></dl></div>` +
+    `<div class="gr-signs">${sign("ผู้ส่งของ")}${sign("ผู้รับสินค้า")}</div></article>`;
+  return Array.from({ length: pages }, (_, at) => page(at)).join("");
+}
+
 /** Opens one document in a new window, ready to print or save as PDF. `rows` come from
  *  `documentRows.ts`. A `title` of "Purchase Order" or "Smoke Service Purchase Order" is laid
  *  out as a PO paper; any other title is a sheet of label and value rows under that title.
@@ -66,6 +133,7 @@ export function DocumentPrintButton({
   rows,
   label,
   draft,
+  receipt,
   size = "sm",
 }: {
   title: string;
@@ -73,6 +141,8 @@ export function DocumentPrintButton({
   rows: [string, string][];
   label: string;
   draft?: boolean;
+  /** Prints this ใบรับสินค้า (`receiptPaperHtml`) instead. */
+  receipt?: GoodsReceipt;
   size?: "sm" | "md";
 }) {
   // Loaded on mount, so it is ready by the click: the popup must open inside the click.
@@ -101,7 +171,7 @@ export function DocumentPrintButton({
     }
     popup.document.open();
     popup.document.write(
-      `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${escape(number)}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai+Looped:wght@400;600;700&display=swap"><style>${isPurchaseOrder ? PO_PAGE_CSS : SHEET_CSS}</style></head><body>${isPurchaseOrder ? `<div class="po-page">${poPaperHtml({ title, number, rows, logo, draft })}</div>` : sheetHtml}<button type="button" class="print-button">พิมพ์ / ดาวน์โหลด PDF</button></body></html>`,
+      `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${escape(number)}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai+Looped:wght@400;600;700&display=swap"><style>${receipt ? RECEIPT_PAGE_CSS : isPurchaseOrder ? PO_PAGE_CSS : SHEET_CSS}</style></head><body>${receipt ? `<div class="gr-pages">${receiptPaperHtml({ receipt, logo, draft })}</div>` : isPurchaseOrder ? `<div class="po-page">${poPaperHtml({ title, number, rows, logo, draft })}</div>` : sheetHtml}<button type="button" class="print-button">พิมพ์ / ดาวน์โหลด PDF</button></body></html>`,
     );
     popup.document.close();
     popup.document

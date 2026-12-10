@@ -22,6 +22,7 @@ import {
   invoiceOverrideDb,
   oldLotsDb,
   overCapacityDb,
+  receiptsDb,
   renamedLotDb,
   meatTypesDb,
   slicedDb,
@@ -408,4 +409,27 @@ export const PhoneList: Story = {
 export const Wide: Story = {
   ...wide,
   parameters: { ...wide.parameters, db: twoRoundsDb },
+};
+
+/** ใบรับสินค้าที่บันทึกแล้วอยู่ในกลุ่ม「ใบรับสินค้า」ใต้ PO รมควัน (มือถือเป็นแท็บ) กดการ์ดแล้วเปิดเอกสารใบนั้น
+ *  ดู แก้ พิมพ์ หรือลบได้ */
+export const GoodsReceipts: Story = {
+  parameters: { db: receiptsDb },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /GR-\d{4}-0001/ }),
+    );
+    const dialog = within(
+      await within(document.body).findByRole("dialog", {
+        name: "ใบรับสินค้า",
+      }),
+    );
+    await expect(dialog.getByText("บันทึกแล้ว")).toBeVisible();
+    await expect(dialog.getByText("1,284.00")).toBeVisible();
+  },
+};
+export const GoodsReceiptsPhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: receiptsDb },
 };

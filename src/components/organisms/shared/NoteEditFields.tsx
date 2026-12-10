@@ -18,8 +18,9 @@ import {
 const dateField: Field = { key: "toDate", label: "วันที่", type: "date" };
 
 /** Kinds whose edit stays on the composer's form: a PO เนื้อ / PO รมควัน is its document
- *  (`PoDocumentDialog`), a day's stock sheet is rows of items. */
-const formKinds = ["purchase", "smokeOrder", "daily"];
+ *  (`PoDocumentDialog`), so is a ใบรับสินค้า (`GoodsReceiptDialog`), a day's stock sheet is
+ *  rows of items. */
+const formKinds = ["purchase", "smokeOrder", "goodsReceipt", "daily"];
 
 /** The fields of `e` edited in place (its form's, as `mutate` checks the edit: by the
  *  account that recorded it), its day first; null when its edit stays on the form (a kind

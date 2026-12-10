@@ -30,6 +30,7 @@ import {
   noteAmount,
   noteLine,
 } from "@/components/organisms/shared/noteText";
+import { GoodsReceiptDialog } from "@/components/organisms/shared/GoodsReceiptDialog";
 import { PoDocumentDialog } from "@/components/organisms/shared/PoDocumentDialog";
 import {
   editEntry,
@@ -118,6 +119,16 @@ function DraftDialog({ ws }: { ws: Workspace }) {
         entryId={draft.editId}
         values={draft.values}
         date={draft.date}
+        onClose={ws.closeDraft}
+      />
+    );
+  // So is a ใบรับสินค้า.
+  if (kind === "goodsReceipt")
+    return (
+      <GoodsReceiptDialog
+        key={draft.seq}
+        ws={ws}
+        entryId={draft.editId}
         onClose={ws.closeDraft}
       />
     );

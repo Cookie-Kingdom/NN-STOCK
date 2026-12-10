@@ -242,3 +242,40 @@ export const renamedLotDb: Database = renameLot(
   "SO-RENAMED-01",
   today(),
 );
+
+/** Two saved ใบรับสินค้า on the documents sample (Foodiva's address from Settings): the first
+ *  with two lines and VAT, the second from a seller typed freely. */
+export const receiptsDb: Database = (() => {
+  const owner = { role: "owner" as const };
+  const db = mutate(
+    documentsDb,
+    owner,
+    "goodsReceipt",
+    {
+      vendor: "Foodiva",
+      vendorAddress: "88 ถนนพระราม 3 กรุงเทพฯ",
+      vendorPhone: "คุณสมชาย",
+      poNumber: "PO-2026-0001",
+      items: JSON.stringify([
+        { name: "เนื้อวัวส่วนอก", unit: "กก.", qty: "10", price: "100" },
+        { name: "ถุงสุญญากาศ", unit: "แพ็ค", qty: "2", price: "100" },
+      ]),
+      vat: "1",
+    },
+    "",
+    today(),
+  );
+  return mutate(
+    db,
+    owner,
+    "goodsReceipt",
+    {
+      vendor: "ร้านวัสดุสมใจ",
+      items: JSON.stringify([
+        { name: "กล่องกระดาษ", unit: "ใบ", qty: "50", price: "12.5" },
+      ]),
+    },
+    "",
+    today(),
+  );
+})();

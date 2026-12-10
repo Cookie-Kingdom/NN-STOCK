@@ -16,6 +16,7 @@ import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { StatusTile } from "@/components/molecules/StatusTile";
 import { LotActions, PoNumber } from "@/components/organisms/owner/LotActions";
+import { GoodsReceiptDialog } from "@/components/organisms/shared/GoodsReceiptDialog";
 import { NoteRow } from "@/components/organisms/shared/NoteRow";
 import {
   packingListRows,
@@ -118,11 +119,21 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     archived.has(item.id) ? "archived" : item.kind ? "lot" : "po";
   // A phone opens on the cards (no PO shown until one is picked), unless sent to a PO.
   const [browsing, setBrowsing] = useState(!ws.focusLot);
-  const [tab, setTab] = useState<Group>(lot ? groupOf(lot) : "archived");
+  // Saved ใบรับสินค้า, newest first: a document of their own, on no PO.
+  const receipts = can("goodsReceipt")
+    ? visibleNotes(db, account).filter((e) => e.kind === "goodsReceipt")
+    : [];
+  const [tab, setTab] = useState<Group>(
+    lot ? groupOf(lot) : shelved.length ? "archived" : "receipt",
+  );
   const [archOpen, setArchOpen] = useState(!!lot && archived.has(lot.id));
+  /** The ใบรับสินค้า open: a saved one's id, "" for a new one, null for none. */
+  const [receiving, setReceiving] = useState<string | null>(null);
   const listing = browsing || !lot;
 
-  const actions = (can("purchase") || can("smokeOrder")) && (
+  const actions = (can("purchase") ||
+    can("smokeOrder") ||
+    can("goodsReceipt")) && (
     <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1">
       {can("purchase") && (
         <Button variant="primary" onClick={() => ws.jot({ kind: "purchase" })}>
@@ -137,9 +148,23 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           + สร้าง PO รมควัน
         </Button>
       )}
+      {can("goodsReceipt") && (
+        <Button variant="primary" onClick={() => setReceiving("")}>
+          + สร้างใบรับสินค้า
+        </Button>
+      )}
+      {receiving !== null && (
+        <GoodsReceiptDialog
+          // Another receipt is another form.
+          key={receiving}
+          ws={ws}
+          entryId={receiving || undefined}
+          onClose={() => setReceiving(null)}
+        />
+      )}
     </div>
   );
-  if (!lot && !shelved.length)
+  if (!lot && !shelved.length && !receipts.length)
     return (
       <div className="flex flex-col gap-4">
         {actions}
@@ -271,6 +296,15 @@ export function LotsPage({ ws }: { ws: Workspace }) {
                 options={[
                   { value: "po", label: `PO เนื้อ (${pos.length})` },
                   { value: "lot", label: `PO รมควัน (${lots.length})` },
+                  // Kept while open: deleting the last receipt must not leave no tab picked.
+                  ...(receipts.length || tab === "receipt"
+                    ? [
+                        {
+                          value: "receipt" as const,
+                          label: `ใบรับสินค้า (${receipts.length})`,
+                        },
+                      ]
+                    : []),
                   ...(shelved.length
                     ? [
                         {
@@ -298,7 +332,15 @@ export function LotsPage({ ws }: { ws: Workspace }) {
               </div>
             )}
             {listing &&
-              !(tab === "po" ? pos : tab === "lot" ? lots : shelved).length && (
+              !(
+                tab === "receipt"
+                  ? receipts
+                  : tab === "po"
+                    ? pos
+                    : tab === "lot"
+                      ? lots
+                      : shelved
+              ).length && (
                 <p className="m-0 px-2 py-3 text-caption text-text-secondary">
                   ยังไม่มี{groupLabel[tab]}
                 </p>
@@ -308,6 +350,29 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           {pos.map(poItem)}
           {heading("PO รมควัน")}
           {lots.map(lotItem)}
+          {receipts.length > 0 && heading("ใบรับสินค้า")}
+          {receipts.map((e) => (
+            // A card that opens its document; it has no panel of its own on the right.
+            <button
+              key={e.id}
+              type="button"
+              data-receipt={e.id}
+              onClick={() => setReceiving(e.id)}
+              className={cn(
+                "group flex min-h-11 shrink-0 cursor-pointer flex-col rounded-md border-l-3 border-l-border-strong py-2 pr-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 max-[1000px]:min-h-14 max-[1000px]:py-2.5",
+                !(listing && tab === "receipt") && "max-[1000px]:hidden",
+              )}
+            >
+              <strong className="font-semibold whitespace-nowrap transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:text-accent">
+                {e.values.receiptNumber}
+              </strong>
+              <span className="text-caption text-text-secondary">
+                {[e.values.vendor, dateLabel(e.date)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </button>
+          ))}
           {shelved.length > 0 && (
             <details
               className="group shrink-0"
@@ -373,10 +438,11 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     </div>
   );
 }
-type Group = "po" | "lot" | "archived";
+type Group = "po" | "lot" | "receipt" | "archived";
 const groupLabel: Record<Group, string> = {
   po: "PO เนื้อ",
   lot: "PO รมควัน",
+  receipt: "ใบรับสินค้า",
   archived: "Archived",
 };
 const title = "flex flex-wrap items-center gap-x-3 gap-y-2";
