@@ -122,6 +122,67 @@ export function receiptPaperHtml({
   return Array.from({ length: pages }, (_, at) => page(at)).join("");
 }
 
+/** What a ใบเสนอราคา (quotation) prints: a `quotation` note, saved or a draft. Every field may be
+ *  empty; figures are the bare text typed. The company is ours (the seller), the customer typed. */
+export type Quotation = {
+  number: string;
+  date: string;
+  company: string;
+  companyAddress: string;
+  companyContact: string;
+  companyTaxId: string;
+  customer: string;
+  customerAddress: string;
+  customerTaxId: string;
+  items: ReceiptLine[];
+  /** The VAT rate in %, as typed ("7"); empty or 0 is no VAT. */
+  vatRate: string;
+  remark: string;
+  /** Who signs it and their position; empty prints a blank signature line. */
+  signer: string;
+  signerPosition: string;
+};
+
+/** The ใบเสนอราคา's A4 pages, on the ใบรับสินค้า's paper (`RECEIPT_CSS`, its `qt-` rules): the
+ *  same table, paging (`RECEIPT_LINES_PER_PAGE`), section lines and type. The head mirrors the
+ *  receipt's: the number, date, page and ฉบับร่าง top left, the title top right. Our company
+ *  sits left, the customer right; a line's `detail` is a small grey line under its name. The
+ *  footer: หมายเหตุ and the amount in words left, the totals right, and under each column a
+ *  signature line. */
+export function quotationPaperHtml({
+  quotation: q,
+  logo,
+  draft,
+}: {
+  quotation: Quotation;
+  logo?: string;
+  draft?: boolean;
+}) {
+  const e = (value: string) => escape(value.trim() || "—");
+  const { amounts, priced, sum, rate, vat, total } = receiptTotals(q.items, {
+    vatRate: q.vatRate,
+  });
+  const money = (x: number) => (priced ? fmt(x) : "—");
+  const number = (text: string, show: (x: number) => string) => {
+    const x = figure(text);
+    return Number.isFinite(x) ? show(x) : e(text);
+  };
+  const lines = q.items.map(
+    (item, i) =>
+      `<tr><td>${i + 1}</td><td>${e(item.name)}${item.detail?.trim() ? `<span class="qt-detail">${escape(item.detail.trim())}</span>` : ""}</td><td>${e(item.unit)}</td><td>${number(item.qty, qty)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
+  );
+  const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
+  const signer = q.signer.trim();
+  const position = q.signerPosition.trim();
+  const page = (at: number) =>
+    `<article class="gr-paper"><header class="gr-head qt-head"><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${e(q.number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(q.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}${draft ? `<p class="gr-draft">ฉบับร่าง</p>` : ""}</div><div class="qt-title"><div><h3>ใบเสนอราคา</h3><p>QUOTATION</p></div>${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}</div></header>` +
+    `<div class="gr-parties"><div><p><span>บริษัท :</span> ${e(q.company)}</p><p><span>ที่อยู่ :</span> ${e(q.companyAddress)}</p><p><span>โทร / อีเมล :</span> ${e(q.companyContact)}</p><p><span>Tax ID :</span> ${e(q.companyTaxId)}</p></div><div><p><span>ลูกค้า / Customer :</span> ${e(q.customer)}</p><p><span>ที่อยู่ / Address :</span> ${e(q.customerAddress)}</p><p><span>Tax ID :</span> ${e(q.customerTaxId)}</p></div></div>` +
+    `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
+    `<footer class="gr-foot"><div class="gr-totals"><div class="qt-left"><div class="qt-remark"><span>หมายเหตุ</span><p>${e(q.remark)}</p></div><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div></div><dl><div><dt>รวมเงิน</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>ยอดเงินสุทธิ</dt><dd>${money(total)}</dd></div></dl></div>` +
+    `<div class="gr-signs qt-signs"><div><span class="gr-line"></span><p>ผู้ยืนยันสั่งซื้อ / อนุมัติ</p><p>วันที่ ........................</p></div><div><span class="gr-line"></span>${signer ? `<p class="qt-signer">${escape(signer)}</p>` : ""}${position ? `<p>(${escape(position)})</p>` : ""}</div></div></footer></article>`;
+  return Array.from({ length: pages }, (_, at) => page(at)).join("");
+}
+
 /** Opens one document in a new window, ready to print or save as PDF. `rows` come from
  *  `documentRows.ts`. A `title` of "Purchase Order" or "Smoke Service Purchase Order" is laid
  *  out as a PO paper; any other title is a sheet of label and value rows under that title.
@@ -133,6 +194,7 @@ export function DocumentPrintButton({
   label,
   draft,
   receipt,
+  quotation,
   size = "sm",
 }: {
   title: string;
@@ -142,11 +204,17 @@ export function DocumentPrintButton({
   draft?: boolean;
   /** Prints this ใบรับสินค้า (`receiptPaperHtml`) instead. */
   receipt?: GoodsReceipt;
+  /** Prints this ใบเสนอราคา (`quotationPaperHtml`) instead. */
+  quotation?: Quotation;
   size?: "sm" | "md";
 }) {
   // Loaded on mount, so it is ready by the click: the popup must open inside the click.
   const logo = useLogoSrc(rows.find(([key]) => key === "โลโก้")?.[1]);
   const open = () => {
+    // A ใบรับสินค้า or a ใบเสนอราคา: A4 pages on RECEIPT_PAGE_CSS.
+    const pagesHtml = receipt
+      ? receiptPaperHtml({ receipt, logo, draft })
+      : quotation && quotationPaperHtml({ quotation, logo, draft });
     const f = (label: string) =>
       escape(rows.find(([key]) => key === label)?.[1] || "—");
     const isPurchaseOrder = poTitles.includes(title);
@@ -198,7 +266,7 @@ export function DocumentPrintButton({
       .join("");
     popup.document.open();
     popup.document.write(
-      `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${escape(number)}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai+Looped:wght@400..600&display=swap"><style>${faces}${receipt ? RECEIPT_PAGE_CSS : isPurchaseOrder ? PO_PAGE_CSS : SHEET_CSS}body{font-family:${family},'Noto Sans Thai Looped',Arial,sans-serif}</style></head><body>${receipt ? `<div class="gr-pages">${receiptPaperHtml({ receipt, logo, draft })}</div>` : isPurchaseOrder ? `<div class="po-page">${poPaperHtml({ title, number, rows, logo, draft })}</div>` : sheetHtml}<button type="button" class="print-button">พิมพ์ / ดาวน์โหลด PDF</button></body></html>`,
+      `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${escape(number)}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai+Looped:wght@400..600&display=swap"><style>${faces}${pagesHtml ? RECEIPT_PAGE_CSS : isPurchaseOrder ? PO_PAGE_CSS : SHEET_CSS}body{font-family:${family},'Noto Sans Thai Looped',Arial,sans-serif}</style></head><body>${pagesHtml ? `<div class="gr-pages">${pagesHtml}</div>` : isPurchaseOrder ? `<div class="po-page">${poPaperHtml({ title, number, rows, logo, draft })}</div>` : sheetHtml}<button type="button" class="print-button">พิมพ์ / ดาวน์โหลด PDF</button></body></html>`,
     );
     popup.document.close();
     // A PO paper whose content runs past its locked 760px is shrunk to fit (PO_PAGE_CSS); only its

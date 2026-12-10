@@ -132,6 +132,7 @@ const addedLabels: Record<string, string> = {
   estimatedCost: "ค่ารมโดยประมาณ (บาท)",
   transferNumber: "เลขที่ใบขนส่ง",
   receiptNumber: "เลขที่เอกสาร",
+  quotationNumber: "เลขที่เอกสาร",
   subLot: "เลขที่รอบสโมค",
   postSmokeKg: "น้ำหนักผลิตรวม (กก.)",
   packCount: "จำนวนกล่องรมควัน",
@@ -307,6 +308,14 @@ export function noteLine(db: Database, e: Entry): string {
     case "goodsReceipt": {
       const money = receiptTotals(receiptLines(v.items), v);
       return join(v.receiptNumber, v.vendor, money.priced && baht(money.total));
+    }
+    case "quotation": {
+      const money = receiptTotals(receiptLines(v.items), v);
+      return join(
+        v.quotationNumber,
+        v.customer,
+        money.priced && baht(money.total),
+      );
     }
     case "pay": {
       const item = [...materialList(db), ...ingredientList(db.config)].find(

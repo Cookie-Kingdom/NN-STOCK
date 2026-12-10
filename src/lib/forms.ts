@@ -589,6 +589,24 @@ export function fields(
         // ("1" = 7%) is read by receiptTotals.
         number("vatRate", "ภาษีมูลค่าเพิ่ม", "%"),
       ];
+    case "quotation":
+      // A document only (2026-12-10), like a ใบรับสินค้า: all optional; mutate adds its number
+      // (`quotationNumber`, QT-YYYY-NNNN) and never changes it. The company (the seller) is
+      // prefilled from Settings by QuotationDialog; a saved quotation keeps its own.
+      return [
+        text("company", "ชื่อบริษัท"),
+        text("companyAddress", "ที่อยู่บริษัท"),
+        text("companyContact", "โทร / อีเมล"),
+        text("companyTaxId", "เลขผู้เสียภาษีบริษัท"),
+        text("customer", "ลูกค้า"),
+        text("customerAddress", "ที่อยู่ลูกค้า"),
+        text("customerTaxId", "เลขผู้เสียภาษีลูกค้า"),
+        { key: "items", label: "รายการสินค้า", type: "receiptLines" },
+        number("vatRate", "ภาษีมูลค่าเพิ่ม", "%"),
+        { key: "remark", label: "หมายเหตุ", type: "textarea" },
+        text("signer", "ชื่อผู้เสนอราคา"),
+        text("signerPosition", "ตำแหน่ง"),
+      ];
     case "pay": {
       // Owner: every category. Branch: its four (V2-ACC).
       const categories = payCategories(db.config).filter(

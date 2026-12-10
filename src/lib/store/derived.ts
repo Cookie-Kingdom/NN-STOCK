@@ -442,9 +442,11 @@ export const dispatchLines = (v: Values): PoLine[] =>
     : v.poLotId
       ? [{ poLotId: v.poLotId, kg: num(v, "dispatchKg") }]
       : [];
-/** One line of a ใบรับสินค้า (`goodsReceipt`), as typed: `qty` and `price` a number or "". */
+/** One line of a ใบรับสินค้า (`goodsReceipt`) or a ใบเสนอราคา (`quotation`), as typed: `qty` and
+ *  `price` a number or "". `detail`: a quotation line's second, smaller line under its name. */
 export type ReceiptLine = {
   name: string;
+  detail?: string;
   unit: string;
   qty: string;
   price: string;
@@ -462,6 +464,8 @@ export function receiptLines(json = ""): ReceiptLine[] {
         .filter((row) => row && typeof row === "object")
         .map((row) => ({
           name: text(row.name),
+          // Only a line that has one: a receipt's lines keep their shape.
+          ...(row.detail ? { detail: text(row.detail) } : {}),
           unit: text(row.unit),
           qty: text(row.qty),
           price: text(row.price),
@@ -904,7 +908,7 @@ export function smokeServiceRate(config: Values, kg: number) {
 }
 /** The number the next document of `kind` gets, as `mutate` issues it on `date`: PO เนื้อ
  *  `PO-YYYY-NNNN`, PO รมควัน `SO-YYYY-NNNN` (the lot's number and the entry's orderNumber),
- *  dispatch `TR-YYYY-NNNN`, return `TR-YYYY-RNNNN`, ใบรับสินค้า `GR-YYYY-NNNN`. Deleted ones count: a number is never given
+ *  dispatch `TR-YYYY-NNNN`, return `TR-YYYY-RNNNN`, ใบรับสินค้า `GR-YYYY-NNNN`, ใบเสนอราคา `QT-YYYY-NNNN`. Deleted ones count: a number is never given
  *  twice. Null for a kind with no number. A draft shows it; the saved one may differ when
  *  another device saved first. */
 export function nextNumberPreview(
@@ -922,16 +926,17 @@ export function nextNumberPreview(
     return `SO-${year}-${pad(db.lots.filter((lot) => lot.kind).length + 1)}`;
   if (kind === "dispatch") return `TR-${year}-${of("dispatch")}`;
   if (kind === "return") return `TR-${year}-R${of("return")}`;
-  if (kind === "goodsReceipt") {
+  const papers = {
+    goodsReceipt: ["GR", "receiptNumber"],
+    quotation: ["QT", "quotationNumber"],
+  } as const;
+  if (kind === "goodsReceipt" || kind === "quotation") {
     // One past the highest of the year, a deleted one's included: a number is never reused.
-    const prefix = `GR-${year}-`;
+    const [code, key] = papers[kind];
+    const prefix = `${code}-${year}-`;
     const held = db.entries
-      .filter(
-        (e) =>
-          e.kind === "goodsReceipt" &&
-          e.values.receiptNumber?.startsWith(prefix),
-      )
-      .map((e) => Number(e.values.receiptNumber.slice(prefix.length)) || 0);
+      .filter((e) => e.kind === kind && e.values[key]?.startsWith(prefix))
+      .map((e) => Number(e.values[key].slice(prefix.length)) || 0);
     return prefix + pad(Math.max(0, ...held) + 1);
   }
   return null;

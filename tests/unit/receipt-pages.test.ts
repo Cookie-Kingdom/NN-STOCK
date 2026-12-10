@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   RECEIPT_LINES_PER_PAGE,
+  quotationPaperHtml,
   receiptPaperHtml,
+  type Quotation,
 } from "@/components/molecules/DocumentPrintButton";
 
 // The logo loader reaches Supabase; the markup does not need it.
@@ -60,5 +62,59 @@ describe("ใบรับสินค้า pages", () => {
       // The totals are the whole receipt's on every page: 23 × 10 + 7%.
       expect(page).toContain("246.10");
     }
+  });
+});
+
+describe("ใบเสนอราคา pages", () => {
+  const quote = (count: number, extra: Partial<Quotation> = {}) =>
+    quotationPaperHtml({
+      quotation: {
+        number: "QT-2026-0001",
+        date: "2026-12-10",
+        company: "บริษัท เรา",
+        companyAddress: "",
+        companyContact: "",
+        companyTaxId: "",
+        customer: "<i>ลูกค้า</i>",
+        customerAddress: "",
+        customerTaxId: "",
+        items: Array.from({ length: count }, (_, i) => ({
+          name: `รายการ ${i + 1}`,
+          detail: i === 0 ? "(ราคาต่อกิโลกรัม)" : undefined,
+          unit: "กก.",
+          qty: "1",
+          price: "10",
+        })),
+        vatRate: "7",
+        remark: "",
+        signer: "",
+        signerPosition: "",
+        ...extra,
+      },
+    });
+
+  it("pages as the receipt does: number top left, title top right, detail under the name", () => {
+    expect(numbers(quote(10))).toEqual([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]);
+    const many = quote(23);
+    expect(numbers(many)).toHaveLength(3);
+    for (const [at, page] of pages(many).entries()) {
+      expect(page).toContain(`หน้า ${at + 1} / 3`);
+      expect(page).toContain("&lt;i&gt;ลูกค้า&lt;/i&gt;");
+      expect(page).toMatch(
+        /<header class="gr-head qt-head"><div class="gr-doc">.*QT-2026-0001.*<\/div><div class="qt-title"><div><h3>ใบเสนอราคา<\/h3>/,
+      );
+      expect(page).toContain("246.10");
+      expect(page).toContain("ผู้ยืนยันสั่งซื้อ / อนุมัติ");
+    }
+    expect(many).toContain(
+      'รายการ 1<span class="qt-detail">(ราคาต่อกิโลกรัม)</span>',
+    );
+  });
+
+  it("prints the signer only when typed: an empty name is a blank line", () => {
+    expect(quote(1)).not.toContain("qt-signer");
+    expect(quote(1)).not.toContain("()");
+    const signed = quote(1, { signer: "สมชาย", signerPosition: "กรรมการ" });
+    expect(signed).toContain('<p class="qt-signer">สมชาย</p><p>(กรรมการ)</p>');
   });
 });

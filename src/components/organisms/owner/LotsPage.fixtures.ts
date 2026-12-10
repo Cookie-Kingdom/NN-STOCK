@@ -277,3 +277,36 @@ export const receiptsDb: Database = (() => {
     today(),
   );
 })();
+
+/** One saved ใบเสนอราคา on the receipts sample: our company from Settings, a customer, two
+ *  lines (one with a detail), VAT 7%, หมายเหตุ and a signer. */
+export const quotationsDb: Database = mutate(
+  receiptsDb,
+  { role: "owner" },
+  "quotation",
+  {
+    company: receiptsDb.config.companyName ?? "",
+    companyAddress: receiptsDb.config.companyAddress ?? "",
+    companyContact: receiptsDb.config.companyPhone ?? "",
+    companyTaxId: receiptsDb.config.taxId ?? "",
+    customer: "บริษัท ลูกค้าตัวอย่าง จำกัด",
+    customerAddress: "99 ถนนสุขุมวิท กรุงเทพฯ",
+    customerTaxId: "0105561234567",
+    items: JSON.stringify([
+      {
+        name: "เนื้อวัวรมควันสไลซ์",
+        detail: "(ราคาต่อกิโลกรัม)",
+        unit: "กก.",
+        qty: "10",
+        price: "100",
+      },
+      { name: "ค่าขนส่ง", unit: "เที่ยว", qty: "1", price: "200" },
+    ]),
+    vatRate: "7",
+    remark: "โอนเข้าบัญชี ธนาคารตัวอย่าง\nเลขที่ 000-0-00000-0",
+    signer: "สมชาย ใจดี",
+    signerPosition: "กรรมการบริษัท",
+  },
+  "",
+  today(),
+);

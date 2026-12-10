@@ -31,6 +31,7 @@ import {
   noteLine,
 } from "@/components/organisms/shared/noteText";
 import { GoodsReceiptDialog } from "@/components/organisms/shared/GoodsReceiptDialog";
+import { QuotationDialog } from "@/components/organisms/shared/QuotationDialog";
 import { PoDocumentDialog } from "@/components/organisms/shared/PoDocumentDialog";
 import {
   editEntry,
@@ -126,6 +127,16 @@ function DraftDialog({ ws }: { ws: Workspace }) {
   if (kind === "goodsReceipt")
     return (
       <GoodsReceiptDialog
+        key={draft.seq}
+        ws={ws}
+        entryId={draft.editId}
+        onClose={ws.closeDraft}
+      />
+    );
+  // So is a ใบเสนอราคา.
+  if (kind === "quotation")
+    return (
+      <QuotationDialog
         key={draft.seq}
         ws={ws}
         entryId={draft.editId}

@@ -124,7 +124,8 @@ function linesValue(f: Field, raw: string, kept: string[]): string {
   return lines.length ? JSON.stringify(lines) : "";
 }
 /** A `receiptLines` field as saved: JSON `[{ name, unit, qty, price }]`, "" for no line. A
- *  line left wholly empty is dropped; a qty or a price is a number or left "". */
+ *  line left wholly empty is dropped; a qty or a price is a number or left "". A quotation's
+ *  line keeps its `detail` when typed. */
 function receiptLinesValue(f: Field, raw: string): string {
   if (!raw.trim()) return "";
   let rows: unknown;
@@ -146,6 +147,7 @@ function receiptLinesValue(f: Field, raw: string): string {
       };
       return {
         name: text("name"),
+        ...(text("detail") && { detail: text("detail") }),
         unit: text("unit"),
         qty: figure("qty", "จำนวน"),
         price: figure("price", "ราคาต่อหน่วย"),
@@ -415,6 +417,9 @@ function noteValues(
   // Issued by the web on the first save, never changed by an edit (it keeps the one it has).
   if (kind === "goodsReceipt")
     v.receiptNumber = kept.receiptNumber || nextNumberPreview(db, kind, date)!;
+  if (kind === "quotation")
+    v.quotationNumber =
+      kept.quotationNumber || nextNumberPreview(db, kind, date)!;
   if (kind === "dispatch" || kind === "return")
     v.transferNumber =
       input.transferNumber || nextNumberPreview(db, kind, date)!;

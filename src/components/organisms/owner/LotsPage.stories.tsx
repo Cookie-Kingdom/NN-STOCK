@@ -22,6 +22,7 @@ import {
   invoiceOverrideDb,
   oldLotsDb,
   overCapacityDb,
+  quotationsDb,
   receiptsDb,
   renamedLotDb,
   meatTypesDb,
@@ -458,4 +459,33 @@ export const GoodsReceiptsPhone: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: receiptsDb },
   play: async ({ canvasElement }) => tab(canvasElement, "ใบรับสินค้า"),
+};
+
+/** แท็บ「ใบเสนอราคา」: การ์ดใบที่บันทึกแล้ว ด้านขวามีแค่คำบอกให้กดการ์ด กดการ์ดแล้วเปิดเอกสารใบนั้น */
+export const Quotations: Story = {
+  parameters: { db: quotationsDb },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "+ สร้างใบเสนอราคา" }),
+    ).toBeVisible();
+    await tab(canvasElement, "ใบเสนอราคา");
+    await expect(
+      canvas.getByText("กดการ์ดใบเสนอราคาเพื่อเปิดเอกสาร"),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /QT-\d{4}-0001/ }),
+    );
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "ใบเสนอราคา" }),
+    );
+    await expect(dialog.getByText("บันทึกแล้ว")).toBeVisible();
+    await expect(dialog.getByText("1,284.00")).toBeVisible();
+  },
+};
+/** จอ 390px: แท็บสี่อัน แท็บใบเสนอราคา มีแต่การ์ด */
+export const QuotationsPhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: quotationsDb },
+  play: async ({ canvasElement }) => tab(canvasElement, "ใบเสนอราคา"),
 };

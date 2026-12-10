@@ -17,6 +17,7 @@ import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { StatusTile } from "@/components/molecules/StatusTile";
 import { LotActions, PoNumber } from "@/components/organisms/owner/LotActions";
 import { GoodsReceiptDialog } from "@/components/organisms/shared/GoodsReceiptDialog";
+import { QuotationDialog } from "@/components/organisms/shared/QuotationDialog";
 import { NoteRow } from "@/components/organisms/shared/NoteRow";
 import {
   packingListRows,
@@ -86,10 +87,12 @@ const Kg = ({ value }: { value: number }) => (
 /** The page's props, plus what this page lets the account jot. */
 type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
 
-/** Tabs over the list at the left show one group at a time: PO เนื้อ, PO รมควัน or ใบรับสินค้า.
+/** Tabs over the list at the left show one group at a time: PO เนื้อ, PO รมควัน, ใบรับสินค้า or
+ *  ใบเสนอราคา.
  *  A PO tab lists its POs as cards, each with its 「Archive」 / 「Unarchive」 (asked first), and
  *  opens the one picked at the right (the tab's newest live PO until one is picked); the
- *  ใบรับสินค้า tab lists the saved receipts, each opening its document, with a hint at the right.
+ *  ใบรับสินค้า and ใบเสนอราคา tabs list the saved documents, each opening its dialog, with a hint
+ *  at the right.
  *  Under 1000px the page opens on the cards and shows a PO only once one is picked; the list
  *  then folds to that card and 「เปลี่ยน PO」 brings the tabs back. Every form of the page is a
  *  button where it belongs: the three create buttons at the top, a round and the Chef House
@@ -114,6 +117,10 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   const receipts = can("goodsReceipt")
     ? visibleNotes(db, account).filter((e) => e.kind === "goodsReceipt")
     : [];
+  // Saved ใบเสนอราคา, the same way (2026-12-10).
+  const quotations = can("quotation")
+    ? visibleNotes(db, account).filter((e) => e.kind === "quotation")
+    : [];
   // The tab pressed, or the one of the PO picked or sent to from another page.
   const [chosen, setTab] = useState<Group | undefined>(() => {
     const sent = [...lots, ...pos, ...shelved].find(
@@ -125,7 +132,14 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   // first PO saved shows as before.
   const newest = lots[0] ?? pos[0] ?? shelved[0];
   const tab: Group =
-    chosen ?? (newest ? groupOf(newest) : receipts.length ? "receipt" : "lot");
+    chosen ??
+    (newest
+      ? groupOf(newest)
+      : receipts.length
+        ? "receipt"
+        : quotations.length
+          ? "quotation"
+          : "lot");
   // The tab's live POs, and its archived ones folded at the end of its list.
   const live = tab === "lot" ? lots : tab === "po" ? pos : [];
   const folded = shelved.filter(
@@ -141,11 +155,14 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   const [archOpen, setArchOpen] = useState(!!lot && archived.has(lot.id));
   /** The ใบรับสินค้า open: a saved one's id, "" for a new one, null for none. */
   const [receiving, setReceiving] = useState<string | null>(null);
+  /** The ใบเสนอราคา open, the same way. */
+  const [quoting, setQuoting] = useState<string | null>(null);
   const listing = browsing || !lot;
 
   const actions = (can("purchase") ||
     can("smokeOrder") ||
-    can("goodsReceipt")) && (
+    can("goodsReceipt") ||
+    can("quotation")) && (
     <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1">
       {can("purchase") && (
         <Button variant="primary" onClick={() => ws.jot({ kind: "purchase" })}>
@@ -174,9 +191,31 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           onClose={() => setReceiving(null)}
         />
       )}
+      {can("quotation") && (
+        <Button variant="primary" onClick={() => setQuoting("")}>
+          + สร้างใบเสนอราคา
+        </Button>
+      )}
+      {quoting !== null && (
+        <QuotationDialog
+          key={quoting}
+          ws={ws}
+          entryId={quoting || undefined}
+          onClose={() => setQuoting(null)}
+        />
+      )}
     </div>
   );
-  if (!lots.length && !pos.length && !shelved.length && !receipts.length)
+  // The saved documents the tab lists, if it is a document's tab.
+  const papers =
+    tab === "receipt" ? receipts : tab === "quotation" ? quotations : null;
+  if (
+    !lots.length &&
+    !pos.length &&
+    !shelved.length &&
+    !receipts.length &&
+    !quotations.length
+  )
     return (
       <div className="flex flex-col gap-4">
         {actions}
@@ -300,8 +339,9 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           setBrowsing(true);
         }}
         className={cn(
-          // Never wraps: its natural width on a wide screen, equal thirds on a phone.
-          "flex-nowrap self-start max-[1000px]:w-full [&>button]:whitespace-nowrap max-[1000px]:[&>button]:flex-1 max-sm:[&>button]:px-2",
+          // Never wraps: its natural width on a wide screen, equal parts on a narrow one; under sm
+          // the four tabs size to their labels in smaller type, so they fit a 375px phone.
+          "flex-nowrap self-start max-[1000px]:w-full [&>button]:whitespace-nowrap max-[1000px]:[&>button]:flex-1 max-sm:[&>button]:flex-auto max-sm:[&>button]:px-1 max-sm:[&>button]:text-caption",
           // A phone with a PO open: 「เปลี่ยน PO」 brings the tabs back.
           !listing && "max-[1000px]:hidden",
         )}
@@ -313,6 +353,14 @@ export function LotsPage({ ws }: { ws: Workspace }) {
                 {
                   value: "receipt" as const,
                   label: `ใบรับสินค้า (${receipts.length})`,
+                },
+              ]
+            : []),
+          ...(can("quotation")
+            ? [
+                {
+                  value: "quotation" as const,
+                  label: `ใบเสนอราคา (${quotations.length})`,
                 },
               ]
             : []),
@@ -335,33 +383,35 @@ export function LotsPage({ ws }: { ws: Workspace }) {
                 </Button>
               </div>
             )}
-            {!(tab === "receipt" ? receipts : [...live, ...folded]).length && (
+            {!(papers ?? [...live, ...folded]).length && (
               <p className="m-0 px-2 py-3 text-caption text-text-secondary">
                 ยังไม่มี{groupLabel[tab]}
               </p>
             )}
           </div>
           {live.map(tab === "po" ? poItem : lotItem)}
-          {tab === "receipt" &&
-            receipts.map((e) => (
-              // A card that opens its document; it has no panel of its own on the right.
-              <button
-                key={e.id}
-                type="button"
-                data-receipt={e.id}
-                onClick={() => setReceiving(e.id)}
-                className="group flex min-h-11 shrink-0 cursor-pointer flex-col rounded-md border-l-3 border-l-border-strong py-2 pr-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 max-[1000px]:min-h-14 max-[1000px]:py-2.5"
-              >
-                <strong className="font-semibold whitespace-nowrap transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:text-accent">
-                  {e.values.receiptNumber}
-                </strong>
-                <span className="text-caption text-text-secondary">
-                  {[e.values.vendor, dateLabel(e.date)]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </button>
-            ))}
+          {papers?.map((e) => (
+            // A card that opens its document; it has no panel of its own on the right.
+            <button
+              key={e.id}
+              type="button"
+              data-receipt={tab === "receipt" ? e.id : undefined}
+              data-quotation={tab === "quotation" ? e.id : undefined}
+              onClick={() =>
+                (tab === "receipt" ? setReceiving : setQuoting)(e.id)
+              }
+              className="group flex min-h-11 shrink-0 cursor-pointer flex-col rounded-md border-l-3 border-l-border-strong py-2 pr-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 max-[1000px]:min-h-14 max-[1000px]:py-2.5"
+            >
+              <strong className="font-semibold whitespace-nowrap transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:text-accent">
+                {e.values.receiptNumber ?? e.values.quotationNumber}
+              </strong>
+              <span className="text-caption text-text-secondary">
+                {[e.values.vendor ?? e.values.customer, dateLabel(e.date)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </button>
+          ))}
           {folded.length > 0 && (
             <details
               className="group shrink-0"
@@ -387,14 +437,14 @@ export function LotsPage({ ws }: { ws: Workspace }) {
             </details>
           )}
         </Panel>
-        {tab === "receipt" && (
-          // A receipt opens in its dialog, so the right only says so; a phone has the cards alone.
+        {papers && (
+          // A document opens in its dialog, so the right only says so; a phone has the cards alone.
           <EmptyState
             className="max-[1000px]:hidden"
             text={
-              receipts.length
-                ? "กดการ์ดใบรับสินค้าเพื่อเปิดเอกสาร"
-                : "ยังไม่มีใบรับสินค้า สร้างได้จากปุ่มด้านบน"
+              papers.length
+                ? `กดการ์ด${groupLabel[tab]}เพื่อเปิดเอกสาร`
+                : `ยังไม่มี${groupLabel[tab]} สร้างได้จากปุ่มด้านบน`
             }
           />
         )}
@@ -440,11 +490,12 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     </div>
   );
 }
-type Group = "po" | "lot" | "receipt";
+type Group = "po" | "lot" | "receipt" | "quotation";
 const groupLabel: Record<Group, string> = {
   po: "PO เนื้อ",
   lot: "PO รมควัน",
   receipt: "ใบรับสินค้า",
+  quotation: "ใบเสนอราคา",
 };
 /** A PO's tab, archived or not. */
 const groupOf = (item: Lot): Group => (item.kind ? "lot" : "po");
