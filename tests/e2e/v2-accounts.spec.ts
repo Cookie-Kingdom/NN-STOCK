@@ -319,6 +319,10 @@ test("V2-ACC a delayed Owner load cannot replace the branch cache after switchin
   }
 });
 
+/** Shows one group of the Lots list: its tab over the list. */
+const show = (page: Page, group: string) =>
+  page.getByRole("radio", { name: new RegExp(`^${group}`) }).click();
+
 test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or review-invoice control on any page", async ({
   page,
 }) => {
@@ -332,14 +336,19 @@ test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or
     for (const name of pagesOf[account]) {
       await openPage(page, name);
       const where = `${account} ${name}`;
-      // Every Lot and every PO เนื้อ, each with its tiles, documents and notes.
-      const lots =
-        name === "Lots" ? await page.locator("[data-lot]").all() : [];
-      for (const lot of [undefined, ...lots]) {
-        await lot?.click();
-        expect(await page.locator("body").innerText(), where).not.toMatch(
-          retired,
-        );
+      // Every Lot and every PO เนื้อ (each on its own tab), with its tiles, documents and notes.
+      for (const group of name === "Lots"
+        ? [undefined, "PO เนื้อ"]
+        : [undefined]) {
+        if (group) await show(page, group);
+        const lots =
+          name === "Lots" ? await page.locator("[data-lot]").all() : [];
+        for (const lot of [undefined, ...lots]) {
+          await lot?.click();
+          expect(await page.locator("body").innerText(), where).not.toMatch(
+            retired,
+          );
+        }
       }
       if (name === "Settings") continue;
       // An open note offers 「แก้ไข」 and 「ลบ」 only, to the Owner too.

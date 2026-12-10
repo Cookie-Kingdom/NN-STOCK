@@ -78,13 +78,13 @@ export type GoodsReceipt = {
 const figure = (text: string) => (text.trim() ? Number(text) : NaN);
 
 /** Item lines on one A4 ใบรับสินค้า; past it the receipt runs onto another page. */
-export const RECEIPT_LINES_PER_PAGE = 6;
+export const RECEIPT_LINES_PER_PAGE = 10;
 
 /** The ใบรับสินค้า's A4 pages (`RECEIPT_CSS` styles them), for the dialog's preview and its
  *  print popup. `RECEIPT_LINES_PER_PAGE` item lines a page, numbered on from the page before;
- *  every page repeats the rest of the paper (head, parties, totals, signatures) and says
- *  "หน้า n / N" when there is more than one. The head is the logo and the title only: the
- *  seller (us) is already in the parties block.
+ *  every page repeats the rest of the paper (head, parties, and the footer: totals and signatures at the bottom) and says
+ *  "หน้า n / N" when there is more than one. The head is the logo and the title, with the number,
+ *  date, page and ฉบับร่าง in its top-right corner; the seller (us) is in the parties block.
  *  จำนวนเงิน of a line is จำนวน × ราคาต่อหน่วย; VAT is `vatRate`% of the sum. */
 export function receiptPaperHtml({
   receipt: r,
@@ -114,12 +114,11 @@ export function receiptPaperHtml({
   const sign = (who: string) =>
     `<div><span class="gr-line"></span><p>${who}</p><p>วันที่ ..../..../....</p></div>`;
   const page = (at: number) =>
-    `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h3>ใบรับสินค้า</h3></header>` +
-    `<div class="gr-title"><div class="gr-doc"><p><span>เลขที่เอกสาร :</span> <strong>${e(r.number)}</strong></p><p><span>วันที่เอกสาร :</span> <strong>${escape(dateLabel(r.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}${draft ? `<p class="gr-draft">ฉบับร่าง</p>` : ""}</div></div>` +
+    `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h3>ใบรับสินค้า</h3><div class="gr-doc"><p><span>เลขที่เอกสาร :</span> <strong>${e(r.number)}</strong></p><p><span>วันที่เอกสาร :</span> <strong>${escape(dateLabel(r.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}${draft ? `<p class="gr-draft">ฉบับร่าง</p>` : ""}</div></header>` +
     `<div class="gr-parties"><div><p><span>ชื่อผู้ขาย :</span> ${e(r.vendor)}</p><p><span>ที่อยู่ :</span> ${e(r.vendorAddress)}</p><p><span>โทร / Tel. :</span> ${e(r.vendorPhone)}</p></div><div><p><span>เลขที่ใบสั่งซื้อ :</span> ${e(r.poNumber)}</p><p><span>เลขที่ใบสั่งของ :</span> ${e(r.orderNumber)}</p><p><span>โทร / Tel. :</span> ${e(r.phone)}</p></div></div>` +
     `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
-    `<div class="gr-totals"><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div><dl><div><dt>รวมราคาสินค้า</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>จำนวนเงินรวม</dt><dd>${money(total)}</dd></div></dl></div>` +
-    `<div class="gr-signs">${sign("ผู้ส่งของ")}${sign("ผู้รับสินค้า")}</div></article>`;
+    `<footer class="gr-foot"><div class="gr-totals"><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div><dl><div><dt>รวมราคาสินค้า</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>จำนวนเงินรวม</dt><dd>${money(total)}</dd></div></dl></div>` +
+    `<div class="gr-signs">${sign("ผู้ส่งของ")}${sign("ผู้รับสินค้า")}</div></footer></article>`;
   return Array.from({ length: pages }, (_, at) => page(at)).join("");
 }
 

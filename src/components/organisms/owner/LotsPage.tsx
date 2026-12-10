@@ -86,14 +86,17 @@ const Kg = ({ value }: { value: number }) => (
 /** The page's props, plus what this page lets the account jot. */
 type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
 
-/** Every PO รมควัน and PO เนื้อ as cards in a list at the left, each with its 「Archive」 /
- *  「Unarchive」 (asked first), the one picked at the right. Under 1000px the page opens on the
- *  cards, one tab at a time (PO เนื้อ, PO รมควัน, Archived), and shows a PO only once one is
- *  picked; the list then folds to that card and 「เปลี่ยน PO」 brings the tabs back. Every form of the page is a button where it belongs: the two POs at the top, a
- *  round and the Chef House invoice on a PO รมควัน, each round's three steps in its card, the
- *  waste and the Foodiva invoice on a PO เนื้อ. A PO flagged `old` (carried over from the old
- *  workbook) is on no page. An archived one (V2-DOC-05) folds under 「Archived (n)」 at the
- *  bottom of the list, and opens with nothing to jot on it. */
+/** Tabs over the list at the left show one group at a time: PO เนื้อ, PO รมควัน or ใบรับสินค้า.
+ *  A PO tab lists its POs as cards, each with its 「Archive」 / 「Unarchive」 (asked first), and
+ *  opens the one picked at the right (the tab's newest live PO until one is picked); the
+ *  ใบรับสินค้า tab lists the saved receipts, each opening its document, with a hint at the right.
+ *  Under 1000px the page opens on the cards and shows a PO only once one is picked; the list
+ *  then folds to that card and 「เปลี่ยน PO」 brings the tabs back. Every form of the page is a
+ *  button where it belongs: the three create buttons at the top, a round and the Chef House
+ *  invoice on a PO รมควัน, each round's three steps in its card, the waste and the Foodiva
+ *  invoice on a PO เนื้อ. A PO flagged `old` (carried over from the old workbook) is on no page.
+ *  An archived one (V2-DOC-05) folds under 「Archived (n)」 at the end of its own tab's list,
+ *  and opens with nothing to jot on it. */
 export function LotsPage({ ws }: { ws: Workspace }) {
   const { db, account } = ws;
   const [picked, setPicked] = useState(ws.focusLot);
@@ -107,25 +110,34 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   const shelved = [...purchaseLots(db), ...shipments(db)]
     .filter((lot) => !lot.old && archived.has(lot.id))
     .toReversed();
-  // Nothing picked, or the one picked was deleted: the newest PO รมควัน, never an archived one.
-  const lot =
-    [...lots, ...pos, ...shelved].find((item) => item.id === picked) ??
-    lots[0] ??
-    pos[0];
-  // An archived PO is jotted on no more.
-  const canOn = lot && archived.has(lot.id) ? () => false : can;
-  // A phone (under 1000px): the list folds to the PO open, 「เปลี่ยน PO」 unfolds it as tabs.
-  const groupOf = (item: Lot): Group =>
-    archived.has(item.id) ? "archived" : item.kind ? "lot" : "po";
-  // A phone opens on the cards (no PO shown until one is picked), unless sent to a PO.
-  const [browsing, setBrowsing] = useState(!ws.focusLot);
   // Saved ใบรับสินค้า, newest first: a document of their own, on no PO.
   const receipts = can("goodsReceipt")
     ? visibleNotes(db, account).filter((e) => e.kind === "goodsReceipt")
     : [];
-  const [tab, setTab] = useState<Group>(
-    lot ? groupOf(lot) : shelved.length ? "archived" : "receipt",
+  // The tab pressed, or the one of the PO picked or sent to from another page.
+  const [chosen, setTab] = useState<Group | undefined>(() => {
+    const sent = [...lots, ...pos, ...shelved].find(
+      (item) => item.id === ws.focusLot,
+    );
+    return sent && groupOf(sent);
+  });
+  // Until then the tab of the PO the page opens on (the newest PO รมควัน, else PO เนื้อ), so a
+  // first PO saved shows as before.
+  const newest = lots[0] ?? pos[0] ?? shelved[0];
+  const tab: Group =
+    chosen ?? (newest ? groupOf(newest) : receipts.length ? "receipt" : "lot");
+  // The tab's live POs, and its archived ones folded at the end of its list.
+  const live = tab === "lot" ? lots : tab === "po" ? pos : [];
+  const folded = shelved.filter(
+    (item) => tab !== "receipt" && groupOf(item) === tab,
   );
+  // Nothing picked, or the one picked was deleted: the tab's newest live PO, never an archived one.
+  const lot =
+    [...live, ...folded].find((item) => item.id === picked) ?? live[0];
+  // An archived PO is jotted on no more.
+  const canOn = lot && archived.has(lot.id) ? () => false : can;
+  // A phone opens on the cards (no PO shown until one is picked), unless sent to a PO.
+  const [browsing, setBrowsing] = useState(!ws.focusLot);
   const [archOpen, setArchOpen] = useState(!!lot && archived.has(lot.id));
   /** The ใบรับสินค้า open: a saved one's id, "" for a new one, null for none. */
   const [receiving, setReceiving] = useState<string | null>(null);
@@ -164,7 +176,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       )}
     </div>
   );
-  if (!lot && !shelved.length && !receipts.length)
+  if (!lots.length && !pos.length && !shelved.length && !receipts.length)
     return (
       <div className="flex flex-col gap-4">
         {actions}
@@ -187,8 +199,8 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       className={cn(
         "flex shrink-0 items-center gap-2 rounded-md border-l-3 pr-2 -outline-offset-2 outline-transparent transition-[background-color,outline-color] duration-(--motion-fast) ease-(--ease-standard) has-[[aria-pressed=true]]:outline-2 has-[[aria-pressed=true]]:outline-accent",
         warning ? "border-l-warning bg-warning-subtle" : "border-l-success",
-        (listing ? groupOf(item) !== tab : item.id !== lot?.id) &&
-          "max-[1000px]:hidden",
+        // A phone with a PO open: the list folds to its card.
+        !listing && item.id !== lot?.id && "max-[1000px]:hidden",
         // A phone that has picked nothing yet marks no card as the one open.
         browsing && !picked && "max-[1000px]:outline-transparent!",
       )}
@@ -198,6 +210,8 @@ export function LotsPage({ ws }: { ws: Workspace }) {
         aria-pressed={item.id === lot?.id}
         onClick={() => {
           setPicked(item.id);
+          // The PO picked keeps its tab when another group gets a new PO.
+          setTab(tab);
           setBrowsing(false);
           if (archived.has(item.id)) setArchOpen(true);
         }}
@@ -231,11 +245,6 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     </div>
   );
   const notes = visibleNotes(db, account).filter((e) => e.lotId === lot?.id);
-  const heading = (text: string) => (
-    <h3 className="m-0 px-3 pt-2 pb-1 text-caption font-medium text-text-secondary max-[1000px]:hidden">
-      {text}
-    </h3>
-  );
 
   const poItem = (po: Lot) => {
     const empty = missingKeys(
@@ -280,122 +289,115 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   return (
     <div className="flex flex-col gap-4">
       {actions}
+      <SegmentedChoice
+        label="กลุ่ม PO"
+        value={tab}
+        onChange={(next) => {
+          setTab(next);
+          // Another tab opens its own newest PO, folded archive, and on a phone its cards.
+          setPicked("");
+          setArchOpen(false);
+          setBrowsing(true);
+        }}
+        className={cn(
+          // Never wraps: its natural width on a wide screen, equal thirds on a phone.
+          "flex-nowrap self-start max-[1000px]:w-full [&>button]:whitespace-nowrap max-[1000px]:[&>button]:flex-1 max-sm:[&>button]:px-2",
+          // A phone with a PO open: 「เปลี่ยน PO」 brings the tabs back.
+          !listing && "max-[1000px]:hidden",
+        )}
+        options={[
+          { value: "po", label: `PO เนื้อ (${pos.length})` },
+          { value: "lot", label: `PO รมควัน (${lots.length})` },
+          ...(can("goodsReceipt")
+            ? [
+                {
+                  value: "receipt" as const,
+                  label: `ใบรับสินค้า (${receipts.length})`,
+                },
+              ]
+            : []),
+        ]}
+      />
       <div className="grid grid-cols-[280px_minmax(0,1fr)] items-start gap-6 max-[1000px]:grid-cols-1 max-md:gap-4">
         <Panel
           flush
           aria-label="รายการ PO รมควัน และ PO เนื้อ"
           className="flex flex-col gap-0.5 p-2"
         >
-          <div className="flex flex-col gap-2 pb-1 min-[1000px]:hidden">
-            {listing || !lot ? (
-              <SegmentedChoice
-                label="กลุ่ม PO"
-                value={tab}
-                onChange={setTab}
-                className="w-full [&>button]:flex-1"
-                options={[
-                  { value: "po", label: `PO เนื้อ (${pos.length})` },
-                  { value: "lot", label: `PO รมควัน (${lots.length})` },
-                  // Kept while open: deleting the last receipt must not leave no tab picked.
-                  ...(receipts.length || tab === "receipt"
-                    ? [
-                        {
-                          value: "receipt" as const,
-                          label: `ใบรับสินค้า (${receipts.length})`,
-                        },
-                      ]
-                    : []),
-                  ...(shelved.length
-                    ? [
-                        {
-                          value: "archived" as const,
-                          label: `Archived (${shelved.length})`,
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            ) : (
-              <div className="flex items-center justify-between gap-2 pl-1">
+          <div className="flex flex-col gap-2 pb-1 empty:hidden">
+            {!listing && (
+              <div className="flex items-center justify-between gap-2 pl-1 min-[1000px]:hidden">
                 <span className="text-caption font-medium text-text-secondary">
-                  {groupLabel[groupOf(lot)]}
+                  {groupLabel[tab]}
                 </span>
-                <Button
-                  variant="text"
-                  onClick={() => {
-                    setTab(groupOf(lot));
-                    setBrowsing(true);
-                  }}
-                >
+                <Button variant="text" onClick={() => setBrowsing(true)}>
                   เปลี่ยน PO
                 </Button>
               </div>
             )}
-            {listing &&
-              !(
-                tab === "receipt"
-                  ? receipts
-                  : tab === "po"
-                    ? pos
-                    : tab === "lot"
-                      ? lots
-                      : shelved
-              ).length && (
-                <p className="m-0 px-2 py-3 text-caption text-text-secondary">
-                  ยังไม่มี{groupLabel[tab]}
-                </p>
-              )}
+            {!(tab === "receipt" ? receipts : [...live, ...folded]).length && (
+              <p className="m-0 px-2 py-3 text-caption text-text-secondary">
+                ยังไม่มี{groupLabel[tab]}
+              </p>
+            )}
           </div>
-          {heading("PO เนื้อ")}
-          {pos.map(poItem)}
-          {heading("PO รมควัน")}
-          {lots.map(lotItem)}
-          {receipts.length > 0 && heading("ใบรับสินค้า")}
-          {receipts.map((e) => (
-            // A card that opens its document; it has no panel of its own on the right.
-            <button
-              key={e.id}
-              type="button"
-              data-receipt={e.id}
-              onClick={() => setReceiving(e.id)}
-              className={cn(
-                "group flex min-h-11 shrink-0 cursor-pointer flex-col rounded-md border-l-3 border-l-border-strong py-2 pr-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 max-[1000px]:min-h-14 max-[1000px]:py-2.5",
-                !(listing && tab === "receipt") && "max-[1000px]:hidden",
-              )}
-            >
-              <strong className="font-semibold whitespace-nowrap transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:text-accent">
-                {e.values.receiptNumber}
-              </strong>
-              <span className="text-caption text-text-secondary">
-                {[e.values.vendor, dateLabel(e.date)]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </button>
-          ))}
-          {shelved.length > 0 && (
+          {live.map(tab === "po" ? poItem : lotItem)}
+          {tab === "receipt" &&
+            receipts.map((e) => (
+              // A card that opens its document; it has no panel of its own on the right.
+              <button
+                key={e.id}
+                type="button"
+                data-receipt={e.id}
+                onClick={() => setReceiving(e.id)}
+                className="group flex min-h-11 shrink-0 cursor-pointer flex-col rounded-md border-l-3 border-l-border-strong py-2 pr-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 max-[1000px]:min-h-14 max-[1000px]:py-2.5"
+              >
+                <strong className="font-semibold whitespace-nowrap transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:text-accent">
+                  {e.values.receiptNumber}
+                </strong>
+                <span className="text-caption text-text-secondary">
+                  {[e.values.vendor, dateLabel(e.date)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </button>
+            ))}
+          {folded.length > 0 && (
             <details
               className="group shrink-0"
-              open={archOpen || tab === "archived"}
+              open={archOpen}
               onToggle={(e) => setArchOpen(e.currentTarget.open)}
             >
-              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 px-3 pt-2 pb-1 text-caption font-medium whitespace-nowrap text-text-secondary outline-focus-ring hover:text-accent focus-visible:outline-2 max-[1000px]:hidden [&::-webkit-details-marker]:hidden">
+              <summary
+                className={cn(
+                  "flex min-h-11 cursor-pointer list-none items-center gap-1 px-3 pt-2 pb-1 text-caption font-medium whitespace-nowrap text-text-secondary outline-focus-ring hover:text-accent focus-visible:outline-2 [&::-webkit-details-marker]:hidden",
+                  !listing && "max-[1000px]:hidden",
+                )}
+              >
                 <ChevronDown
                   size={16}
                   aria-hidden
                   className="transition-transform group-open:rotate-180"
                 />
-                Archived ({shelved.length})
+                Archived ({folded.length})
               </summary>
               <div className="flex flex-col gap-0.5">
-                {shelved.some((item) => !item.kind) && heading("PO เนื้อ")}
-                {shelved.filter((item) => !item.kind).map(poItem)}
-                {shelved.some((item) => item.kind) && heading("PO รมควัน")}
-                {shelved.filter((item) => item.kind).map(lotItem)}
+                {folded.map(tab === "po" ? poItem : lotItem)}
               </div>
             </details>
           )}
         </Panel>
+        {tab === "receipt" && (
+          // A receipt opens in its dialog, so the right only says so; a phone has the cards alone.
+          <EmptyState
+            className="max-[1000px]:hidden"
+            text={
+              receipts.length
+                ? "กดการ์ดใบรับสินค้าเพื่อเปิดเอกสาร"
+                : "ยังไม่มีใบรับสินค้า สร้างได้จากปุ่มด้านบน"
+            }
+          />
+        )}
         {lot && (
           // key: picking another PO re-mounts the panel, so its content fades in.
           // A wide screen: the PO's notes sit beside its figures, not under them.
@@ -438,13 +440,14 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     </div>
   );
 }
-type Group = "po" | "lot" | "receipt" | "archived";
+type Group = "po" | "lot" | "receipt";
 const groupLabel: Record<Group, string> = {
   po: "PO เนื้อ",
   lot: "PO รมควัน",
   receipt: "ใบรับสินค้า",
-  archived: "Archived",
 };
+/** A PO's tab, archived or not. */
+const groupOf = (item: Lot): Group => (item.kind ? "lot" : "po");
 const title = "flex flex-wrap items-center gap-x-3 gap-y-2";
 const facts =
   "m-0 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-3";

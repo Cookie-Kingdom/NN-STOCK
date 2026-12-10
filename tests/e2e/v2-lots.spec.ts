@@ -28,6 +28,9 @@ const PO = `PO-${year}-0001`;
 /** A PO รมควัน or a PO เนื้อ in the list at the left of Lots. */
 const listed = (page: Page, number: string) =>
   page.locator("[data-lot]").filter({ hasText: number });
+/** Shows one group of the list: its tab over the list. */
+const show = (page: Page, group: "PO เนื้อ" | "PO รมควัน") =>
+  page.getByRole("radio", { name: new RegExp(`^${group}`) }).click();
 /** The count on a PO รมควัน in the list: what it still lacks. */
 const lacks = (page: Page, number: string) =>
   listed(page, number).getByLabel(/^ยังไม่ได้จด \d+ อย่าง$/);
@@ -114,7 +117,9 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
   await expect(form(page).getByLabel(/^PO รมควัน/)).toHaveCount(0);
   await savePo(page);
   await expect(toast(page, "จดแล้ว: PO เนื้อ")).toBeVisible();
-  await expect(page.locator("[data-lot]")).toHaveCount(2);
+  // The list shows the PO รมควัน tab; the PO เนื้อ is on its own tab.
+  await expect(page.locator("[data-lot]")).toHaveCount(1);
+  await show(page, "PO เนื้อ");
   await expect(listed(page, PO)).toContainText("ฝากไว้ 150 กก.");
   await listed(page, PO).click();
   const po = region(page, PO);
@@ -122,6 +127,7 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
   await expect(fact(po, "น้ำหนักที่ส่งไปรมแล้ว")).toHaveText("0 กก.");
   await expect(fact(po, "PO รมควันที่ใช้เนื้อนี้")).toHaveText("ยังไม่มี");
   // The PO รมควัน is as it was: the PO เนื้อ did not join it by itself.
+  await show(page, "PO รมควัน");
   await expect(lacks(page, SO)).toHaveText("5");
   await openPage(page, "Finance");
   await expect(region(page, "รายการเงินเข้า–ออกล่าสุด")).toContainText(
@@ -174,6 +180,7 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   // (30,000 + 6,000 + 3,000 of the round trip) ÷ 30 กก., × 0.12 กก. per box + ฿25.00 of packaging.
   await expect(fact(lot, "ต้นทุนต่อ กก.")).toHaveText("฿1,300.00");
   await expect(fact(lot, "ต้นทุนต่อกล่อง")).toContainText("฿181.00");
+  await show(page, "PO เนื้อ");
   await expect(listed(page, PO)).toContainText("ฝากไว้ 40 กก.");
 
   // Its PO เนื้อ deleted, the round is linked to nothing.
@@ -183,6 +190,7 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   await bought.getByRole("button", { name: "ลบ", exact: true }).click();
   await confirmDelete(page);
   await expect(listed(page, PO)).toHaveCount(0);
+  await show(page, "PO รมควัน");
   await expect(listed(page, SO)).toHaveAttribute("data-tone", "warning");
   await expect(lacks(page, SO)).toHaveText("1");
   await expect(lot).toContainText("ยังไม่ได้จด 1 อย่าง");
@@ -212,6 +220,7 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   await expect(fact(lot, "ค่าเนื้อ")).toHaveText("฿24,000.00");
   // (24,000 + 6,000 + 3,000) ÷ 30 กก. × 0.12 กก. per box, then + ฿25.00 of packaging.
   await expect(fact(lot, "ต้นทุนต่อกล่อง")).toContainText("฿157.00");
+  await show(page, "PO เนื้อ");
   await expect(listed(page, PO2)).toContainText("ฝากไว้ 40 กก.");
 });
 

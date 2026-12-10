@@ -110,8 +110,8 @@ export const Saved: Story = {
 };
 export const SavedDark: Story = { ...Saved, globals: { theme: "dark" } };
 
-/** 13 รายการ: กระดาษ A4 สามแผ่น (6 + 6 + 1) แต่ละแผ่นมีหัว ผู้ขาย ยอดรวม และลายเซ็นเหมือนกัน
- *  ลำดับรายการต่อจากแผ่นก่อน (7, 8, …) และบอก หน้า n / 3 */
+/** 13 รายการ: กระดาษ A4 สองแผ่น (10 + 3) แต่ละแผ่นมีหัว ผู้ขาย ยอดรวม และลายเซ็นเหมือนกัน
+ *  ลำดับรายการต่อจากแผ่นก่อน (11, 12, …) และบอก หน้า n / 2 */
 const longDb = mutate(
   receiptsDb,
   { role: "owner" },
@@ -137,9 +137,9 @@ export const ThirteenItems: Story = {
   play: async () => {
     const dialog = await within(document.body).findByRole("dialog");
     const pages = dialog.querySelectorAll(".gr-paper");
-    await expect(pages).toHaveLength(3);
-    await expect(pages[1].textContent).toContain("หน้า 2 / 3");
-    await expect(pages[1].querySelector("tbody td")?.textContent).toBe("7");
+    await expect(pages).toHaveLength(2);
+    await expect(pages[1].textContent).toContain("หน้า 2 / 2");
+    await expect(pages[1].querySelector("tbody td")?.textContent).toBe("11");
   },
 };
 
