@@ -4,14 +4,31 @@
     {
       "name": "meat-shop-dev",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["dev"],
+      "runtimeArgs": [
+        "dev"
+      ],
       "port": 3000
     },
     {
       "name": "storybook",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["storybook", "--no-open"],
+      "runtimeArgs": [
+        "storybook",
+        "--no-open"
+      ],
       "port": 6006
+    },
+    {
+      "name": "main-dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "C:/Web Projects/NN-STOCK-main",
+        "dev",
+        "-p",
+        "3200"
+      ],
+      "port": 3200
     }
   ]
 }
