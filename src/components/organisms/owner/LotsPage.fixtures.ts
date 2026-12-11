@@ -22,7 +22,15 @@ export const documentsDb: Database = (() => {
     owner,
     "config",
     {
-      companyAddress: "99 ถนนสีลม แขวงสีลม เขตบางรัก กรุงเทพฯ 10500",
+      // In parts (2026-12-11): a PO prints them joined, a quotation each part whole.
+      companyAddress: JSON.stringify({
+        house: "99",
+        road: "สีลม",
+        subdistrict: "สีลม",
+        district: "บางรัก",
+        province: "กรุงเทพมหานคร",
+        postcode: "10500",
+      }),
       attention: "คุณนนท์",
       companyPhone: "02-000-0000",
       taxId: "0105500000000",
@@ -241,8 +249,8 @@ export const renamedLotDb: Database = renameLot(
   today(),
 );
 
-/** Two saved ใบรับสินค้า on the documents sample (Foodiva's address from Settings): the first
- *  with two lines and VAT, the second from a seller typed freely. */
+/** Two saved ใบรับสินค้า on the documents sample, Foodiva's address one line of text as saved
+ *  before the parts: the first with two lines and VAT, the second from a seller typed freely. */
 export const receiptsDb: Database = (() => {
   const owner = { role: "owner" as const };
   const db = mutate(
@@ -290,7 +298,15 @@ export const quotationsDb: Database = mutate(
     companyContact: receiptsDb.config.companyPhone ?? "",
     companyTaxId: receiptsDb.config.taxId ?? "",
     customer: "บริษัท ลูกค้าตัวอย่าง จำกัด",
-    customerAddress: "99 ถนนสุขุมวิท กรุงเทพฯ",
+    customerAddress: JSON.stringify({
+      house: "295/87",
+      moo: "5",
+      soi: "รามอินทรา 119/1",
+      subdistrict: "มีนบุรี",
+      district: "มีนบุรี",
+      province: "กรุงเทพมหานคร",
+      postcode: "10510",
+    }),
     customerTaxId: "0105561234567",
     items: JSON.stringify([
       {

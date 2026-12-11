@@ -34,7 +34,7 @@ const groupOf = (f: Field): Group =>
 /** One section: a small heading (none on the first) over a stable grid, three columns from
  *  lg up, two when `narrow` (a narrow dialog or a half-width form), one on phones. `quiet` is
  *  the lighter look of the optional last section. */
-function Section({
+export function Section({
   title,
   hint,
   quiet,
@@ -85,18 +85,41 @@ function Section({
 
 /** The fields of a form as sections: the date, lot and branch controls (`when`) and the
  *  details in one grid under no heading, then the money, and the optional fields under a
- *  quieter heading. `render` is told which field is the first one to type in. */
+ *  quieter heading. `render` is told which field is the first one to type in. A form laid
+ *  out as its paper (fields with a `section`) shows `when` under `whenTitle`, then each
+ *  section in field order. */
 export function FieldSections({
+  whenTitle = "ข้อมูลเอกสาร",
   when,
   shown,
   narrow,
   render,
 }: {
+  whenTitle?: string;
   when: ReactNode;
   shown: Field[];
   narrow?: boolean;
   render: (f: Field, first: boolean) => ReactNode;
 }) {
+  // A form laid out as its paper (PO เนื้อ / PO รมควัน): its own titled sections, in field order.
+  if (shown.some((f) => f.section)) {
+    const titles = [...new Set(shown.map((f) => f.section ?? ""))];
+    const firstField = shown[0];
+    return (
+      <>
+        <Section title={whenTitle} narrow={narrow}>
+          {when}
+        </Section>
+        {titles.map((title) => (
+          <Section key={title} title={title} narrow={narrow}>
+            {shown
+              .filter((f) => (f.section ?? "") === title)
+              .map((f) => render(f, f === firstField))}
+          </Section>
+        ))}
+      </>
+    );
+  }
   const of = (group: Group) => shown.filter((f) => groupOf(f) === group);
   // The first field after the `when` controls, in the order the sections show them.
   const first = [...of("detail"), ...of("money"), ...of("extra")][0];

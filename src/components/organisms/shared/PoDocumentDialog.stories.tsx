@@ -62,7 +62,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** PO เนื้อ ฉบับร่าง: ฟอร์มแบ่งหมวดทางซ้าย กระดาษ PO ทางขวาเปลี่ยนตามทันที · พิมพ์ได้ก่อนบันทึก (เลขที่ถัดไป ติด ฉบับร่าง) ·
+/** PO เนื้อ ฉบับร่าง: ฟอร์มแบ่งหมวดทางซ้าย กระดาษ PO ทางขวาเปลี่ยนตามทันที · พิมพ์ได้ก่อนบันทึก (เลขที่ถัดไป) ·
  *  สถานะเอกสารเป็นจุดและคำในบรรทัดใต้ชื่อ ไม่ใช่ป้าย */
 export const PurchaseDraft: Story = {
   args: {
@@ -128,7 +128,7 @@ export const RawCookedSmokeOrderDark: Story = {
   globals: { theme: "dark" },
 };
 
-/** PO เนื้อที่บันทึกแล้ว: จุดเขียว บันทึกแล้ว เลข PO จริง · แก้ช่องใดก็เปลี่ยนเป็น ยังไม่ได้บันทึกการแก้ไข แล้วบันทึกเป็นการแก้ไข */
+/** PO เนื้อที่บันทึกแล้ว: เลข PO จริง · แก้แล้วบันทึกเป็นการแก้ไข */
 export const SavedPurchase: Story = {
   args: {
     entryId: liveEntries(sampleDb).find((e) => e.kind === "purchase")?.id,

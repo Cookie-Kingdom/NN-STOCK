@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
+import { Input } from "@/components/atoms/Input";
 import { Caption } from "@/components/atoms/Text";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
@@ -25,7 +26,8 @@ import {
   smokeOrderPrintRows,
 } from "@/components/organisms/shared/documentRows";
 import { balanceBaht } from "@/components/organisms/owner/MoneySummary";
-import { PO_CSS } from "@/components/organisms/shared/printDocumentCss";
+import { cn } from "@/lib/utils";
+import { RECEIPT_CSS } from "@/components/organisms/shared/printDocumentCss";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { useLogoSrc } from "@/lib/attachment-store";
@@ -40,20 +42,26 @@ import {
   visibleNotes,
   type Values,
 } from "@/lib/store";
-import { cn } from "@/lib/utils";
 
 const documentTitle = {
   purchase: "Purchase Order",
   smokeOrder: "Smoke Service Purchase Order",
 };
 
+/** The A4 paper in CSS px, as RECEIPT_CSS lays it (210 × 297mm at 96 per inch, / 1.26). */
+const A4 = {
+  width: (210 * 96) / 25.4 / 1.26,
+  height: (297 * 96) / 25.4 / 1.26,
+};
+
 /**
  * A PO เนื้อ or a PO รมควัน as a document: the sectioned form on the left, the PO paper it
  * makes on the right (stacked below lg), updated as the user types. 「พิมพ์ / ดาวน์โหลด PDF」
- * works before saving (the next number, marked ฉบับร่าง); 「บันทึก」 saves through `mutate`
+ * works before saving (the next number); 「บันทึก」 saves through `mutate`
  * like the composer and closes the dialog. With `entryId` it opens that saved note (view,
- * edit, reprint): the status in the subtitle (a dot and a word) says บันทึกแล้ว and the paper
- * carries the real number. Mount to open, unmount to close.
+ * edit, reprint) and the paper carries the real number. The form opens with 「ข้อมูลเอกสาร」:
+ * the number (read only) and the date. No status in the subtitle and no 「ยกเลิก」: the dialog's X
+ * closes it (2026-12-11). Mount to open, unmount to close.
  */
 export function PoDocumentDialog({
   ws,
@@ -96,6 +104,18 @@ export function PoDocumentDialog({
   const price = Number(values[kind === "purchase" ? "price" : "serviceRate"]);
   const [checking, setChecking] = useState(false);
   const checkId = useId();
+  // The paper shows 1:1, as a ใบรับสินค้า's, scaled down only to fit a narrower column.
+  const frame = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+  useEffect(() => {
+    const box = frame.current;
+    if (!box) return;
+    const fit = () => setScale(Math.min(1, box.clientWidth / A4.width));
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
 
   // The saved note's values keep its own choices (a removed supplier or kind of meat) offered.
   const shown = fields(kind, db, account, undefined, saved?.values).filter(
@@ -151,11 +171,6 @@ export function PoDocumentDialog({
   const money = (value: string) =>
     value === "—" ? {} : { tone: "accent" as const };
   const core = shown.filter((f) => f.core);
-  const [dot, status] = clean
-    ? ["bg-success", "บันทึกแล้ว"]
-    : saved
-      ? ["bg-warning", "ยังไม่ได้บันทึกการแก้ไข"]
-      : ["bg-border-strong", "ฉบับร่าง"];
 
   const save = async () => {
     setError("");
@@ -190,11 +205,7 @@ export function PoDocumentDialog({
       subtitle={
         <>
           {number}
-          {date && ` · ${fullDay(date)}`} ·{" "}
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className={cn("size-2 rounded-full", dot)} />
-            {status}
-          </span>
+          {date && ` · ${fullDay(date)}`}
         </>
       }
     >
@@ -210,7 +221,7 @@ export function PoDocumentDialog({
       >
         {/* Below lg the form and its paper stack in one scroll area: two nested scrollers
             in a fixed-height grid each shrink to a sliver on a phone. */}
-        <div className="min-h-0 flex-auto scroll-area overflow-auto lg:grid lg:[scrollbar-gutter:auto] lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+        <div className="min-h-0 flex-auto scroll-area overflow-auto lg:grid lg:[scrollbar-gutter:auto] lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_minmax(700px,0.95fr)]">
           <fieldset
             disabled={locked}
             className={cn(
@@ -221,22 +232,28 @@ export function PoDocumentDialog({
             <FieldSections
               narrow
               shown={shown}
+              whenTitle="ข้อมูลเอกสาร"
               when={
-                <FormField label="วันที่">
-                  {locked ? (
-                    <LockedValue>{fullDay(date)}</LockedValue>
-                  ) : (
-                    <DatePicker
-                      title="วันที่"
-                      max={today}
-                      value={date}
-                      onChange={(next) => {
-                        setDate(next);
-                        setDirty(true);
-                      }}
-                    />
-                  )}
-                </FormField>
+                <>
+                  <FormField label="เลขที่">
+                    <Input readOnly value={number} />
+                  </FormField>
+                  <FormField label="วันที่">
+                    {locked ? (
+                      <LockedValue>{fullDay(date)}</LockedValue>
+                    ) : (
+                      <DatePicker
+                        title="วันที่"
+                        max={today}
+                        value={date}
+                        onChange={(next) => {
+                          setDate(next);
+                          setDirty(true);
+                        }}
+                      />
+                    )}
+                  </FormField>
+                </>
               }
               render={(f, first) => (
                 <EntryFieldControl
@@ -281,7 +298,7 @@ export function PoDocumentDialog({
           </fieldset>
           <section
             aria-label="Preview เอกสาร PO"
-            className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:scroll-area lg:overflow-auto max-md:[&_.po-paper]:p-5"
+            className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:scroll-area lg:overflow-auto"
           >
             <div>
               <h3 className="m-0 text-label text-text-secondary">Preview</h3>
@@ -291,19 +308,27 @@ export function PoDocumentDialog({
                   : "ตัวอย่างเปลี่ยนตามข้อมูลที่กรอก พิมพ์ก่อนบันทึกได้ แต่เลขที่เอกสารอาจเปลี่ยนเมื่อบันทึก"}
               </Caption>
             </div>
-            <style>{PO_CSS}</style>
+            <style>{RECEIPT_CSS}</style>
             <div
-              // Escaped by poPaperHtml: the same markup the print popup writes.
-              dangerouslySetInnerHTML={{
-                __html: poPaperHtml({
-                  title,
-                  number,
-                  rows,
-                  logo,
-                  draft: !clean,
-                }),
-              }}
-            />
+              ref={frame}
+              className="shrink-0 overflow-hidden"
+              style={{ height: A4.height * scale }}
+            >
+              <div
+                className="mx-auto origin-top-left"
+                style={{ width: A4.width, transform: `scale(${scale})` }}
+                // Escaped by poPaperHtml: the same markup the print popup writes.
+                dangerouslySetInnerHTML={{
+                  __html: poPaperHtml({
+                    title,
+                    number,
+                    rows,
+                    logo,
+                    draft: !clean,
+                  }),
+                }}
+              />
+            </div>
           </section>
         </div>
         <FormFooter
@@ -312,18 +337,7 @@ export function PoDocumentDialog({
           }
           error={error}
         >
-          {/* Locked: the header's ✕ closes it. */}
-          {!locked && (
-            <Button
-              tone="danger"
-              variant="link"
-              className="min-h-11 px-2"
-              disabled={saving}
-              onClick={onClose}
-            >
-              {clean ? "ปิด" : "ยกเลิก"}
-            </Button>
-          )}
+          {/* No cancel (2026-12-11): the header's ✕ closes it. */}
           {locked && saved?.lotId && (
             <Button
               variant="secondary"

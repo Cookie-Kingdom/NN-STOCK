@@ -51,7 +51,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** ฉบับร่างว่าง: เลขที่ QT-ปี-ถัดไป มุมซ้ายบน ติด ฉบับร่าง · ใบเสนอราคา มุมขวาบน · บริษัทเติมจาก Settings
+/** ฉบับร่างว่าง: เลขที่ QT-ปี-ถัดไป มุมซ้ายบน · ใบเสนอราคา มุมขวาบน · บริษัทเติมจาก Settings
  *  ช่องลายเซ็นว่างเป็นเส้นเปล่า */
 export const Empty: Story = {};
 export const EmptyDark: Story = { globals: { theme: "dark" } };
@@ -68,7 +68,7 @@ export const Filled: Story = {
     await expect(dialog.getByLabelText("ภาษีมูลค่าเพิ่ม (%)")).toHaveValue("7");
     await expect(dialog.getByLabelText("ชื่อผู้เสนอราคา")).toHaveValue("");
     await expect(body.getByRole("dialog").textContent).not.toContain("(ถ้ามี)");
-    await userEvent.type(dialog.getByLabelText("ลูกค้า"), "บริษัท ทดสอบ");
+    await userEvent.type(dialog.getByLabelText("ชื่อลูกค้า"), "บริษัท ทดสอบ");
     await userEvent.type(dialog.getByLabelText("รายการ"), "เนื้อวัวรมควัน");
     await userEvent.type(
       dialog.getByLabelText("รายละเอียด"),
@@ -105,7 +105,7 @@ export const Filled: Story = {
 };
 export const FilledDark: Story = { ...Filled, globals: { theme: "dark" } };
 
-/** ใบที่บันทึกแล้ว: จุดเขียว บันทึกแล้ว เลขจริง · แก้ช่องใดก็เป็น ยังไม่ได้บันทึกการแก้ไข เลขที่คงเดิม
+/** ใบที่บันทึกแล้ว: เลขจริง · แก้แล้วบันทึกเป็นการแก้ไข เลขที่คงเดิม
  *  มีปุ่ม「ลบ」 */
 export const Saved: Story = {
   args: {
@@ -124,6 +124,25 @@ const longDb = mutate(
   {
     company: "บริษัท เนิร์ดเนื้อ จำกัด",
     customer: "บริษัท ลูกค้าตัวอย่าง จำกัด",
+    // The address of the 2026-12-11 decision (two lines on the paper) on both sides.
+    companyAddress: JSON.stringify({
+      house: "295/87",
+      moo: "5",
+      soi: "รามอินทรา 119/1",
+      subdistrict: "มีนบุรี",
+      district: "มีนบุรี",
+      province: "กรุงเทพมหานคร",
+      postcode: "10510",
+    }),
+    customerAddress: JSON.stringify({
+      house: "295/87",
+      moo: "5",
+      soi: "รามอินทรา 119/1",
+      subdistrict: "มีนบุรี",
+      district: "มีนบุรี",
+      province: "กรุงเทพมหานคร",
+      postcode: "10510",
+    }),
     vatRate: "7",
     remark: "โอนเข้าบัญชี ธนาคารตัวอย่าง\nเลขที่ 000-0-00000-0",
     signer: "สมชาย ใจดี",

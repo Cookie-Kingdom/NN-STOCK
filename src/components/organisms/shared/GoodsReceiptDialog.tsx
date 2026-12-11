@@ -7,6 +7,7 @@ import { DatePicker } from "@/components/atoms/DatePicker";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { Caption } from "@/components/atoms/Text";
+import { AddressFields } from "@/components/molecules/AddressFields";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
   DocumentPrintButton,
@@ -15,11 +16,11 @@ import {
   type GoodsReceipt,
 } from "@/components/molecules/DocumentPrintButton";
 import { FormField } from "@/components/molecules/FormField";
-import { FormGrid } from "@/components/molecules/FormGrid";
 import { company } from "@/components/organisms/shared/documentRows";
 import {
   FormFooter,
   SaveButton,
+  Section,
   fullDay,
 } from "@/components/organisms/shared/formParts";
 import { RECEIPT_CSS } from "@/components/organisms/shared/printDocumentCss";
@@ -37,7 +38,6 @@ import {
   type ReceiptLine,
   type Values,
 } from "@/lib/store";
-import { cn } from "@/lib/utils";
 
 const blankItem: ReceiptLine = { name: "", unit: "", qty: "", price: "" };
 /** The paper in CSS px (A4, 210 × 297mm at 96 per inch, / 1.26: the PO's units) and the gap between
@@ -56,7 +56,9 @@ const A4 = {
  * `mutate` and closes; 「พิมพ์ / ดาวน์โหลด PDF」 works before saving. With `entryId` it opens that
  * saved receipt (view, edit, reprint, delete). The seller is the shop itself: a new receipt
  * starts with the company name, address and phone of Settings and VAT at 7%, all editable.
- * No field is marked (ถ้ามี) (2026-12-10). Mount to open, unmount to close.
+ * No field is marked (ถ้ามี) (2026-12-10). The form opens with 「ข้อมูลเอกสาร」: the number (read only) and the date. No
+ * status in the subtitle and no 「ยกเลิก」: the dialog's X closes it (2026-12-11). Mount to open,
+ * unmount to close.
  */
 export function GoodsReceiptDialog({
   ws,
@@ -145,11 +147,6 @@ export function GoodsReceiptDialog({
     vatRate: values.vatRate ?? "",
   };
   const pages = Math.max(1, Math.ceil(items.length / RECEIPT_LINES_PER_PAGE));
-  const [dot, status] = clean
-    ? ["bg-success", "บันทึกแล้ว"]
-    : saved
-      ? ["bg-warning", "ยังไม่ได้บันทึกการแก้ไข"]
-      : ["bg-border-strong", "ฉบับร่าง"];
 
   const save = async () => {
     setError("");
@@ -175,7 +172,6 @@ export function GoodsReceiptDialog({
     label: string,
     key:
       | "vendor"
-      | "vendorAddress"
       | "vendorPhone"
       | "poNumber"
       | "orderNumber"
@@ -201,11 +197,7 @@ export function GoodsReceiptDialog({
       subtitle={
         <>
           {number}
-          {date && ` · ${fullDay(date)}`} ·{" "}
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className={cn("size-2 rounded-full", dot)} />
-            {status}
-          </span>
+          {date && ` · ${fullDay(date)}`}
         </>
       }
     >
@@ -221,10 +213,14 @@ export function GoodsReceiptDialog({
         {/* xl: the preview column holds the 630px paper, its 26px padding and a scrollbar, so it shows 1:1 like the PO's. */}
         <div className="min-h-0 flex-auto overflow-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_minmax(700px,0.95fr)]">
           <div className="flex flex-col gap-5 border-b border-border p-6.5 max-md:p-4 lg:overflow-auto lg:border-r lg:border-b-0">
-            <FormGrid className="my-0">
-              <FormField label="วันที่เอกสาร">
+            {/* In the paper's order: the number and date (head), the seller (left), the references (right). */}
+            <Section title="ข้อมูลเอกสาร">
+              <FormField label="เลขที่">
+                <Input readOnly value={number} />
+              </FormField>
+              <FormField label="วันที่">
                 <DatePicker
-                  title="วันที่เอกสาร"
+                  title="วันที่"
                   max={today}
                   value={date}
                   onChange={(next) => {
@@ -233,17 +229,26 @@ export function GoodsReceiptDialog({
                   }}
                 />
               </FormField>
+            </Section>
+            <Section title="ผู้ขาย">
               {text("ชื่อผู้ขาย", "vendor")}
-              {text("ที่อยู่ผู้ขาย", "vendorAddress", true)}
+              <AddressFields
+                label="ที่อยู่ผู้ขาย"
+                value={values.vendorAddress ?? ""}
+                onChange={(next) => set({ vendorAddress: next })}
+              />
               {text("โทรผู้ขาย", "vendorPhone")}
+            </Section>
+            <Section title="อ้างอิง">
               {text("เลขที่ใบสั่งซื้อ", "poNumber")}
               {text("เลขที่ใบสั่งของ", "orderNumber")}
               {text("โทร / Tel.", "phone")}
-            </FormGrid>
-            <section aria-label="รายการสินค้า" className="flex flex-col gap-3">
-              <h3 className="m-0 text-label text-text-secondary">
-                รายการสินค้า
-              </h3>
+            </Section>
+            <section
+              aria-label="รายการสินค้า"
+              className="flex flex-col gap-3 border-t border-border pt-5"
+            >
+              <h3 className="m-0 text-h3">รายการสินค้า</h3>
               {items.map((item, i) => (
                 <div
                   // Lines have no id and are never reordered: the index is their key.
@@ -307,9 +312,9 @@ export function GoodsReceiptDialog({
                 เพิ่มรายการ
               </Button>
             </section>
-            <FormGrid className="my-0">
+            <Section title="ภาษี">
               {text("ภาษีมูลค่าเพิ่ม (%)", "vatRate")}
-            </FormGrid>
+            </Section>
           </div>
           <section
             aria-label="Preview ใบรับสินค้า"
@@ -341,7 +346,6 @@ export function GoodsReceiptDialog({
                   __html: receiptPaperHtml({
                     receipt,
                     logo,
-                    draft: !clean,
                   }),
                 }}
               />
@@ -364,15 +368,6 @@ export function GoodsReceiptDialog({
               ลบ
             </Button>
           )}
-          <Button
-            tone="danger"
-            variant="link"
-            className="min-h-11 px-2"
-            disabled={saving}
-            onClick={onClose}
-          >
-            {clean ? "ปิด" : "ยกเลิก"}
-          </Button>
           <DocumentPrintButton
             size="md"
             title={titles.goodsReceipt}

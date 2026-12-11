@@ -51,7 +51,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** ฉบับร่างว่าง: เลขที่ GR-ปี-ถัดไป ติด ฉบับร่าง ช่องว่างขึ้น "—" · ปุ่มท้าย ยกเลิก พิมพ์ บันทึก */
+/** ฉบับร่างว่าง: เลขที่ GR-ปี-ถัดไป ในช่อง เลขที่ (กรอกไม่ได้) ช่องว่างขึ้น "—" · ปุ่มท้าย พิมพ์ บันทึก (ปิดด้วย X) */
 export const Empty: Story = {};
 export const EmptyDark: Story = { globals: { theme: "dark" } };
 
@@ -100,7 +100,7 @@ export const Filled: Story = {
 };
 export const FilledDark: Story = { ...Filled, globals: { theme: "dark" } };
 
-/** ใบที่บันทึกแล้ว: จุดเขียว บันทึกแล้ว เลขจริง · แก้ช่องใดก็เป็น ยังไม่ได้บันทึกการแก้ไข เลขที่คงเดิม
+/** ใบที่บันทึกแล้ว: เลขจริง · แก้แล้วบันทึกเป็นการแก้ไข เลขที่คงเดิม
  *  มีปุ่ม「ลบ」 */
 export const Saved: Story = {
   args: {
@@ -118,6 +118,16 @@ const longDb = mutate(
   "goodsReceipt",
   {
     vendor: "บริษัท เนิร์ดเนื้อ จำกัด",
+    // The address of the 2026-12-11 decision (two lines on the paper): room left is measured with it.
+    vendorAddress: JSON.stringify({
+      house: "295/87",
+      moo: "5",
+      soi: "รามอินทรา 119/1",
+      subdistrict: "มีนบุรี",
+      district: "มีนบุรี",
+      province: "กรุงเทพมหานคร",
+      postcode: "10510",
+    }),
     vatRate: "7",
     items: JSON.stringify(
       Array.from({ length: 13 }, (_, i) => ({

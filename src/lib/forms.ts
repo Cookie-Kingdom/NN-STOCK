@@ -31,7 +31,7 @@ import {
   type Product,
   type Values,
 } from "./store/model";
-import { baht, dateLabel } from "./format";
+import { dateLabel } from "./format";
 import {
   entries,
   liveEntries,
@@ -73,7 +73,10 @@ export type Field = {
     | "poLines"
     /* A ใบรับสินค้า's item lines: a JSON list `[{ name, unit, qty, price }]` (`receiptLines()`
      * reads it); qty and price a number or "". Its dialog (GoodsReceiptDialog) edits it. */
-    | "receiptLines";
+    | "receiptLines"
+    /* A Thai address in parts: JSON `{ house, moo, … }` (`lib/address.ts`), or the one line of
+     * text saved before them. Its dialog edits it (AddressFields). */
+    | "address";
   /** A select's choices (a `poLines` field's POs); on a text field, suggestions (a `<datalist>`). */
   options?: { value: string; label: string; hint?: string }[];
   /** A text field that takes only one of its `options` (searched, not added to). */
@@ -90,6 +93,9 @@ export type Field = {
   group?: "detail" | "extra";
   /** Shown inside the control, on its left: the unit of what is counted (an expense's item). */
   prefix?: string;
+  /** The titled form section it sits in, in the order the fields name them; set on a form
+   *  laid out as its paper (PO เนื้อ / PO รมควัน). Unset: the usual sections. */
+  section?: string;
   integer?: boolean;
   signed?: boolean;
   accept?: string;
@@ -132,6 +138,9 @@ const file = (label: string): Field => ({
 const core = (field: Field): Field => ({ ...field, core: true });
 const more = (...fields: Field[]): Field[] =>
   fields.map((field) => ({ ...field, more: true }));
+/** Fields under one titled section of a form laid out as its paper (`Field.section`). */
+const inSection = (section: string, ...fields: (Field | Field[])[]): Field[] =>
+  fields.flat().map((field) => ({ ...field, section }));
 /** One count field per product of 「รายการสินค้า」 still on sale, in list order; only the first
  *  is core. A stopped product (หยุดขาย) or one deleted in Settings has one only on a note that
  *  holds a count of it (`kept`). The sale form lays them out as rows, a product picked per row (the composer), and
@@ -208,6 +217,21 @@ export const unitOptions = (db: Database) =>
     ]),
   ].map((value) => ({ value }));
 const note: Field = { key: "note", label: "หมายเหตุ", type: "textarea" };
+/** The buyer block of a PO เนื้อ / PO รมควัน paper: left empty, it prints Settings' (V2-PO-03). */
+const buyer = inSection(
+  "ผู้ซื้อ",
+  more(
+    text("customerName", "ชื่อบริษัท / ลูกค้า"),
+    {
+      key: "customerAddress",
+      label: "ที่อยู่บริษัท / ที่อยู่ออก PO",
+      type: "address",
+    },
+    text("attention", "ชื่อผู้ติดต่อ (Attention)"),
+    { key: "phone", label: "เบอร์ติดต่อ", type: "tel" },
+    text("taxId", "เลขประจำตัวผู้เสียภาษี"),
+  ),
+);
 const weightReason = text("reason", "สาเหตุที่น้ำหนักไม่ตรง");
 /** How a note jotted by hand was paid: the same field on the `expense` and the `pay` forms.
  *  สำรองจ่าย is offered no more (the shop pays every bill); an older note's stands. */
@@ -471,49 +495,42 @@ export function fields(
         core(text("note", "เหตุผล", { type: "textarea" })),
       ];
     case "purchase": {
-      // Left empty, the PO document prints the buyer from Settings (V2-PO-03).
-      const fromSettings = { hint: "ถ้าเว้นว่าง จะใช้ค่าจาก Settings" };
+      // No hints under the PO forms' inputs (2026-12-11).
+      // In the PO paper's order (2026-12-11): the buyer, the seller, the item line, หมายเหตุ.
       return [
-        core(
-          // A removed or renamed seller only on a note that names it.
-          select(
-            "supplier",
-            "ผู้ขาย",
-            Object.fromEntries(
-              [...liveSuppliers(db.config), ...[kept.supplier ?? ""]]
-                .filter(Boolean)
-                .map((name) => [name, name]),
+        ...buyer,
+        ...inSection(
+          "ผู้ขาย",
+          core(
+            // A removed or renamed seller only on a note that names it.
+            select(
+              "supplier",
+              "ผู้ขาย",
+              Object.fromEntries(
+                [...liveSuppliers(db.config), ...[kept.supplier ?? ""]]
+                  .filter(Boolean)
+                  .map((name) => [name, name]),
+              ),
+              { search: true },
             ),
-            { search: true },
           ),
+          more(text("reference", "เลขอ้างอิงผู้ขาย")),
         ),
-        ...meatTypeField(db, kept, true),
-        core(number("orderedKg", "น้ำหนักเนื้อ", "กก.")),
-        // What is left to smoke once Foodiva has sliced it: the saw takes some (Waste).
-        number("slicedKg", "น้ำหนักเนื้อสไลด์", "กก.", {
-          hint: "เนื้อที่สไลด์แล้วพร้อมส่งไปรมควัน · ถ้าเว้นว่าง จะใช้ น้ำหนักเนื้อ − เนื้อรอรับ",
-        }),
-        number("wasteKg", "น้ำหนักเนื้อรอรับ", "กก.", {
-          hint: 'หักจากน้ำหนักเนื้อ ไม่ส่งไปรมควัน จะมีรายการเตือนจนกว่าจะจด "รับเนื้อรอรับ"',
-        }),
-        core(number("price", "ราคา / กก.", "บาท")),
-        ...more(
-          text("packSize", "ขนาดบรรจุ"),
-          text("productName", "รายการสินค้า"),
-          text("productCode", "รหัสสินค้า"),
-          text("reference", "เลขอ้างอิงผู้ขาย"),
-          text("customerName", "ชื่อบริษัท / ลูกค้า", fromSettings),
-          {
-            key: "customerAddress",
-            label: "ที่อยู่บริษัท / ที่อยู่ออก PO",
-            type: "textarea",
-            ...fromSettings,
-          },
-          text("attention", "ชื่อผู้ติดต่อ (Attention)", fromSettings),
-          { key: "phone", label: "เบอร์ติดต่อ", type: "tel", ...fromSettings },
-          text("taxId", "เลขประจำตัวผู้เสียภาษี", fromSettings),
-          note,
+        ...inSection(
+          "รายการสินค้า",
+          meatTypeField(db, kept, true),
+          more(
+            text("productName", "รายการสินค้า"),
+            text("productCode", "รหัสสินค้า"),
+            text("packSize", "ขนาดบรรจุ"),
+          ),
+          core(number("orderedKg", "น้ำหนักเนื้อ", "กก.")),
+          // What is left to smoke once Foodiva has sliced it: the saw takes some (Waste).
+          number("slicedKg", "น้ำหนักเนื้อสไลด์", "กก."),
+          number("wasteKg", "น้ำหนักเนื้อรอรับ", "กก."),
+          core(number("price", "ราคา / กก.", "บาท")),
         ),
+        ...inSection("หมายเหตุ", more(note)),
       ];
     }
     case "meatInvoice": {
@@ -539,33 +556,50 @@ export function fields(
         note,
       ];
     case "smokeOrder": {
-      const rate = (key: string) => baht(Number(db.config[key]) || 0);
+      // In the PO รมควัน paper's order (2026-12-11): the buyer, the smoker and its dates, the
+      // item line, the note; every line of the paper has its input (left empty, the paper's own).
       return [
-        ...meatTypeField(
-          db,
-          kept,
-          true,
-          "raw",
-          "meatType",
-          "เนื้อที่ส่งไปรมควัน",
+        ...buyer,
+        ...inSection(
+          "ผู้ให้บริการ",
+          more(
+            text("smoker", "โรงรม"),
+            text("smokerContact", "ผู้รับออเดอร์"),
+            {
+              key: "smokerAddress",
+              label: "ที่อยู่ผู้ให้บริการ",
+              type: "address",
+            },
+            date("requestedSmokeDate", "วันที่ขอรม"),
+            date("expectedFinishedDate", "วันที่คาดว่าเสร็จ"),
+          ),
         ),
-        ...meatTypeField(
-          db,
-          kept,
-          true,
-          "cooked",
-          "outputMeatType",
-          "เนื้อที่จะได้รับกลับ",
+        ...inSection(
+          "รายการ",
+          more(text("productName", "รายการสินค้า")),
+          meatTypeField(
+            db,
+            kept,
+            true,
+            "raw",
+            "meatType",
+            "เนื้อที่ส่งไปรมควัน",
+          ),
+          meatTypeField(
+            db,
+            kept,
+            true,
+            "cooked",
+            "outputMeatType",
+            "เนื้อที่จะได้รับกลับ",
+          ),
+          more(text("packSize", "ขนาดบรรจุ")),
+          core(number("rawKg", "น้ำหนักที่สั่งรมควัน", "กก.")),
+          more(number("serviceRate", "ราคาค่ารม / กก.", "บาท")),
         ),
-        core(number("rawKg", "น้ำหนักที่สั่งรมควัน", "กก.")),
-        ...more(
-          number("serviceRate", "ราคาค่ารม / กก.", "บาท", {
-            hint: `ถ้าเว้นว่าง ค่ารมคิดตามน้ำหนัก: ต่ำกว่า 1,000 กก. ${rate("smokeRate")} · ตั้งแต่ 1,000 กก. ${rate("smokeRate1000")} · ตั้งแต่ 1,500 กก. ${rate("smokeRate1500")}`,
-          }),
-          text("smoker", "โรงรม"),
-          date("requestedSmokeDate", "วันที่ขอรม"),
-          date("expectedFinishedDate", "วันที่คาดว่าเสร็จ"),
-          { key: "instruction", label: "คำสั่งพิเศษ", type: "textarea" },
+        ...inSection(
+          "หมายเหตุ",
+          more({ key: "instruction", label: "คำสั่งพิเศษ", type: "textarea" }),
         ),
       ];
     }
@@ -634,7 +668,7 @@ export function fields(
       return [
         // The seller is the shop itself, prefilled from Settings: no supplier list (2026-12-10).
         text("vendor", "ชื่อผู้ขาย"),
-        text("vendorAddress", "ที่อยู่ผู้ขาย"),
+        { key: "vendorAddress", label: "ที่อยู่ผู้ขาย", type: "address" },
         { key: "vendorPhone", label: "โทรผู้ขาย", type: "tel" },
         text("poNumber", "เลขที่ใบสั่งซื้อ"),
         text("orderNumber", "เลขที่ใบสั่งของ"),
@@ -650,11 +684,11 @@ export function fields(
       // prefilled from Settings by QuotationDialog; a saved quotation keeps its own.
       return [
         text("company", "ชื่อบริษัท"),
-        text("companyAddress", "ที่อยู่บริษัท"),
+        { key: "companyAddress", label: "ที่อยู่บริษัท", type: "address" },
         text("companyContact", "โทร / อีเมล"),
         text("companyTaxId", "เลขผู้เสียภาษีบริษัท"),
         text("customer", "ลูกค้า"),
-        text("customerAddress", "ที่อยู่ลูกค้า"),
+        { key: "customerAddress", label: "ที่อยู่ลูกค้า", type: "address" },
         text("customerTaxId", "เลขผู้เสียภาษีลูกค้า"),
         { key: "items", label: "รายการสินค้า", type: "receiptLines" },
         number("vatRate", "ภาษีมูลค่าเพิ่ม", "%"),
@@ -995,23 +1029,25 @@ export function defaults(kind: NoteKind, config?: Values): Values {
   // A new PO or receipt starts at the first kind of meat, once there is a choice.
   const kinds = config ? live(rawMeatTypes(config)) : [];
   const meatType = kinds.length > 1 ? kinds[0].id : "";
-  if (kind === "purchase") {
-    // The buyer as Settings has it, there to change for this PO.
-    const buyer = {
+  // A PO's buyer as Settings has it, there to change for this PO.
+  const buyer = Object.fromEntries(
+    Object.entries({
       customerName: config?.companyName,
       customerAddress: config?.companyAddress,
       attention: config?.attention,
       phone: config?.companyPhone,
       taxId: config?.taxId,
-    };
+    }).filter(([, value]) => value),
+  ) as Values;
+  if (kind === "purchase")
     return {
       supplier: config ? liveSuppliers(config)[0] : "Foodiva",
       ...(meatType ? { meatType } : {}),
-      ...Object.fromEntries(Object.entries(buyer).filter(([, value]) => value)),
-    } as Values;
-  }
+      ...buyer,
+    };
   if (kind === "smokeOrder")
     return {
+      ...buyer,
       smoker: "Chef House",
       ...(kinds[0] ? { meatType: kinds[0].id } : {}),
       ...(config && live(cookedMeatTypes(config))[0]

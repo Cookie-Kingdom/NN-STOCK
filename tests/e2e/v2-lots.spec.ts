@@ -103,8 +103,9 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
 
   // No PO เนื้อ exists yet: the PO รมควัน is its own document, with the number it will get.
   await smokeOrder(page, "100");
-  await expect(popup(page).locator("header")).toContainText(SO);
-  await expect(popup(page).locator("header")).toContainText("ฉบับร่าง");
+  await expect(popup(page).getByLabel("เลขที่", { exact: true })).toHaveValue(
+    SO,
+  );
   await savePo(page);
   await expect(toast(page, "จดแล้ว: PO รมควัน")).toBeVisible();
   await expect(page.locator("[data-lot]")).toHaveCount(1);

@@ -1,6 +1,7 @@
 /** The rows of the four printable documents (V2-DOC-01), as label and value pairs for
- *  `DocumentPrintButton`. The buyer block comes from Settings; a PO เนื้อ may override each
- *  line of it (V2-PO-03). */
+ *  `DocumentPrintButton`. The buyer block comes from Settings; a PO เนื้อ or PO รมควัน may
+ *  override each line of it (V2-PO-03). */
+import { addressText } from "@/lib/address";
 import { dateLabel, fmt } from "@/lib/format";
 import {
   dispatchLines,
@@ -21,11 +22,19 @@ type Note = Pick<Entry, "date" | "values">;
 
 const kg = (value = "") => (value ? `${fmt(Number(value))} กก.` : "—");
 
-/** The company block and logo: the head of every document. `own`: a PO เนื้อ's values, whose
- *  customerName, customerAddress, attention, phone and taxId win over Settings when typed. */
+/** The company block and logo: the head of every document. `own`: a PO's values, whose
+ *  customerName, customerAddress, attention, phone and taxId win over Settings when typed. The
+ *  ที่อยู่ is the address as stored (parts as JSON, or one line): the papers print it with
+ *  `addressHtml`. */
 export const company = (db: Database, own: Values = {}): DocumentRows => [
   ["ลูกค้า", own.customerName || db.config.companyName || "—"],
-  ["ที่อยู่", own.customerAddress || db.config.companyAddress || "—"],
+  [
+    "ที่อยู่",
+    // Parts typed as blanks on a draft print Settings', as the saved PO (mutate drops them) does.
+    (addressText(own.customerAddress).trim() && own.customerAddress) ||
+      db.config.companyAddress ||
+      "—",
+  ],
   ["Attention", own.attention || db.config.attention || "—"],
   ["โทร.", own.phone || db.config.companyPhone || "—"],
   ["Tax ID", own.taxId || db.config.taxId || "—"],
@@ -86,7 +95,9 @@ const packingSummary = (list: Entry | undefined) =>
     .join(" · ");
 
 /** The Smoking Service PO (PO รมควัน), from its `smokeOrder` note: the kg of smoking bought,
- *  the service rate and its estimate. `lot`: the PO รมควัน it opened (none for a draft). */
+ *  the service rate and its estimate. The buyer, the smoker's contact and address, the item
+ *  name and pack size are the note's when typed. `lot`: the PO รมควัน it opened (none for a
+ *  draft). */
 export function smokeOrderPrintRows(
   db: Database,
   lot: Lot | undefined,
@@ -100,19 +111,26 @@ export function smokeOrderPrintRows(
     return row ? `${row.code} · ${row.name}` : id || "—";
   };
   return [
-    ...company(db),
-    ...seller(v.smoker || "Chef House"),
+    ...company(db, v),
+    // Parts typed as blanks on a draft print "—", as the saved PO (mutate drops them) does.
+    ...seller(v.smoker || "Chef House", {
+      contact: v.smokerContact ?? "",
+      address: addressText(v.smokerAddress).trim()
+        ? (v.smokerAddress ?? "")
+        : "",
+    }),
     ["วันที่ PO", v.requestedSmokeDate || order.date],
     ["กำหนดเสร็จ", v.expectedFinishedDate || "—"],
     // The print's smoke layout reads this label for the PO รมควัน number.
     ["เลขที่การส่ง", lot?.poId || v.orderNumber || "—"],
     ["Packing List", packingSummary(list) || "—"],
-    ["สินค้า", "บริการรมควันเนื้อ"],
+    ["สินค้า", v.productName || "บริการรมควันเนื้อ"],
     ["เนื้อที่ส่งไปรมควัน", meat(v.meatType || meatItem)],
     ["เนื้อที่จะได้รับกลับ", meat(v.outputMeatType || v.meatType || meatItem)],
     [
       "ขนาดบรรจุ",
-      list?.values.boxCount ? `${list.values.boxCount} กล่องรับเข้า` : "—",
+      v.packSize ||
+        (list?.values.boxCount ? `${list.values.boxCount} กล่องรับเข้า` : "—"),
     ],
     ["จำนวน", kg(v.rawKg)],
     ["ราคา / กก.", money(v.serviceRate)],

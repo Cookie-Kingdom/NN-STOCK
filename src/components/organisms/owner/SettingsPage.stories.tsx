@@ -701,3 +701,38 @@ export const PhoneBoundedPreview: Story = {
   globals: phone.globals,
   parameters: { ...phone.parameters, ...BoundedPreview.parameters },
 };
+
+/** 「ข้อมูลเอกสาร」 with the address in parts (2026-12-11): the card reads it as one line with
+ *  its prefixes (แขวง / เขต in Bangkok); 「แก้ไข」 opens a field per part. */
+export const EditDocumentInfo: Story = {
+  parameters: {
+    db: mutate(
+      sampleDb,
+      { role: "owner" },
+      "config",
+      {
+        companyAddress: JSON.stringify({
+          house: "295/87",
+          moo: "5",
+          soi: "รามอินทรา 119/1",
+          subdistrict: "มีนบุรี",
+          district: "มีนบุรี",
+          province: "กรุงเทพมหานคร",
+          postcode: "10510",
+        }),
+      },
+      "",
+      today(),
+    ),
+  },
+  play: async ({ canvas, userEvent }) => {
+    const card = await canvas.findByRole("region", { name: "ข้อมูลเอกสาร" });
+    await expect(card.textContent).toContain(
+      "295/87 หมู่ 5 ซอยรามอินทรา 119/1 แขวงมีนบุรี เขตมีนบุรี กรุงเทพมหานคร 10510",
+    );
+    await userEvent.click(within(card).getByRole("button", { name: "แก้ไข" }));
+    await expect(within(card).getByLabelText("แขวง / ตำบล")).toHaveValue(
+      "มีนบุรี",
+    );
+  },
+};
