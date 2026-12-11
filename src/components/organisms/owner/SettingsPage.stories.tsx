@@ -101,23 +101,19 @@ export const AddCookedProduct: Story = {
   },
 };
 
-/** หน้า Settings ของร้าน (/owner/settings): ตัวเลขคำนวณ ยอดเงินยกมา และหัวเอกสาร
+/** หน้า Settings ของร้าน (/owner/settings): ตัวเลขคำนวณ ยอดเงินยกมา และข้อมูลเอกสาร
  *  ส่วนรายการกลางอยู่ที่ story「Product」
  *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน ผู้ขาย ยอดเงินยกมา) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
  *  ข้อความในแถวกลายเป็นช่องพิมพ์ แล้ว「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc)
  *  แก้ได้ทีละแถว ค่าที่เว็บไม่รับ เช่น ชื่อว่างหรือ GP ติดลบ ขึ้นข้อความสีแดงใต้ปุ่มของแถวนั้น ·
- *  ข้อมูลหัวเอกสาร (มีโลโก้) ยังแก้ทั้งส่วนด้วยปุ่ม「แก้ไข」บนหัวส่วน
+ *  ข้อมูลเอกสาร (มีโลโก้) ยังแก้ทั้งส่วนด้วยปุ่ม「แก้ไข」บนหัวส่วน
  *  เพิ่มช่องทางขายแล้วบรรทัดล่างสุดมีช่องยอดขายของช่องทางนั้นเพิ่ม ·
  *  「รายการวัสดุบรรจุภัณฑ์」(หน้า Product): จำนวนวัสดุบรรจุภัณฑ์ กด「เปิดรายการ」เพื่อดูและแก้ใน popup
  *  (MaterialsDialog) ·
  *  「รายการสินทรัพย์」(หน้า Product): จำนวนสินทรัพย์ กด「เปิดรายการ」เพื่อดูและแก้ชื่อใน popup (SkuDialog) */
 export const Default: Story = {
   play: async ({ canvas }) => {
-    for (const name of [
-      "ตัวเลขสำหรับคำนวณ",
-      "ยอดเงินยกมา",
-      "ข้อมูลหัวเอกสาร",
-    ]) {
+    for (const name of ["ตัวเลขสำหรับคำนวณ", "ยอดเงินยกมา", "ข้อมูลเอกสาร"]) {
       await expect(await canvas.findByRole("region", { name })).toBeVisible();
     }
     await expect(
@@ -154,7 +150,7 @@ export const Product: Story = {
       canvas.queryByRole("region", { name: "ตัวเลขสำหรับคำนวณ" }),
     ).not.toBeInTheDocument();
     await expect(
-      canvas.queryByRole("region", { name: "ข้อมูลหัวเอกสาร" }),
+      canvas.queryByRole("region", { name: "ข้อมูลเอกสาร" }),
     ).not.toBeInTheDocument();
   },
 };

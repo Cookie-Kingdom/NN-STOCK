@@ -23,7 +23,7 @@ const kg = (value = "") => (value ? `${fmt(Number(value))} กก.` : "—");
 
 /** The company block and logo: the head of every document. `own`: a PO เนื้อ's values, whose
  *  customerName, customerAddress, attention, phone and taxId win over Settings when typed. */
-const company = (db: Database, own: Values = {}): DocumentRows => [
+export const company = (db: Database, own: Values = {}): DocumentRows => [
   ["ลูกค้า", own.customerName || db.config.companyName || "—"],
   ["ที่อยู่", own.customerAddress || db.config.companyAddress || "—"],
   ["Attention", own.attention || db.config.attention || "—"],
@@ -101,17 +101,7 @@ export function smokeOrderPrintRows(
   };
   return [
     ...company(db),
-    // Settings holds a contact and an address for Chef House only.
-    ...seller(
-      v.smoker || "Chef House",
-      (v.smoker || "Chef House").replace(/\s/g, "").toLowerCase() ===
-        "chefhouse"
-        ? {
-            contact: db.config.chefHouseContact ?? "",
-            address: db.config.chefHouseAddress ?? "",
-          }
-        : undefined,
-    ),
+    ...seller(v.smoker || "Chef House"),
     ["วันที่ PO", v.requestedSmokeDate || order.date],
     ["กำหนดเสร็จ", v.expectedFinishedDate || "—"],
     // The print's smoke layout reads this label for the PO รมควัน number.

@@ -131,6 +131,39 @@ function linesValue(f: Field, raw: string, kept: string[]): string {
   });
   return lines.length ? JSON.stringify(lines) : "";
 }
+/** A `receiptLines` field as saved: JSON `[{ name, unit, qty, price }]`, "" for no line. A
+ *  line left wholly empty is dropped; a qty or a price is a number or left "". A quotation's
+ *  line keeps its `detail` when typed. */
+function receiptLinesValue(f: Field, raw: string): string {
+  if (!raw.trim()) return "";
+  let rows: unknown;
+  try {
+    rows = JSON.parse(raw);
+  } catch {}
+  assert(Array.isArray(rows), `${f.label}: อ่านรายการไม่ได้`);
+  const lines = rows
+    .map((row) => {
+      const text = (key: string) => String(row?.[key] ?? "").trim();
+      const figure = (key: string, label: string) => {
+        const value = text(key);
+        assert(
+          !value ||
+            (Number.isFinite(decimal(value)) && Number.isFinite(Number(value))),
+          `${label}: ${badNumber}`,
+        );
+        return value ? String(Number(value)) : "";
+      };
+      return {
+        name: text("name"),
+        ...(text("detail") && { detail: text("detail") }),
+        unit: text("unit"),
+        qty: figure("qty", "จำนวน"),
+        price: figure("price", "ราคาต่อหน่วย"),
+      };
+    })
+    .filter((line) => Object.values(line).some(Boolean));
+  return lines.length ? JSON.stringify(lines) : "";
+}
 /** The kg of a saved `poLines` value, added up. */
 const linesKg = (value = "") =>
   poLines(value).reduce((total, line) => total + line.kg, 0);
@@ -230,6 +263,7 @@ function noteValues(
         ...poLines(kept[f.key]).map((line) => line.poLotId),
         ...(kept.poLotId ? [kept.poLotId] : []),
       ]);
+    if (f.type === "receiptLines") value = receiptLinesValue(f, value);
     if (!value && mustFill(kind, f))
       assert(false, `${f.type === "select" ? "เลือก" : "กรอก"}${f.label}`);
     if (f.core && !value) missing.push(f.key);
@@ -454,6 +488,12 @@ function noteValues(
     v.itemName = item.name;
     v.sku = item.sku;
   }
+  // Issued by the web on the first save, never changed by an edit (it keeps the one it has).
+  if (kind === "goodsReceipt")
+    v.receiptNumber = kept.receiptNumber || nextNumberPreview(db, kind, date)!;
+  if (kind === "quotation")
+    v.quotationNumber =
+      kept.quotationNumber || nextNumberPreview(db, kind, date)!;
   if (kind === "dispatch" || kind === "return")
     v.transferNumber =
       input.transferNumber || nextNumberPreview(db, kind, date)!;

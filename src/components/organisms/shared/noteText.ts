@@ -29,6 +29,8 @@ import {
   placeLabel,
   foodivaPlace,
   poLines,
+  receiptLines,
+  receiptTotals,
   saleMoney,
   salesChannels,
   sheetItems,
@@ -100,6 +102,21 @@ export const linesText = (
     )
     .join(", ");
 
+/** "เนื้อวัวสไลด์ 35 กก. × ฿420.00, ถุงสุญญากาศ 2 แพ็ค" of a ใบรับสินค้า's lines. */
+export const receiptLinesText = (value: string) =>
+  receiptLines(value)
+    .map((line) =>
+      [
+        line.name,
+        line.qty &&
+          [qty(Number(line.qty)), line.unit].filter(Boolean).join(" "),
+        line.price && `× ${baht(Number(line.price))}`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+    .join(", ");
+
 /** The form fields of an entry's kind, as `by` sees them; none for a retired kind. `kept`: the
  *  entry's values, which keep the field of a stopped product it holds. */
 export const fieldsOf = (
@@ -114,6 +131,8 @@ const addedLabels: Record<string, string> = {
   orderNumber: "เลขที่ PO รมควัน",
   estimatedCost: "ค่ารมโดยประมาณ (บาท)",
   transferNumber: "เลขที่ใบขนส่ง",
+  receiptNumber: "เลขที่เอกสาร",
+  quotationNumber: "เลขที่เอกสาร",
   subLot: "เลขที่รอบสโมค",
   postSmokeKg: "น้ำหนักผลิตรวม (กก.)",
   packCount: "จำนวนกล่องรมควัน",
@@ -131,6 +150,7 @@ export function fieldText(db: Database, f: Field | undefined, value: string) {
   if (!f) return value;
   if (f.key === "poLotId") return lotLabel(db, value);
   if (f.type === "poLines") return linesText(db, poLines(value));
+  if (f.type === "receiptLines") return receiptLinesText(value);
   // Not from `options`: a form offers only the categories of the account it is for.
   if (f.key === "category")
     return payCategories(db.config).find((c) => c.id === value)?.name ?? value;
@@ -284,6 +304,18 @@ export function noteLine(db: Database, e: Entry): string {
       return join(round, has("boxes") && `${n("boxes")} กล่องรมควัน`, v.reason);
     case "smokingInvoice":
       return join(has("invoiceNumber") && `Invoice ${v.invoiceNumber}`);
+    case "goodsReceipt": {
+      const money = receiptTotals(receiptLines(v.items), v);
+      return join(v.receiptNumber, v.vendor, money.priced && baht(money.total));
+    }
+    case "quotation": {
+      const money = receiptTotals(receiptLines(v.items), v);
+      return join(
+        v.quotationNumber,
+        v.customer,
+        money.priced && baht(money.total),
+      );
+    }
     case "pay": {
       const item = [...materialList(db), ...ingredientList(db.config)].find(
         (m) => m.id === v.item,

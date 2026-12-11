@@ -26,7 +26,7 @@ const labelOf = (option: Option) => option.label ?? option.value;
 
 const coarse = "(pointer: coarse)";
 /** True on a touch screen (phone, iPad): there a dropdown's list sits in the page under
- *  its box. False on the server. */
+ *  its box, unless the box is in a `ScrollX` (see `inScrollX`). False on the server. */
 export const useTouch = () =>
   useSyncExternalStore(
     (onChange) => {
@@ -38,6 +38,12 @@ export const useTouch = () =>
     () => false,
   );
 
+/** True when `el` is in a `ScrollX`: its sideways scroll also clips what runs out below
+ *  it, so a list there goes in the top layer, even on a touch screen. Read as the list
+ *  opens, never during a render. */
+export const inScrollX = (el: Element | null) =>
+  !!el?.closest("[data-scroll-x]");
+
 /** The focused and the open look of a dropdown: the accent border inside a soft halo. */
 export const dropdownFocus =
   "focus:border-accent focus:outline-3 focus:outline-offset-0 focus:outline-accent/20 aria-expanded:border-accent aria-expanded:outline-3 aria-expanded:outline-offset-0 aria-expanded:outline-accent/20";
@@ -47,7 +53,8 @@ export const dropdownFocus =
  * keeps it under its `anchor`, or above it when there is more room there. On a touch
  * screen the list is not in the top layer: it sits in the page right under the box (see
  * `OptionList`'s `inline`), so a scroll or the keyboard moves both as one; it brings
- * itself into view once as it opens, so no dialog footer or tab bar covers it. A press
+ * itself into view once as it opens, so no dialog footer or tab bar covers it. In a
+ * `ScrollX` it is in the top layer all the same, as the table box would clip it. A press
  * anywhere but the anchor and the list calls `onAway`: iOS focuses no button on a tap,
  * so a blur alone never closes a `Select` there. Returns the ref of the list.
  */
@@ -159,8 +166,9 @@ export function OptionList({
   active: number;
   mark?: string;
   /** In the page under the control, in place of the top layer: the control's wrapper
-   *  is `relative`. A touch screen's, at one height, never moved to fit the screen; as
-   *  it opens it scrolls its page or dialog body so the whole list is in view. */
+   *  is `relative`. A touch screen's, at one height, never moved to fit the screen; not
+   *  in a `ScrollX`, which would clip it. As it opens it scrolls its page or dialog body
+   *  so the whole list is in view. */
   inline?: boolean;
   onActive: (index: number) => void;
   onChoose: (index: number) => void;
@@ -264,9 +272,14 @@ export function Select({
   const typed = useRef({ text: "", at: 0 });
   const open = active !== null && options.length > 0;
   const touch = useTouch();
+  /** The control is in a `ScrollX`, as of the last time the list opened. */
+  const [boxed, setBoxed] = useState(false);
   const list = useDropdown(open, control, () => setActive(null));
   const chosen = options.findIndex((option) => option.value === value);
-  const show = () => setActive(Math.max(chosen, 0));
+  const show = () => {
+    setBoxed(inScrollX(control.current));
+    setActive(Math.max(chosen, 0));
+  };
   const choose = (index: number) => {
     setActive(null);
     const option = options[index];
@@ -362,7 +375,7 @@ export function Select({
           options={options}
           value={value}
           active={active}
-          inline={touch}
+          inline={touch && !boxed}
           onActive={setActive}
           onChoose={choose}
         />

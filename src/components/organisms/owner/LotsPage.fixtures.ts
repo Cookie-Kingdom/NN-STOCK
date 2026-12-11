@@ -34,8 +34,6 @@ export const documentsDb: Database = (() => {
           address: "88 ถนนพระราม 3 กรุงเทพฯ",
         },
       ]),
-      chefHouseContact: "เชฟต้น",
-      chefHouseAddress: "12 ถนนนิมมานเหมินท์ เชียงใหม่",
     },
     "",
     today(),
@@ -240,5 +238,75 @@ export const renamedLotDb: Database = renameLot(
   owner,
   shipments(documentsDb)[0].id,
   "SO-RENAMED-01",
+  today(),
+);
+
+/** Two saved ใบรับสินค้า on the documents sample (Foodiva's address from Settings): the first
+ *  with two lines and VAT, the second from a seller typed freely. */
+export const receiptsDb: Database = (() => {
+  const owner = { role: "owner" as const };
+  const db = mutate(
+    documentsDb,
+    owner,
+    "goodsReceipt",
+    {
+      vendor: "Foodiva",
+      vendorAddress: "88 ถนนพระราม 3 กรุงเทพฯ",
+      vendorPhone: "คุณสมชาย",
+      poNumber: "PO-2026-0001",
+      items: JSON.stringify([
+        { name: "เนื้อวัวส่วนอก", unit: "กก.", qty: "10", price: "100" },
+        { name: "ถุงสุญญากาศ", unit: "แพ็ค", qty: "2", price: "100" },
+      ]),
+      vat: "1",
+    },
+    "",
+    today(),
+  );
+  return mutate(
+    db,
+    owner,
+    "goodsReceipt",
+    {
+      vendor: "ร้านวัสดุสมใจ",
+      items: JSON.stringify([
+        { name: "กล่องกระดาษ", unit: "ใบ", qty: "50", price: "12.5" },
+      ]),
+    },
+    "",
+    today(),
+  );
+})();
+
+/** One saved ใบเสนอราคา on the receipts sample: our company from Settings, a customer, two
+ *  lines (one with a detail), VAT 7%, หมายเหตุ and a signer. */
+export const quotationsDb: Database = mutate(
+  receiptsDb,
+  { role: "owner" },
+  "quotation",
+  {
+    company: receiptsDb.config.companyName ?? "",
+    companyAddress: receiptsDb.config.companyAddress ?? "",
+    companyContact: receiptsDb.config.companyPhone ?? "",
+    companyTaxId: receiptsDb.config.taxId ?? "",
+    customer: "บริษัท ลูกค้าตัวอย่าง จำกัด",
+    customerAddress: "99 ถนนสุขุมวิท กรุงเทพฯ",
+    customerTaxId: "0105561234567",
+    items: JSON.stringify([
+      {
+        name: "เนื้อวัวรมควันสไลซ์",
+        detail: "(ราคาต่อกิโลกรัม)",
+        unit: "กก.",
+        qty: "10",
+        price: "100",
+      },
+      { name: "ค่าขนส่ง", unit: "เที่ยว", qty: "1", price: "200" },
+    ]),
+    vatRate: "7",
+    remark: "โอนเข้าบัญชี ธนาคารตัวอย่าง\nเลขที่ 000-0-00000-0",
+    signer: "สมชาย ใจดี",
+    signerPosition: "กรรมการบริษัท",
+  },
+  "",
   today(),
 );

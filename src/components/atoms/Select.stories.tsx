@@ -6,6 +6,7 @@ import { Input } from "@/components/atoms/Input";
 import { Dialog } from "@/components/molecules/Dialog";
 import { FormField } from "@/components/molecules/FormField";
 import { phone } from "@/components/organisms/workspace/storyWorkspace";
+import { ScrollX } from "./ScrollX";
 import { Select } from "./Select";
 
 const meta = {
@@ -139,5 +140,41 @@ export const PhoneInDialog: Story = {
         </footer>
       </Dialog>
     );
+  },
+};
+
+/** In a table row inside a `ScrollX`: the list is in the top layer, never clipped by the
+ *  table box, on a touch screen too (check with a touch device in the viewport toolbar). */
+export const InTable: Story = {
+  args: {
+    variant: "table",
+    placeholder: "เลือกประเภท",
+    options: [
+      { value: "raw", label: "เนื้อดิบ" },
+      { value: "cooked", label: "เนื้อสุก" },
+    ],
+  },
+  render: function Render(args) {
+    const [value, setValue] = useState(args.value);
+    return (
+      <ScrollX className="max-w-80 rounded-lg border border-border bg-surface">
+        <table className="border-collapse text-body-sm">
+          <tbody>
+            <tr>
+              <td className="px-4 py-3 whitespace-nowrap">RM-0001</td>
+              <td className="w-40 px-4 py-3">
+                <Select {...args} value={value} onChange={setValue} />
+              </td>
+              <td className="px-4 py-3 whitespace-nowrap">หน่วยนับ กก.</td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollX>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("combobox"));
+    await expect(canvas.getByRole("listbox")).toHaveAttribute("popover");
   },
 };

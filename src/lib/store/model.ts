@@ -69,6 +69,8 @@ const entryKinds = [
   "lotEdit",
   "stockAdjust",
   "payable",
+  "goodsReceipt",
+  "quotation",
 ] as const;
 export type EntryKind = (typeof entryKinds)[number];
 /** The kinds an account jots (v2), in the order the kind picker lists them. `central`,
@@ -92,6 +94,8 @@ export const noteKinds = [
   "smoked",
   "return",
   "smokingInvoice",
+  "goodsReceipt",
+  "quotation",
   "pay",
   "sale",
   "receive",
@@ -145,6 +149,8 @@ export const kindInfo: Record<
   smoked: { group: "lot", lot: "batch" },
   return: { group: "lot", lot: "batch" },
   smokingInvoice: { group: "lot", lot: "batch" },
+  goodsReceipt: { group: "lot" },
+  quotation: { group: "lot" },
   pay: { group: "money" },
   income: { group: "money" },
   sale: { group: "branch" },
@@ -171,6 +177,8 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
     "smoked",
     "return",
     "smokingInvoice",
+    "goodsReceipt",
+    "quotation",
   ],
   // A branch's Stock and Inventory. It has no Finance, so `pay` stands on both. The Owner's
   // two pages have none. The daily sheet (`daily`) is saved on the page.
@@ -288,6 +296,8 @@ export const titles: Record<EntryKind, string> = {
   return: "ส่งกลับ",
   smokingInvoice: "บันทึก Invoice Chef House",
   pay: "ชำระยอดค้าง",
+  goodsReceipt: "ใบรับสินค้า",
+  quotation: "ใบเสนอราคา",
   reimburse: "คืนเงินพนักงาน",
   income: "รายรับ",
   ownerWasteReceive: "รับเนื้อรอรับ",
@@ -905,8 +915,6 @@ export const seed: Database = {
     taxId: "",
     foodivaContact: "",
     foodivaAddress: "",
-    chefHouseContact: "",
-    chefHouseAddress: "",
     /* Legacy: a data URL kept only so logos saved before the move to storage still show.
      * New uploads set logoStorageKey (`branding/…`, see attachment-store.ts) instead. */
     logoData: "",

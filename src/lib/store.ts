@@ -143,6 +143,9 @@ export {
   cashBalances,
   salesDue,
   stockMoves,
+  receiptLines,
+  receiptTotals,
+  type ReceiptLine,
 } from "./store/derived";
 export {
   visibleEntries,

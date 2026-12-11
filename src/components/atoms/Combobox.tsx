@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { Input, type ControlVariantProps } from "@/components/atoms/Input";
 import {
   dropdownFocus,
+  inScrollX,
   OptionList,
   useDropdown,
   useTouch,
@@ -69,6 +70,8 @@ export function Combobox({
   /** On touch: the field is being focused again to bring up the keyboard. */
   const refocus = useRef(false);
   const touch = useTouch();
+  /** The field is in a `ScrollX`, as of its last focus: the list opens only on a focused field. */
+  const [boxed, setBoxed] = useState(false);
   // A press anywhere else closes the list and leaves the field: iOS keeps a text field in
   // focus when a tap lands on nothing that takes focus. Also while no option matches.
   const popup = useDropdown(
@@ -113,6 +116,8 @@ export function Combobox({
         "relative block",
         (props.variant ?? "form") === "form" && "mt-2",
       )}
+      // On the wrapper: a caller's `onFocus` goes to the field and would replace one there.
+      onFocus={(event) => setBoxed(inScrollX(event.currentTarget))}
     >
       <Input
         ref={control}
@@ -211,7 +216,7 @@ export function Combobox({
           value={value}
           active={list.active}
           mark={list.narrow ? value.trim() : ""}
-          inline={touch}
+          inline={touch && !boxed}
           onActive={(active) => setList({ ...list, active })}
           onChoose={choose}
         />

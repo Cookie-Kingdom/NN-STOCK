@@ -126,7 +126,7 @@ export const pages: Record<Tab, Page> = {
   },
   settings: {
     label: "Settings",
-    description: "ตัวเลขสำหรับคำนวณ ยอดเงินยกมา และข้อมูลหัวเอกสาร",
+    description: "ตัวเลขสำหรับคำนวณ ยอดเงินยกมา และข้อมูลเอกสาร",
     icon: Settings,
   },
 

@@ -64,11 +64,18 @@ import {
   type Entry,
   type NoteKind,
   type Values,
+  receiptLines,
+  receiptTotals,
 } from "@/lib/store";
 import { nextSku } from "@/lib/store/ledger";
 import { defaults, fields } from "@/lib/forms";
 import { navFor } from "@/lib/nav";
 import { purchaseOrderRows } from "@/components/organisms/shared/documentRows";
+import {
+  fieldLabel,
+  fieldText,
+  noteLine,
+} from "@/components/organisms/shared/noteText";
 import { scopeDatabase } from "@/lib/role-scope";
 import { sampleData } from "@/lib/store/demo";
 import { outflows } from "@/lib/store/derived";
@@ -729,7 +736,7 @@ it("kindsForPage: the jot buttons of each page, per account", () => {
   expect(kindsForPage(owner, "finance")).toEqual(["pay"]);
   expect(kindsForPage(owner, "paragonFinance")).toEqual([]);
   expect(kindsForPage(owner, "accounting")).toEqual(["expense", "income"]);
-  expect(kindsForPage(owner, "lots")).toHaveLength(9);
+  expect(kindsForPage(owner, "lots")).toHaveLength(11);
   // Daily Log is for looking: no account jots from it.
   for (const by of [owner, saladaeng])
     for (const page of ["log", "projectLog"])
@@ -4537,5 +4544,264 @@ describe("income and expense: every field outside 「เพิ่มเติม
       payer: "พี่หญิง",
       note: "แก้",
     });
+  });
+});
+
+describe("ใบรับสินค้า (goodsReceipt): a document only", () => {
+  const items = JSON.stringify([
+    { name: "เนื้อวัวส่วนอก", unit: "กก.", qty: "10", price: "120" },
+    { name: "", unit: "", qty: "", price: "" },
+  ]);
+  const receipt = (d: Database, values: Values = {}, date = day) =>
+    mutate(
+      d,
+      owner,
+      "goodsReceipt",
+      { vendor: "Foodiva", items, ...values },
+      "",
+      date,
+    );
+  const number = (d: Database) => last(d).values.receiptNumber;
+
+  it("numbers GR-YYYY-NNNN by the receipt's year, past every number held, a deleted one's too", () => {
+    const one = receipt(db);
+    expect(number(one)).toBe("GR-2026-0001");
+    expect(last(one)).toMatchObject({ lotId: "", branch: "", role: "owner" });
+    // An empty line is dropped; figures are numbers.
+    expect(JSON.parse(last(one).values.items)).toEqual([
+      { name: "เนื้อวัวส่วนอก", unit: "กก.", qty: "10", price: "120" },
+    ]);
+    const two = receipt(one);
+    expect(number(two)).toBe("GR-2026-0002");
+    const deleted = mutate(
+      two,
+      owner,
+      "void",
+      { targetId: last(two).id },
+      "",
+      day,
+    );
+    expect(number(receipt(deleted))).toBe("GR-2026-0003");
+    expect(number(receipt(deleted, {}, "2025-12-31"))).toBe("GR-2025-0001");
+    expect(() =>
+      receipt(db, { items: JSON.stringify([{ name: "x", qty: "abc" }]) }),
+    ).toThrow("จำนวน: ใส่เป็นตัวเลข 0 ขึ้นไป");
+  });
+
+  it("keeps its number on an edit, and a branch may not jot it", () => {
+    const one = receipt(db);
+    const saved = last(one);
+    const edited = mutate(
+      one,
+      owner,
+      "entryEdit",
+      {
+        targetId: saved.id,
+        values: JSON.stringify({
+          vendor: "ร้านใหม่",
+          receiptNumber: "GR-2026-0999",
+        }),
+        toDate: "2025-01-02",
+      },
+      "",
+      day,
+    );
+    const live = entries(edited, "goodsReceipt").at(-1)!;
+    expect(live.values).toMatchObject({
+      vendor: "ร้านใหม่",
+      receiptNumber: "GR-2026-0001",
+    });
+    expect(live.date).toBe("2025-01-02");
+    expect(() =>
+      mutate(db, saladaeng, "goodsReceipt", { vendor: "x" }, "", day),
+    ).toThrow("บัญชีนี้ไม่มีสิทธิ์จดรายการนี้");
+    expect(kindsForPage(owner, "lots")).toContain("goodsReceipt");
+    expect(kindsForPage(saladaeng, "lots")).not.toContain("goodsReceipt");
+    // A branch's copy never holds one.
+    expect(
+      scopeDatabase(one, ["ศาลาแดง"]).entries.some(
+        (e) => e.kind === "goodsReceipt",
+      ),
+    ).toBe(false);
+  });
+
+  it("reads in a row: number, seller and total; its lines and number labelled", () => {
+    const saved = last(receipt(db, { vatRate: "7" }));
+    // 10 × 120 = 1,200 plus 7% VAT.
+    expect(noteLine(db, saved)).toBe("GR-2026-0001 · Foodiva · ฿1,284.00");
+    const list = fields("goodsReceipt", db, owner);
+    const items = list.find((f) => f.key === "items");
+    expect(fieldText(db, items, saved.values.items)).toBe(
+      "เนื้อวัวส่วนอก 10 กก. × ฿120.00",
+    );
+    expect(fieldLabel(list, "receiptNumber")).toBe("เลขที่เอกสาร");
+  });
+
+  it("takes VAT as a rate in %: 7, any other, 0 for none; an older `vat` reads as 7 or 0", () => {
+    const total = (values: Values) => noteLine(db, last(receipt(db, values)));
+    expect(total({ vatRate: "7" })).toBe("GR-2026-0001 · Foodiva · ฿1,284.00");
+    expect(total({ vatRate: "10" })).toBe("GR-2026-0001 · Foodiva · ฿1,320.00");
+    expect(total({ vatRate: "0" })).toBe("GR-2026-0001 · Foodiva · ฿1,200.00");
+    expect(total({})).toBe("GR-2026-0001 · Foodiva · ฿1,200.00");
+    for (const bad of ["abc", "-5"])
+      expect(() => receipt(db, { vatRate: bad })).toThrow(
+        "ภาษีมูลค่าเพิ่ม: ใส่เป็นตัวเลข 0 ขึ้นไป",
+      );
+    const lines = [{ name: "x", unit: "", qty: "10", price: "120" }];
+    expect(receiptTotals(lines, { vat: "1" })).toMatchObject({
+      rate: 7,
+      vat: 84,
+      total: 1284,
+    });
+    expect(receiptTotals(lines, { vat: "" })).toMatchObject({
+      rate: 0,
+      vat: 0,
+    });
+    expect(receiptTotals(lines, { vatRate: "7.5" })).toMatchObject({
+      rate: 7.5,
+      vat: 90,
+    });
+    // A receipt saved before the rate keeps its `vat` and still reads 7%.
+    const old = last(receipt(db));
+    const legacy = { ...old, values: { ...old.values, vat: "1" } };
+    expect(noteLine(db, legacy)).toBe("GR-2026-0001 · Foodiva · ฿1,284.00");
+  });
+
+  it("changes no figure: stock, money, ledger or bell", () => {
+    const after = receipt(db, { vatRate: "7" });
+    const item = sheetItems(db, "meat")[0].id;
+    for (const [name, read] of [
+      ["monthPl", (d: Database) => monthPl(d, day.slice(0, 7))],
+      ["ledgerRows", (d: Database) => ledgerRows(d)],
+      ["stockLines", (d: Database) => stockLines(d, day)],
+      ["supplierBalances", (d: Database) => supplierBalances(d)],
+      ["branchItem", (d: Database) => branchItem(d, "ศาลาแดง", item, day)],
+      ["todos", (d: Database) => todos(d, owner, day)],
+      ["lots", (d: Database) => d.lots],
+    ] as const)
+      expect(read(after), name).toEqual(read(db));
+  });
+});
+
+describe("ใบเสนอราคา (quotation): a document only", () => {
+  const items = JSON.stringify([
+    {
+      name: "เนื้อวัวรมควัน",
+      detail: "(ราคาต่อกิโลกรัม)",
+      unit: "กก.",
+      qty: "10",
+      price: "120",
+    },
+    { name: "ค่าขนส่ง", detail: " ", unit: "", qty: "", price: "" },
+    { name: "", detail: "", unit: "", qty: "", price: "" },
+  ]);
+  const quote = (d: Database, values: Values = {}, date = day) =>
+    mutate(
+      d,
+      owner,
+      "quotation",
+      { customer: "ร้านลูกค้า", items, ...values },
+      "",
+      date,
+    );
+  const number = (d: Database) => last(d).values.quotationNumber;
+
+  it("numbers QT-YYYY-NNNN by its year, past every number held, a deleted one's too; a line keeps its detail", () => {
+    const one = quote(db);
+    expect(number(one)).toBe("QT-2026-0001");
+    expect(last(one)).toMatchObject({ lotId: "", branch: "", role: "owner" });
+    expect(JSON.parse(last(one).values.items)).toEqual([
+      {
+        name: "เนื้อวัวรมควัน",
+        detail: "(ราคาต่อกิโลกรัม)",
+        unit: "กก.",
+        qty: "10",
+        price: "120",
+      },
+      { name: "ค่าขนส่ง", unit: "", qty: "", price: "" },
+    ]);
+    expect(receiptLines(last(one).values.items)[0].detail).toBe(
+      "(ราคาต่อกิโลกรัม)",
+    );
+    // A receipt's numbers are its own.
+    expect(
+      number(mutate(one, owner, "goodsReceipt", { items }, "", day)),
+    ).toBeUndefined();
+    const two = quote(one);
+    expect(number(two)).toBe("QT-2026-0002");
+    const deleted = mutate(
+      two,
+      owner,
+      "void",
+      { targetId: last(two).id },
+      "",
+      day,
+    );
+    expect(number(quote(deleted))).toBe("QT-2026-0003");
+    expect(number(quote(deleted, {}, "2025-12-31"))).toBe("QT-2025-0001");
+    expect(() =>
+      quote(db, { items: JSON.stringify([{ name: "x", price: "abc" }]) }),
+    ).toThrow("ราคาต่อหน่วย: ใส่เป็นตัวเลข 0 ขึ้นไป");
+    expect(() => quote(db, { vatRate: "-1" })).toThrow(
+      "ภาษีมูลค่าเพิ่ม: ใส่เป็นตัวเลข 0 ขึ้นไป",
+    );
+  });
+
+  it("keeps its number on an edit, and a branch may not jot it", () => {
+    const one = quote(db);
+    const edited = mutate(
+      one,
+      owner,
+      "entryEdit",
+      {
+        targetId: last(one).id,
+        values: JSON.stringify({
+          customer: "ลูกค้าใหม่",
+          quotationNumber: "QT-2026-0999",
+        }),
+        toDate: "2025-01-02",
+      },
+      "",
+      day,
+    );
+    const live = entries(edited, "quotation").at(-1)!;
+    expect(live.values).toMatchObject({
+      customer: "ลูกค้าใหม่",
+      quotationNumber: "QT-2026-0001",
+    });
+    expect(live.date).toBe("2025-01-02");
+    expect(() =>
+      mutate(db, saladaeng, "quotation", { customer: "x" }, "", day),
+    ).toThrow("บัญชีนี้ไม่มีสิทธิ์จดรายการนี้");
+    expect(kindsForPage(owner, "lots")).toContain("quotation");
+    expect(kindsForPage(saladaeng, "lots")).not.toContain("quotation");
+    expect(
+      scopeDatabase(one, ["ศาลาแดง"]).entries.some(
+        (e) => e.kind === "quotation",
+      ),
+    ).toBe(false);
+  });
+
+  it("reads in a row: number, customer and total; its number labelled", () => {
+    const saved = last(quote(db, { vatRate: "7" }));
+    expect(noteLine(db, saved)).toBe("QT-2026-0001 · ร้านลูกค้า · ฿1,284.00");
+    expect(fieldLabel(fields("quotation", db, owner), "quotationNumber")).toBe(
+      "เลขที่เอกสาร",
+    );
+  });
+
+  it("changes no figure: stock, money, ledger or bell", () => {
+    const after = quote(db, { vatRate: "7" });
+    const item = sheetItems(db, "meat")[0].id;
+    for (const [name, read] of [
+      ["monthPl", (d: Database) => monthPl(d, day.slice(0, 7))],
+      ["ledgerRows", (d: Database) => ledgerRows(d)],
+      ["stockLines", (d: Database) => stockLines(d, day)],
+      ["supplierBalances", (d: Database) => supplierBalances(d)],
+      ["branchItem", (d: Database) => branchItem(d, "ศาลาแดง", item, day)],
+      ["todos", (d: Database) => todos(d, owner, day)],
+      ["lots", (d: Database) => d.lots],
+    ] as const)
+      expect(read(after), name).toEqual(read(db));
   });
 });

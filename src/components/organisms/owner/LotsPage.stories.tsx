@@ -22,6 +22,8 @@ import {
   invoiceOverrideDb,
   oldLotsDb,
   overCapacityDb,
+  quotationsDb,
+  receiptsDb,
   renamedLotDb,
   meatTypesDb,
   slicedDb,
@@ -77,10 +79,21 @@ export const RawAndCookedDark: Story = {
   globals: { theme: "dark" },
 };
 
-/** Presses the card of a Lot or a PO, by its number (not its 「Archive」, named after it too). */
+/** Presses a tab over the list, by the start of its name. */
+const tab = (canvasElement: HTMLElement, name: string) =>
+  userEvent.click(
+    within(canvasElement).getByRole("radio", { name: new RegExp(`^${name}`) }),
+  );
+
+/** Opens the tab of a Lot or a PO (PO- numbers are PO เนื้อ), then presses its card, by its
+ *  number (not its 「Archive」, named after it too). */
 const pick =
   (number: RegExp): Story["play"] =>
   async ({ canvasElement }) => {
+    await tab(
+      canvasElement,
+      number.source.startsWith("PO-") ? "PO เนื้อ" : "PO รมควัน",
+    );
     await userEvent.click(
       within(canvasElement).getByRole("button", {
         name: new RegExp(`^${number.source}`),
@@ -88,10 +101,14 @@ const pick =
     );
   };
 
-/** เปิดหน้ามาเป็น PO รมควัน ใหม่สุด ยังไม่ได้ส่งรอบไหน · ปุ่ม「+ สร้าง PO เนื้อ」「+ สร้าง PO รมควัน」
- *  อยู่บนสุด · รายการซ้าย: ขอบเขียว = จดครบแล้ว ขอบเหลือง + ตัวเลขแดง = ยังไม่ได้จด N อย่าง */
+/** เปิดหน้ามาที่แท็บ PO รมควัน กับ PO รมควันใหม่สุด ยังไม่ได้ส่งรอบไหน · แท็บ PO เนื้อ / PO รมควัน /
+ *  ใบรับสินค้า เหนือรายการซ้าย แสดงทีละกลุ่ม · ปุ่มสร้างทั้งสามอยู่บนสุดเสมอ · รายการซ้าย:
+ *  ขอบเขียว = จดครบแล้ว ขอบเหลือง + ตัวเลขแดง = ยังไม่ได้จด N อย่าง */
 export const Owner: Story = {
   play: async ({ canvasElement, args }) => {
+    await expect(
+      within(canvasElement).getByRole("radio", { name: /^PO รมควัน/ }),
+    ).toHaveAttribute("aria-checked", "true");
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: "+ สร้าง PO รมควัน" }),
     );
@@ -201,18 +218,22 @@ export const Documents: Story = {
   play: pick(/SO-\d+-0001/),
 };
 
-/** PO รมควันแรกถูก Archive: ออกจากรายการซ้ายไปอยู่ใน「Archived (1)」ล่างสุด กดเปิดแล้วเลือก
- *  ได้เหมือน PO ปกติ มีป้าย「Archived」กับปุ่ม「Unarchive」ไม่มีปุ่มจด ตัวเลขทุกตัวเหมือนเดิม */
+/** PO รมควันแรกถูก Archive: ออกจากรายการไปอยู่ใน「Archived (1)」ท้ายแท็บ PO รมควัน (แท็บ PO เนื้อ
+ *  ไม่มี) กดเปิดแล้วเลือกได้เหมือน PO ปกติ มีป้าย「Archived」กับปุ่ม「Unarchive」ไม่มีปุ่มจด
+ *  ตัวเลขทุกตัวเหมือนเดิม */
 export const ArchivedPo: Story = {
   parameters: { db: archivedLotDb },
   play: async (context) => {
     const canvas = within(context.canvasElement);
-    // The phone tab says 「Archived (1)」 too; the desktop list folds under a <summary>.
+    // Each tab folds only its own archived POs.
+    await tab(context.canvasElement, "PO เนื้อ");
+    await expect(canvas.queryByText(/^Archived/)).toBeNull();
+    await tab(context.canvasElement, "PO รมควัน");
     await userEvent.click(
       canvas.getByText("Archived (1)", { selector: "summary" }),
     );
     await pick(/SO-\d+-0001/)!(context);
-    // The head's 「Archived」 badge (the phone tabs' caption says it too); the pane fades in.
+    // The head's 「Archived」 badge; the pane fades in.
     await waitFor(() =>
       expect(
         canvas.getByText("Archived", { selector: ".rounded-full" }),
@@ -379,8 +400,8 @@ export const WithoutOld: Story = {
   },
 };
 
-/** จอ 390px: เปิดมาเป็นการ์ด PO ให้เลือกจากแท็บ PO เนื้อ / PO รมควัน / Archived ก่อน (ยังไม่แสดง PO ไหน)
- *  เลือกแล้วยุบเหลือการ์ดของ PO นั้นกับ「เปลี่ยน PO」 รอบส่งเรียงลงมาทีละขั้น */
+/** จอ 390px: เปิดมาเป็นการ์ด PO ให้เลือกจากแท็บ PO เนื้อ / PO รมควัน / ใบรับสินค้า ก่อน (ยังไม่แสดง PO
+ *  ไหน) เลือกแล้วยุบเหลือการ์ดของ PO นั้นกับ「เปลี่ยน PO」 รอบส่งเรียงลงมาทีละขั้น */
 export const Phone: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: twoRoundsDb },
@@ -408,4 +429,63 @@ export const PhoneList: Story = {
 export const Wide: Story = {
   ...wide,
   parameters: { ...wide.parameters, db: twoRoundsDb },
+};
+
+/** แท็บ「ใบรับสินค้า」: การ์ดใบที่บันทึกแล้ว ด้านขวาไม่มี PO มีแค่คำบอกให้กดการ์ด กดการ์ดแล้วเปิด
+ *  เอกสารใบนั้น ดู แก้ พิมพ์ หรือลบได้ */
+export const GoodsReceipts: Story = {
+  parameters: { db: receiptsDb },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await tab(canvasElement, "ใบรับสินค้า");
+    await expect(
+      canvas.getByText("กดการ์ดใบรับสินค้าเพื่อเปิดเอกสาร"),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("heading", { name: /^SO-/ })).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /GR-\d{4}-0001/ }),
+    );
+    const dialog = within(
+      await within(document.body).findByRole("dialog", {
+        name: "ใบรับสินค้า",
+      }),
+    );
+    await expect(dialog.getByText("บันทึกแล้ว")).toBeVisible();
+    await expect(dialog.getByText("1,284.00")).toBeVisible();
+  },
+};
+/** จอ 390px: แท็บใบรับสินค้า มีแต่การ์ด */
+export const GoodsReceiptsPhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: receiptsDb },
+  play: async ({ canvasElement }) => tab(canvasElement, "ใบรับสินค้า"),
+};
+
+/** แท็บ「ใบเสนอราคา」: การ์ดใบที่บันทึกแล้ว ด้านขวามีแค่คำบอกให้กดการ์ด กดการ์ดแล้วเปิดเอกสารใบนั้น */
+export const Quotations: Story = {
+  parameters: { db: quotationsDb },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "+ สร้างใบเสนอราคา" }),
+    ).toBeVisible();
+    await tab(canvasElement, "ใบเสนอราคา");
+    await expect(
+      canvas.getByText("กดการ์ดใบเสนอราคาเพื่อเปิดเอกสาร"),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /QT-\d{4}-0001/ }),
+    );
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "ใบเสนอราคา" }),
+    );
+    await expect(dialog.getByText("บันทึกแล้ว")).toBeVisible();
+    await expect(dialog.getByText("1,284.00")).toBeVisible();
+  },
+};
+/** จอ 390px: แท็บสี่อัน แท็บใบเสนอราคา มีแต่การ์ด */
+export const QuotationsPhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: quotationsDb },
+  play: async ({ canvasElement }) => tab(canvasElement, "ใบเสนอราคา"),
 };
