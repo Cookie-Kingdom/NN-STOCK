@@ -101,7 +101,7 @@ describe("ใบเสนอราคา pages", () => {
       expect(page).toContain(`หน้า ${at + 1} / 3`);
       expect(page).toContain("&lt;i&gt;ลูกค้า&lt;/i&gt;");
       expect(page).toMatch(
-        /<header class="gr-head qt-head"><div class="gr-doc">.*QT-2026-0001.*<\/div><div class="qt-title"><div><h3>ใบเสนอราคา<\/h3>/,
+        /<header class="gr-head"><div class="qt-title"><h3>ใบเสนอราคา<\/h3><p>QUOTATION<\/p><\/div><div class="gr-doc">.*QT-2026-0001.*<\/header>/,
       );
       expect(page).toContain("246.10");
       expect(page).toContain("ผู้ยืนยันสั่งซื้อ / อนุมัติ");

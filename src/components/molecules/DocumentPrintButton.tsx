@@ -26,11 +26,10 @@ const headKeys = ["ลูกค้า", "ที่อยู่", "Attention", "�
 /** The two titles laid out as a PO paper; any other is a label and value sheet. */
 const poTitles = ["Purchase Order", "Smoke Service Purchase Order"];
 
-const status = (draft?: boolean) =>
-  `สถานะ: ${draft ? "ฉบับร่าง (ยังไม่ได้บันทึก)" : "บันทึกแล้ว"}`;
+const status = (draft?: boolean) => (draft ? "" : "สถานะ: บันทึกแล้ว");
 
 /** The PO paper's markup (`PO_CSS` styles it), shared by the print popup and the on-screen
- *  preview of `PoDocumentDialog`. `draft`: not saved yet, so it says ฉบับร่าง. */
+ *  preview of `PoDocumentDialog`. `draft`: not saved yet, so the footer shows no status. */
 export function poPaperHtml({
   title,
   number,
@@ -49,7 +48,7 @@ export function poPaperHtml({
   const f = (label: string) => escape(field(label));
   const isSmoke = title === "Smoke Service Purchase Order";
   return (
-    `<article class="po-paper"><div class="po-paper-heading"><div class="po-brand-block">${logo ? `<img class="po-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div><h3>${isSmoke ? "SMOKING SERVICE PO" : "PURCHASE ORDER"}</h3></div></div><div class="po-number"><span>เลขที่เอกสาร${draft ? " · ฉบับร่าง" : ""}</span><strong>${escape(number)}</strong></div></div>` +
+    `<article class="po-paper"><div class="po-paper-heading"><div class="po-brand-block">${logo ? `<img class="po-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div><h3>${isSmoke ? "SMOKING SERVICE PO" : "PURCHASE ORDER"}</h3></div></div><div class="po-number"><p><span>เลขที่ / No. :</span> <strong>${escape(number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(field("วันที่ PO")))}</strong></p></div></div>` +
     `<div class="po-party-grid"><section><span>ผู้ซื้อ / Buyer</span><strong>${f("ลูกค้า")}</strong><p>${f("ที่อยู่")}</p><p>Attention: ${f("Attention")}</p><p>โทร. ${f("โทร.")}</p><p>Tax ID: ${f("Tax ID")}</p></section><section><span>${isSmoke ? "ผู้ให้บริการ / Service provider" : "ผู้ขาย / Supplier"}</span><strong>${f("Supplier")}</strong><p>ผู้รับออเดอร์: ${f("ผู้รับออเดอร์")}</p><p>ที่อยู่: ${f("ที่อยู่ผู้ให้บริการ")}</p>${isSmoke ? `<p>บริการรมควันเนื้อตามคำสั่งซื้อ</p><p>อ้างอิง Packing List: ${f("Packing List")}</p>` : ""}</section></div>` +
     `<div class="po-meta-grid"><div><span>วันที่ออก PO</span><strong>${escape(dateLabel(field("วันที่ PO")))}</strong></div><div><span>${isSmoke ? "กำหนดเสร็จ" : "กำหนดชำระ"}</span><strong>${isSmoke ? escape(dateLabel(field("กำหนดเสร็จ"))) : "ตามข้อตกลง"}</strong></div><div><span>${isSmoke ? "เลขที่การส่ง" : "อ้างอิงผู้ขาย"}</span><strong>${f(isSmoke ? "เลขที่การส่ง" : "อ้างอิงผู้ขาย")}</strong></div></div>` +
     `<table class="po-item-table"><thead><tr><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>ราคา / กก.</th><th>รวม</th></tr></thead><tbody><tr><td>${f("สินค้า")}</td><td>${isSmoke ? `เนื้อที่ส่งไปรมควัน<br><strong>${f("เนื้อที่ส่งไปรมควัน")}</strong><br>เนื้อที่จะได้รับกลับ<br><strong>${f("เนื้อที่จะได้รับกลับ")}</strong><br>` : ""}${f("ขนาดบรรจุ")}</td><td>${f("จำนวน")}</td><td>${f("ราคา / กก.")}</td><td>${f("ยอดรวมก่อน VAT")}</td></tr>` +
@@ -84,17 +83,14 @@ export const RECEIPT_LINES_PER_PAGE = 10;
  *  print popup. `RECEIPT_LINES_PER_PAGE` item lines a page, numbered on from the page before;
  *  every page repeats the rest of the paper (head, parties, and the footer: totals and signatures at the bottom) and says
  *  "หน้า n / N" when there is more than one. The head is the logo and the title, with the number,
- *  date, page and ฉบับร่าง in its top-right corner; the seller (us) is in the parties block.
+ *  date and page in its top-right corner; the seller (us) is in the parties block.
  *  จำนวนเงิน of a line is จำนวน × ราคาต่อหน่วย; VAT is `vatRate`% of the sum. */
 export function receiptPaperHtml({
   receipt: r,
   logo,
-  draft,
 }: {
   receipt: GoodsReceipt;
   logo?: string;
-  /** Not saved yet: the number is a preview, so it says ฉบับร่าง. */
-  draft?: boolean;
 }) {
   const e = (value: string) => escape(value.trim() || "—");
   // Each line rounded to the satang, so the sum equals the printed lines.
@@ -114,7 +110,7 @@ export function receiptPaperHtml({
   const sign = (who: string) =>
     `<div><span class="gr-line"></span><p>${who}</p><p>วันที่ ..../..../....</p></div>`;
   const page = (at: number) =>
-    `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h3>ใบรับสินค้า</h3><div class="gr-doc"><p><span>เลขที่เอกสาร :</span> <strong>${e(r.number)}</strong></p><p><span>วันที่เอกสาร :</span> <strong>${escape(dateLabel(r.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}${draft ? `<p class="gr-draft">ฉบับร่าง</p>` : ""}</div></header>` +
+    `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h3>ใบรับสินค้า</h3><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${e(r.number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(r.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}</div></header>` +
     `<div class="gr-parties"><div><p><span>ชื่อผู้ขาย :</span> ${e(r.vendor)}</p><p><span>ที่อยู่ :</span> ${e(r.vendorAddress)}</p><p><span>โทร / Tel. :</span> ${e(r.vendorPhone)}</p></div><div><p><span>เลขที่ใบสั่งซื้อ :</span> ${e(r.poNumber)}</p><p><span>เลขที่ใบสั่งของ :</span> ${e(r.orderNumber)}</p><p><span>โทร / Tel. :</span> ${e(r.phone)}</p></div></div>` +
     `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
     `<footer class="gr-foot"><div class="gr-totals"><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div><dl><div><dt>รวมราคาสินค้า</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>จำนวนเงินรวม</dt><dd>${money(total)}</dd></div></dl></div>` +
@@ -145,18 +141,16 @@ export type Quotation = {
 
 /** The ใบเสนอราคา's A4 pages, on the ใบรับสินค้า's paper (`RECEIPT_CSS`, its `qt-` rules): the
  *  same table, paging (`RECEIPT_LINES_PER_PAGE`), section lines and type. The head mirrors the
- *  receipt's: the number, date, page and ฉบับร่าง top left, the title top right. Our company
+ *  receipt's: the title top left, the number, date and page top right. Our company
  *  sits left, the customer right; a line's `detail` is a small grey line under its name. The
  *  footer: หมายเหตุ and the amount in words left, the totals right, and under each column a
  *  signature line. */
 export function quotationPaperHtml({
   quotation: q,
   logo,
-  draft,
 }: {
   quotation: Quotation;
   logo?: string;
-  draft?: boolean;
 }) {
   const e = (value: string) => escape(value.trim() || "—");
   const { amounts, priced, sum, rate, vat, total } = receiptTotals(q.items, {
@@ -175,7 +169,7 @@ export function quotationPaperHtml({
   const signer = q.signer.trim();
   const position = q.signerPosition.trim();
   const page = (at: number) =>
-    `<article class="gr-paper"><header class="gr-head qt-head"><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${e(q.number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(q.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}${draft ? `<p class="gr-draft">ฉบับร่าง</p>` : ""}</div><div class="qt-title"><div><h3>ใบเสนอราคา</h3><p>QUOTATION</p></div>${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}</div></header>` +
+    `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div class="qt-title"><h3>ใบเสนอราคา</h3><p>QUOTATION</p></div><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${e(q.number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(q.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}</div></header>` +
     `<div class="gr-parties"><div><p><span>บริษัท :</span> ${e(q.company)}</p><p><span>ที่อยู่ :</span> ${e(q.companyAddress)}</p><p><span>โทร / อีเมล :</span> ${e(q.companyContact)}</p><p><span>Tax ID :</span> ${e(q.companyTaxId)}</p></div><div><p><span>ลูกค้า / Customer :</span> ${e(q.customer)}</p><p><span>ที่อยู่ / Address :</span> ${e(q.customerAddress)}</p><p><span>Tax ID :</span> ${e(q.customerTaxId)}</p></div></div>` +
     `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
     `<footer class="gr-foot"><div class="gr-totals"><div class="qt-left"><div class="qt-remark"><span>หมายเหตุ</span><p>${e(q.remark)}</p></div><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div></div><dl><div><dt>รวมเงิน</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>ยอดเงินสุทธิ</dt><dd>${money(total)}</dd></div></dl></div>` +
@@ -186,7 +180,7 @@ export function quotationPaperHtml({
 /** Opens one document in a new window, ready to print or save as PDF. `rows` come from
  *  `documentRows.ts`. A `title` of "Purchase Order" or "Smoke Service Purchase Order" is laid
  *  out as a PO paper; any other title is a sheet of label and value rows under that title.
- *  `draft`: rows of values not saved yet (a preview number); the paper says ฉบับร่าง. */
+ *  `draft`: rows of values not saved yet (a preview number); the paper shows no saved status. */
 export function DocumentPrintButton({
   title,
   number,
@@ -213,13 +207,13 @@ export function DocumentPrintButton({
   const open = () => {
     // A ใบรับสินค้า or a ใบเสนอราคา: A4 pages on RECEIPT_PAGE_CSS.
     const pagesHtml = receipt
-      ? receiptPaperHtml({ receipt, logo, draft })
-      : quotation && quotationPaperHtml({ quotation, logo, draft });
+      ? receiptPaperHtml({ receipt, logo })
+      : quotation && quotationPaperHtml({ quotation, logo });
     const f = (label: string) =>
       escape(rows.find(([key]) => key === label)?.[1] || "—");
     const isPurchaseOrder = poTitles.includes(title);
     const sheetHtml =
-      `<main class="sheet"><header class="head"><div>${logo ? `<img class="logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h1>${escape(title.toUpperCase())}</h1><p class="company"><strong>${f("ลูกค้า")}</strong>${f("ที่อยู่")}<br>โทร. ${f("โทร.")} · Tax ID: ${f("Tax ID")}</p></div><div class="number"><span>เลขที่เอกสาร</span><strong>${escape(number)}</strong></div></header>` +
+      `<main class="sheet"><header class="head"><div>${logo ? `<img class="logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h1>${escape(title.toUpperCase())}</h1><p class="company"><strong>${f("ลูกค้า")}</strong>${f("ที่อยู่")}<br>โทร. ${f("โทร.")} · Tax ID: ${f("Tax ID")}</p></div><div class="number"><p><span>เลขที่ / No. :</span> <strong>${escape(number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${f("วันที่") === "—" ? f("วันที่รถรับ").split(" · ")[0] : f("วันที่")}</strong></p></div></header>` +
       `<table class="details"><tbody>${rows
         .filter(([label]) => !headKeys.includes(label))
         .map(

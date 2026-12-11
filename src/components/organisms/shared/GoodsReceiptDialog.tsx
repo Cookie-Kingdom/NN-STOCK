@@ -341,7 +341,6 @@ export function GoodsReceiptDialog({
                   __html: receiptPaperHtml({
                     receipt,
                     logo,
-                    draft: !clean,
                   }),
                 }}
               />

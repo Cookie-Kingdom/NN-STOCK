@@ -367,7 +367,6 @@ export function QuotationDialog({
                   __html: quotationPaperHtml({
                     quotation,
                     logo,
-                    draft: !clean,
                   }),
                 }}
               />
