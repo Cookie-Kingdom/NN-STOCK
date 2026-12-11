@@ -151,9 +151,8 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   // The round starts at what the PO รมควัน has left, and names no PO เนื้อ: it cannot be saved.
   await dispatch(page, lot);
   await expect(form(page).getByLabel(/^น้ำหนักที่ส่ง/)).toHaveValue("60");
-  await expect(form(page).locator("footer")).toContainText(
-    "บันทึกไม่ได้ เพราะยังไม่ได้เลือก PO เนื้อ",
-  );
+  // The footer gives no reason; 「ส่วนต่าง」 in the figures says what is missing.
+  await expect(form(page)).toContainText("ยังไม่ได้เลือก PO เนื้อ");
   const saveButton = form(page).getByRole("button", {
     name: "บันทึก",
     exact: true,
@@ -332,12 +331,16 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
 
   // V2-PAY-02: a payment names the seller and the amount, never an Invoice.
   const pay = async (amount: string) => {
-    await jot(page, "จ่ายเงิน");
+    await jot(page, "ชำระยอดค้าง");
+    // 「ประเภท」 is a searched list: type, then take the row.
+    const category = form(page).getByRole("combobox", { name: /^ประเภท( |$)/ });
+    await category.fill("เนื้อ");
+    await category.press("ArrowDown");
+    await category.press("Enter");
     await fill(
       page,
-      [/^หมวด/, "เนื้อ"],
-      [/^ยอดค้างชำระ \(บาท\)/, amount],
-      [/^ผู้ขาย/, "Foodiva"],
+      [/^ยอดจ่าย \(บาท\)/, amount],
+      [/^ผู้ขาย \/ ร้านค้า/, "Foodiva"],
     );
     await expect(form(page).getByLabel(/Invoice/)).toHaveCount(0);
     await save(page);
@@ -353,22 +356,22 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
     "data-tone",
     "warning",
   );
-  // The rest from the PO itself: its 「จ่ายเงิน」 opens the same form with the seller and what
+  // The rest from the PO itself: its 「ชำระยอดค้าง」 opens the same form with the seller and what
   // is left, and its badge follows what was paid.
   await openPage(page, "Lots");
   const po = region(page, PO);
   await expect(po).toContainText("จ่ายแล้ว ฿20,000.00 ค้างจ่าย ฿30,000.00");
-  await po.getByRole("button", { name: "จ่ายเงิน", exact: true }).click();
-  await expect(popupTitle(page)).toHaveText("จ่ายเงิน");
-  await expect(form(page).getByLabel(/^หมวด/)).toHaveValue("เนื้อ");
-  await expect(form(page).getByLabel(/^ยอดค้างชำระ \(บาท\)/)).toHaveValue(
-    "30,000",
+  await po.getByRole("button", { name: "ชำระยอดค้าง", exact: true }).click();
+  await expect(popupTitle(page)).toHaveText("ชำระยอดค้าง");
+  await expect(form(page).getByLabel(/^ประเภท( |$)/)).toHaveValue("เนื้อ");
+  await expect(form(page).getByLabel(/^ยอดจ่าย \(บาท\)/)).toHaveValue("30,000");
+  await expect(form(page).getByLabel(/^ผู้ขาย \/ ร้านค้า/)).toHaveValue(
+    "Foodiva",
   );
-  await expect(form(page).getByLabel(/^ผู้ขาย/)).toHaveValue("Foodiva");
   await save(page);
   await expect(po).toContainText("จ่ายเงินแล้ว");
   await expect(
-    po.getByRole("button", { name: "จ่ายเงิน", exact: true }),
+    po.getByRole("button", { name: "ชำระยอดค้าง", exact: true }),
   ).toHaveCount(0);
   await openPage(page, "Finance");
   await expect(foodiva.getByRole("cell")).toHaveText([
