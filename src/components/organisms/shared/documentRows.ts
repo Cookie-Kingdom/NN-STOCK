@@ -1,6 +1,7 @@
 /** The rows of the four printable documents (V2-DOC-01), as label and value pairs for
  *  `DocumentPrintButton`. The buyer block comes from Settings; a PO เนื้อ may override each
  *  line of it (V2-PO-03). */
+import { addressText } from "@/lib/address";
 import { dateLabel, fmt } from "@/lib/format";
 import {
   dispatchLines,
@@ -27,7 +28,13 @@ const kg = (value = "") => (value ? `${fmt(Number(value))} กก.` : "—");
  *  `addressHtml`. */
 export const company = (db: Database, own: Values = {}): DocumentRows => [
   ["ลูกค้า", own.customerName || db.config.companyName || "—"],
-  ["ที่อยู่", own.customerAddress || db.config.companyAddress || "—"],
+  [
+    "ที่อยู่",
+    // Parts typed as blanks on a draft print Settings', as the saved PO (mutate drops them) does.
+    (addressText(own.customerAddress).trim() && own.customerAddress) ||
+      db.config.companyAddress ||
+      "—",
+  ],
   ["Attention", own.attention || db.config.attention || "—"],
   ["โทร.", own.phone || db.config.companyPhone || "—"],
   ["Tax ID", own.taxId || db.config.taxId || "—"],

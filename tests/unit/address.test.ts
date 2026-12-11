@@ -3,6 +3,7 @@ import {
   addressHtml,
   poPaperHtml,
 } from "@/components/molecules/DocumentPrintButton";
+import { company } from "@/components/organisms/shared/documentRows";
 import { addressText, addressValue } from "@/lib/address";
 import { mutate, seed } from "@/lib/store";
 
@@ -182,5 +183,19 @@ describe("PO paper", () => {
 
   it("has no ผู้จัดทำ in its footer", () => {
     expect(paper("")).not.toContain("ผู้จัดทำ");
+  });
+});
+
+describe("a PO's buyer address", () => {
+  const settings = stored({ house: "99", province: "ชลบุรี" });
+  const db = { ...seed, config: { ...seed.config, companyAddress: settings } };
+  const address = (own: string) =>
+    company(db, { customerAddress: own }).find(([k]) => k === "ที่อยู่")?.[1];
+
+  it("falls back to Settings when its parts are only blanks, as the saved PO does", () => {
+    expect(address(stored({ house: " " }))).toBe(settings);
+    expect(address("  ")).toBe(settings);
+    expect(address(stored({ house: "5" }))).toBe(stored({ house: "5" }));
+    expect(address("88 ถนนพระราม 3")).toBe("88 ถนนพระราม 3");
   });
 });
