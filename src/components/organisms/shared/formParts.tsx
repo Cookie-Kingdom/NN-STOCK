@@ -30,7 +30,7 @@ const groupOf = (f: Field): Group =>
 
 /** One section: a small heading over a stable two-column grid (one column on phones and
  *  when `narrow`). `quiet` is the lighter look of the optional last section. */
-function Section({
+export function Section({
   title,
   hint,
   quiet,
@@ -79,6 +79,25 @@ export function FieldSections({
   narrow?: boolean;
   render: (f: Field, first: boolean) => ReactNode;
 }) {
+  // A form laid out as its paper (PO เนื้อ / PO รมควัน): its own titled sections, in field order.
+  if (shown.some((f) => f.section)) {
+    const titles = [...new Set(shown.map((f) => f.section ?? ""))];
+    const firstField = shown[0];
+    return (
+      <>
+        <Section title={whenTitle} narrow={narrow}>
+          {when}
+        </Section>
+        {titles.map((title) => (
+          <Section key={title} title={title} narrow={narrow}>
+            {shown
+              .filter((f) => (f.section ?? "") === title)
+              .map((f) => render(f, f === firstField))}
+          </Section>
+        ))}
+      </>
+    );
+  }
   const of = (group: Group) => shown.filter((f) => groupOf(f) === group);
   // The first field under the `when` section, in the order the sections show them.
   const first = [...of("detail"), ...of("money"), ...of("extra")][0];

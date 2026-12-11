@@ -57,7 +57,7 @@ describe("ใบรับสินค้า pages", () => {
       expect(page).toContain("ผู้รับสินค้า");
       // The head is the title and, top right, the number: no company block.
       expect(page).toMatch(
-        /<header class="gr-head"><h3>ใบรับสินค้า<\/h3><div class="gr-doc">.*GR-2026-0001.*<\/header>/,
+        /<header class="gr-head"><div class="qt-title"><h3>ใบรับสินค้า<\/h3><p>GOODS RECEIPT<\/p><\/div><div class="gr-doc">.*GR-2026-0001.*<\/header>/,
       );
       // The totals are the whole receipt's on every page: 23 × 10 + 7%.
       expect(page).toContain("246.10");

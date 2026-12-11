@@ -177,8 +177,12 @@ describe("PO paper", () => {
     expect(html).toContain(
       '<span class="gr-addr">99</span> <span class="gr-addr">เขตบางรัก</span> <span class="gr-addr">กรุงเทพ</span>',
     );
-    expect(html).toContain("ที่อยู่: 88 ถนนพระราม 3 &lt;กรุงเทพฯ&gt;");
-    expect(paper("99 ถนนสีลม")).toContain("<p>99 ถนนสีลม</p>");
+    expect(html).toContain(
+      '<p><span class="po-label">ที่อยู่:</span> 88 ถนนพระราม 3 &lt;กรุงเทพฯ&gt;</p>',
+    );
+    expect(paper("99 ถนนสีลม")).toContain(
+      '<p><span class="po-label">ที่อยู่:</span> 99 ถนนสีลม</p>',
+    );
   });
 
   it("has no ผู้จัดทำ in its footer", () => {

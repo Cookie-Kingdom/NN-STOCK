@@ -8,9 +8,10 @@ import { cn } from "@/lib/utils";
  *
  * `max-md:text-body` is 16px, not styling: below that iOS Safari/Chrome zooms the
  * page when a control takes focus, and the zoom leaves a purely vertical form
- * scrollable sideways. The `table` variant is already 16px (`text-num-md`). */
+ * scrollable sideways. The `table` variant is already 16px (`text-num-md`). A `readOnly`
+ * input (a document's number) is grey like a disabled one, so it reads as not editable. */
 export const controlVariants = cva(
-  "text-text-primary outline-transparent transition-[color,background-color,border-color,outline-color] duration-(--motion-fast) ease-(--ease-standard) disabled:cursor-not-allowed disabled:bg-bg disabled:text-text-secondary",
+  "text-text-primary outline-transparent transition-[color,background-color,border-color,outline-color] duration-(--motion-fast) ease-(--ease-standard) disabled:cursor-not-allowed disabled:bg-bg disabled:text-text-secondary [&[readonly]]:bg-bg [&[readonly]]:text-text-secondary",
   {
     variants: {
       variant: {
