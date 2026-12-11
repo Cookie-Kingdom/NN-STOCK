@@ -59,6 +59,11 @@ export const pageButtons = (page: Page) =>
 export async function openPage(page: Page, name: string, project = false) {
   // The Owner has two pages named Overview and two named Settings: the shop's, and
   // (`project`) the project's. The shop's Overview is the first, its Settings the last.
+  // A project folds its pages until opened: unfold every folded one first.
+  const folded = nav(page)
+    .locator('button[aria-expanded="false"]')
+    .filter({ visible: true });
+  while (await folded.count()) await folded.first().click();
   const buttons = nav(page).getByRole("button", { name, exact: true });
   const shopFirst = name !== "Settings";
   await (project === shopFirst ? buttons.last() : buttons.first()).click();
