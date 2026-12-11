@@ -22,7 +22,9 @@ type Note = Pick<Entry, "date" | "values">;
 const kg = (value = "") => (value ? `${fmt(Number(value))} กก.` : "—");
 
 /** The company block and logo: the head of every document. `own`: a PO เนื้อ's values, whose
- *  customerName, customerAddress, attention, phone and taxId win over Settings when typed. */
+ *  customerName, customerAddress, attention, phone and taxId win over Settings when typed. The
+ *  ที่อยู่ is the address as stored (parts as JSON, or one line): the papers print it with
+ *  `addressHtml`. */
 export const company = (db: Database, own: Values = {}): DocumentRows => [
   ["ลูกค้า", own.customerName || db.config.companyName || "—"],
   ["ที่อยู่", own.customerAddress || db.config.companyAddress || "—"],

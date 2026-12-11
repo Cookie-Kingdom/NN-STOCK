@@ -68,7 +68,10 @@ export type Field = {
     | "poLines"
     /* A ใบรับสินค้า's item lines: a JSON list `[{ name, unit, qty, price }]` (`receiptLines()`
      * reads it); qty and price a number or "". Its dialog (GoodsReceiptDialog) edits it. */
-    | "receiptLines";
+    | "receiptLines"
+    /* A Thai address in parts: JSON `{ house, moo, … }` (`lib/address.ts`), or the one line of
+     * text saved before them. Its dialog edits it (AddressFields). */
+    | "address";
   /** A select's choices (a `poLines` field's POs); on a text field, suggestions (a `<datalist>`). */
   options?: { value: string; label: string }[];
   /** A text field that takes only one of its `options` (searched, not added to). */
@@ -451,7 +454,7 @@ export function fields(
           {
             key: "customerAddress",
             label: "ที่อยู่บริษัท / ที่อยู่ออก PO",
-            type: "textarea",
+            type: "address",
             ...fromSettings,
           },
           text("attention", "ชื่อผู้ติดต่อ (Attention)", fromSettings),
@@ -579,7 +582,7 @@ export function fields(
       return [
         // The seller is the shop itself, prefilled from Settings: no supplier list (2026-12-10).
         text("vendor", "ชื่อผู้ขาย"),
-        text("vendorAddress", "ที่อยู่ผู้ขาย"),
+        { key: "vendorAddress", label: "ที่อยู่ผู้ขาย", type: "address" },
         { key: "vendorPhone", label: "โทรผู้ขาย", type: "tel" },
         text("poNumber", "เลขที่ใบสั่งซื้อ"),
         text("orderNumber", "เลขที่ใบสั่งของ"),
@@ -595,11 +598,11 @@ export function fields(
       // prefilled from Settings by QuotationDialog; a saved quotation keeps its own.
       return [
         text("company", "ชื่อบริษัท"),
-        text("companyAddress", "ที่อยู่บริษัท"),
+        { key: "companyAddress", label: "ที่อยู่บริษัท", type: "address" },
         text("companyContact", "โทร / อีเมล"),
         text("companyTaxId", "เลขผู้เสียภาษีบริษัท"),
         text("customer", "ลูกค้า"),
-        text("customerAddress", "ที่อยู่ลูกค้า"),
+        { key: "customerAddress", label: "ที่อยู่ลูกค้า", type: "address" },
         text("customerTaxId", "เลขผู้เสียภาษีลูกค้า"),
         { key: "items", label: "รายการสินค้า", type: "receiptLines" },
         number("vatRate", "ภาษีมูลค่าเพิ่ม", "%"),

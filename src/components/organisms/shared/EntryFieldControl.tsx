@@ -7,6 +7,7 @@ import { Select } from "@/components/atoms/Select";
 import { Caption } from "@/components/atoms/Text";
 import { Textarea } from "@/components/atoms/Textarea";
 import { TimePicker } from "@/components/atoms/TimePicker";
+import { AddressFields } from "@/components/molecules/AddressFields";
 import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
 import type { Field } from "@/lib/forms";
@@ -57,6 +58,15 @@ export function EntryFieldControl({
         fileName={value}
         // The native picker is wider than a 180px column; let it shrink with its cell.
         className="[&_input]:w-full [&_input]:min-w-0"
+      />
+    );
+  if (f.type === "address")
+    return (
+      <AddressFields
+        label={f.label}
+        hint={f.hint}
+        value={value}
+        onChange={(next) => set(f.key, next)}
       />
     );
   const control = {

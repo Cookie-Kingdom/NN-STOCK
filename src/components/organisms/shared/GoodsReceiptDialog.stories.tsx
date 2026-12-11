@@ -118,6 +118,16 @@ const longDb = mutate(
   "goodsReceipt",
   {
     vendor: "บริษัท เนิร์ดเนื้อ จำกัด",
+    // The address of the 2026-12-11 decision (two lines on the paper): room left is measured with it.
+    vendorAddress: JSON.stringify({
+      house: "295/87",
+      moo: "5",
+      soi: "รามอินทรา 119/1",
+      subdistrict: "มีนบุรี",
+      district: "มีนบุรี",
+      province: "กรุงเทพมหานคร",
+      postcode: "10510",
+    }),
     vatRate: "7",
     items: JSON.stringify(
       Array.from({ length: 13 }, (_, i) => ({

@@ -8,6 +8,7 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { Textarea } from "@/components/atoms/Textarea";
 import { Caption } from "@/components/atoms/Text";
+import { AddressFields } from "@/components/molecules/AddressFields";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
   DocumentPrintButton,
@@ -176,21 +177,17 @@ export function QuotationDialog({
     label: string,
     key:
       | "company"
-      | "companyAddress"
       | "companyContact"
       | "companyTaxId"
       | "customer"
-      | "customerAddress"
       | "customerTaxId"
       | "signer"
       | "signerPosition"
       | "vatRate",
     wide?: boolean,
-    placeholder?: string,
   ) => (
     <FormField label={label} wide={wide}>
       <Input
-        placeholder={placeholder}
         inputMode={key === "vatRate" ? "decimal" : undefined}
         value={values[key] ?? ""}
         onChange={(event) => set({ [key]: event.target.value })}
@@ -240,11 +237,19 @@ export function QuotationDialog({
                 />
               </FormField>
               {text("ชื่อบริษัท", "company")}
-              {text("ที่อยู่บริษัท", "companyAddress", true)}
+              <AddressFields
+                label="ที่อยู่บริษัท"
+                value={values.companyAddress ?? ""}
+                onChange={(next) => set({ companyAddress: next })}
+              />
               {text("โทร / อีเมล", "companyContact")}
               {text("เลขผู้เสียภาษีบริษัท", "companyTaxId")}
               {text("ลูกค้า", "customer")}
-              {text("ที่อยู่ลูกค้า", "customerAddress", true)}
+              <AddressFields
+                label="ที่อยู่ลูกค้า"
+                value={values.customerAddress ?? ""}
+                onChange={(next) => set({ customerAddress: next })}
+              />
               {text("เลขผู้เสียภาษีลูกค้า", "customerTaxId")}
             </FormGrid>
             <section aria-label="รายการสินค้า" className="flex flex-col gap-3">
@@ -332,9 +337,9 @@ export function QuotationDialog({
                   onChange={(event) => set({ remark: event.target.value })}
                 />
               </FormField>
-              {/* Placeholders only: an empty name prints a blank signature line. */}
-              {text("ชื่อผู้เสนอราคา", "signer", false, "พงศ์พันธ์ หรรษาพันธ์")}
-              {text("ตำแหน่ง", "signerPosition", false, "กรรมการบริษัท")}
+              {/* No placeholder (2026-12-11): an empty name prints a blank signature line. */}
+              {text("ชื่อผู้เสนอราคา", "signer")}
+              {text("ตำแหน่ง", "signerPosition")}
             </FormGrid>
           </div>
           <section

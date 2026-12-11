@@ -3,6 +3,7 @@
  *  what would make the log wrong: a future or bad date, a typed value that is not a number, a
  *  note the account may not jot, a lot or a choice that is not there (V2-RUL-01). An empty core
  *  field is saved and listed in `missing` (V2-RUL-02); nothing else is checked or warned. */
+import { addressParts, addressValue } from "../address";
 import { fields, type Field } from "../forms";
 import { retainedAccounting } from "./imported-accounting";
 import { cashOpeningBalances } from "./cash-opening";
@@ -248,6 +249,9 @@ function noteValues(
         ...(kept.poLotId ? [kept.poLotId] : []),
       ]);
     if (f.type === "receiptLines") value = receiptLinesValue(f, value);
+    // Parts trimmed, empty ones dropped; an address of one line (saved before) as it is.
+    const parts = f.type === "address" && addressParts(value);
+    if (parts) value = addressValue(parts);
     if (f.core && !value) missing.push(f.key);
     v[f.key] = value;
   }

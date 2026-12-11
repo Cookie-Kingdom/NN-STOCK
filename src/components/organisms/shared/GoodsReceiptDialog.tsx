@@ -7,6 +7,7 @@ import { DatePicker } from "@/components/atoms/DatePicker";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { Caption } from "@/components/atoms/Text";
+import { AddressFields } from "@/components/molecules/AddressFields";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
   DocumentPrintButton,
@@ -175,7 +176,6 @@ export function GoodsReceiptDialog({
     label: string,
     key:
       | "vendor"
-      | "vendorAddress"
       | "vendorPhone"
       | "poNumber"
       | "orderNumber"
@@ -234,7 +234,11 @@ export function GoodsReceiptDialog({
                 />
               </FormField>
               {text("ชื่อผู้ขาย", "vendor")}
-              {text("ที่อยู่ผู้ขาย", "vendorAddress", true)}
+              <AddressFields
+                label="ที่อยู่ผู้ขาย"
+                value={values.vendorAddress ?? ""}
+                onChange={(next) => set({ vendorAddress: next })}
+              />
               {text("โทรผู้ขาย", "vendorPhone")}
               {text("เลขที่ใบสั่งซื้อ", "poNumber")}
               {text("เลขที่ใบสั่งของ", "orderNumber")}

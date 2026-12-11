@@ -1,5 +1,6 @@
 /** What a note says about itself in a row: its one-line summary, the muted line under it, its
  *  yellow tags and the amount at the right. Pure, per kind. */
+import { addressText } from "@/lib/address";
 import { fields, type Field } from "@/lib/forms";
 import { baht, dateLabel, fmt, qty } from "@/lib/format";
 import {
@@ -151,6 +152,7 @@ export function fieldText(db: Database, f: Field | undefined, value: string) {
   if (f.key === "poLotId") return lotLabel(db, value);
   if (f.type === "poLines") return linesText(db, poLines(value));
   if (f.type === "receiptLines") return receiptLinesText(value);
+  if (f.type === "address") return addressText(value);
   // Not from `options`: a form offers only the categories of the account it is for.
   if (f.key === "category")
     return payCategories(db.config).find((c) => c.id === value)?.name ?? value;

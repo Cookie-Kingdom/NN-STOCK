@@ -8,6 +8,7 @@ import { Select } from "@/components/atoms/Select";
 import { ReadOnlyValue } from "@/components/atoms/ReadOnlyValue";
 import { Muted } from "@/components/atoms/Text";
 import { Textarea } from "@/components/atoms/Textarea";
+import { AddressFields } from "@/components/molecules/AddressFields";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { DayCard } from "@/components/molecules/DayCard";
 import { Dialog } from "@/components/molecules/Dialog";
@@ -42,6 +43,7 @@ import {
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
+import { addressParts, addressText, addressValue } from "@/lib/address";
 import { logoAccept, saveLogo, useLogoSrc } from "@/lib/attachment-store";
 import { fmt } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
@@ -85,6 +87,8 @@ type Setting = {
   wide?: boolean;
   /** Starts a row: the first field of a party's block. */
   row?: boolean;
+  /** A Thai address in parts (`AddressFields`), stored as `lib/address.ts` says. */
+  address?: boolean;
   /** An address: several lines. */
   lines?: boolean;
 };
@@ -99,7 +103,7 @@ const numbers: Setting[] = [
 /** The buyer's block, in the order a PO prints it (a PO เนื้อ's sellers are a list). */
 const header: Setting[] = [
   { key: "companyName", label: "ชื่อบริษัท" },
-  { key: "companyAddress", label: "ที่อยู่", wide: true },
+  { key: "companyAddress", label: "ที่อยู่", wide: true, address: true },
   { key: "attention", label: "ผู้ติดต่อ" },
   { key: "companyPhone", label: "เบอร์ติดต่อ" },
   { key: "taxId", label: "เลขผู้เสียภาษี" },
@@ -456,7 +460,12 @@ export function SettingsPage({
         ? numbers.map((f) => f.key)
         : [...header.map((f) => f.key), ...logoKeys]
       )
-        .map((key) => [key, (draft[key] ?? "").trim()])
+        .map((key) => {
+          const value = (draft[key] ?? "").trim();
+          const parts = addressParts(value);
+          // An address's parts trimmed, empty ones dropped (`addressValue`).
+          return [key, parts ? addressValue(parts) : value];
+        })
         .filter(([key, value]) => value !== (config[key] ?? "")),
     );
     if (Object.keys(input).length) {
@@ -678,29 +687,38 @@ export function SettingsPage({
     editing === section ? (
       <FormGrid className={grid}>
         {first}
-        {list.map((f) => (
-          <FormField
-            key={f.key}
-            wide={f.wide}
-            className={f.row ? "col-start-1" : undefined}
-            label={f.unit ? `${f.label} (${f.unit})` : f.label}
-          >
-            {f.lines ? (
-              <Textarea
-                rows={3}
-                value={draft[f.key] ?? ""}
-                onChange={(event) => set(f.key, event.target.value)}
-              />
-            ) : (
-              // Text, not number: `mutate` words the refusal of a bad figure.
-              <Input
-                inputMode={f.unit ? "decimal" : undefined}
-                value={draft[f.key] ?? ""}
-                onChange={(event) => set(f.key, event.target.value)}
-              />
-            )}
-          </FormField>
-        ))}
+        {list.map((f) =>
+          f.address ? (
+            <AddressFields
+              key={f.key}
+              label={f.label}
+              value={draft[f.key] ?? ""}
+              onChange={(value) => set(f.key, value)}
+            />
+          ) : (
+            <FormField
+              key={f.key}
+              wide={f.wide}
+              className={f.row ? "col-start-1" : undefined}
+              label={f.unit ? `${f.label} (${f.unit})` : f.label}
+            >
+              {f.lines ? (
+                <Textarea
+                  rows={3}
+                  value={draft[f.key] ?? ""}
+                  onChange={(event) => set(f.key, event.target.value)}
+                />
+              ) : (
+                // Text, not number: `mutate` words the refusal of a bad figure.
+                <Input
+                  inputMode={f.unit ? "decimal" : undefined}
+                  value={draft[f.key] ?? ""}
+                  onChange={(event) => set(f.key, event.target.value)}
+                />
+              )}
+            </FormField>
+          ),
+        )}
       </FormGrid>
     ) : (
       <dl className={grid}>
@@ -714,9 +732,11 @@ export function SettingsPage({
           >
             <dt className="text-label text-text-secondary">{f.label}</dt>
             <dd className="m-0 font-semibold [overflow-wrap:anywhere] whitespace-pre-line">
-              {db.config[f.key]
-                ? `${f.unit === "บาท" ? fmt(Number(db.config[f.key])) : db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`
-                : "—"}
+              {!db.config[f.key]
+                ? "—"
+                : f.address
+                  ? addressText(db.config[f.key])
+                  : `${f.unit === "บาท" ? fmt(Number(db.config[f.key])) : db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`}
             </dd>
           </div>
         ))}

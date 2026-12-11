@@ -7,6 +7,7 @@ import {
   RECEIPT_PAGE_CSS,
   SHEET_CSS,
 } from "@/components/organisms/shared/printDocumentCss";
+import { addressParts, addressPieces } from "@/lib/address";
 import { useLogoSrc } from "@/lib/attachment-store";
 import { bahtText, dateLabel, fmt, qty } from "@/lib/format";
 import { receiptTotals, type ReceiptLine } from "@/lib/store";
@@ -19,6 +20,18 @@ const escape = (value: string) =>
         char
       ] || char,
   );
+
+/** A stored address on a ใบรับสินค้า or ใบเสนอราคา: each part (with its prefix) one unit
+ *  (`.gr-addr`) the line breaks only between, so "เขตมีนบุรี" stays whole; an address of one
+ *  line (saved before the parts) as typed; "—" when empty. */
+export function addressHtml(value: string) {
+  const parts = addressParts(value);
+  if (!parts) return escape(value.trim() || "—");
+  const pieces = addressPieces(parts);
+  return pieces.length
+    ? pieces.map((p) => `<span class="gr-addr">${escape(p)}</span>`).join(" ")
+    : "—";
+}
 
 /** The rows that make a document's head (the company block from Settings), not its table. */
 const headKeys = ["ลูกค้า", "ที่อยู่", "Attention", "โทร.", "Tax ID", "โลโก้"];
@@ -49,11 +62,11 @@ export function poPaperHtml({
   const isSmoke = title === "Smoke Service Purchase Order";
   return (
     `<article class="po-paper"><div class="po-paper-heading"><div class="po-brand-block">${logo ? `<img class="po-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div><h3>${isSmoke ? "SMOKING SERVICE PO" : "PURCHASE ORDER"}</h3></div></div><div class="po-number"><p><span>เลขที่ / No. :</span> <strong>${escape(number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(field("วันที่ PO")))}</strong></p></div></div>` +
-    `<div class="po-party-grid"><section><span>ผู้ซื้อ / Buyer</span><strong>${f("ลูกค้า")}</strong><p>${f("ที่อยู่")}</p><p>Attention: ${f("Attention")}</p><p>โทร. ${f("โทร.")}</p><p>Tax ID: ${f("Tax ID")}</p></section><section><span>${isSmoke ? "ผู้ให้บริการ / Service provider" : "ผู้ขาย / Supplier"}</span><strong>${f("Supplier")}</strong><p>ผู้รับออเดอร์: ${f("ผู้รับออเดอร์")}</p><p>ที่อยู่: ${f("ที่อยู่ผู้ให้บริการ")}</p>${isSmoke ? `<p>บริการรมควันเนื้อตามคำสั่งซื้อ</p><p>อ้างอิง Packing List: ${f("Packing List")}</p>` : ""}</section></div>` +
+    `<div class="po-party-grid"><section><span>ผู้ซื้อ / Buyer</span><strong>${f("ลูกค้า")}</strong><p>${addressHtml(field("ที่อยู่"))}</p><p>Attention: ${f("Attention")}</p><p>โทร. ${f("โทร.")}</p><p>Tax ID: ${f("Tax ID")}</p></section><section><span>${isSmoke ? "ผู้ให้บริการ / Service provider" : "ผู้ขาย / Supplier"}</span><strong>${f("Supplier")}</strong><p>ผู้รับออเดอร์: ${f("ผู้รับออเดอร์")}</p><p>ที่อยู่: ${addressHtml(field("ที่อยู่ผู้ให้บริการ"))}</p>${isSmoke ? `<p>บริการรมควันเนื้อตามคำสั่งซื้อ</p><p>อ้างอิง Packing List: ${f("Packing List")}</p>` : ""}</section></div>` +
     `<div class="po-meta-grid"><div><span>วันที่ออก PO</span><strong>${escape(dateLabel(field("วันที่ PO")))}</strong></div><div><span>${isSmoke ? "กำหนดเสร็จ" : "กำหนดชำระ"}</span><strong>${isSmoke ? escape(dateLabel(field("กำหนดเสร็จ"))) : "ตามข้อตกลง"}</strong></div><div><span>${isSmoke ? "เลขที่การส่ง" : "อ้างอิงผู้ขาย"}</span><strong>${f(isSmoke ? "เลขที่การส่ง" : "อ้างอิงผู้ขาย")}</strong></div></div>` +
     `<table class="po-item-table"><thead><tr><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>ราคา / กก.</th><th>รวม</th></tr></thead><tbody><tr><td>${f("สินค้า")}</td><td>${isSmoke ? `เนื้อที่ส่งไปรมควัน<br><strong>${f("เนื้อที่ส่งไปรมควัน")}</strong><br>เนื้อที่จะได้รับกลับ<br><strong>${f("เนื้อที่จะได้รับกลับ")}</strong><br>` : ""}${f("ขนาดบรรจุ")}</td><td>${f("จำนวน")}</td><td>${f("ราคา / กก.")}</td><td>${f("ยอดรวมก่อน VAT")}</td></tr>` +
     `</tbody></table><div class="po-foot"><div class="po-total"><span>ยอดรวมประมาณการ</span><strong>${f("ยอดรวมก่อน VAT")}</strong></div>` +
-    `<div class="po-note"><strong>หมายเหตุ</strong><p>${f("หมายเหตุ")}</p></div><div class="po-paper-footer"><span>ผู้จัดทำ: ${f("Attention")}</span><span>${status(draft)}</span></div></div></article>`
+    `<div class="po-note"><strong>หมายเหตุ</strong><p>${f("หมายเหตุ")}</p></div><div class="po-paper-footer"><span>${status(draft)}</span></div></div></article>`
   );
 }
 
@@ -111,7 +124,7 @@ export function receiptPaperHtml({
     `<div><span class="gr-line"></span><p>${who}</p><p>วันที่ ..../..../....</p></div>`;
   const page = (at: number) =>
     `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h3>ใบรับสินค้า</h3><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${e(r.number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(r.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}</div></header>` +
-    `<div class="gr-parties"><div><p><span>ชื่อผู้ขาย :</span> ${e(r.vendor)}</p><p><span>ที่อยู่ :</span> ${e(r.vendorAddress)}</p><p><span>โทร / Tel. :</span> ${e(r.vendorPhone)}</p></div><div><p><span>เลขที่ใบสั่งซื้อ :</span> ${e(r.poNumber)}</p><p><span>เลขที่ใบสั่งของ :</span> ${e(r.orderNumber)}</p><p><span>โทร / Tel. :</span> ${e(r.phone)}</p></div></div>` +
+    `<div class="gr-parties"><div><p><span>ชื่อผู้ขาย :</span> ${e(r.vendor)}</p><p><span>ที่อยู่ :</span> ${addressHtml(r.vendorAddress)}</p><p><span>โทร / Tel. :</span> ${e(r.vendorPhone)}</p></div><div><p><span>เลขที่ใบสั่งซื้อ :</span> ${e(r.poNumber)}</p><p><span>เลขที่ใบสั่งของ :</span> ${e(r.orderNumber)}</p><p><span>โทร / Tel. :</span> ${e(r.phone)}</p></div></div>` +
     `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
     `<footer class="gr-foot"><div class="gr-totals"><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div><dl><div><dt>รวมราคาสินค้า</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>จำนวนเงินรวม</dt><dd>${money(total)}</dd></div></dl></div>` +
     `<div class="gr-signs">${sign("ผู้ส่งของ")}${sign("ผู้รับสินค้า")}</div></footer></article>`;
@@ -170,7 +183,7 @@ export function quotationPaperHtml({
   const position = q.signerPosition.trim();
   const page = (at: number) =>
     `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div class="qt-title"><h3>ใบเสนอราคา</h3><p>QUOTATION</p></div><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${e(q.number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(q.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}</div></header>` +
-    `<div class="gr-parties"><div><p><span>บริษัท :</span> ${e(q.company)}</p><p><span>ที่อยู่ :</span> ${e(q.companyAddress)}</p><p><span>โทร / อีเมล :</span> ${e(q.companyContact)}</p><p><span>Tax ID :</span> ${e(q.companyTaxId)}</p></div><div><p><span>ลูกค้า / Customer :</span> ${e(q.customer)}</p><p><span>ที่อยู่ / Address :</span> ${e(q.customerAddress)}</p><p><span>Tax ID :</span> ${e(q.customerTaxId)}</p></div></div>` +
+    `<div class="gr-parties"><div><p><span>บริษัท :</span> ${e(q.company)}</p><p><span>ที่อยู่ :</span> ${addressHtml(q.companyAddress)}</p><p><span>โทร / อีเมล :</span> ${e(q.companyContact)}</p><p><span>Tax ID :</span> ${e(q.companyTaxId)}</p></div><div><p><span>ลูกค้า / Customer :</span> ${e(q.customer)}</p><p><span>ที่อยู่ / Address :</span> ${addressHtml(q.customerAddress)}</p><p><span>Tax ID :</span> ${e(q.customerTaxId)}</p></div></div>` +
     `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
     `<footer class="gr-foot"><div class="gr-totals"><div class="qt-left"><div class="qt-remark"><span>หมายเหตุ</span><p>${e(q.remark)}</p></div><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div></div><dl><div><dt>รวมเงิน</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>ยอดเงินสุทธิ</dt><dd>${money(total)}</dd></div></dl></div>` +
     `<div class="gr-signs qt-signs"><div><span class="gr-line"></span><p>ผู้ยืนยันสั่งซื้อ / อนุมัติ</p><p>วันที่ ........................</p></div><div><span class="gr-line"></span>${signer ? `<p class="qt-signer">${escape(signer)}</p>` : ""}${position ? `<p>(${escape(position)})</p>` : ""}</div></div></footer></article>`;
@@ -213,7 +226,7 @@ export function DocumentPrintButton({
       escape(rows.find(([key]) => key === label)?.[1] || "—");
     const isPurchaseOrder = poTitles.includes(title);
     const sheetHtml =
-      `<main class="sheet"><header class="head"><div>${logo ? `<img class="logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h1>${escape(title.toUpperCase())}</h1><p class="company"><strong>${f("ลูกค้า")}</strong>${f("ที่อยู่")}<br>โทร. ${f("โทร.")} · Tax ID: ${f("Tax ID")}</p></div><div class="number"><p><span>เลขที่ / No. :</span> <strong>${escape(number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${f("วันที่") === "—" ? f("วันที่รถรับ").split(" · ")[0] : f("วันที่")}</strong></p></div></header>` +
+      `<main class="sheet"><header class="head"><div>${logo ? `<img class="logo" src="${escape(logo)}" alt="โลโก้">` : ""}<h1>${escape(title.toUpperCase())}</h1><p class="company"><strong>${f("ลูกค้า")}</strong>${addressHtml(rows.find(([key]) => key === "ที่อยู่")?.[1] || "")}<br>โทร. ${f("โทร.")} · Tax ID: ${f("Tax ID")}</p></div><div class="number"><p><span>เลขที่ / No. :</span> <strong>${escape(number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${f("วันที่") === "—" ? f("วันที่รถรับ").split(" · ")[0] : f("วันที่")}</strong></p></div></header>` +
       `<table class="details"><tbody>${rows
         .filter(([label]) => !headKeys.includes(label))
         .map(

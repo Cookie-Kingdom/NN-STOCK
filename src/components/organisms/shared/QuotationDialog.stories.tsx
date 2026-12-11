@@ -124,6 +124,25 @@ const longDb = mutate(
   {
     company: "บริษัท เนิร์ดเนื้อ จำกัด",
     customer: "บริษัท ลูกค้าตัวอย่าง จำกัด",
+    // The address of the 2026-12-11 decision (two lines on the paper) on both sides.
+    companyAddress: JSON.stringify({
+      house: "295/87",
+      moo: "5",
+      soi: "รามอินทรา 119/1",
+      subdistrict: "มีนบุรี",
+      district: "มีนบุรี",
+      province: "กรุงเทพมหานคร",
+      postcode: "10510",
+    }),
+    customerAddress: JSON.stringify({
+      house: "295/87",
+      moo: "5",
+      soi: "รามอินทรา 119/1",
+      subdistrict: "มีนบุรี",
+      district: "มีนบุรี",
+      province: "กรุงเทพมหานคร",
+      postcode: "10510",
+    }),
     vatRate: "7",
     remark: "โอนเข้าบัญชี ธนาคารตัวอย่าง\nเลขที่ 000-0-00000-0",
     signer: "สมชาย ใจดี",
