@@ -8,6 +8,8 @@ import {
 import { accountById } from "@/lib/accounts";
 import { sampleData } from "@/lib/store/demo";
 import {
+  assetType,
+  centralPlace,
   inventoryOverview,
   mutate,
   owedAt,
@@ -238,5 +240,65 @@ describe("supplierBalances as of a day (balance sheet of a past period)", () => 
       expect(past.billed).toBeLessThanOrEqual(all.billed);
       expect(past.paid).toBeLessThanOrEqual(all.paid);
     }
+  });
+});
+
+describe("an asset sold or written off (Accounting 2026-12-12)", () => {
+  it("still balances: the book value written off leaves the equity too", () => {
+    let db = mutate(
+      seed,
+      owner,
+      "config",
+      { skuNames: JSON.stringify([{ sku: "", name: "ตู้เย็น" }]) },
+      "",
+      "2026-11-01",
+    );
+    db = capital(db, "100000", "2026-11-05");
+    const fridge = filled("expense", {
+      itemType: assetType,
+      item: "ตู้เย็น",
+      amount: "12000",
+      warehouse: centralPlace,
+      assetLife: "12",
+    });
+    db = mutate(db, owner, "expense", fridge, "", "2026-11-10");
+    const id = db.entries.at(-1)!.id;
+    expect(balanceSheet(db, "2026-12", today).balanced).toBe(true);
+    // Sold on 5 Dec for 5,000, the money jotted as other income: 2 months worn, book 10,000.
+    const sold = (d: Database, disposedFor: string) =>
+      mutate(
+        d,
+        owner,
+        "entryEdit",
+        {
+          targetId: id,
+          values: JSON.stringify({
+            ...fridge,
+            disposedOn: "2026-12-05",
+            disposedFor,
+          }),
+        },
+        "",
+        today,
+      );
+    const withMoney = mutate(
+      sold(db, "5000"),
+      owner,
+      "income",
+      {
+        incomeType: "other",
+        item: "อื่นๆ",
+        amount: "5000",
+        purpose: "company",
+      } as Values,
+      "",
+      "2026-12-05",
+    );
+    for (const d of [withMoney, sold(db, "0")]) {
+      const s = balanceSheet(d, "2026-12", today);
+      expect(s.assets.equipment).toBe(0);
+      expect(s.balanced).toBe(true);
+    }
+    expect(balanceSheet(withMoney, "2026-12", today).assets.cash).toBe(93000);
   });
 });

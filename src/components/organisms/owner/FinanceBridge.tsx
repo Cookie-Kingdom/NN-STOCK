@@ -91,7 +91,8 @@ export const checkBalance = (
  *  counted a sale when received, so on its own it double-counts against the Stock and the
  *  เงินค้างรับ on the asset side and misses the bills still unpaid. It is turned to the same
  *  basis as the assets (cash → accrual): + Stock still held + เงินค้างรับ − ค้างผู้ขาย −
- *  ค่าเสื่อมสะสม. The two sides then differ only where two records disagree (an asset's
+ *  ค่าเสื่อมสะสม − the book value of an asset sold or written off (its gain or loss on
+ *  disposal = what it brought, in the cash P&L as income, − that book value). The two sides then differ only where two records disagree (an asset's
  *  cost against the อุปกรณ์ paid). */
 export function balanceSheet(db: Database, key: string, today: string) {
   const { end } = span(key, today);
@@ -111,7 +112,9 @@ export function balanceSheet(db: Database, key: string, today: string) {
     assets.stock +
     assets.owed -
     payables -
-    worn.reduce((a, d) => a + d.accumulated, 0);
+    // Worn, and once sold or written off the book value left too (cost − book = all of it):
+    // the money it brought is income in the cash P&L, so equity moves by the gain or loss.
+    worn.reduce((a, d) => a + d.cost - d.book, 0);
   const totalAssets = Object.values(assets).reduce((a, x) => a + x, 0);
   const equity = opening + all.invested - all.withdrawn + profit;
   return {
@@ -365,8 +368,9 @@ export function BalanceSheet({
         สินทรัพย์ = เงินสด + Stock + เงินค้างรับ + อุปกรณ์หลังหักค่าเสื่อม ·
         หนี้สิน = ยอดค้างจ่ายผู้ขาย · ทุน = ทุนยกมา + เงินลงทุนสะสม − ถอนทุนสะสม
         + กำไรสะสม · กำไรสะสม = กำไรขาดทุนตามเงินรับจ่ายตั้งแต่บันทึกแรก + Stock
-        ที่ยังอยู่ + เงินค้างรับ − ค้างผู้ขาย − ค่าเสื่อมสะสม ·
-        สองฝั่งต่างกันไม่เกิน ฿1 ถือว่ากระทบยอดผ่าน
+        ที่ยังอยู่ + เงินค้างรับ − ค้างผู้ขาย − ค่าเสื่อมสะสม −
+        มูลค่าตามบัญชีของสินทรัพย์ที่ขาย / ตัดแล้ว · สองฝั่งต่างกันไม่เกิน ฿1
+        ถือว่ากระทบยอดผ่าน
       </Caption>
     </FigureCard>
   );

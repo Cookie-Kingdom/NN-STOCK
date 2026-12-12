@@ -43,6 +43,7 @@ import {
   shipments,
 } from "./store/derived";
 import {
+  assetKinds,
   assetType,
   expenseBought,
   expenseTypes,
@@ -860,6 +861,7 @@ export function fields(
       const bought = (values: Values) => expenseBought(values.itemType);
       // ถอนทุน: the owner's money out, of no item, project or place; who goes in รายละเอียด.
       const capital = (values: Values) => values.itemType === capitalOutType;
+      const asset = (values: Values) => values.itemType === assetType;
       return [
         // A PO row is worked out from the log: a hand-jotted row is one of the others.
         sourceField(kept),
@@ -905,6 +907,32 @@ export function fields(
         { ...purposeField(db, "รายจ่ายของ"), when: (v) => !capital(v) },
         // Where what was bought is kept or stands; none typed (an old row) is the central warehouse.
         placeField("warehouse", "สถานที่", { when: (v) => !capital(v) }),
+        // An asset (Accounting 2026-12-12, the mockup's register): its kind, when it went into
+        // use, its own life and salvage value, and its sale or write-off (`assetTerms`).
+        select(
+          "assetKind",
+          "ประเภทสินทรัพย์",
+          Object.fromEntries(
+            Object.entries(assetKinds).map(([id, k]) => [id, k.label]),
+          ),
+          { when: asset, group: "extra" },
+        ),
+        { ...date("inUse", "วันที่เริ่มใช้งาน"), when: asset, group: "extra" },
+        number("assetLife", "อายุการใช้งาน", "เดือน", {
+          when: asset,
+          group: "extra",
+          integer: true,
+        }),
+        number("salvage", "มูลค่าซาก", "บาท", { when: asset, group: "extra" }),
+        {
+          ...date("disposedOn", "วันที่ขาย / ตัดจำหน่าย"),
+          when: asset,
+          group: "extra",
+        },
+        number("disposedFor", "ขายได้ (ทิ้งหรือเสียหายใส่ 0)", "บาท", {
+          when: (v) => asset(v) && !!v.disposedOn,
+          group: "extra",
+        }),
         text("vendor", "ผู้ขาย / ร้านค้า", {
           group: "extra",
           when: bought,

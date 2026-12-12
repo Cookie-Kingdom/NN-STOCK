@@ -77,6 +77,7 @@ import {
   smokeServiceRate,
 } from "./derived";
 import {
+  assetKinds,
   assetType,
   nextSku,
   packagingType,
@@ -471,6 +472,39 @@ function noteValues(
     v.sku = unchanged
       ? (previous && kept.sku) || (selected && selected.sku) || ""
       : (selected && selected.sku) || "";
+    // An asset's terms (Accounting 2026-12-12, `assetTerms`): a life of whole months, at least
+    // its kind's; a salvage under its cost; in use and disposed of within purchase..today.
+    if (v.itemType === assetType) {
+      const kind = assetKinds[v.assetKind ?? ""];
+      if (v.assetLife) {
+        assert(
+          Number.isInteger(Number(v.assetLife)) && Number(v.assetLife) >= 1,
+          "อายุการใช้งาน: ใส่จำนวนเดือนเป็นจำนวนเต็มตั้งแต่ 1",
+        );
+        assert(
+          !kind?.minLife || Number(v.assetLife) >= kind.minLife,
+          `${kind?.label}: อายุการใช้งานต้องไม่ต่ำกว่า ${kind?.minLife} เดือน (ภาษีหักค่าเสื่อมได้ไม่เกิน 20% ต่อปี)`,
+        );
+      }
+      assert(
+        !v.salvage || !v.amount || Number(v.salvage) < Number(v.amount),
+        "มูลค่าซากต้องน้อยกว่ายอดจ่าย",
+      );
+      assert(
+        !v.inUse || v.inUse >= date,
+        "วันที่เริ่มใช้งานต้องไม่ก่อนวันที่ซื้อ",
+      );
+      if (v.disposedOn) {
+        assert(
+          v.disposedOn >= (v.inUse || date) && v.disposedOn <= today(),
+          "วันที่ขาย / ตัดจำหน่ายต้องอยู่ระหว่างวันเริ่มใช้งานกับวันนี้",
+        );
+        assert(
+          v.disposedFor !== undefined && v.disposedFor !== "",
+          "กรอกขายได้ (ทิ้งหรือเสียหายใส่ 0)",
+        );
+      }
+    }
   }
   if (kind === "meatStock") {
     assert(v.meatType, "เลือกชนิดเนื้อ");

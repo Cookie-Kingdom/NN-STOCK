@@ -13,16 +13,16 @@ import type { Ledger } from "./accountingParts";
 const sections = {
   book: "บัญชี",
   payables: "ค้างชำระ",
-  pl: "กำไรขาดทุน",
-  assets: "สินทรัพย์",
+  pl: "งบกำไรขาดทุน",
+  assets: "สินทรัพย์และค่าเสื่อม",
 } as const;
 type Section = keyof typeof sections;
 
 /** The shop's ledger, money both ways, in four sections picked at the top: 「บัญชี」 the book
  *  (the money that really moved: every money-out line of Finance, each payment toward a PO or a
  *  payable included, every expense and income jotted by hand, with the running balance),
- *  「ค้างชำระ」 what is still to pay (the POs and payables), 「กำไรขาดทุน」 the
- *  P&L of a month or year, and 「สินทรัพย์」 what the asset expenses bought. */
+ *  「ค้างชำระ」 what is still to pay (the POs and payables), 「งบกำไรขาดทุน」 the
+ *  statement of a month or year, and 「สินทรัพย์และค่าเสื่อม」 what the asset expenses bought. */
 export function AccountingPage({ ws }: { ws: Workspace }) {
   const { db, today } = ws;
   const section = ws.accountingSection as Section;

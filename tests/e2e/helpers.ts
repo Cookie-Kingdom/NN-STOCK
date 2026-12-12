@@ -82,13 +82,13 @@ export const region = (page: Page, name: string | RegExp) =>
 /** The popup in view: a note's form, a PO document, or the confirm of a delete. */
 export const popup = (page: Page) => page.locator("dialog[open]");
 
-/** Registers an asset in Accounting's 「สินทรัพย์」 (「รายการสินทรัพย์」) before a test chooses
+/** Registers an asset in Accounting's 「สินทรัพย์และค่าเสื่อม」 (「รายการสินทรัพย์」) before a test chooses
  *  it on an expense. */
 export async function createSku(page: Page, name: string) {
   await openPage(page, "Accounting");
   await page
     .getByRole("radiogroup", { name: "ส่วนของหน้า Accounting" })
-    .getByRole("radio", { name: "สินทรัพย์", exact: true })
+    .getByRole("radio", { name: "สินทรัพย์และค่าเสื่อม", exact: true })
     .click();
   await page
     .getByRole("main")

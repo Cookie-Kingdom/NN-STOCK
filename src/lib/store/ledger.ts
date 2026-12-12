@@ -1027,41 +1027,92 @@ const lastMonth = (key: string) => (key.length === 7 ? key : `${key}-12`);
 /** Whether `row` was bought by the end of `key`: one bought later was not held then. */
 export const boughtBy = (row: LedgerRow, key: string) =>
   row.date.slice(0, 7) <= lastMonth(key);
-/** Straight-line depreciation of one asset purchase (`ledgerAssets`) of useful `life` years
- *  ("" or absent: none), monthly from the month of purchase, no salvage value: cost ÷ (life ×
- *  12) a month while within life. `period`: over `key` (`YYYY-MM` or `YYYY`); `accumulated`:
- *  from purchase to the end of `key`; both stop at today's month. `book` = cost − accumulated.
- *  The cost is what was paid, or the amount jotted on one still to pay (`paid`). One bought
- *  after `key` (`boughtBy`) is all 0: not held then. */
+/** The kind of an asset, on its expense note (`assetKind`, Accounting 2026-12-12, as the
+ *  mockup): its label and the shortest life it takes in months (tax: at most 20% a year). */
+export const assetKinds: Record<string, { label: string; minLife?: number }> = {
+  equip: { label: "อุปกรณ์และเครื่องครัว", minLife: 60 },
+  vehicle: { label: "ยานพาหนะ", minLife: 60 },
+  fitout: { label: "ปรับปรุงครัว / ร้านในที่เช่า" },
+};
+/** What an asset's expense note may hold beside its cost (Accounting 2026-12-12): its kind
+ *  (`assetKinds`), `months` its own useful life (else its code's), `inUse` the day it went into
+ *  use (else the purchase), `salvage` the value left at the end of its life, and its sale or
+ *  write-off: `disposedOn` and what it brought (`disposedFor`, 0 when thrown away). */
+export type AssetTerms = {
+  kind?: string;
+  months?: number;
+  inUse?: string;
+  salvage?: number;
+  disposedOn?: string;
+  disposedFor?: number;
+};
+/** The `AssetTerms` of an asset row, from the note it is of (a payment's row has none). */
+export function assetTerms(row: LedgerRow): AssetTerms {
+  const v = row.entry?.values ?? {};
+  return {
+    kind: v.assetKind || undefined,
+    months: Number(v.assetLife) || undefined,
+    inUse: v.inUse || undefined,
+    salvage: Number(v.salvage) || undefined,
+    disposedOn: v.disposedOn || undefined,
+    disposedFor: v.disposedOn ? Number(v.disposedFor) || 0 : undefined,
+  };
+}
+/** Straight-line depreciation of one asset purchase (`ledgerAssets`) over `terms.months`, else
+ *  its code's useful `life` in years ("" or absent: none): (cost − salvage) ÷ months a month
+ *  (`monthly`), whole months from the month it went into use (`terms.inUse`, else the
+ *  purchase), while within life, up to today's month and the month it was sold or written off.
+ *  `period`: over `key` (`YYYY-MM` or `YYYY`); `accumulated`: to the end of `key`. `book` =
+ *  cost − accumulated, 0 once disposed by the end of `key`; `disposal`: the gain (+) or loss
+ *  (−) of a disposal dated in `key`, what it brought − its book value then. The cost is what
+ *  was paid, or the amount jotted on one still to pay (`paid`). One bought after `key`
+ *  (`boughtBy`) is all 0: not held then. */
 export function depreciation(
   row: LedgerRow,
   life: string | undefined,
   key: string,
   today: string,
+  terms: AssetTerms = {},
 ) {
   if (!boughtBy(row, key))
-    return { cost: 0, period: 0, accumulated: 0, book: 0 };
+    return {
+      cost: 0,
+      period: 0,
+      accumulated: 0,
+      book: 0,
+      monthly: 0,
+      disposal: 0,
+    };
   const cost = row.paid ?? 0;
   // Whole months: `mutate` refuses a life under 1 month.
-  const months = Math.round(Number(life || 0) * 12);
-  const start = monthNo(row.date);
+  const months = terms.months ?? Math.round(Number(life || 0) * 12);
+  const base = cost - Math.min(Math.max(terms.salvage ?? 0, 0), cost);
+  const start = monthNo(terms.inUse ?? row.date);
   const first = monthNo(key.length === 7 ? key : `${key}-01`);
-  const last = Math.min(monthNo(lastMonth(key)), monthNo(today));
-  // The months of its life from the purchase month through month `to`.
+  const end = monthNo(lastMonth(key));
+  const gone = terms.disposedOn ? monthNo(terms.disposedOn) : Infinity;
+  const last = Math.min(end, monthNo(today), gone);
+  // The months of its life from the month it went into use through month `to`.
   const run = (to: number) =>
     Math.max(0, Math.min(to + 1, start + months) - start);
-  const perMonth = months > 0 ? cost / months : 0;
-  const accumulated = perMonth * run(last);
+  const monthly = months > 0 ? base / months : 0;
+  const accumulated = monthly * run(last);
   return {
     cost,
-    period: perMonth * Math.max(0, run(last) - run(first - 1)),
+    period: monthly * Math.max(0, run(last) - run(first - 1)),
     accumulated,
-    book: cost - accumulated,
+    book: gone <= end ? 0 : cost - accumulated,
+    monthly,
+    disposal:
+      gone >= first && gone <= end
+        ? (terms.disposedFor ?? 0) - (cost - accumulated)
+        : 0,
   };
 }
 
-/** Every asset purchase of `db` depreciated over `key` (`depreciation`), by the life its
- *  code holds in 「รายการสินทรัพย์」: the P&L's 「ค่าเสื่อมราคา」 is the sum of `period`. */
+/** Every asset purchase of `db` depreciated over `key` (`depreciation`), by its note's terms
+ *  (`assetTerms`) and the life its code holds in 「รายการสินทรัพย์」: the P&L's 「ค่าเสื่อมราคา」
+ *  is the sum of `period`, its gain or loss on disposal the sum of `disposal`. */
 export const assetDepreciation = (
   db: Database,
   key: string,
@@ -1069,11 +1120,11 @@ export const assetDepreciation = (
   rows = ledgerAssets(ledgerRows(db)),
 ) => {
   const lives = skuNames(db.config);
-  return rows.map((row) => ({
-    row,
-    life: lives.get(row.sku)?.life ?? "",
-    ...depreciation(row, lives.get(row.sku)?.life, key, today),
-  }));
+  return rows.map((row) => {
+    const terms = assetTerms(row);
+    const life = lives.get(row.sku)?.life ?? "";
+    return { row, life, terms, ...depreciation(row, life, key, today, terms) };
+  });
 };
 
 /* Inventory (`/owner/inventory`): the materials, the ingredients and the meat, at every place:
@@ -1615,6 +1666,27 @@ export function stockValueAt(db: Database, date: string) {
     else if (qty) missing.push(item.name);
   }
   return { value, complete: !missing.length, missing };
+}
+
+/** Accounting 2026-12-12 (the P&L statement): the stock written off as Waste in `key`
+ *  (`YYYY-MM` or `YYYY`): every item's Waste lines (`stockCard` "all") dated in it, at the
+ *  item's cost now (`unitCost`), as Inventory values them. An item wasted with no cost adds
+ *  nothing and is named in `missing`. */
+export function wasteValue(db: Database, key: string) {
+  const items = inventoryItems(db);
+  const pre = { moves: stockMoves(db).moves, ledger: ledgerRows(db), items };
+  let value = 0;
+  const missing: string[] = [];
+  for (const item of items) {
+    const qty = -stockCard(db, item.id, "all", "9999-12-31", pre)
+      .rows.filter((r) => r.type === stockTypes.waste && r.date.startsWith(key))
+      .reduce((a, r) => a + r.qty, 0);
+    if (!qty) continue;
+    const cost = cachedCost(db, item.id);
+    if (cost !== null) value += qty * cost;
+    else missing.push(item.name);
+  }
+  return { value, missing };
 }
 
 /** A row of the owner's capital: an `income` of type เงินลงทุน or an `expense` of ถอนทุน. */

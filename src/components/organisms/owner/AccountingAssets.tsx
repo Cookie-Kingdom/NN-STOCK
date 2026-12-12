@@ -14,11 +14,13 @@ import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { dateLabel, qty } from "@/lib/format";
+import { baht, dateLabel, qty } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   assetDepreciation,
+  assetKinds,
   boughtBy,
+  depreciation,
   ledgerAssets,
   mutate,
   placeLabel,
@@ -30,11 +32,8 @@ import { cn } from "@/lib/utils";
 import { Num, figureGrid } from "./PlTable";
 import {
   FilterRow,
-  central,
   none,
   passes,
-  projectOf,
-  statusTone,
   type Column,
   type Ledger,
 } from "./accountingParts";
@@ -46,26 +45,49 @@ import { SkuDialog, assetsTitle } from "./SkuDialog";
 const unplaced = "ยังไม่ระบุ";
 const placeOf = (row: LedgerRow) =>
   row.location ? placeLabel(row.location) : unplaced;
-const columns: Column<LedgerRow>[] = [
-  { name: "วันที่ซื้อ", filter: "text", text: (row) => dateLabel(row.date) },
-  { name: "รายการ", filter: "text", text: (row) => `${row.item} ${row.sku}` },
-  { name: "โปรเจกต์", filter: "pick", values: (row) => [projectOf(row)] },
-  { name: "สถานที่", filter: "pick", values: (row) => [placeOf(row)] },
+
+type Worn = ReturnType<typeof assetDepreciation>[number];
+/** A row of the register: an asset's depreciation over the period, where it stands, its life
+ *  in months (its own, else its code's years; 0: none set) and its status. */
+type Asset = Worn & {
+  place: string;
+  months: number;
+  status: "ใช้งาน" | "ยังไม่เริ่มใช้" | "ตัดครบแล้ว" | "ขาย / ตัดแล้ว";
+};
+const statusTones = {
+  ใช้งาน: "success",
+  ยังไม่เริ่มใช้: "warning",
+  ตัดครบแล้ว: "neutral",
+  "ขาย / ตัดแล้ว": "neutral",
+} as const;
+
+const columns: Column<Asset>[] = [
   {
-    name: "ผู้ขาย",
-    filter: "pick",
-    values: (row) => [row.vendor],
-    search: true,
+    name: "เริ่มใช้งาน",
+    filter: "text",
+    text: (a) => dateLabel(a.terms.inUse ?? a.row.date),
   },
-  { name: "จำนวน", filter: "min", figure: (row) => row.qty },
-  { name: "ราคาทุน", filter: "min", figure: (row) => row.paid },
-  { name: "สถานะ", filter: "pick", values: (row) => [row.statusLabel] },
+  {
+    name: "รายการ",
+    filter: "text",
+    text: (a) => `${a.row.item} ${a.row.sku}`,
+  },
+  { name: "สถานที่", filter: "pick", values: (a) => [a.place] },
+  { name: "ราคาทุน", filter: "min", figure: (a) => a.cost },
+  { name: "อายุ", filter: "min", figure: (a) => a.months || null },
+  { name: "ค่าเสื่อม/เดือน", filter: "min", figure: (a) => a.monthly },
+  { name: "ค่าเสื่อมสะสม", filter: "min", figure: (a) => a.accumulated },
+  { name: "มูลค่าคงเหลือ", filter: "min", figure: (a) => a.book },
+  { name: "สถานะ", filter: "pick", values: (a) => [a.status] },
 ];
 
-/** 「สินทรัพย์」: what the expenses of ประเภทสินค้า สินทรัพย์ bought (`ledgerAssets`), at cost,
- *  where each stands (the expense's สถานที่), the cost in all and per place, a filter under
- *  every column, and the row's 「รายละเอียด」 「แก้ไข」 「ลบ」. Over the period picked: each
- *  asset's depreciation (`AssetLives`, its life set there) and 「รายการสินทรัพย์」 (`SkuDialog`). */
+/** 「สินทรัพย์」 (Accounting 2026-12-12, the mockup's register): the assets held by the end of
+ *  the period picked (what the expenses of ประเภท สินทรัพย์ bought, `ledgerAssets`), one row
+ *  each: when it went into use, the item (its kind), where it stands, cost (and salvage),
+ *  life, depreciation a month, accumulated, book value and status (`assetDepreciation`), a
+ *  filter under every column and the row's 「รายละเอียด」, where its terms are edited. Above:
+ *  the cost of those in use, the period's depreciation, the accumulated and the book value,
+ *  and the cost per place; 「รายการสินทรัพย์」 (`SkuDialog`) manages the codes. */
 export function AccountingAssets({
   ws,
   ledger,
@@ -77,19 +99,73 @@ export function AccountingAssets({
   const { key, control } = usePeriod(db, today);
   const [managing, setManaging] = useState(false);
   const [filters, setFilters] = useState<Record<string, string>>({});
-  const assets = useMemo(() => ledgerAssets(ledger.all), [ledger]);
-  // The stats and the per-asset table count what was held by the end of the period.
-  const held = assets.filter((row) => boughtBy(row, key));
-  const worn = assetDepreciation(db, key, today, held);
-  const total = (pick: (d: (typeof worn)[number]) => number) =>
-    worn.reduce((a, d) => a + pick(d), 0);
-  // What was paid, or the amount jotted on one still to pay: the book's figure of an expense.
-  const sum = (rows: LedgerRow[]) =>
-    rows.reduce((a, row) => a + (row.paid ?? 0), 0);
-  const places = [...new Set(held.map(placeOf))];
-  const rows = assets.filter((row) =>
+  const all = useMemo(() => ledgerAssets(ledger.all), [ledger]);
+  const end = `${key.length === 7 ? key : `${key}-12`}-31`;
+  const assets: Asset[] = assetDepreciation(
+    db,
+    key,
+    today,
+    all.filter((row) => boughtBy(row, key)),
+  ).map((d) => {
+    const months = d.terms.months ?? Math.round(Number(d.life || 0) * 12);
+    const inUse = d.terms.inUse ?? d.row.date;
+    return {
+      ...d,
+      place: placeOf(d.row),
+      months,
+      status:
+        d.terms.disposedOn && d.terms.disposedOn <= end
+          ? "ขาย / ตัดแล้ว"
+          : inUse > end || inUse > today
+            ? "ยังไม่เริ่มใช้"
+            : d.monthly > 0 &&
+                d.accumulated >= d.cost - (d.terms.salvage ?? 0) - 0.005
+              ? "ตัดครบแล้ว"
+              : "ใช้งาน",
+    };
+  });
+  /* An asset of no life of its own (one bought through a payment has none) takes its code's,
+   * edited in its row in months and saved in years on the code (`skuNames`): every purchase
+   * of that code with no life of its own follows. */
+  const codeOf = (id: string) => assets.find((a) => a.row.id === id)?.row.sku;
+  const edit = useRowEdit(
+    (id, draft) => {
+      const latest = latestDatabase();
+      const rows: Values[] = JSON.parse(latest.config.skuNames || "[]");
+      const months = draft.months.replace(/,/g, "").trim();
+      // Whole months only (empty clears it): the code keeps years, and a part of a month
+      // would round on read. A throw keeps the row open with the message.
+      if (!/^([1-9]\d*)?$/.test(months))
+        throw new Error("อายุการใช้งาน: ใส่จำนวนเดือนเป็นจำนวนเต็มตั้งแต่ 1");
+      return mutate(
+        latest,
+        ws.account,
+        "config",
+        {
+          skuNames: JSON.stringify(
+            rows.map((row) =>
+              row.sku === codeOf(id)
+                ? { ...row, life: months && String(Number(months) / 12) }
+                : row,
+            ),
+          ),
+        },
+        "",
+        today,
+      );
+    },
+    (id) =>
+      ws.setToast(
+        `บันทึกแล้ว: อายุการใช้งาน ${skuNames(db.config).get(codeOf(id) ?? "")?.name ?? ""}`,
+      ),
+  );
+  const sum = (rows: Asset[], pick: (a: Asset) => number) =>
+    rows.reduce((a, d) => a + pick(d), 0);
+  const inUse = assets.filter((a) => a.status !== "ขาย / ตัดแล้ว");
+  const places = [...new Set(inUse.map((a) => a.place))];
+  const rows = assets.filter((a) =>
     columns.every((column) =>
-      passes(column, row, (filters[column.name] ?? "").trim()),
+      passes(column, a, (filters[column.name] ?? "").trim()),
     ),
   );
   const head = (
@@ -103,7 +179,6 @@ export function AccountingAssets({
     return (
       <>
         {head}
-        <AssetLives ws={ws} worn={worn} />
         <EmptyState text="ยังไม่มีสินทรัพย์" />
       </>
     );
@@ -112,44 +187,45 @@ export function AccountingAssets({
       {head}
       <Panel className={figureGrid} aria-label="สรุปสินทรัพย์">
         <Stat
-          label="ราคาทุนรวม"
-          value={balanceBaht(sum(held))}
-          note={`${held.length} รายการ`}
+          label="ราคาทุนสินทรัพย์ที่ใช้อยู่"
+          value={balanceBaht(sum(inUse, (a) => a.cost))}
+          note={`${inUse.length} รายการ`}
         />
         <Stat
           label="ค่าเสื่อมราคางวดนี้"
           value={flowBaht(
-            total((d) => d.period),
+            sum(assets, (a) => a.period),
             "out",
           )}
+          note="เข้างบกำไรขาดทุน"
         />
         <Stat
           label="ค่าเสื่อมราคาสะสม"
           value={flowBaht(
-            total((d) => d.accumulated),
+            sum(inUse, (a) => a.accumulated),
             "out",
           )}
         />
         <Stat
-          label="มูลค่าตามบัญชี"
-          value={balanceBaht(total((d) => d.book))}
+          label="มูลค่าตามบัญชีคงเหลือ"
+          value={balanceBaht(sum(inUse, (a) => a.book))}
+          note="ราคาทุน − ค่าเสื่อมสะสม"
         />
         {places.map((place) => {
-          const of = held.filter((row) => placeOf(row) === place);
+          const of = inUse.filter((a) => a.place === place);
           return (
             <Stat
               key={place}
               label={place}
-              value={balanceBaht(sum(of))}
+              value={balanceBaht(sum(of, (a) => a.cost))}
               note={`${of.length} รายการ`}
             />
           );
         })}
       </Panel>
-      <AssetLives ws={ws} worn={worn} />
       <Panel flush className="overflow-hidden">
         <ScrollX className="relative">
-          <table className={grid} aria-label="สินทรัพย์">
+          <table className={grid} aria-label="ทะเบียนสินทรัพย์">
             <thead>
               <tr>
                 {columns.map((column) => (
@@ -161,7 +237,7 @@ export function AccountingAssets({
                   </th>
                 ))}
                 <th className={th}>
-                  <span className="sr-only">รายละเอียด / แก้ไข / ลบ</span>
+                  <span className="sr-only">รายละเอียด / แก้ไขอายุ</span>
                 </th>
               </tr>
               <FilterRow
@@ -172,51 +248,18 @@ export function AccountingAssets({
               />
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td className={cn(td, "whitespace-nowrap")}>
-                    {dateLabel(row.date)}
-                  </td>
-                  <td className={cn(td, "min-w-40")}>
-                    {row.item ? (
-                      <>
-                        <span className="block">{row.item}</span>
-                        {row.sku && <Caption as="span">{row.sku}</Caption>}
-                      </>
-                    ) : (
-                      <MissingMark />
-                    )}
-                  </td>
-                  <td className={cn(td, "whitespace-nowrap")}>
-                    {row.purpose === "project" ? (
-                      row.project || <MissingMark />
-                    ) : (
-                      <Muted as="span">{central}</Muted>
-                    )}
-                  </td>
-                  <td className={cn(td, "whitespace-nowrap")}>
-                    {row.location ? (
-                      placeLabel(row.location)
-                    ) : (
-                      <Muted as="span">{unplaced}</Muted>
-                    )}
-                  </td>
-                  <td className={td}>{row.vendor || none}</td>
-                  <Num>
-                    {row.qty === null
-                      ? none
-                      : `${qty(row.qty)}${row.unit && ` ${row.unit}`}`}
-                  </Num>
-                  <Num>{row.paid === null ? none : balanceBaht(row.paid)}</Num>
-                  <td className={td}>
-                    <Badge tone={statusTone[row.status]}>
-                      {row.statusLabel}
-                    </Badge>
-                  </td>
-                  <td className={cn(td, "px-2 whitespace-nowrap")}>
-                    <RowActions ws={ws} row={row} ledger={ledger} />
-                  </td>
-                </tr>
+              {rows.map((a) => (
+                <AssetRow
+                  key={a.row.id}
+                  ws={ws}
+                  ledger={ledger}
+                  asset={a}
+                  today={today}
+                  edit={edit}
+                  codeLife={
+                    !a.terms.months && skuNames(db.config).has(a.row.sku)
+                  }
+                />
               ))}
               {!rows.length && (
                 <tr>
@@ -231,151 +274,126 @@ export function AccountingAssets({
             </tbody>
           </table>
         </ScrollX>
+        <Caption className="block px-5 py-3">
+          ค่าเสื่อมแบบเส้นตรง = (ราคาทุน − มูลค่าซาก) ÷ อายุ (เดือน)
+          เต็มเดือนตั้งแต่เดือนที่เริ่มใช้งาน จนครบอายุหรือเดือนที่ขาย / ตัด ·
+          ขายหรือตัดจำหน่าย
+          ส่วนต่างกับมูลค่าตามบัญชีเป็นกำไรหรือขาดทุนในงบกำไรขาดทุน · ประเภท
+          วันเริ่มใช้งาน อายุ มูลค่าซาก และการขาย / ตัด แก้ที่ปุ่มรายละเอียด ›
+          แก้ไข · รายการที่ไม่ได้ตั้งอายุเอง (เช่น ซื้อผ่านการจ่ายเงิน)
+          ใช้อายุของรหัส แก้ได้ในแถว
+          มีผลกับทุกรายการของรหัสนั้นที่ไม่ได้ตั้งอายุเอง
+        </Caption>
       </Panel>
     </>
   );
 }
 
-/** Per asset of 「รายการสินทรัพย์」 (a deleted one only while bought), then the purchases of no
- *  code there: cost, useful life (edited in place, saved on its `skuNames` row), depreciation
- *  of the period, accumulated and book value (`depreciation`, each purchase apart, summed). */
-function AssetLives({
+/** One asset of the register; `codeLife`: its life is its code's, edited in the row. */
+function AssetRow({
   ws,
-  worn,
+  ledger,
+  asset: a,
+  today,
+  edit,
+  codeLife,
 }: {
   ws: Workspace;
-  worn: ReturnType<typeof assetDepreciation>;
+  ledger: Ledger;
+  asset: Asset;
+  today: string;
+  edit: ReturnType<typeof useRowEdit>;
+  codeLife: boolean;
 }) {
-  const { db, account, today } = ws;
-  const edit = useRowEdit(
-    (sku, draft) => {
-      const latest = latestDatabase();
-      const rows: Values[] = JSON.parse(latest.config.skuNames || "[]");
-      return mutate(
-        latest,
-        account,
-        "config",
-        {
-          skuNames: JSON.stringify(
-            rows.map((row) =>
-              row.sku === sku ? { ...row, life: draft.life.trim() } : row,
-            ),
-          ),
-        },
-        "",
-        today,
-      );
-    },
-    (sku) =>
-      ws.setToast(
-        `บันทึกแล้ว: อายุการใช้งาน ${skuNames(db.config).get(sku)?.name ?? ""}`,
-      ),
-  );
-  const busy = edit.saving || edit.id !== null;
-  const sum = (sku: string | null) => {
-    const of = worn.filter((d) =>
-      sku === null ? !skuNames(db.config).has(d.row.sku) : d.row.sku === sku,
-    );
-    const add = (pick: (d: (typeof of)[number]) => number) =>
-      of.reduce((a, d) => a + pick(d), 0);
-    return {
-      bought: of.length,
-      cost: add((d) => d.cost),
-      period: add((d) => d.period),
-      accumulated: add((d) => d.accumulated),
-      book: add((d) => d.book),
-    };
-  };
-  const rows = [
-    ...[...skuNames(db.config)].map(([sku, asset]) => ({
-      sku,
-      name: asset.name,
-      removed: asset.removed,
-      life: asset.life ?? "",
-      ...sum(sku),
-    })),
-    {
-      sku: "",
-      name: "ไม่มีรหัสสินทรัพย์",
-      removed: "",
-      life: "",
-      ...sum(null),
-    },
-  ].filter((row) => (row.sku && !row.removed) || row.bought);
-  if (!rows.length) return null;
+  const id = a.row.id;
+  const inUse = a.terms.inUse ?? a.row.date;
+  const kind = assetKinds[a.terms.kind ?? ""]?.label;
+  // A sale's or write-off's gain or loss: over the month it is dated.
+  const gone = a.terms.disposedOn;
+  const gain = gone
+    ? depreciation(a.row, a.life, gone.slice(0, 7), today, a.terms).disposal
+    : 0;
   return (
-    <Panel flush className="overflow-hidden">
-      <ScrollX className="relative">
-        <table className={grid} aria-label="ค่าเสื่อมราคาแยกตามสินทรัพย์">
-          <thead>
-            <tr>
-              <th className={th}>สินทรัพย์</th>
-              {[
-                "ราคาทุน",
-                "อายุการใช้งาน (ปี)",
-                "ค่าเสื่อมราคางวดนี้",
-                "ค่าเสื่อมราคาสะสม",
-                "มูลค่าตามบัญชี",
-              ].map((name) => (
-                <th key={name} className={cn(th, "text-right")}>
-                  {name}
-                </th>
-              ))}
-              <th className={th}>
-                <span className="sr-only">แก้ไขอายุการใช้งาน</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.sku} {...edit.rowProps(row.sku)}>
-                <td className={cn(td, "min-w-40")}>
-                  <span className="block">
-                    {row.name}
-                    {row.removed && <Badge className="ml-2">ลบแล้ว</Badge>}
-                  </span>
-                  {row.sku && <Caption as="span">{row.sku}</Caption>}
-                </td>
-                <Num>{balanceBaht(row.cost)}</Num>
-                <Num>
-                  {row.sku ? (
-                    <EditCell
-                      editing={edit.editing(row.sku)}
-                      autoFocus
-                      type="number"
-                      min="0"
-                      label={`อายุการใช้งาน (ปี) ${row.name}`}
-                      value={edit.draft.life ?? ""}
-                      onChange={(life) => edit.set("life", life)}
-                    >
-                      {row.life ? qty(Number(row.life)) : none}
-                    </EditCell>
-                  ) : (
-                    none
-                  )}
-                </Num>
-                <Num>{flowBaht(row.period, "out")}</Num>
-                <Num>{flowBaht(row.accumulated, "out")}</Num>
-                <Num>{balanceBaht(row.book)}</Num>
-                <td className={cn(td, "px-2 whitespace-nowrap")}>
-                  {row.sku && (
-                    <RowEditActions
-                      name={row.name}
-                      editing={edit.editing(row.sku)}
-                      saving={edit.saving}
-                      error={edit.error}
-                      disabled={busy}
-                      onEdit={() => edit.start(row.sku, { life: row.life })}
-                      onSave={edit.save}
-                      onCancel={edit.cancel}
-                    />
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </ScrollX>
-    </Panel>
+    <tr {...edit.rowProps(id)}>
+      <td className={cn(td, "whitespace-nowrap")}>
+        {dateLabel(inUse)}
+        {inUse !== a.row.date && (
+          <Caption as="span" className="block">
+            ซื้อ {dateLabel(a.row.date)}
+          </Caption>
+        )}
+      </td>
+      <td className={cn(td, "min-w-40")}>
+        {a.row.item ? (
+          <span className="block">{a.row.item}</span>
+        ) : (
+          <MissingMark />
+        )}
+        {(kind || a.row.sku) && (
+          <Caption as="span">
+            {[kind, a.row.sku].filter(Boolean).join(" · ")}
+          </Caption>
+        )}
+      </td>
+      <td className={cn(td, "whitespace-nowrap")}>
+        {a.row.location ? a.place : <Muted as="span">{unplaced}</Muted>}
+      </td>
+      <Num>
+        {balanceBaht(a.cost)}
+        {!!a.terms.salvage && (
+          <Caption as="span" className="block">
+            ซาก {baht(a.terms.salvage)}
+          </Caption>
+        )}
+      </Num>
+      <Num>
+        <EditCell
+          editing={codeLife && edit.editing(id)}
+          autoFocus
+          type="number"
+          min="1"
+          label={`อายุการใช้งาน (เดือน) ${a.row.item}`}
+          value={edit.draft.months ?? ""}
+          onChange={(months) => edit.set("months", months)}
+        >
+          {a.months ? `${qty(a.months)} เดือน` : none}
+        </EditCell>
+        {codeLife && (
+          <Caption as="span" className="block">
+            ตามรหัส
+          </Caption>
+        )}
+      </Num>
+      <Num>{a.monthly ? flowBaht(a.monthly, "out") : none}</Num>
+      <Num>{flowBaht(a.accumulated, "out")}</Num>
+      <Num>{balanceBaht(a.book)}</Num>
+      <td className={td}>
+        <Badge tone={statusTones[a.status]}>{a.status}</Badge>
+        {gone && a.status === "ขาย / ตัดแล้ว" && (
+          <Caption as="span" className="block whitespace-nowrap">
+            {dateLabel(gone)}
+            {Math.abs(gain) >= 0.005 &&
+              ` · ${gain > 0 ? "กำไร" : "ขาดทุน"} ${baht(Math.abs(gain))}`}
+          </Caption>
+        )}
+      </td>
+      <td className={cn(td, "px-2 whitespace-nowrap")}>
+        {codeLife && (
+          <RowEditActions
+            name={`อายุการใช้งาน ${a.row.item}`}
+            editing={edit.editing(id)}
+            saving={edit.saving}
+            error={edit.error}
+            disabled={edit.saving || edit.id !== null}
+            onEdit={() =>
+              edit.start(id, { months: a.months ? String(a.months) : "" })
+            }
+            onSave={edit.save}
+            onCancel={edit.cancel}
+          />
+        )}
+        <RowActions ws={ws} row={a.row} ledger={ledger} />
+      </td>
+    </tr>
   );
 }

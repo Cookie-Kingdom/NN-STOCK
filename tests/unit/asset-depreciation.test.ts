@@ -88,6 +88,8 @@ describe("Accounting: straight-line depreciation", () => {
       period: 1075,
       accumulated: 2150,
       book: 23650,
+      monthly: 1075,
+      disposal: 0,
     });
     expect(depreciation(fridge, "2", "2026-11", today)).toMatchObject({
       period: 1075,
@@ -100,6 +102,8 @@ describe("Accounting: straight-line depreciation", () => {
       period: 0,
       accumulated: 0,
       book: 0,
+      monthly: 0,
+      disposal: 0,
     });
     expect(boughtBy(fridge, "2026-10")).toBe(false);
     expect(boughtBy(fridge, "2026")).toBe(true);
