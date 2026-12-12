@@ -159,7 +159,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
     [/^จำนวน/, "5"],
   );
   await save(page);
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
   await expect(popupTitle(page)).toHaveText("PO เนื้อ");
   await fill(

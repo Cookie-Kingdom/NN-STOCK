@@ -374,7 +374,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         aria-label="เนื้อดิบ (กก.)"
         title="เนื้อดิบ (กก.)"
         aside={
-          <Caption>ยอดจาก PO เนื้อ · แก้ไขข้อมูลต้นทางได้ที่ Lots</Caption>
+          <Caption>
+            ยอดจาก PO เนื้อ · แก้ไขข้อมูลต้นทางได้ที่ Lots & Document
+          </Caption>
         }
       >
         <StockTable

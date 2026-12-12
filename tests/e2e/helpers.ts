@@ -55,15 +55,19 @@ export const nav = (page: Page) =>
 export const pageButtons = (page: Page) =>
   nav(page).locator("button:not([aria-expanded])").filter({ visible: true });
 
-/** Opens a page by its (English) name and waits for its heading. */
-export async function openPage(page: Page, name: string, project = false) {
-  // The Owner has two pages named Overview and two named Settings: the shop's, and
-  // (`project`) the project's. The shop's Overview is the first, its Settings the last.
-  // A project folds its pages until opened: unfold every folded one first.
+/** A project folds its pages until opened: unfolds every folded one. */
+export async function unfold(page: Page) {
   const folded = nav(page)
     .locator('button[aria-expanded="false"]')
     .filter({ visible: true });
   while (await folded.count()) await folded.first().click();
+}
+
+/** Opens a page by its (English) name and waits for its heading. */
+export async function openPage(page: Page, name: string, project = false) {
+  // The Owner has two pages named Overview and two named Settings: the shop's, and
+  // (`project`) the project's. The shop's Overview is the first, its Settings the last.
+  await unfold(page);
   const buttons = nav(page).getByRole("button", { name, exact: true });
   const shopFirst = name !== "Settings";
   await (project === shopFirst ? buttons.last() : buttons.first()).click();

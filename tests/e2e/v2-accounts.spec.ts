@@ -15,6 +15,7 @@ import {
   save,
   signInAs,
   start,
+  unfold,
 } from "./helpers";
 
 /* Spec v2 section 11, items 1–4 and 19: who sees which page, and what each account may jot. */
@@ -22,21 +23,31 @@ import {
 const pagesOf = {
   owner: [
     "Overview",
-    // The project's own, under its heading.
-    "Overview",
-    "Lots",
-    "Stock",
+    // Daily Work.
     "Inventory",
+    "Lots & Document",
+    "Menu & Recipe",
+    "Staff",
     "Daily Log",
-    "Finance",
-    // Nerdnuea x Paragon's.
-    "Finance",
+    // Finance.
     "Accounting",
-    "Product",
+    "Cost Breakdown",
+    "Investment",
+    "Feasibility",
+    // System: Maintenance shows on local dev (`devTools`), where e2e runs.
     "Settings",
+    "Maintenance",
+    // Nerdnuea x LINE MAN's, then Nerdnuea x Paragon's.
+    ...[1, 2].flatMap(() => [
+      "Overview",
+      "Sales",
+      "Stock",
+      "Daily Log",
+      "Finance",
+    ]),
   ],
-  saladaeng: ["Sales", "Stock", "Inventory", "Daily Log"],
-  minburi: ["Sales", "Stock", "Inventory", "Daily Log"],
+  saladaeng: ["Sales", "Stock", "Daily Log"],
+  minburi: ["Sales", "Stock", "Daily Log"],
 } as const;
 const accounts = Object.keys(pagesOf) as (keyof typeof pagesOf)[];
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -48,19 +59,20 @@ const confirmButtons = (page: Page) =>
 const serverCopy = async (page: Page) =>
   (await (await page.request.get("/api/local-db")).json()).payload;
 
-test("1 · V2-ACC-09 Owner has 11 pages, Branch 4, all named in English", async ({
+test("1 · V2-ACC-09 Owner has 22 pages, Branch 3, all named in English", async ({
   page,
 }) => {
   await start(page, "sample");
   for (const account of accounts) {
     await signInAs(page, account);
+    await unfold(page);
     await expect(pageButtons(page)).toHaveText([...pagesOf[account]]);
     // The home page: Overview for the Owner, Stock for a branch.
     await expect(h1(page)).toHaveText(
       account === "owner" ? "Overview" : "Stock",
     );
     for (const [index, name] of pagesOf[account].entries()) {
-      // By its place: the Owner's two Overviews share a name.
+      // By its place: the shop's and each project's pages share names.
       await pageButtons(page).nth(index).click();
       await expect(h1(page)).toHaveText(name);
       await expect(pageButtons(page).nth(index)).toHaveAttribute(
@@ -70,13 +82,14 @@ test("1 · V2-ACC-09 Owner has 11 pages, Branch 4, all named in English", async 
     }
   }
   await signInAs(page, "owner");
-  await openPage(page, "Overview", true);
+  // Nerdnuea x LINE MAN's Overview: the second of three.
+  await unfold(page);
+  await nav(page)
+    .getByRole("button", { name: "Overview", exact: true })
+    .nth(1)
+    .click();
   await expect(page).toHaveURL(/\/owner\/nn-x-lm\/overview$/);
-  // The catalogue lists are on Product, the numbers on Settings, outside every project.
-  await openPage(page, "Product");
-  await expect(page).toHaveURL(/\/owner\/product$/);
-  await expect(region(page, "ช่องทางขาย")).toHaveCount(0);
-  await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toHaveCount(0);
+  // The numbers are on Settings, outside every project.
   await openPage(page, "Settings");
   await expect(page).toHaveURL(/\/owner\/settings$/);
   await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toBeVisible();
@@ -98,18 +111,19 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
 }) => {
   await start(page, "sample");
   await signInAs(page, "saladaeng");
-  // Daily Log is for looking: a branch jots from its Stock and its Inventory, a payment
-  // from either (it has no Finance), and its sale and gift boxes from its Sales.
+  // Daily Log is for looking: a branch jots from its Stock, a payment there too (it has no
+  // Finance), and its sale and gift boxes from its Sales.
   await openPage(page, "Daily Log");
   await expect(jotButtons(page)).toHaveCount(0);
   await openPage(page, "Sales");
   await expect(jotButtons(page)).toHaveText(["ยอดขาย", "กล่องแจก"]);
   await openPage(page, "Stock");
-  await expect(jotButtons(page)).toHaveText(["รับเนื้อเข้าสาขา", "จ่ายเงิน"]);
-  await openPage(page, "Inventory");
-  await expect(jotButtons(page)).toHaveText(["จ่ายเงิน"]);
+  await expect(jotButtons(page)).toHaveText([
+    "รับเนื้อเข้าสาขา",
+    "ชำระยอดค้าง",
+  ]);
   await expect(confirmButtons(page)).toHaveCount(0);
-  await jot(page, "จ่ายเงิน");
+  await jot(page, "ชำระยอดค้าง");
   await expect(form(page).getByLabel(/^หมวด/)).toHaveAttribute(
     "placeholder",
     "เลือกหมวด",
@@ -150,8 +164,8 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   }
   await openPage(page, "Daily Log");
   await expect(rows(page, "pay")).toHaveCount(0);
-  // Nothing waits on its Inventory either.
-  await openPage(page, "Inventory");
+  // Nothing waits on its Stock either.
+  await openPage(page, "Stock");
   await expect(confirmButtons(page)).toHaveCount(0);
   const copy = await serverCopy(page);
   expect(JSON.stringify(copy)).not.toMatch(/ศาลาแดง|วินส่งของทดสอบ/);
@@ -333,16 +347,21 @@ test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or
     /ปิดวัน|ปิดยอด|ปลดล็อก|ล็อก|ปิด Lot|ยืนยันรับ PO|ยืนยันรับที่|ยืนยันรับวัสดุ|ยืนยันปิด|ตรวจยอด|จับคู่|อนุมัติ/;
   for (const account of accounts) {
     await signInAs(page, account);
-    for (const name of pagesOf[account]) {
-      await openPage(page, name);
+    await unfold(page);
+    for (const [index, name] of pagesOf[account].entries()) {
+      // By its place: the shop's and each project's pages share names.
+      await pageButtons(page).nth(index).click();
+      await expect(h1(page)).toHaveText(name);
       const where = `${account} ${name}`;
       // Every Lot and every PO เนื้อ (each on its own tab), with its tiles, documents and notes.
-      for (const group of name === "Lots"
+      for (const group of name === "Lots & Document"
         ? [undefined, "PO เนื้อ"]
         : [undefined]) {
         if (group) await show(page, group);
         const lots =
-          name === "Lots" ? await page.locator("[data-lot]").all() : [];
+          name === "Lots & Document"
+            ? await page.locator("[data-lot]").all()
+            : [];
         for (const lot of [undefined, ...lots]) {
           await lot?.click();
           expect(await page.locator("body").innerText(), where).not.toMatch(
@@ -350,7 +369,12 @@ test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or
           );
         }
       }
-      if (name === "Settings") continue;
+      // Settings, and a page not built yet, offer no note.
+      if (
+        name === "Settings" ||
+        (await page.getByRole("heading", { name: "Under Maintenance" }).count())
+      )
+        continue;
       // An open note offers 「แก้ไข」 and 「ลบ」 only, to the Owner too.
       if (name === "Daily Log") {
         const branchNote = page

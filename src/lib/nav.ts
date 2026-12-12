@@ -69,6 +69,8 @@ type Page = {
   icon: LucideIcon;
   /** The project section the page sits in; none: a shop-wide page above the projects. */
   group?: string;
+  /** The heading a shop-wide page sits under in the Owner's menu; none: on top, unheaded. */
+  section?: "Daily Work" | "Finance" | "System";
   /** Not built yet: the page shows "Under Maintenance" (Phase 2 shell, round01/004). */
   maintenance?: true;
 };
@@ -84,32 +86,38 @@ export const pages: Record<Tab, Page> = {
     label: "Feasibility",
     description: "ต้นทุน เงินลงทุน และจุดคืนทุน",
     icon: Calculator,
+    section: "Finance",
   },
   investment: {
     label: "Investment",
     description: "เงินลงทุนเข้ามาและถอนออกเท่าไหร่ คงเหลือเท่าไหร่",
     icon: PiggyBank,
+    section: "Finance",
   },
   // Shop-wide: every purchase, of a project or not.
   accounting: {
     label: "Accounting",
     description: "รายรับและรายจ่ายทั้งหมดของร้าน",
     icon: BookText,
+    section: "Finance",
   },
   staff: {
     label: "Staff",
     description: "พนักงานและค่าแรง",
     icon: Users,
+    section: "Daily Work",
   },
   menu: {
     label: "Menu & Recipe",
     description: "สูตรต่อเมนู ต้นทุน และกำไรต่อช่องทาง",
     icon: ChefHat,
+    section: "Daily Work",
   },
   costBreakdown: {
     label: "Cost Breakdown",
     description: "ต้นทุนละเอียด ต่อโปรเจกต์ ต่อสาขา ต่อเมนู ต่อวัตถุดิบ",
     icon: ChartPie,
+    section: "Finance",
   },
   // The key `stock` is the Inventory page.
   stock: {
@@ -117,22 +125,26 @@ export const pages: Record<Tab, Page> = {
     description:
       "เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์ ยอดคงเหลือทุกที่ และประวัติของแต่ละรายการ",
     icon: Package,
+    section: "Daily Work",
   },
   lots: {
-    label: "Lots",
+    label: "Lots & Document",
     description: "PO เนื้อ และ PO รมควัน",
     icon: Factory,
+    section: "Daily Work",
   },
   log: {
     label: "Daily Log",
     description: "บันทึกทั้งหมด เรียงตามวัน",
     icon: ClipboardList,
+    section: "Daily Work",
   },
   settings: {
     label: "Settings",
     description:
       "ตัวเลขสำหรับคำนวณ ช่องทางขาย ค่าใช้จ่ายคงที่ ยอดเงินยกมา และข้อมูลเอกสาร",
     icon: Settings,
+    section: "System",
   },
 
   projectOverview: {
@@ -207,6 +219,7 @@ export const pages: Record<Tab, Page> = {
     description:
       "สำหรับนักพัฒนาเท่านั้น: รายการกลาง และค่าที่ยังไม่มีหน้าไหนแสดง",
     icon: Wrench,
+    section: "System",
   },
 };
 
@@ -229,22 +242,24 @@ export const scopeFor = (account: Pick<Account, "role" | "name">, tab: Tab) => {
 };
 
 /** The pages an account has, in menu order (the Phase 2 mockup): the Owner's shop-wide
- *  pages, then each project's; a branch its project's three. */
+ *  pages by their `section` (Overview unheaded, then Daily Work, Finance, System), then each
+ *  project's; a branch its project's three. */
 export const navFor = (account: Pick<Account, "role">): Tab[] =>
   account.role === "branch"
     ? ["sales", "meatStock", "projectLog"]
     : [
         "overview",
-        "feasibility",
-        "investment",
-        "accounting",
-        "staff",
-        "menu",
-        "costBreakdown",
         "stock",
         "lots",
+        "menu",
+        "staff",
         "log",
+        "accounting",
+        "costBreakdown",
+        "investment",
+        "feasibility",
         "settings",
+        ...(devTools ? (["maintenance"] as const) : []),
         "projectOverview",
         "sales",
         "meatStock",
@@ -255,7 +270,6 @@ export const navFor = (account: Pick<Account, "role">): Tab[] =>
         "paragonStock",
         "paragonLog",
         "paragonFinance",
-        ...(devTools ? (["maintenance"] as const) : []),
       ];
 
 /** The pages in a phone's bottom bar. An account with five pages or fewer: all of them, as
@@ -313,7 +327,7 @@ export const sectionAt = (
   );
 
 /** Where an address from before the Phase 2 menu now lives (`/owner/nn-x-lm/lots` →
- *  `/owner/lots`, `/branch/sales` → `/branch/nn-x-lm/sales`, `/owner/log` → `/owner/daily-log`):
+ *  `/owner/lots-document`, `/branch/sales` → `/branch/nn-x-lm/sales`, `/owner/log` → `/owner/daily-log`):
  *  the account's first page whose key or last segment matches the old address's last one. */
 export const movedTo = (
   account: Pick<Account, "path" | "role">,

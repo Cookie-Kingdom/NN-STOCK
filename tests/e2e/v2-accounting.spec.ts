@@ -127,7 +127,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await openPage(page, "Accounting");
   await expect(page.getByText(/^ยังไม่มีรายการ PO เนื้อ/)).toBeVisible();
 
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await createPo(
     page,
     "PO เนื้อ",
@@ -231,7 +231,9 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
 
   // The PO's number leads to the PO in Lots.
   await first.nth(3).getByRole("button", { name: PO1 }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Lots");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Lots & Document",
+  );
   await expect(page.getByRole("main")).toContainText(PO1);
 });
 
@@ -353,7 +355,7 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
   await signInAs(page, "owner");
   await createSku(page, "หมึกพิมพ์");
   await createSupplier(page, "ร้านกอไก่");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await createPo(
     page,
     "PO เนื้อ",

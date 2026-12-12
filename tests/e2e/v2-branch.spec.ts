@@ -723,7 +723,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
 
   // The Owner: two notes of a PO รมควัน's round, of weeks ago.
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await page
     .locator("[data-lot]")
     .filter({ hasText: `SO-${year}-0001` })

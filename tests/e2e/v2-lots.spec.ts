@@ -98,7 +98,7 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await expect(page.getByText(/ยังไม่มี PO รมควันและ PO เนื้อ/)).toBeVisible();
 
   // No PO เนื้อ exists yet: the PO รมควัน is its own document, with the number it will get.
@@ -141,7 +141,7 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await purchase(page, "100", "500");
   await savePo(page);
   await smokeOrder(page, "60");
@@ -229,7 +229,7 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await purchase(page, "200", "700");
   await savePo(page);
 
@@ -309,7 +309,7 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   const foodiva = balances.getByRole("row", { name: /^Foodiva/ });
 
   // The bill is the PO เนื้อ's Invoice Foodiva, a note of its own on the PO.
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await purchase(page, "100", "500");
   await savePo(page);
   await region(page, PO)
@@ -358,7 +358,7 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   );
   // The rest from the PO itself: its 「ชำระยอดค้าง」 opens the same form with the seller and what
   // is left, and its badge follows what was paid.
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   const po = region(page, PO);
   await expect(po).toContainText("จ่ายแล้ว ฿20,000.00 ค้างจ่าย ฿30,000.00");
   await po.getByRole("button", { name: "ชำระยอดค้าง", exact: true }).click();
@@ -392,7 +392,7 @@ test("PO เนื้อ: เนื้อสไลด์ is what there is to smo
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   // 1100 bought, 900 sliced, 100 waiting for the Owner → 100 lost to the saw.
   await purchase(page, "1100", "500");
   await fill(
@@ -434,7 +434,7 @@ test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; ยกเ�
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await purchase(page, "100", "1500");
   const submit = form(page).getByRole("button", {
     name: "บันทึก",

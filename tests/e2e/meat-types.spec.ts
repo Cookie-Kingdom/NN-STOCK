@@ -26,7 +26,7 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
   await signInAs(page, "owner");
 
   // A PO เนื้อ always asks its kind (a searchable choice), even of one kind.
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
   await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(1);
   await page.keyboard.press("Escape");
@@ -68,7 +68,7 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
   await expect(catalogue).toHaveCount(0);
 
   // A PO เนื้อ of each kind; the first kind is the default.
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Document");
   const po = async (kind: string | null, kg: string) => {
     await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
     await expect(popupTitle(page)).toHaveText("PO เนื้อ");

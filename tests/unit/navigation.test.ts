@@ -13,20 +13,31 @@ import {
 const owner = { path: "/owner", role: "owner" } as const;
 const branch = { path: "/branch", role: "branch" } as const;
 
-test("the Phase 2 menu: shop-wide pages, then each project's", () => {
+test("the Phase 2 menu: shop-wide pages by heading, then each project's", () => {
   expect(navFor(owner).slice(0, 11)).toEqual([
     "overview",
-    "feasibility",
-    "investment",
-    "accounting",
-    "staff",
-    "menu",
-    "costBreakdown",
     "stock",
     "lots",
+    "menu",
+    "staff",
     "log",
+    "accounting",
+    "costBreakdown",
+    "investment",
+    "feasibility",
     "settings",
   ]);
+  expect(
+    navFor(owner)
+      .slice(0, 11)
+      .map((tab) => pages[tab].section),
+  ).toEqual([
+    undefined,
+    ...Array(5).fill("Daily Work"),
+    ...Array(4).fill("Finance"),
+    "System",
+  ]);
+  expect(navFor(owner)[11]).toBe("projectOverview");
   expect(navFor(owner)).not.toContain("product");
   // The developer-only Maintenance page: `pnpm dev` on local SQLite only, not here.
   expect(navFor(owner)).not.toContain("maintenance");
@@ -40,7 +51,7 @@ test("the Phase 2 menu: shop-wide pages, then each project's", () => {
       expect(tabAt(account, pagePath(account, tab))).toBe(tab);
   }
   expect(pagePath(owner, "menu")).toBe("/owner/menu-recipe");
-  expect(pagePath(owner, "lots")).toBe("/owner/lots");
+  expect(pagePath(owner, "lots")).toBe("/owner/lots-document");
   expect(pagePath(owner, "projectLog")).toBe("/owner/nn-x-lm/daily-log");
   expect(pagePath(owner, "paragonStock")).toBe("/owner/nn-x-prg/stock");
   expect(pagePath(branch, "sales")).toBe("/branch/nn-x-lm/sales");
@@ -61,6 +72,9 @@ test("pages not built yet are under maintenance; the Owner's Sales, Feasibility,
 
 test("an address from before the Phase 2 menu finds its page", () => {
   expect(movedTo(owner, "nn-x-lm/lots")).toBe("lots");
+  // Lots was renamed Lots & Document: its old address still finds it.
+  expect(tabAt(owner, "/owner/lots")).toBeUndefined();
+  expect(movedTo(owner, "lots")).toBe("lots");
   expect(movedTo(owner, "nn-x-lm/inventory")).toBe("stock");
   expect(movedTo(owner, "log")).toBe("log");
   expect(movedTo(owner, "nn-x-lm/settings")).toBe("settings");
@@ -94,7 +108,7 @@ test("each Inventory section has its own address, all on the Inventory page", ()
   expect(tabAt(branch, "/branch/inventory/history")).toBeUndefined();
 });
 
-test("the Maintenance page is the Owner's last, under `pnpm dev` on local SQLite only", async () => {
+test("the Maintenance page sits under System after Settings, under `pnpm dev` on local SQLite only", async () => {
   const navIn = async (db: string, env: string) => {
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_LOCAL_DB", db);
@@ -103,7 +117,9 @@ test("the Maintenance page is the Owner's last, under `pnpm dev` on local SQLite
   };
   try {
     const dev = await navIn("1", "development");
-    expect(dev.navFor(owner).at(-1)).toBe("maintenance");
+    const devNav = dev.navFor(owner);
+    expect(devNav[devNav.indexOf("settings") + 1]).toBe("maintenance");
+    expect(dev.pages.maintenance.section).toBe("System");
     expect(dev.navFor(branch)).not.toContain("maintenance");
     expect(dev.tabAt(owner, "/owner/maintenance")).toBe("maintenance");
     expect((await navIn("1", "production")).navFor(owner)).not.toContain(
