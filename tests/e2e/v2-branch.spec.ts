@@ -31,6 +31,8 @@ import {
 
 const today = bangkokDate();
 const year = today.slice(0, 4);
+/** The pay form's ประเภท, not its ประเภทบิล. */
+const category = /^ประเภท(?!บิล)/;
 /** Daily Log: the row of a note as it was jotted, by its kind and the day the note is about
  *  (the cell of วันที่รายการ), `offset` days from today. */
 const jotted = (page: Page, kind: string, offset = 0) =>
@@ -127,11 +129,11 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   await expect(boxes.nth(2)).toHaveText(/^0/);
   await expect(boxes.nth(5)).toHaveText("0");
   await openPage(page, "Finance");
-  await jot(page, "จ่ายเงิน");
+  await jot(page, "ชำระยอดค้าง");
   await fill(
     page,
-    [/^หมวด/, "แพ็กเกจ/วัสดุ"],
-    [/^ยอดค้างชำระ \(บาท\)/, "500"],
+    [category, "แพ็กเกจ/วัสดุ"],
+    [/^ยอดจ่าย/, "500"],
     [/^รายการที่ซื้อ/, "กล่องบรรจุ"],
     [/^จำนวน/, "50"],
     [/^สาขา/, "มีนบุรี"],
@@ -162,28 +164,28 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   await expect(sheetCell(page, "คงเหลือ", "เนื้อ")).toHaveCount(0);
   await expect(sheetCell(page, "คงเหลือ", "น้ำพริก")).toHaveCount(0);
   await expect(sheetCell(page, "คงเหลือ", "ข้าวเหนียวดิบ")).toHaveCount(0);
-  // Its Inventory: the payment is the day's receipt, and all the branch holds.
-  await openPage(page, "Inventory");
-  await expect(sheetCell(page, "คงเหลือ", "กล่องบรรจุ")).toHaveText("50 กล่อง");
-  // Its own payment, jotted from its Inventory, adds to the same shelf.
-  await jot(page, "จ่ายเงิน");
+  // Its own payment, jotted from its Stock (a branch has no Inventory page), adds to the
+  // same shelf.
+  await jot(page, "ชำระยอดค้าง");
   await fill(
     page,
-    [/^หมวด/, "แพ็กเกจ/วัสดุ"],
-    [/^ยอดค้างชำระ \(บาท\)/, "100"],
+    [category, "แพ็กเกจ/วัสดุ"],
+    [/^ยอดจ่าย/, "100"],
     [/^รายการที่ซื้อ/, "กล่องบรรจุ"],
     [/^จำนวน/, "20"],
   );
   await save(page);
-  await expect(sheetCell(page, "คงเหลือ", "กล่องบรรจุ")).toHaveText("70 กล่อง");
 
-  // The other branch has none of it.
-  await signInAs(page, "saladaeng");
+  // The Owner's Inventory reads both at มีนบุรี, and none at the other branch.
+  await signInAs(page, "owner");
   await openPage(page, "Inventory");
-  await expect(sheetCell(page, "คงเหลือ", "กล่องบรรจุ")).toHaveText("0 กล่อง");
+  await page.getByLabel("ค้นหา Inventory").fill("mat-0001");
+  await expect(boxes.nth(3)).toHaveText(/^0/);
+  await expect(boxes.nth(4)).toHaveText(/^70/);
+  await expect(boxes.nth(5)).toHaveText("70");
 });
 
-test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are in Finance once, under อื่น ๆ and การตลาด", async ({
+test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are in Finance once, both under อื่นๆ", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -198,7 +200,6 @@ test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are 
     [/^กล่องมาตรฐาน/, "10"],
     [/^ยอดขาย LINE MAN/, "3500"],
     [/^ค่าใช้จ่ายสาขา/, "150"],
-    [/^ผู้จ่าย/, "น้องฝน"],
   );
   await save(page);
   await openPage(page, "Sales");
@@ -220,21 +221,15 @@ test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are 
   const pl = region(page, "P&L รายเดือน");
   const line = (name: RegExp) =>
     pl.getByRole("row", { name }).getByRole("cell").nth(1);
-  await expect(line(/^อื่น ๆ/)).toHaveText("−฿150.00");
-  await expect(line(/^การตลาด/)).toHaveText("−฿80.00");
-  for (const name of [/^เนื้อ/, /^แพ็กเกจ/, /^วัตถุดิบ/, /^ขนส่ง/, /^ค่าแรง/])
-    await expect(line(name)).toHaveText("—");
+  // The P&L names the expense form's types: a branch expense and a shipping fee are both อื่นๆ.
+  await expect(line(/^อื่นๆ/)).toHaveText("−฿230.00");
+  await expect(line(/^รวมรายจ่าย/)).toHaveText("−฿230.00");
   // ฿230.00 out in all: each counted once. A sale note is no P&L money (only sales receipts are).
   await expect(region(page, "ตัวเลขของเดือน")).toContainText("−฿230.00");
   await expect(line(/^กำไรจากการดำเนินงาน/)).toHaveText("−฿230.00");
-  // Finance: ฿230.00 paid in all, ฿150.00 of it out of น้องฝน's pocket and still owed to her.
+  // Finance: ฿230.00 paid in all (the shop pays every bill: nobody advances it).
   await openPage(page, "Finance");
   await expect(region(page, "เงินของเดือน")).toContainText("−฿230.00");
-  await expect(
-    region(page, "เงินที่พนักงานสำรองจ่าย")
-      .getByRole("row", { name: /^น้องฝน/ })
-      .getByRole("cell"),
-  ).toHaveText(["น้องฝน", "฿150.00", "฿0.00", "฿150.00", "คืนเงิน"]);
   await expect(region(page, "รายการเงินเข้า–ออกล่าสุด")).toContainText(
     "ยังไม่มีรายการเงินเข้า–ออก",
   );
@@ -342,11 +337,11 @@ test("11 · V2-PG-01 a sale is due only for a day of the last 7 the branch itsel
   await page.keyboard.press("Escape");
   // A payment the Owner jots for the other branch today is not that branch being open.
   await openPage(page, "Finance");
-  await jot(page, "จ่ายเงิน");
+  await jot(page, "ชำระยอดค้าง");
   await fill(
     page,
-    [/^หมวด/, "แพ็กเกจ/วัสดุ"],
-    [/^ยอดค้างชำระ \(บาท\)/, "500"],
+    [category, "แพ็กเกจ/วัสดุ"],
+    [/^ยอดจ่าย/, "500"],
     [/^รายการที่ซื้อ/, "กล่องบรรจุ"],
     [/^จำนวน/, "50"],
     [/^สาขา/, "มีนบุรี"],
@@ -377,7 +372,7 @@ test("11 · V2-PG-01 a sale is due only for a day of the last 7 the branch itsel
   );
 
   // Today's sheet is there to save, and is not saved.
-  await openPage(page, "Inventory");
+  await openPage(page, "Stock");
   await expect(page.getByRole("main")).toContainText("ยังไม่บันทึกวันนี้");
   // The bell asks neither account for the sheet, and for no sale.
   await openBell(page);
@@ -440,7 +435,10 @@ test("12 · V2-BR-09 a branch starts empty, takes meat in and saves the day's sh
   // A sale is jotted from Sales and has no meat to type; the standard box's only component
   // in the seed is the meat, which a sale never takes (the branch weighs it), so its boxes
   // take no stock.
-  await expect(jotButtons(page)).toHaveText(["รับเนื้อเข้าสาขา", "จ่ายเงิน"]);
+  await expect(jotButtons(page)).toHaveText([
+    "รับเนื้อเข้าสาขา",
+    "ชำระยอดค้าง",
+  ]);
   await jotSaleOf(page);
   await expect(form(page).getByLabel(/^เนื้อที่/)).toHaveCount(0);
   await fill(page, [/^กล่องมาตรฐาน/, "10"], [/^ยอดขาย LINE MAN/, "3500"]);
@@ -467,14 +465,15 @@ test("12 · V2-BR-09 a branch starts empty, takes meat in and saves the day's sh
   await expect(page.getByRole("main").getByRole("spinbutton")).toHaveCount(0);
 });
 
-test("12b · V2-CAL-10 a product the Owner adds in Product is a count field of the sale form, and a sale takes the branch's stock by each product's components", async ({
+test("12b · V2-CAL-10 a product the Owner adds in Menu & Recipe is a count field of the sale form, and a sale takes the branch's stock by each product's components", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Product");
-  // The chili first: an ingredient of 「รายชื่อวัตถุดิบ」, counted in tubes, issued ING-0001.
-  await region(page, "รายชื่อวัตถุดิบ")
+  // Maintenance-only list: move when Maintenance is deleted.
+  await openPage(page, "Maintenance");
+  // The chili first: an ingredient of 「รายการวัตถุดิบ」, counted in tubes, issued ING-0001.
+  await region(page, "รายการวัตถุดิบ")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
   await popup(page).getByRole("button", { name: "เพิ่มวัตถุดิบ" }).click();
@@ -493,7 +492,7 @@ test("12b · V2-CAL-10 a product the Owner adds in Product is a count field of t
     .last()
     .click();
   await expect(popup(page)).toHaveCount(0);
-  await region(page, "รายชื่อวัตถุดิบ")
+  await region(page, "รายการวัตถุดิบ")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
   await expect(
@@ -503,11 +502,9 @@ test("12b · V2-CAL-10 a product the Owner adds in Product is a count field of t
     .getByRole("button", { name: "ปิด", exact: true })
     .last()
     .click();
-  // The products are a list in a popup; a product opens in a form of its own over it.
-  await region(page, "รายการสินค้า")
-    .getByRole("button", { name: "เปิดรายการ" })
-    .click();
-  const list = page.getByRole("dialog", { name: "รายการสินค้า" });
+  // The products are the menus of Menu & Recipe; a product opens in a form of its own.
+  await openPage(page, "Menu & Recipe");
+  const list = region(page, "เมนู");
   const product = page.getByRole("dialog", { name: /^(เพิ่ม|แก้ไข)สินค้า/ });
   /** Adds a component to the product in the form, with what a piece takes of it. */
   const component = async (item: string, qty: string) => {
@@ -526,15 +523,18 @@ test("12b · V2-CAL-10 a product the Owner adds in Product is a count field of t
   // The standard box is there from the start, made of the cooked meat alone (the seed); its
   // detailed settings open in a form.
   await expect(list.getByRole("row")).toHaveCount(2);
-  await expect(list).toContainText("เนื้อรมควัน 120");
+  await expect(list).toContainText("1 ส่วนประกอบ");
   await list.getByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }).click();
   await expect(product.getByRole("button", { name: "ลบสินค้า" })).toBeVisible();
   await expect(product.getByLabel("จำนวน เนื้อรมควัน")).toHaveValue("120");
   await component("น้ำพริก", "1");
   await saveProduct();
-  await expect(list).toContainText(/เนื้อรมควัน 120 \S+ · น้ำพริก 1 หลอด/);
+  await expect(list).toContainText("2 ส่วนประกอบ");
   // A second product, of two tubes, with nothing set yet.
-  await list.getByRole("button", { name: "เพิ่มสินค้า" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "เพิ่มเมนู", exact: true })
+    .click();
   await expect(product).toContainText("ยังไม่ตั้งส่วนประกอบ");
   await product.getByLabel("ชื่อสินค้า").fill("น้ำพริกแพ็กคู่");
   await product.getByLabel(/^ราคาขายต่อชิ้น/).fill("55");
@@ -548,10 +548,25 @@ test("12b · V2-CAL-10 a product the Owner adds in Product is a count field of t
   await product.getByLabel("จำนวน น้ำพริก").fill("2");
   await saveProduct();
   await expect(list.getByRole("row")).toHaveCount(3);
-  await expect(list).toContainText("น้ำพริก 2 หลอด");
-  await expect(list).toContainText("55.00 บาท");
-  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
-  await expect(list).toHaveCount(0);
+  await expect(
+    list.getByRole("row").filter({ hasText: "น้ำพริกแพ็กคู่" }),
+  ).toContainText("1 ส่วนประกอบ");
+  // Opened again, each product holds what was saved: its components, each with its quantity,
+  // and its price.
+  const reopen = async (name: string) => {
+    await list.getByRole("button", { name: `แก้ไข ${name}` }).click();
+    await expect(product).toBeVisible();
+  };
+  await reopen("กล่องมาตรฐาน");
+  await expect(product.getByLabel("จำนวน เนื้อรมควัน")).toHaveValue("120");
+  await expect(product.getByLabel("จำนวน น้ำพริก")).toHaveValue("1");
+  await page.keyboard.press("Escape");
+  await expect(product).toHaveCount(0);
+  await reopen("น้ำพริกแพ็กคู่");
+  await expect(product.getByLabel("จำนวน น้ำพริก")).toHaveValue("2");
+  await expect(product.getByLabel(/^ราคาขายต่อชิ้น/)).toHaveValue("55");
+  await page.keyboard.press("Escape");
+  await expect(product).toHaveCount(0);
 
   // The branch's sale form asks for both, and the tubes sold apart have no field of their own.
   await signInAs(page, "saladaeng");
@@ -588,36 +603,32 @@ test("12b · V2-CAL-10 a product the Owner adds in Product is a count field of t
   await expect(sheetCell(page, "คงเหลือ", "น้ำพริก")).toHaveText("34 หลอด");
 });
 
-test("13 · V2-CAL-10 V2-BR-11 a day opens on what the day before left, and only Product creates shared catalogue rows", async ({
+test("13 · V2-CAL-10 V2-BR-11 a day opens on what the day before left, and a branch creates no shared catalogue row", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "saladaeng");
-  await openPage(page, "Inventory");
+  // A branch keeps its daily sheet on Stock (it has no Inventory page).
+  await openPage(page, "Stock");
   const main = page.getByRole("main");
-  const left = sheetCell(page, "คงเหลือ", "กล่องบรรจุ");
-  // Yesterday's sheet: 100 in, 30 used.
+  const left = sheetCell(page, "คงเหลือ", "เนื้อรมควัน");
+  // Yesterday's sheet: 10 in, 3 used.
   await pickDay(main.getByLabel(/^วันที่บันทึก/), bangkokDate(-1));
   await saveSheet(
     page,
     "น้องฝน",
-    ["รับเพิ่ม", "กล่องบรรจุ", "100"],
-    ["ใช้ไป", "กล่องบรรจุ", "30"],
+    ["รับเพิ่ม", "เนื้อรมควัน", "10"],
+    ["ใช้ไป", "เนื้อรมควัน", "3"],
   );
-  await expect(left).toHaveText("70 กล่อง");
+  await expect(left).toHaveText("7 กก.");
   // Today opens on it, not yet saved.
   await pickDay(main.getByLabel(/^วันที่บันทึก/), today);
   await expect(main).toContainText("ยังไม่บันทึกวันนี้");
-  await expect(left).toHaveText("70 กล่อง");
+  await expect(left).toHaveText("7 กก.");
   // What was carried forward feeds คงเหลือ and is not shown.
   await expect(
-    main.getByRole("row", { name: /^(SKU-0001 )?กล่องบรรจุ/ }),
+    main.getByRole("row", { name: /^(CM-0001 )?เนื้อรมควัน/ }),
   ).not.toContainText("ยกมา");
-  // The search takes a name or a SKU, as the Owner's does.
-  await page.getByLabel("ค้นหา").fill("sku-0001");
-  await expect(left).toBeVisible();
-  await expect(sheetCell(page, "คงเหลือ", "ซองเนื้อ")).toHaveCount(0);
-  await page.getByLabel("ค้นหา").fill("");
 
   // Branch sheets cannot create or rename shared catalogue rows.
   await expect(
@@ -626,33 +637,6 @@ test("13 · V2-CAL-10 V2-BR-11 a day opens on what the day before left, and only
   await expect(
     main.getByRole("button", { name: /^แก้ชื่อ \/ หน่วย/ }),
   ).toHaveCount(0);
-  // The Owner creates the shared material from Product.
-  await signInAs(page, "owner");
-  await openPage(page, "Product");
-  await region(page, "รายชื่อวัสดุ")
-    .getByRole("button", { name: "เปิดรายการ" })
-    .click();
-  const dialog = popup(page);
-  await dialog.getByRole("button", { name: "เพิ่มวัสดุ" }).click();
-  await dialog.getByRole("textbox", { name: "ชื่อวัสดุ ใหม่" }).fill("ช้อนไม้");
-  await dialog.getByLabel("หน่วยนับ วัสดุใหม่").fill("แพ็ก");
-  await dialog
-    .getByRole("button", { name: "บันทึก ช้อนไม้", exact: true })
-    .click();
-  await expect(toast(page, "บันทึกแล้ว: ช้อนไม้")).toBeVisible();
-  await dialog.getByRole("button", { name: "ปิด", exact: true }).last().click();
-  for (const branch of ["saladaeng", "minburi"] as const) {
-    await signInAs(page, branch);
-    await openPage(page, "Inventory");
-    // The sheet is paged: the new row, last, is found by the search.
-    await page.getByLabel("ค้นหา").fill("ช้อนไม้");
-    await expect(sheetCell(page, "คงเหลือ", "ช้อนไม้")).toHaveText("0 แพ็ก");
-    await expect(
-      page
-        .getByRole("main")
-        .getByRole("button", { name: "เพิ่มสินค้า", exact: true }),
-    ).toHaveCount(0);
-  }
   const copy = (await (await page.request.get("/api/local-db")).json()).payload;
   expect(copy.entries.map((e: { kind: string }) => e.kind)).not.toContain(
     "stockItem",
@@ -706,6 +690,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   await expect(receipt).toContainText("20 กก.");
   await pressLog(receipt, "ลบ");
   // Its row stays, as what was jotted, and says the note is gone.
+  await pageTo(receipt);
   await expect(receipt).toContainText("ลบแล้ว");
   await expect(await pageTo(logRows(page, "void"))).toContainText(
     "รับเนื้อเข้าสาขา",
@@ -770,10 +755,10 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
     .click();
   await page
     .getByRole("main")
-    .getByLabel("ยอดค้างชำระ", { exact: true })
+    .getByLabel("ยอดจ่าย", { exact: true })
     .fill("60000");
   await page
-    .getByRole("button", { name: "บันทึก จ่ายเงิน", exact: true })
+    .getByRole("button", { name: "บันทึก ชำระยอดค้าง", exact: true })
     .click();
   await openPage(page, "Finance");
   await expect(foodiva.nth(2)).toHaveText("฿60,000.00");
@@ -789,7 +774,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   await openPage(page, "Daily Log");
   // By its text, not its place: the restore becomes the newest row of the log.
   const removal = logRows(page, "void").filter({
-    has: page.getByRole("cell", { name: /^จ่ายเงิน/ }),
+    has: page.getByRole("cell", { name: /^ชำระยอดค้าง/ }),
   });
   await expect(await pageTo(removal)).toHaveCount(1);
   await expect(
@@ -803,7 +788,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
 test.describe("phone, 390px wide", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("11 · 12 · 13 on a phone: the branch jots its sale, saves its Stock and Inventory sheets, and no page scrolls sideways", async ({
+  test("11 · 12 · 13 on a phone: the branch jots its sale, saves its Stock sheet, and no page scrolls sideways", async ({
     page,
   }) => {
     await start(page, "seed");
@@ -818,12 +803,7 @@ test.describe("phone, 390px wide", () => {
             document.documentElement.clientWidth,
         ),
       ).toBeLessThanOrEqual(0);
-    await expect(pageButtons(page)).toHaveText([
-      "Sales",
-      "Stock",
-      "Inventory",
-      "Daily Log",
-    ]);
+    await expect(pageButtons(page)).toHaveText(["Sales", "Stock", "Daily Log"]);
     await fits();
 
     await jotSaleOf(page);
@@ -845,14 +825,6 @@ test.describe("phone, 390px wide", () => {
     );
     await expect(sheetCell(page, "คงเหลือ", "เนื้อรมควัน")).toHaveText(
       "8.4 กก.",
-    );
-    await fits();
-
-    await openPage(page, "Inventory");
-    await fits();
-    await saveSheet(page, "Stella", ["รับเพิ่ม", "กล่องบรรจุ", "380"]);
-    await expect(sheetCell(page, "คงเหลือ", "กล่องบรรจุ")).toHaveText(
-      "380 กล่อง",
     );
     await fits();
   });
@@ -905,7 +877,7 @@ test("Stock: the Owner allocates smoked meat from Foodiva to a branch, where it 
   await expect(page.getByRole("main")).toContainText("รับเข้าอัตโนมัติ 4");
 });
 
-test("the composer: its calendar offers no future day, and 「บันทึกและจดต่อ」 saves and opens a fresh form of the same kind", async ({
+test("the composer: its calendar offers no future day, and a save closes the form (no 「บันทึกและจดต่อ」)", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -924,23 +896,11 @@ test("the composer: its calendar offers no future day, and 「บันทึก
   await expect(date).toHaveAttribute("data-value", today);
 
   await fill(page, [/^กล่องมาตรฐาน/, "3"], [/^ยอดขาย LINE MAN/, "900"]);
-  await form(page).getByRole("button", { name: "บันทึกและจดต่อ" }).click();
-  await expect(toast(page, /^จดแล้ว: ยอดขาย/)).toBeVisible();
-  await expect(popupTitle(page)).toHaveText("ยอดขาย");
-  await expect(form(page).getByLabel(/^กล่องมาตรฐาน/)).toHaveValue("");
-  await fill(page, [/^กล่องมาตรฐาน/, "2"], [/^ยอดขาย LINE MAN/, "600"]);
-  await save(page);
-  await openPage(page, "Daily Log");
-  await expect(rows(page, "sale")).toHaveCount(2);
-  // An edit saves the one note: it has no 「บันทึกและจดต่อ」.
-  await (
-    await openRow(rows(page, "sale").first())
-  )
-    .getByRole("button", { name: "แก้ไข" })
-    .click();
-  await page.getByRole("button", { name: "แก้ในฟอร์ม", exact: true }).click();
-  await expect(popupTitle(page)).toHaveText(/^แก้ไข: /);
   await expect(
     form(page).getByRole("button", { name: "บันทึกและจดต่อ" }),
   ).toHaveCount(0);
+  await save(page);
+  await expect(toast(page, /^จดแล้ว: ยอดขาย/)).toBeVisible();
+  await openPage(page, "Daily Log");
+  await expect(rows(page, "sale")).toHaveCount(1);
 });

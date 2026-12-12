@@ -65,12 +65,13 @@ export async function unfold(page: Page) {
 
 /** Opens a page by its (English) name and waits for its heading. */
 export async function openPage(page: Page, name: string, project = false) {
-  // The Owner has two pages named Overview and two named Settings: the shop's, and
-  // (`project`) the project's. The shop's Overview is the first, its Settings the last.
+  // The Owner's menu holds a name more than once: the shop's page first (Overview, Daily Log),
+  // then Nerdnuea x LINE MAN's, then Nerdnuea x Paragon's. `project`: LINE MAN's, past a
+  // shop page of the same name; otherwise the first.
   await unfold(page);
   const buttons = nav(page).getByRole("button", { name, exact: true });
-  const shopFirst = name !== "Settings";
-  await (project === shopFirst ? buttons.last() : buttons.first()).click();
+  const shopToo = name === "Overview" || name === "Daily Log";
+  await buttons.nth(project && shopToo ? 1 : 0).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
 }
 
@@ -81,13 +82,19 @@ export const region = (page: Page, name: string | RegExp) =>
 /** The popup in view: a note's form, a PO document, or the confirm of a delete. */
 export const popup = (page: Page) => page.locator("dialog[open]");
 
-/** Registers an item in Product before a test chooses it on Accounting. */
+/** Registers an asset in Accounting's 「สินทรัพย์」 (「รายการสินทรัพย์」) before a test chooses
+ *  it on an expense. */
 export async function createSku(page: Page, name: string) {
-  await openPage(page, "Product");
-  await region(page, "รายการสินค้า (SKU)")
-    .getByRole("button", { name: "เปิดรายการ" })
+  await openPage(page, "Accounting");
+  await page
+    .getByRole("radiogroup", { name: "ส่วนของหน้า Accounting" })
+    .getByRole("radio", { name: "สินทรัพย์", exact: true })
     .click();
-  await popup(page).getByRole("button", { name: "เพิ่มรายการ SKU" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "รายการสินทรัพย์", exact: true })
+    .click();
+  await popup(page).getByRole("button", { name: "เพิ่มสินทรัพย์" }).click();
   await popup(page).getByRole("textbox", { name: "ชื่อรายการใหม่" }).fill(name);
   await popup(page)
     .getByRole("button", { name: `บันทึก ${name}`, exact: true })
@@ -99,9 +106,12 @@ export async function createSku(page: Page, name: string) {
     .click();
 }
 
-/** A new expense vendor is maintained in Product rather than typed into the note. */
+/** A new expense vendor is kept in the vendor list rather than typed into the note. No menu
+ *  page edits that list yet: it is on the developer-only Maintenance page (local dev, where
+ *  e2e runs). */
 export async function createSupplier(page: Page, name: string) {
-  await openPage(page, "Product");
+  // Maintenance-only list: move when Maintenance is deleted.
+  await openPage(page, "Maintenance");
   await region(page, "รายชื่อผู้ขาย")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
@@ -113,10 +123,13 @@ export async function createSupplier(page: Page, name: string) {
   await expect(
     popup(page).getByRole("textbox", { name: "ผู้ขาย ใหม่" }),
   ).toHaveCount(0);
+  // The list does not close while its save is still on its way: wait for the save's toast.
+  await expect(toast(page, "บันทึกแล้ว: รายชื่อผู้ขาย")).toBeVisible();
   await popup(page)
     .getByRole("button", { name: "ปิด", exact: true })
     .last()
     .click();
+  await expect(popup(page)).toHaveCount(0);
 }
 
 /** The popup's title: the note's kind, behind 「แก้ไข: 」 on an edit. */

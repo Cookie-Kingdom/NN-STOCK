@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   bangkokDate,
-  createSku,
   fill,
   jot,
+  jotButtons,
   logRows,
   openBell,
   openPage,
@@ -122,18 +122,24 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await sale(page, "3500");
 
   await signInAs(page, "owner");
-  await createSku(page, "หมึกพิมพ์");
   await openPage(page, "Finance");
-  await jot(page, "จ่ายเงิน");
-  await fill(page, [/^หมวด/, "ขนส่ง"], [/^ยอดค้างชำระ \(บาท\)/, "400"]);
+  await jot(page, "ชำระยอดค้าง");
+  await fill(page, [/^ประเภท(?!บิล)/, "ขนส่ง"], [/^ยอดจ่าย/, "400"]);
   await save(page);
+  // Accounting's 「บันทึกรายจ่าย」 opens the form titled 「รายจ่าย」.
   await openPage(page, "Accounting");
-  await jot(page, "บันทึกค่าใช้จ่าย");
+  await jotButtons(page)
+    .filter({ hasText: /^บันทึกรายจ่าย$/ })
+    .click();
+  await expect(popupTitle(page)).toHaveText("รายจ่าย");
   await fill(
     page,
-    [/^ประเภทสินค้า/, "อื่นๆ"],
+    [/^ประเภทบิล/, "เงินโอน"],
+    [/^ประเภท(?!บิล)/, "อื่นๆ"],
     [/^รายการ/, "หมึกพิมพ์"],
-    [/^ยอดจ่ายจริง/, "500"],
+    [/^ยอดจ่าย/, "500"],
+    [/^รายจ่ายของ/, "บริษัท"],
+    [/^สถานที่/, "คลังกลาง"],
   );
   await save(page);
   // A move of stock from the central warehouse to a branch, of what it holds (set first:

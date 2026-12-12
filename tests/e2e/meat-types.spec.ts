@@ -19,7 +19,7 @@ import {
 const year = bangkokDate().slice(0, 4);
 const SO = `SO-${year}-0001`;
 
-test("a kind of meat added in Product is chosen on its PO เนื้อ and PO รมควัน, sent only with its own PO เนื้อ, and stocked apart at Foodiva and the branch", async ({
+test("a kind of meat added to the meat list is chosen on its PO เนื้อ and PO รมควัน, sent only with its own PO เนื้อ, and stocked apart at Foodiva and the branch", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -31,7 +31,8 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
   await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(1);
   await page.keyboard.press("Escape");
 
-  await openPage(page, "Product");
+  // Maintenance-only list: move when Maintenance is deleted.
+  await openPage(page, "Maintenance");
   const meats = region(page, "รายการเนื้อ");
   await meats.getByRole("button", { name: "เปิดรายการ" }).click();
   const catalogue = page.getByRole("dialog", {
@@ -48,6 +49,9 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
     await expect(catalogue.getByRole("textbox")).toHaveCount(1);
     await catalogue.getByRole("textbox").fill("วากิว");
     await pick(catalogue.getByLabel("ประเภทเนื้อใหม่"), stage);
+    // A kind of meat has its unit too.
+    await catalogue.getByLabel("หน่วยนับ ใหม่").fill("กก.");
+    await catalogue.getByLabel("หน่วยนับ ใหม่").blur();
     await catalogue
       .getByRole("button", { name: "บันทึก วากิว", exact: true })
       .click();
@@ -117,7 +121,7 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
   await save(page);
 
   // Foodiva holds it by kind, ready to allocate.
-  await openPage(page, "Stock", true);
+  await openPage(page, "Stock");
   const raw = region(page, "เนื้อดิบ (กก.)");
   await expect(
     raw
@@ -151,8 +155,8 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("100 กก.");
   await expect(smoked.getByRole("cell").nth(3)).toContainText("0 กก.");
   await expect(smoked.getByRole("cell").nth(4)).toContainText("20 กก.");
-  await expect(smoked.getByRole("cell").nth(5)).toHaveText("—");
-  await expect(smoked.getByRole("cell").nth(6)).toHaveText("120 กก.");
+  // No 「ระหว่างส่ง」 column any more: what is sent is at the branch at once. รวม is all of it.
+  await expect(smoked.getByRole("cell").nth(5)).toHaveText("120 กก.");
 
   // The branch's sheet has a row per kind: the วากิว came in, the เนื้อ did not. Sent with
   // 「เข้าสต๊อกสาขาทันที」 (the default), it is in by itself: nothing to confirm.

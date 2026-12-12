@@ -124,24 +124,26 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   ]);
   await expect(confirmButtons(page)).toHaveCount(0);
   await jot(page, "ชำระยอดค้าง");
-  await expect(form(page).getByLabel(/^หมวด/)).toHaveAttribute(
+  // Its ประเภท, not its ประเภทบิล.
+  const category = /^ประเภท(?!บิล)/;
+  await expect(form(page).getByLabel(category)).toHaveAttribute(
     "placeholder",
-    "เลือกหมวด",
+    "เลือกประเภท",
   );
-  expect(await optionsOf(page, /^หมวด/)).toEqual([
+  expect(await optionsOf(page, category)).toEqual([
     "แพ็กเกจ/วัสดุ",
     "วัตถุดิบ",
     "ขนส่ง",
     "อื่น ๆ",
   ]);
   // A stock category asks what and how many, never which branch: it is the account's own.
-  await fill(page, [/^หมวด/, "วัตถุดิบ"]);
+  await fill(page, [category, "วัตถุดิบ"]);
   await expect(form(page).getByLabel(/^จำนวน/)).toBeVisible();
   await expect(form(page).getByLabel(/^สาขา/)).toHaveCount(0);
   await fill(
     page,
-    [/^หมวด/, "ขนส่ง"],
-    [/^ยอดค้างชำระ \(บาท\)/, "80"],
+    [category, "ขนส่ง"],
+    [/^ยอดจ่าย/, "80"],
     [/^รายละเอียด/, "วินส่งของทดสอบ"],
   );
   await save(page);

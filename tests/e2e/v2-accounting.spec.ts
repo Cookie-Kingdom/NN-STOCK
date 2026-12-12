@@ -9,9 +9,11 @@ import {
   fill,
   form,
   jot,
+  jotButtons,
   nav,
   openPage,
   pick,
+  popup,
   popupTitle,
   region,
   save,
@@ -20,7 +22,8 @@ import {
   start,
 } from "./helpers";
 
-/* Spec v2 section 4.6: the Accounting page, the shop's purchase ledger (V2-LED-01…08). */
+/* Spec v2 section 4.6: the Accounting page. 「บัญชี」 is the book of the money that really moved
+ * (V2-LED-01); what a PO still owes is in 「ค้างชำระ」. */
 
 const year = bangkokDate().slice(0, 4);
 const PO1 = `PO-${year}-0001`;
@@ -28,24 +31,46 @@ const PO2 = `PO-${year}-0002`;
 const SO = `SO-${year}-0001`;
 const ledger = (page: Page) =>
   page.getByRole("table", { name: "บัญชีรายรับรายจ่าย" });
-/** The rows of the ledger, without its head and its totals. */
+/** The rows of the book, without its head, its filters and its totals. */
 const ledgerRows = (page: Page) => ledger(page).locator("tbody tr");
-/** The cells of the ledger row holding `text`. */
+/** The cells of the book's row holding `text`: วันที่, รายรับ / รายจ่าย, ประเภท, รายการ,
+ *  โปรเจกต์, เงินเข้า, เงินออก, คงเหลือ, then its actions. */
 const cells = (page: Page, text: string) =>
   ledgerRows(page).filter({ hasText: text }).getByRole("cell");
-/** A card above the ledger, by its label: its figure, then its note. */
+/** A card of this month's money, by its label. */
 const card = (page: Page, label: string) =>
-  region(page, /^(สรุปเงินของช่วงนี้|ยอดที่ยังค้าง)$/)
+  region(page, "สรุปเงินของช่วงนี้")
     .locator("div")
     .filter({
       has: page.locator("small").filter({ hasText: new RegExp(`^${label}$`) }),
     })
     // The grid of the cards holds the label too: the card is the innermost.
     .last();
-/** The ledger's money total with no money in: what was received, what was paid, the net. */
-const money = (out: number) =>
-  `รวมรับ฿0.00รวมจ่าย฿${out.toLocaleString("en-US", { minimumFractionDigits: 2 })}สุทธิ${out ? "−" : ""}฿${out.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+const thb = (x: number) =>
+  `฿${x.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+/** The book's totals: no sign on what came in or went out; the net is a balance (− only). */
+const totals = (count: number, moneyIn: number, out: number) => [
+  `รวม ${count} รายการ`,
+  `รวมเงินเข้า${thb(moneyIn)}`,
+  `รวมเงินออก${thb(out)}`,
+  `สุทธิ${moneyIn - out < 0 ? "−" : ""}${thb(Math.abs(moneyIn - out))}`,
+  "",
+];
 const shown = (page: Page) => page.getByText(/^\d+ จาก \d+ รายการ$/);
+/** A section of the page, by its name in the switch at the top. */
+const section = (page: Page, name: string) =>
+  page
+    .getByRole("radiogroup", { name: "ส่วนของหน้า Accounting" })
+    .getByRole("radio", { name, exact: true })
+    .click();
+/** The PO rows still to pay, in 「ค้างชำระ」. */
+const owed = (page: Page) =>
+  page.getByRole("table", { name: "รายการค้างชำระ" });
+/** The cells of a PO still to pay: จ่ายให้, รายการ / เอกสาร, ประเภท, วันที่, ยอดค้าง, คงเหลือ. */
+const owedCells = (page: Page, po: string) =>
+  owed(page).locator("tbody tr").filter({ hasText: po }).getByRole("cell");
+const closed = (page: Page) =>
+  page.getByRole("table", { name: "รายการปิดยอด" });
 const createPo = async (
   page: Page,
   kind: "PO เนื้อ" | "PO รมควัน",
@@ -56,26 +81,34 @@ const createPo = async (
   await fill(page, ...pairs);
   await savePo(page);
 };
+/** A payment to Foodiva from Finance, of no PO: it fills the oldest PO first. */
 const payFoodiva = async (page: Page, amount: string) => {
   await openPage(page, "Finance");
-  await jot(page, "จ่ายเงิน");
+  await jot(page, "ชำระยอดค้าง");
   await fill(
     page,
-    [/^หมวด/, "เนื้อ"],
-    [/^ยอดค้างชำระ \(บาท\)/, amount],
+    [/^ประเภท(?!บิล)/, "เนื้อ"],
+    [/^ยอดจ่าย/, amount],
     [/^ผู้ขาย/, "Foodiva"],
   );
   await save(page);
   await openPage(page, "Accounting");
 };
-/** Jots an expense from the Accounting page. */
+/** The header's 「บันทึกรายรับ」 / 「บันทึกรายจ่าย」: its form is titled by the noun alone. */
+const jotLedger = async (page: Page, title: "รายรับ" | "รายจ่าย") => {
+  await jotButtons(page)
+    .filter({ hasText: new RegExp(`^บันทึก${title}$`) })
+    .click();
+  await expect(popupTitle(page)).toHaveText(title);
+};
+/** Jots an expense from the Accounting page: its bill type, then the pairs given. */
 const expense = async (page: Page, ...pairs: [RegExp, string][]) => {
-  await jot(page, "บันทึกค่าใช้จ่าย");
-  await fill(page, ...pairs);
+  await jotLedger(page, "รายจ่าย");
+  await fill(page, [/^ประเภทบิล/, "เงินโอน"], ...pairs);
   await save(page);
 };
-/** Presses 「แก้ไข」 or 「ลบ」 at the end of a ledger row; a 「ลบ」 is confirmed. */
-const press = async (cellsOfRow: Locator, name: "แก้ไข" | "ลบ") => {
+/** Presses 「รายละเอียด」 or 「ลบ」 at the end of a book row; a 「ลบ」 is confirmed. */
+const press = async (cellsOfRow: Locator, name: "รายละเอียด" | "ลบ") => {
   await cellsOfRow.last().getByRole("button", { name, exact: true }).click();
   if (name === "ลบ") await confirmDelete(cellsOfRow.page());
 };
@@ -86,8 +119,14 @@ test("Accounting: an uploaded attachment survives reload with its name and bytes
   await start(page, "seed");
   await signInAs(page, "owner");
   await openPage(page, "Accounting");
-  await jot(page, "บันทึกรายรับ");
-  await fill(page, [/^รายการ/, "Attachment regression"], [/^ยอดรับจริง/, "50"]);
+  await jotLedger(page, "รายรับ");
+  await fill(
+    page,
+    [/^ประเภท/, "อื่นๆ"],
+    [/^รายการ/, "อื่นๆ"],
+    [/^ยอดรับ/, "50"],
+    [/^รายรับของ/, "บริษัท"],
+  );
   const name = "receipt-e2e.csv";
   const bytes = Buffer.from("reference,amount\r\nE2E-RECEIPT,50.00\r\n");
   await form(page)
@@ -99,14 +138,21 @@ test("Accounting: an uploaded attachment survives reload with its name and bytes
     });
   await save(page);
   await page.reload();
-  const receipt = cells(page, "Attachment regression");
-  await expect(receipt.nth(12)).toHaveText("+฿50.00");
-  // CSV uses the real view button's download fallback, backed by local IndexedDB.
+  await expect(ledgerRows(page)).toHaveCount(1);
+  const receipt = ledgerRows(page).getByRole("cell");
+  await expect(receipt.nth(1)).toHaveText("รายรับ");
+  await expect(receipt.nth(5)).toHaveText("฿50.00");
+  // The row's details: the document opens from there (a CSV downloads, from local IndexedDB).
+  await press(receipt, "รายละเอียด");
   const attachmentReady = page.waitForEvent("download");
-  await receipt.getByRole("button", { name: "ดูเอกสาร", exact: true }).click();
+  await popup(page)
+    .getByRole("button", { name: "เปิดเอกสาร", exact: true })
+    .click();
   const attachment = await attachmentReady;
   expect(attachment.suggestedFilename()).toBe(name);
   expect(await readFile((await attachment.path())!)).toEqual(bytes);
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toHaveCount(0);
 
   const exportReady = page.waitForEvent("download");
   await page
@@ -119,7 +165,7 @@ test("Accounting: an uploaded attachment survives reload with its name and bytes
   expect(excel.subarray(0, 2).toString()).toBe("PK");
 });
 
-test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller is paid fills the oldest PO first", async ({
+test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is owed by itself in ค้างชำระ, and what its seller is paid fills the oldest PO first, a row of the book per PO", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -142,95 +188,92 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   );
   await createPo(page, "PO รมควัน", [/^น้ำหนักที่สั่งรมควัน/, "100"]);
 
+  // No money moved: the book is still empty, and each PO is owed in full.
   await openPage(page, "Accounting");
-  await expect(ledger(page).getByRole("columnheader")).toHaveText([
-    "วันที่",
-    "รายรับ / รายจ่าย",
-    "ที่มา / ประเภทบิล",
-    "เลขที่อ้างอิง (PO / ใบเสร็จ)",
-    "ประเภทสินค้า",
-    "รายการ",
-    "รายละเอียด / สเปก",
-    "ผู้ขาย / รับจาก",
-    "รายการของ",
-    "Project",
-    "จำนวนซื้อ",
-    "ยอดตาม PO (งบที่กันไว้)",
-    "ยอดรับ / จ่ายจริง",
-    "สถานะ",
-    "เอกสารแนบ",
-    "แก้ไข / ลบ",
-  ]);
-  // Nobody jotted these rows: each is worked out from its PO, and has nothing to edit.
-  await expect(ledgerRows(page)).toHaveCount(3);
-  const first = cells(page, PO1);
-  await expect(first.nth(1)).toHaveText("รายจ่าย");
-  await expect(first.nth(2)).toHaveText("PO เนื้อ");
-  await expect(first.nth(3)).toHaveText(PO1);
-  await expect(first.nth(4)).toHaveText("วัตถุดิบ");
-  await expect(first.nth(7)).toHaveText("Foodiva");
-  await expect(first.nth(8)).toHaveText("โปรเจกต์");
-  await expect(first.nth(9)).toHaveText("Nerdnuea x LINE MAN");
-  await expect(first.nth(10)).toHaveText("100 กก.");
-  await expect(first.nth(11)).toHaveText("฿70,000.00");
-  await expect(first.nth(12)).toHaveText("฿0.00");
-  await expect(first.nth(13)).toHaveText("รอจ่าย");
-  await expect(first.nth(14)).toHaveText("เปิด PO");
-  await expect(first.nth(15).getByRole("button")).toHaveCount(0);
-  const second = cells(page, PO2);
-  await expect(second.nth(11)).toHaveText("฿35,000.00");
-  // The PO รมควัน holds its estimate: 100 kg at the rate under 1,000 kg, ฿220.
-  const smoke = cells(page, SO);
-  await expect(smoke.nth(2)).toHaveText("PO รมควัน");
-  await expect(smoke.nth(5)).toHaveText("ค่ารมควัน");
-  await expect(smoke.nth(7)).toHaveText("Chef House");
-  await expect(smoke.nth(10)).toHaveText("100 กก.");
-  await expect(smoke.nth(11)).toHaveText("฿22,000.00");
-  await expect(smoke.nth(13)).toHaveText("รอจ่าย");
-  // The cards: every PO still to pay, at its whole amount; nothing paid this month.
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿127,000.00");
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 3 รายการ");
+  await expect(page.getByText(/^ยังไม่มีรายการ PO เนื้อ/)).toBeVisible();
   await expect(card(page, "เงินออก")).toContainText("฿0.00");
-  await expect(card(page, "เงินออก")).toContainText("เดือนก่อนไม่มีเงินออก");
-  await expect(
-    page.getByRole("button", { name: "PO รอจ่าย (3)" }),
-  ).toBeVisible();
-  const totals = ledger(page).locator("tfoot").getByRole("cell");
-  await expect(totals).toHaveText([
+  await section(page, "ค้างชำระ");
+  await expect(owed(page).locator("tbody tr")).toHaveCount(3);
+  const first = owedCells(page, PO1);
+  await expect(first.nth(0)).toHaveText("Foodiva");
+  await expect(first.nth(2)).toHaveText("ใบสั่งซื้อ");
+  await expect(first.nth(4)).toHaveText("฿70,000.00");
+  await expect(first.nth(5)).toHaveText("฿70,000.00");
+  const second = owedCells(page, PO2);
+  await expect(second.nth(4)).toHaveText("฿35,000.00");
+  // The PO รมควัน holds its estimate: 100 kg at the rate under 1,000 kg, ฿220.
+  const smoke = owedCells(page, SO);
+  await expect(smoke.nth(0)).toHaveText("Chef House");
+  await expect(smoke.nth(4)).toHaveText("฿22,000.00");
+  const owedTotals = owed(page).locator("tfoot").getByRole("cell");
+  await expect(owedTotals).toHaveText([
     "รวม 3 รายการ",
-    "฿127,000.00",
-    money(0),
+    "รวม฿127,000.00",
+    "รวม฿127,000.00",
     "",
   ]);
 
   // A payment names the seller, not a PO: ฿80,000.00 fills the older PO, the rest is on the next.
   await payFoodiva(page, "80000");
-  await expect(first.nth(12)).toHaveText("฿70,000.00");
-  await expect(first.nth(13)).toHaveText("จ่ายแล้ว");
-  await expect(second.nth(12)).toHaveText("฿10,000.00");
-  await expect(second.nth(13)).toHaveText("รอจ่าย");
-  await expect(smoke.nth(12)).toHaveText("฿0.00");
-  // Only the unpaid ฿25,000 of the second PO plus ฿22,000 for smoking stays reserved.
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿47,000.00");
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 2 รายการ");
-  await expect(card(page, "เงินออก")).toContainText("฿80,000.00");
-  await expect(totals).toHaveText([
-    "รวม 3 รายการ",
-    "฿127,000.00",
-    money(80000),
+  await section(page, "ค้างชำระ");
+  await expect(owed(page).locator("tbody tr")).toHaveCount(2);
+  await expect(second.nth(5)).toHaveText("฿25,000.00");
+  await expect(smoke.nth(5)).toHaveText("฿22,000.00");
+  await expect(owedTotals).toHaveText([
+    "รวม 2 รายการ",
+    "รวม฿57,000.00",
+    "รวม฿47,000.00",
     "",
   ]);
-  // Paid in full: the second PO is จ่ายแล้ว too.
+  const paidOff = closed(page)
+    .locator("tbody tr")
+    .filter({ hasText: PO1 })
+    .getByRole("cell");
+  await expect(paidOff.nth(4)).toHaveText("฿70,000.00");
+  // The book: a row per PO the payment went to, each of what it took.
+  await section(page, "บัญชี");
+  await expect(ledger(page).getByRole("columnheader")).toHaveText([
+    "วันที่",
+    "รายรับ / รายจ่าย",
+    "ประเภท",
+    "รายการ",
+    "โปรเจกต์",
+    "เงินเข้า",
+    "เงินออก",
+    "คงเหลือ",
+    "รายละเอียด / ลบ",
+  ]);
+  await expect(ledgerRows(page)).toHaveCount(2);
+  // Newest first: what went to the second PO, then the first's; each is the PO's meat, of the
+  // shop's project.
+  const column = (n: number) => ledgerRows(page).locator(`td:nth-child(${n})`);
+  await expect(column(2)).toHaveText(["รายจ่าย", "รายจ่าย"]);
+  await expect(column(4)).toHaveText(["เนื้อ", "เนื้อ"]);
+  await expect(column(5)).toHaveText([
+    "Nerdnuea x LINE MAN",
+    "Nerdnuea x LINE MAN",
+  ]);
+  await expect(column(7)).toHaveText(["฿10,000.00", "฿70,000.00"]);
+  await expect(column(8)).toHaveText(["−฿80,000.00", "−฿70,000.00"]);
+  await expect(card(page, "เงินออก")).toContainText("฿80,000.00");
+  await expect(ledger(page).locator("tfoot").getByRole("cell")).toHaveText(
+    totals(2, 0, 80000),
+  );
+
+  // Paid in full: the second PO is closed too, and only the smoking is owed.
   await payFoodiva(page, "25000");
-  await expect(second.nth(12)).toHaveText("฿35,000.00");
-  await expect(second.nth(13)).toHaveText("จ่ายแล้ว");
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿22,000.00");
-  await expect(
-    page.getByRole("button", { name: "PO รอจ่าย (1)" }),
-  ).toBeVisible();
+  await section(page, "ค้างชำระ");
+  await expect(owed(page).locator("tbody tr")).toHaveCount(1);
+  await expect(owedTotals).toHaveText([
+    "รวม 1 รายการ",
+    "รวม฿22,000.00",
+    "รวม฿22,000.00",
+    "",
+  ]);
+  await expect(closed(page).locator("tbody tr")).toHaveCount(2);
 
   // The PO's number leads to the PO in Lots.
-  await first.nth(3).getByRole("button", { name: PO1 }).click();
+  await paidOff.nth(1).getByRole("button", { name: PO1 }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Lots & Document",
   );
@@ -242,99 +285,74 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  for (const name of ["หมึกพิมพ์", "จดผิด", "ค่าโดเมน", "ป้ายไวนิล"])
-    await createSku(page, name);
+  await createSku(page, "หมึกพิมพ์");
   await createSupplier(page, "ร้านกอไก่");
   await openPage(page, "Accounting");
   await expense(
     page,
-    [/^เลขที่อ้างอิง/, "RC-77"],
-    [/^ประเภทสินค้า/, "สินทรัพย์"],
-    [/^รายการ/, "หมึกพิมพ์"],
+    [/^ประเภท(?!บิล)/, "สินทรัพย์"],
+    // An asset is offered by its name and the code the web issued it.
+    [/^รายการ/, "หมึกพิมพ์AST-0001"],
+    [/^ยอดจ่าย/, "500"],
+    [/^จำนวน/, "2"],
+    [/^รายจ่ายของ/, "บริษัท"],
+    [/^สถานที่/, "คลังกลาง"],
     [/^ผู้ขาย/, "ร้านกอไก่"],
-    [/^จำนวนซื้อ/, "2"],
-    [/^ยอดจ่ายจริง/, "500"],
+    [/^เลขที่อ้างอิง/, "RC-77"],
   );
   const ink = cells(page, "หมึกพิมพ์");
-  // With no status picked, a row with an amount is paid.
-  await expect(ink.nth(2)).toHaveText("เงินโอน");
-  await expect(ink.nth(3)).toHaveText("RC-77");
-  await expect(ink.nth(4)).toHaveText("สินทรัพย์");
-  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์SKU-0024");
-  await expect(ink.nth(7)).toHaveText("ร้านกอไก่");
-  await expect(ink.nth(8)).toHaveText("บริษัทส่วนกลาง");
-  await expect(ink.nth(9)).toHaveText("ส่วนกลาง");
-  await expect(ink.nth(10)).toHaveText("2");
-  await expect(ink.nth(11)).toHaveText("—");
-  await expect(ink.nth(12)).toHaveText("฿500.00");
-  await expect(ink.nth(13)).toHaveText("จ่ายแล้ว");
+  await expect(ink.nth(1)).toHaveText("รายจ่าย");
+  await expect(ink.nth(2)).toHaveText("สินทรัพย์");
+  await expect(ink.nth(3)).toHaveText("หมึกพิมพ์");
+  await expect(ink.nth(4)).toHaveText("ส่วนกลาง");
+  await expect(ink.nth(5)).toHaveText("");
+  await expect(ink.nth(6)).toHaveText("฿500.00");
+  await expect(ink.nth(7)).toHaveText("−฿500.00");
   await expect(card(page, "เงินออก")).toContainText("฿500.00");
-  // A hand-jotted row holds no PO budget.
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿0.00");
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 0 รายการ");
 
-  await press(ink, "แก้ไข");
-  await expect(popupTitle(page)).toHaveText("แก้ไข: บันทึกค่าใช้จ่าย");
-  await expect(form(page).getByLabel(/^รายการ/)).toHaveValue("หมึกพิมพ์");
-  await fill(page, [/^ยอดจ่ายจริง/, "650"]);
-  await save(page);
-  await expect(ink.nth(12)).toHaveText("฿650.00");
-  // The edit kept the item, so its SKU.
-  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์SKU-0024");
+  // 「รายละเอียด」 opens the note locked; 「แก้ไข」 in it opens it for an edit.
+  await press(ink, "รายละเอียด");
+  await popup(page).getByRole("button", { name: "แก้ไข", exact: true }).click();
+  await expect(popupTitle(page)).toHaveText("แก้ไข: รายจ่าย");
+  await expect(form(page).getByLabel(/^รายการ/)).toHaveAttribute(
+    "data-value",
+    "หมึกพิมพ์",
+  );
+  await fill(page, [/^ยอดจ่าย/, "650"]);
+  await form(page).getByRole("button", { name: "บันทึก", exact: true }).click();
+  // Saved, the details come back locked, with the edit in them.
+  await expect(
+    popup(page).getByRole("status", { name: "ยอดจ่าย (บาท)" }),
+  ).toHaveText("650");
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toHaveCount(0);
+  await expect(ink.nth(6)).toHaveText("฿650.00");
+  // The edit kept the item.
+  await expect(ink.nth(3)).toHaveText("หมึกพิมพ์");
   await expect(card(page, "เงินออก")).toContainText("฿650.00");
   // A deleted one: the row and its money are gone.
   await expense(
     page,
-    [/^ประเภทสินค้า/, "อื่นๆ"],
+    [/^ประเภท(?!บิล)/, "อื่นๆ"],
     [/^รายการ/, "จดผิด"],
-    [/^ยอดจ่ายจริง/, "40"],
+    [/^ยอดจ่าย/, "40"],
+    [/^รายจ่ายของ/, "บริษัท"],
+    [/^สถานที่/, "คลังกลาง"],
   );
   await expect(card(page, "เงินออก")).toContainText("฿690.00");
+  await expect(ledger(page).locator("tfoot").getByRole("cell")).toHaveText(
+    totals(2, 0, 690),
+  );
   await press(cells(page, "จดผิด"), "ลบ");
   await expect(ledgerRows(page)).toHaveCount(1);
   await expect(card(page, "เงินออก")).toContainText("฿650.00");
+  await expect(shown(page)).toHaveText("1 จาก 1 รายการ");
 
-  // One still to pay (no amount), one cancelled, which holds no money.
-  await expense(
-    page,
-    [/^ประเภทสินค้า/, "อื่นๆ"],
-    [/^รายการ/, "ค่าโดเมน"],
-    [/^ค่าใช้จ่ายของ/, "โปรเจกต์"],
-    [/^Project/, "งานอีเวนต์"],
-  );
-  await expense(
-    page,
-    [/^ประเภทสินค้า/, "อื่นๆ"],
-    [/^รายการ/, "ป้ายไวนิล"],
-    [/^ยอดจ่ายจริง/, "900"],
-    [/^สถานะ/, "ยกเลิก"],
-  );
-  await expect(cells(page, "ค่าโดเมน").nth(9)).toHaveText("งานอีเวนต์");
-  await expect(cells(page, "ค่าโดเมน").nth(12)).toHaveText("—");
-  await expect(cells(page, "ค่าโดเมน").nth(13)).toHaveText("รอจ่าย");
-  await expect(cells(page, "ป้ายไวนิล").nth(13)).toHaveText("ยกเลิก");
-  await expect(card(page, "เงินออก")).toContainText("฿650.00");
-  await expect(ledger(page).locator("tfoot").getByRole("cell")).toHaveText([
-    "รวม 2 รายการ (ไม่รวมที่ยกเลิก)",
-    "฿0.00",
-    money(650),
-    "",
-  ]);
-  // Only a PO waits for the PO shortcut.
-  await expect(
-    page.getByRole("button", { name: "PO รอจ่าย (0)" }),
-  ).toBeVisible();
-
-  // The first row, edited again and deleted.
-  await press(ink, "แก้ไข");
-  await fill(page, [/^สถานะ/, "รอจ่าย"]);
-  await save(page);
-  await expect(ink.nth(13)).toHaveText("รอจ่าย");
+  // The first row deleted too: the book is empty again.
   await press(ink, "ลบ");
-  await expect(ledgerRows(page)).toHaveCount(2);
-  await expect(ledger(page)).not.toContainText("หมึกพิมพ์");
+  await expect(ledger(page)).toHaveCount(0);
+  await expect(page.getByText(/^ยังไม่มีรายการ/)).toBeVisible();
   await expect(card(page, "เงินออก")).toContainText("฿0.00");
-  await expect(shown(page)).toHaveText("2 จาก 2 รายการ");
 
   // A branch has no Accounting page, and its copy holds no expense.
   await signInAs(page, "saladaeng");
@@ -343,18 +361,17 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   ).toHaveCount(0);
   const copy = (await (await page.request.get("/api/local-db")).json()).payload;
   expect(copy.entries).toEqual([]);
-  expect(JSON.stringify(copy)).not.toMatch(
-    /ค่าโดเมน|ป้ายไวนิล|หมึกพิมพ์|จดผิด/,
-  );
+  expect(JSON.stringify(copy)).not.toMatch(/หมึกพิมพ์|จดผิด/);
 });
 
-test("V2-LED-08 the search and the filters by Project, status and source narrow the ledger, and PO รอจ่าย sets two of them", async ({
+test("V2-LED-08 the search and the filters by direction, type and project narrow the book", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
   await createSku(page, "หมึกพิมพ์");
   await createSupplier(page, "ร้านกอไก่");
+  // A PO paid in full: its payment is a row of the book, of the shop's project.
   await openPage(page, "Lots & Document");
   await createPo(
     page,
@@ -362,99 +379,100 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
     [/^น้ำหนักเนื้อ(?!รอรับ|สไลด์)/, "100"],
     [/^ราคา \/ กก\./, "700"],
   );
-  await openPage(page, "Accounting");
+  await payFoodiva(page, "70000");
   await expense(
     page,
-    [/^เลขที่อ้างอิง/, "RC-77"],
-    [/^ประเภทสินค้า/, "สินทรัพย์"],
-    [/^รายการ/, "หมึกพิมพ์"],
+    [/^ประเภท(?!บิล)/, "สินทรัพย์"],
+    [/^รายการ/, "หมึกพิมพ์AST-0001"],
+    [/^ยอดจ่าย/, "500"],
+    [/^จำนวน/, "1"],
+    [/^รายจ่ายของ/, "บริษัท"],
+    [/^สถานที่/, "คลังกลาง"],
     [/^ผู้ขาย/, "ร้านกอไก่"],
-    [/^ยอดจ่ายจริง/, "500"],
+    [/^เลขที่อ้างอิง/, "RC-77"],
   );
   await expense(
     page,
-    [/^ประเภทสินค้า/, "วัสดุบรรจุภัณฑ์"],
-    [/^รายการ/, "ซองข้าวเหนียว"],
+    [/^ประเภท(?!บิล)/, "วัสดุบรรจุภัณฑ์"],
+    [/^รายการ/, "ซองข้าวเหนียวMAT-0003"],
+    [/^ยอดจ่าย/, "120"],
+    [/^จำนวน/, "100"],
+    [/^รายจ่ายของ/, "Nerdnuea x LINE MAN"],
+    [/^สถานที่/, "คลังกลาง"],
     [/^รายละเอียด/, "ขนาด 8x12"],
-    [/^ค่าใช้จ่ายของ/, "โปรเจกต์"],
-    [/^Project/, "งานอีเวนต์"],
   );
-  await expect(shown(page)).toHaveText("3 จาก 3 รายการ");
-  const search = page.getByLabel("ค้นหา");
-  const project = page.getByLabel("กรอง Project");
-  const status = page.getByLabel("กรอง สถานะ");
-  const source = page.getByLabel("กรอง ที่มา / ประเภทบิล");
-  const itemType = page.getByLabel("กรอง ประเภทสินค้า");
+  await jotLedger(page, "รายรับ");
+  await fill(
+    page,
+    [/^ประเภท/, "อื่นๆ"],
+    [/^รายการ/, "สาขาศาลาแดง"],
+    [/^ยอดรับ/, "300"],
+    [/^รายรับของ/, "Nerdnuea x LINE MAN"],
+  );
+  await save(page);
+  await expect(shown(page)).toHaveText("4 จาก 4 รายการ");
+  const search = page.getByLabel("ค้นหา", { exact: true });
+  const direction = page.getByLabel("กรอง รายรับ / รายจ่าย");
+  const itemType = page.getByLabel("กรอง ประเภท");
+  const project = page.getByLabel("กรอง โปรเจกต์");
+  /** The PO's payment: its item is the PO's meat. */
+  const poRow = ledgerRows(page).filter({ hasText: "วัตถุดิบ" });
 
-  // The search: the item, the detail, the seller, the reference and the SKU, in any case.
+  // The search: the item, the detail, the seller, the reference and the code, in any case.
   for (const [word, found] of [
     ["หมึก", "หมึกพิมพ์"],
     ["8X12", "ซองข้าวเหนียว"],
     ["กอไก่", "หมึกพิมพ์"],
-    ["foodiva", PO1],
+    ["foodiva", "วัตถุดิบ"],
     ["rc-77", "หมึกพิมพ์"],
-    [PO1.toLowerCase(), PO1],
-    ["sku-0024", "หมึกพิมพ์"],
-    // A material's SKU, on the row that named the material.
-    ["SKU-0003", "ซองข้าวเหนียว"],
+    [PO1.toLowerCase(), "วัตถุดิบ"],
+    ["ast-0001", "หมึกพิมพ์"],
+    // A material's code, on the row that named the material.
+    ["MAT-0003", "ซองข้าวเหนียว"],
   ]) {
     await search.fill(word);
     await expect(ledgerRows(page), word).toHaveCount(1);
     await expect(ledgerRows(page), word).toContainText(found);
-    await expect(shown(page)).toHaveText("1 จาก 3 รายการ");
+    await expect(shown(page)).toHaveText("1 จาก 4 รายการ");
   }
   await search.fill("ไม่มีคำนี้");
   await expect(ledgerRows(page)).toHaveText(["ไม่มีรายการตามตัวกรอง"]);
-  await expect(shown(page)).toHaveText("0 จาก 3 รายการ");
+  await expect(shown(page)).toHaveText("0 จาก 4 รายการ");
   // The cards read every row, whatever is filtered.
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿70,000.00");
-  await expect(card(page, "เงินออก")).toContainText("฿500.00");
+  await expect(card(page, "เงินออก")).toContainText("฿70,620.00");
+  await expect(card(page, "เงินเข้า")).toContainText("฿300.00");
   await search.fill("");
 
-  // Project: the names in the ledger, and ส่วนกลาง for a row with none.
-  expect(await choices(project)).toEqual([
-    "ทั้งหมด",
-    "งานอีเวนต์",
-    "ส่วนกลาง",
-    "Nerdnuea x LINE MAN",
-  ]);
-  await pick(project, "งานอีเวนต์");
-  await expect(ledgerRows(page)).toHaveCount(1);
-  await expect(ledgerRows(page)).toContainText("ซองข้าวเหนียว");
+  // โปรเจกต์: the names in the book, and ส่วนกลาง for a row of the company.
+  expect((await choices(project)).sort()).toEqual(
+    ["ทั้งหมด", "ส่วนกลาง", "Nerdnuea x LINE MAN"].sort(),
+  );
   await pick(project, "ส่วนกลาง");
-  await expect(ledgerRows(page)).toContainText(["หมึกพิมพ์"]);
+  await expect(ledgerRows(page)).toHaveCount(1);
+  await expect(ledgerRows(page)).toContainText("หมึกพิมพ์");
   await pick(project, "Nerdnuea x LINE MAN");
-  await expect(ledgerRows(page)).toContainText([PO1]);
+  await expect(ledgerRows(page)).toHaveCount(3);
+  await expect(poRow).toHaveCount(1);
+  // Together with the project: the PO's raw meat alone.
+  await pick(itemType, "วัตถุดิบ");
+  await expect(ledgerRows(page)).toHaveCount(1);
+  await expect(poRow).toContainText("฿70,000.00");
+  await pick(itemType, "ทั้งหมด");
   await pick(project, "ทั้งหมด");
 
-  await pick(status, "จ่ายแล้ว");
-  await expect(ledgerRows(page)).toContainText(["หมึกพิมพ์"]);
-  await pick(status, "รอจ่าย");
-  await expect(ledgerRows(page)).toHaveCount(2);
-  // Together: still to pay, and a packaging material.
-  await pick(itemType, "วัสดุบรรจุภัณฑ์");
-  await expect(ledgerRows(page)).toContainText(["ซองข้าวเหนียว"]);
-  await pick(status, "ทั้งหมด");
+  // Together: money out, of a packaging material.
+  await pick(direction, "รายรับ");
   await expect(ledgerRows(page)).toHaveCount(1);
-  await pick(itemType, "ทั้งหมด");
-  await pick(source, "PO เนื้อ / รมควัน");
-  await expect(ledgerRows(page)).toContainText([PO1]);
-  await pick(source, "ทั้งหมด");
+  await expect(ledgerRows(page)).toContainText("สาขาศาลาแดง");
+  await pick(direction, "รายจ่าย");
   await expect(ledgerRows(page)).toHaveCount(3);
-
-  // PO รอจ่าย: the count of the card, and both filters in one press; a second press clears them.
-  const waiting = page.getByRole("button", { name: "PO รอจ่าย (1)" });
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 1 รายการ");
-  await expect(waiting).toHaveAttribute("aria-pressed", "false");
-  await waiting.click();
-  await expect(waiting).toHaveAttribute("aria-pressed", "true");
-  await expect(source).toHaveAttribute("data-value", "PO เนื้อ / รมควัน");
-  await expect(status).toHaveAttribute("data-value", "รอจ่าย");
-  await expect(ledgerRows(page)).toContainText([PO1]);
-  await expect(shown(page)).toHaveText("1 จาก 3 รายการ");
-  await waiting.click();
-  await expect(waiting).toHaveAttribute("aria-pressed", "false");
-  await expect(source).toHaveAttribute("data-value", "");
-  await expect(status).toHaveAttribute("data-value", "");
-  await expect(ledgerRows(page)).toHaveCount(3);
+  await pick(itemType, "วัสดุบรรจุภัณฑ์");
+  await expect(ledgerRows(page)).toHaveCount(1);
+  await expect(ledgerRows(page)).toContainText("ซองข้าวเหนียว");
+  await expect(shown(page)).toHaveText("1 จาก 4 รายการ");
+  // 「ล้างตัวกรอง」 clears every filter and the search.
+  await page.getByRole("button", { name: "ล้างตัวกรอง", exact: true }).click();
+  await expect(ledgerRows(page)).toHaveCount(4);
+  await expect(direction).toHaveAttribute("data-value", "");
+  await expect(itemType).toHaveAttribute("data-value", "");
 });
