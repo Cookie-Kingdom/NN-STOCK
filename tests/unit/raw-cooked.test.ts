@@ -184,6 +184,15 @@ describe("raw and cooked meat", () => {
       first.so,
       day,
     );
+    // Received whole by the branch the same day (T10).
+    d = mutate(
+      d,
+      branch,
+      "transferReceive",
+      { transferId: d.entries.at(-1)!.id, receiver: "ผู้รับ" },
+      "",
+      day,
+    );
     d = mutate(d, branch, "receive", { kg: "5" }, second.so, day);
     expect(centralMeatStock(d, cooked)).toBe(105);
     expect(centralMeatStock(d, "meat")).toBe(0);

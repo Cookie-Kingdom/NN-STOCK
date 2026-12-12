@@ -1,3 +1,4 @@
+import { Button } from "@/components/atoms/Button";
 import { Caption } from "@/components/atoms/Text";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { baht, qty } from "@/lib/format";
@@ -10,9 +11,19 @@ export type ProductSale = ReturnType<typeof productSales>[number];
 
 /** เมนูขายดี: each product's estimated sales as one bar split into its cost (grey), the
  *  channels' GP (light grey) and the profit left (slot 6), with the pieces and the sales
- *  beside its name and the profit and margin at the right; a product with no cost yet says
- *  so. All figures are estimates (`productSales`). */
-export function TopProducts({ rows }: { rows: ProductSale[] }) {
+ *  beside its name and the profit and margin at the right. While a product has no cost yet, or
+ *  `moneyMissing` (the span sold pieces with no money typed), its profit is not worked out:
+ *  no green part, its sales read as มูลค่าตามราคาเมนู, and `onRecipe` opens Menu & Recipe.
+ *  All figures are estimates (`productSales`). */
+export function TopProducts({
+  rows,
+  moneyMissing = false,
+  onRecipe,
+}: {
+  rows: ProductSale[];
+  moneyMissing?: boolean;
+  onRecipe?: () => void;
+}) {
   if (!rows.length)
     return (
       <EmptyState
@@ -37,7 +48,12 @@ export function TopProducts({ rows }: { rows: ProductSale[] }) {
         ))}
       </div>
       {rows.map((row) => {
-        const values = [row.cost ?? 0, row.gp, Math.max(0, row.profit)];
+        const pending = row.cost === null || moneyMissing;
+        const values = [
+          row.cost ?? 0,
+          row.gp,
+          pending ? 0 : Math.max(0, row.profit),
+        ];
         const base = Math.max(row.sales, values[0] + values[1], 1);
         return (
           <div
@@ -47,18 +63,34 @@ export function TopProducts({ rows }: { rows: ProductSale[] }) {
             <span className="min-w-0">
               <span className="block truncate font-medium">{row.name}</span>
               <Caption>
-                {qty(row.qty)} {row.unit} · ยอดขาย {flowBaht(row.sales, "in")}
+                {qty(row.qty)} {row.unit} ·{" "}
+                {pending ? "มูลค่าตามราคาเมนู" : "ยอดขาย"}{" "}
+                {flowBaht(row.sales, "in")}
                 {row.cost === null && " · ยังไม่มีต้นทุน"}
               </Caption>
             </span>
-            <span className="text-right whitespace-nowrap tabular-nums">
-              <b className="block font-semibold">{balanceBaht(row.profit)}</b>
-              <Caption>{share(row.profit, row.sales) || "—"}</Caption>
-            </span>
+            {pending ? (
+              <span className="text-right">
+                <Caption className="block text-warning">
+                  ยังคำนวณกำไรไม่ได้
+                </Caption>
+                {onRecipe && row.cost === null && (
+                  <Button size="sm" variant="text" onClick={onRecipe}>
+                    เปิดสูตร
+                  </Button>
+                )}
+              </span>
+            ) : (
+              <span className="text-right whitespace-nowrap tabular-nums">
+                <b className="block font-semibold">{balanceBaht(row.profit)}</b>
+                <Caption>{share(row.profit, row.sales) || "—"}</Caption>
+              </span>
+            )}
             <span className="sr-only">
               ต้นทุน{" "}
               {row.cost === null ? "ยังไม่มี" : flowBaht(row.cost, "out")} · GP{" "}
-              {balanceBaht(row.gp)} · กำไร {balanceBaht(row.profit)}
+              {balanceBaht(row.gp)} · กำไร{" "}
+              {pending ? "ยังคำนวณไม่ได้" : balanceBaht(row.profit)}
             </span>
             <div
               aria-hidden

@@ -3,6 +3,7 @@ import { costBreakdown } from "@/components/organisms/owner/CostBreakdownPage";
 import { feasibility } from "@/components/organisms/owner/FeasibilityPage";
 import { sampleData } from "@/lib/store/demo";
 import { legacySale, netSalesByBranch, seed } from "@/lib/store";
+import { unpricedSales } from "@/lib/store/derived";
 
 const db = sampleData("2026-12-07");
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -37,6 +38,16 @@ describe("Cost Breakdown", () => {
         netSalesByBranch(db, "2026", "2026~")[b.branch] ?? 0,
       );
     }
+  });
+
+  it("marks a branch whose pieces have no money yet, and a product with no recipe (UX-18)", () => {
+    const c = costBreakdown(db, "2026");
+    const short = unpricedSales(db, "2026", "2026~").branches;
+    expect(short.length).toBeGreaterThan(0);
+    for (const b of c.branches)
+      expect(b.pending).toBe(short.includes(b.branch));
+    for (const r of c.rows)
+      if (r.noRecipe) expect(r).toMatchObject({ incomplete: true, meat: 0 });
   });
 
   it("keeps an old-books sale (ยอดเดิม) out of pieces and cost, its money apart", () => {

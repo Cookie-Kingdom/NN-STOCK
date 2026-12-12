@@ -1,17 +1,16 @@
 "use client";
 
-import { Eye, Trash2 } from "lucide-react";
+import { Eye } from "lucide-react";
 import { IconButton } from "@/components/atoms/IconButton";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { voidBlock, type LedgerRow } from "@/lib/store";
+import type { LedgerRow } from "@/lib/store";
 import { entryOf, type Ledger } from "./accountingParts";
 
-/** A row's actions: 「รายละเอียด」 opens the composer on the note the row is of, locked
+/** A row's action: 「รายละเอียด」 opens the composer on the note the row is of, locked
  *  (「แก้ไข」 and 「ลบ」 are in it, where the account may), but a payment (`pay`), a sale's
- *  ค่าใช้จ่ายสาขา and a gift box's ค่าส่งกล่องแจก open as a read-only expense form, with
- *  neither; a PO row opens its PO document, locked for good, with 「เปิด PO」. 「ลบ」 asks first
- *  (the composer's confirm, with 「เลิกทำ」 after), only on a row of an expense, an income or a
- *  payment. */
+ *  ค่าใช้จ่ายสาขา and a gift box's ค่าส่งกล่องแจก open as a read-only expense form; a
+ *  payment's has 「ลบ」 (`deleteId`, UX-12), the others neither. A PO row opens its PO
+ *  document, locked for good, with 「เปิด PO」. No row has a 「ลบ」 of its own. */
 export function RowActions({
   row,
   ws,
@@ -31,12 +30,6 @@ export function RowActions({
             (x.kind === "purchase" || x.kind === "smokeOrder"),
         )
       : undefined);
-  // Only a note that is the row itself: a branch's sale or a gift box behind a row is more
-  // than its money, and a PO is deleted on Lots.
-  const removable =
-    own &&
-    (own.kind === "expense" || own.kind === "income" || own.kind === "pay") &&
-    !voidBlock(ws.db, own, ws.account);
   // A payment, a sale's ค่าใช้จ่ายสาขา and a gift box's ค่าส่งกล่องแจก show as the expense form,
   // filled from the row and read only: Accounting offers no pay form, and a branch's note is
   // changed on the branch side only. Nothing is saved.
@@ -46,6 +39,8 @@ export function RowActions({
           kind: "expense",
           date: row.date,
           locked: true,
+          // A payment's 「ลบ」 is in its read-only form (UX-12).
+          ...(own.kind === "pay" && { deleteId: own.id }),
           values: {
             source: row.source,
             reference: row.reference,
@@ -63,20 +58,6 @@ export function RowActions({
         })
       : e && ws.view(e.id);
   return (
-    <span className="inline-flex">
-      <IconButton
-        label="รายละเอียด"
-        icon={<Eye size={16} />}
-        onClick={details}
-      />
-      {removable && (
-        <IconButton
-          label="ลบ"
-          tone="danger"
-          icon={<Trash2 size={16} />}
-          onClick={() => ws.setDeleting(own)}
-        />
-      )}
-    </span>
+    <IconButton label="รายละเอียด" icon={<Eye size={16} />} onClick={details} />
   );
 }

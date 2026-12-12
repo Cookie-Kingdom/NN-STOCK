@@ -3,24 +3,26 @@
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/atoms/Badge";
+import { Button } from "@/components/atoms/Button";
 import { Caption } from "@/components/atoms/Text";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import { baht, dateLabel } from "@/lib/format";
+import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
+import type { Tab } from "@/lib/nav";
 import { shiftKey } from "@/lib/period";
 import { shiftDays } from "@/lib/pickers";
 import {
   assetDepreciation,
-  capitalSummary,
   cashBalances,
-  ledgerAssets,
-  ledgerRows,
-  liveEntries,
+  cashBetween,
+  cashOpening,
   owedAt,
+  plBetween,
   stockValueAt,
+  supplierBalances,
   type Database,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { branchPl } from "./AccountingPl";
 import { balanceBaht, flowBaht } from "./MoneySummary";
 import { FigureCard, FigureTable, Num } from "./PlTable";
 
@@ -33,95 +35,151 @@ const span = (key: string, today: string) => {
   return { before: shiftDays(first, -1), end: last < today ? last : today };
 };
 
-/** สะพานกำไร → เงินสด over `key` (Base Requirements §4): the company's cash at the end of the
- *  day before the period (`cashBalances`: ยอดยกมา + เงินเข้า − เงินออก, every project) +
- *  กำไรสุทธิ and ค่าเสื่อมราคา (`branchPl`) − the stock's growth (`stockValueAt`) − the growth
- *  of what the channels owe (`owedAt`) − the assets paid for in the period (`ledgerAssets`) +
- *  เงินลงทุน − ถอนทุน (`capitalSummary`) = `expected`; `actual` is the cash at the period's
- *  end (or today), `gap` = actual − expected: what the notes do not explain. */
+/** The company's money over the dates `from`..`to` (text bounds, as `plBetween`), split as the
+ *  cash P&L splits it: `pl` (`plBetween`, every project) and what moved the cash outside it,
+ *  read from the same lists (`cashBetween`), so the parts add up to the cash's change:
+ *  `invested` = money in that is not revenue (เงินลงทุน), `withdrawn` = money out that is no
+ *  P&L category (ถอนทุน). */
+const cashParts = (db: Database, from: string, to: string) => {
+  const pl = plBetween(db, from, to);
+  const cash = cashBetween(db, from, to);
+  return {
+    pl,
+    invested: cash.received - pl.income,
+    withdrawn: cash.paid - pl.opex - pl.capex,
+  };
+};
+
+/** สะพานกำไร → เงินสด over `key` (owner 2026-12-12, over Finance.md 2026-12-12), the company's
+ *  cash on a cash basis: the cash at the end of the day before the period (`cashBalances`) +
+ *  the cash P&L (`plBetween` `profit`: receipts − every paid expense, stock bought included,
+ *  so no stock or receivable step) − อุปกรณ์ (`capex`, outside the P&L) + เงินลงทุน − ถอนทุน +
+ *  the ยอดยกมา dated in the period (`cashOpening`) = `expected`. Every step comes from the
+ *  rows `cashBalances` adds, so `gap` = actual − expected is 0 unless the rows disagree. */
 export function financeBridge(db: Database, key: string, today: string) {
   const { before, end } = span(key, today);
-  const pl = branchPl(db, key, today);
-  const capital = capitalSummary(db, key);
+  const { pl, invested, withdrawn } = cashParts(db, key, `${key}~`);
   const [start, actual] = cashBalances(db, [before, end]);
   const steps = {
-    profit: pl.net,
-    depreciation: pl.depreciation,
-    stock: -(stockValueAt(db, end) - stockValueAt(db, before)),
-    owed: -(owedAt(db, end) - owedAt(db, before)),
-    assets: -ledgerAssets(ledgerRows(db))
-      .filter((r) => r.date.startsWith(key))
-      .reduce((a, r) => a + (r.paid ?? 0), 0),
-    invested: capital.invested,
-    withdrawn: -capital.withdrawn,
+    profit: pl.profit,
+    assets: -pl.capex,
+    invested,
+    withdrawn: -withdrawn,
+    opening: cashOpening(db, end) - cashOpening(db, before),
   };
   const expected = Object.values(steps).reduce((a, x) => a + x, start);
   return { start, steps, expected, actual, gap: actual - expected, end };
 }
 
-/** งบดุลย่อ at the end of `key` (or today), Base Requirements §4: เงินสด (`cashBalances`) +
- *  Stock (`stockValueAt`) + เงินค้างรับ (`owedAt`) + อุปกรณ์ at book value (`assetDepreciation`)
- *  against เงินลงทุนสะสม + กำไรสะสม (each month's `branchPl` net from the month of the first
- *  note) − ถอนทุนสะสม (`capitalSummary`). `balanced` while the two differ by under ฿1. */
+/** Whether assets = liabilities + equity: `balanced` while they differ by under ฿1. Never
+ *  writes a balancing note: a gap stays on screen until the records behind it are fixed. */
+export const checkBalance = (
+  assets: number,
+  liabilities: number,
+  equity: number,
+) => {
+  const gap = assets - liabilities - equity;
+  return { gap, balanced: Math.abs(gap) < 1 };
+};
+
+/** งบดุลย่อ of the company at the end of `key` (or today): assets = liabilities + equity.
+ *  Assets: เงินสด (`cashBalances`), Stock (`stockValueAt`, costed items only), เงินค้างรับ
+ *  (`owedAt`), อุปกรณ์ at book value (`assetDepreciation`). Liabilities: ค้างผู้ขาย
+ *  (`supplierBalances` `left` as of `end`; one paid ahead lowers it). Equity: ทุนยกมา (the ยอดยกมา,
+ *  `cashOpening`, not yet confirmed) + เงินลงทุน − ถอนทุน + กำไรสะสม.
+ *  กำไรสะสม basis: the cash P&L from the first note expensed every purchase when paid and
+ *  counted a sale when received, so on its own it double-counts against the Stock and the
+ *  เงินค้างรับ on the asset side and misses the bills still unpaid. It is turned to the same
+ *  basis as the assets (cash → accrual): + Stock still held + เงินค้างรับ − ค้างผู้ขาย −
+ *  ค่าเสื่อมสะสม. The two sides then differ only where two records disagree (an asset's
+ *  cost against the อุปกรณ์ paid). */
 export function balanceSheet(db: Database, key: string, today: string) {
   const { end } = span(key, today);
-  const capital = capitalSummary(db, key);
+  const stock = stockValueAt(db, end);
+  const worn = assetDepreciation(db, key, today);
   const assets = {
     cash: cashBalances(db, [end])[0],
-    stock: stockValueAt(db, end),
+    stock: stock.value,
     owed: owedAt(db, end),
-    equipment: assetDepreciation(db, key, today).reduce(
-      (a, d) => a + d.book,
-      0,
-    ),
+    equipment: worn.reduce((a, d) => a + d.book, 0),
   };
-  // shortcut: one `branchPl` per month since the first note; one pass if a long log makes the tab slow.
-  let profit = 0;
-  const first = liveEntries(db).reduce(
-    (a, e) => (e.date < a ? e.date : a),
-    today,
-  );
-  for (let m = first.slice(0, 7); m <= end.slice(0, 7); m = shiftKey(m, 1))
-    profit += branchPl(db, m, today).net;
+  const payables = supplierBalances(db, end).reduce((a, s) => a + s.left, 0);
+  const all = cashParts(db, "0", end);
+  const opening = cashOpening(db, end);
+  const profit =
+    all.pl.profit +
+    assets.stock +
+    assets.owed -
+    payables -
+    worn.reduce((a, d) => a + d.accumulated, 0);
   const totalAssets = Object.values(assets).reduce((a, x) => a + x, 0);
-  const equity = capital.investedAll + profit - capital.withdrawnAll;
-  const gap = totalAssets - equity;
+  const equity = opening + all.invested - all.withdrawn + profit;
   return {
     end,
     assets,
+    stockComplete: stock.complete,
+    stockMissing: stock.missing,
     totalAssets,
-    invested: capital.investedAll,
+    payables,
+    opening,
+    invested: all.invested,
     profit,
-    withdrawn: capital.withdrawnAll,
+    withdrawn: all.withdrawn,
     equity,
-    gap,
-    balanced: Math.abs(gap) < 1,
+    ...checkBalance(totalAssets, payables, equity),
   };
 }
 
 /** A step's effect on the cash: green when it adds, red when it takes; no sign. */
 const effect = (x: number) => (x < 0 ? flowBaht(-x, "out") : flowBaht(x, "in"));
 
+/** A button to the Owner's page (or Accounting's section) where the figure's notes are. */
+function GoTo({
+  ws,
+  tab,
+  section,
+  children,
+}: {
+  ws: Workspace;
+  tab: Tab;
+  section?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      variant="text"
+      onClick={() => {
+        ws.setTab(tab);
+        if (section) ws.setAccountingSection(section);
+      }}
+    >
+      {children}
+    </Button>
+  );
+}
+
+const costedOnly = "เฉพาะรายการที่มีต้นทุน";
+
 /** 「กำไร → เงินสด」: `financeBridge` as a waterfall, a row per step with its bar from the cash
  *  before it to the cash after it; the totals are bars from zero. */
 export function ProfitToCash({
+  ws,
   db,
   period,
   today,
 }: {
+  ws: Workspace;
   db: Database;
   period: string;
   today: string;
 }) {
   const b = financeBridge(db, period, today);
   const names: Record<keyof typeof b.steps, string> = {
-    profit: "กำไรสุทธิ",
-    depreciation: "บวกค่าเสื่อมราคา (ไม่ใช่เงินออก)",
-    stock: "Stock เพิ่ม / ลด",
-    owed: "เงินค้างรับเพิ่ม / ลด",
+    profit: "กำไรขาดทุนตามเงินรับจ่าย",
     assets: "ซื้ออุปกรณ์",
     invested: "เงินลงทุน",
     withdrawn: "ถอนทุน",
+    opening: "ยอดเงินยกมาที่ตั้งในช่วงนี้",
   };
   let running = b.start;
   const rows = [
@@ -134,7 +192,12 @@ export function ProfitToCash({
     })),
     { name: "เงินสดปลายงวดตามสูตร", from: 0, to: b.expected, total: true },
     {
-      name: "ส่วนต่างที่อธิบายไม่ได้",
+      name:
+        Math.abs(b.gap) < 0.005
+          ? "ยอดเงินจริงตรงกับที่คำนวณ"
+          : b.gap > 0
+            ? "ยอดเงินจริงสูงกว่าที่คำนวณ"
+            : "ยอดเงินจริงต่ำกว่าที่คำนวณ",
       from: b.expected,
       to: b.actual,
       total: false,
@@ -146,8 +209,8 @@ export function ProfitToCash({
   const at = (x: number) => (hi > lo ? ((x - lo) / (hi - lo)) * 100 : 0);
   return (
     <FigureCard
-      title="กำไร → เงินสด"
-      note={`เงินสดทั้งบริษัท ถึง ${dateLabel(b.end)}`}
+      title="เงินสดทั้งบริษัท: กำไร → เงินสด"
+      note={`เงินสดทั้งบริษัท ทุกโปรเจกต์และส่วนกลาง ถึง ${dateLabel(b.end)}`}
     >
       <FigureTable aria-label="กำไร → เงินสด">
         <thead>
@@ -196,31 +259,38 @@ export function ProfitToCash({
           })}
         </tbody>
       </FigureTable>
-      <Caption className="block px-5 py-3">
-        เงินสดปลายงวด = เงินสดต้นงวด + กำไรสุทธิ + ค่าเสื่อมราคา − Stock
-        ที่เพิ่ม − เงินค้างรับที่เพิ่ม − ซื้ออุปกรณ์ + เงินลงทุน − ถอนทุน ·
-        กำไรสุทธิและค่าเสื่อมราคาจากกำไรแยกสาขา (หน้า Accounting) · Stock
-        คิดมูลค่าแบบหน้า Inventory · เงินค้างรับ = ยอดขายหลังหัก GP
-        ที่ยังไม่ถึงวันเงินเข้าของช่องทาง (ตั้งใน Settings) · ส่วนต่าง =
-        เงินสดจริง − เงินสดตามสูตร ถ้าไม่ใช่ศูนย์ แปลว่ามีข้อมูลตกหล่น
-      </Caption>
+      <div className="flex flex-wrap items-center gap-3 px-5 py-3">
+        <Caption className="min-w-0 flex-1">
+          เงินสดปลายงวด = เงินสดต้นงวด + กำไรขาดทุนตามเงินรับจ่าย
+          (รายรับที่ได้รับ − รายจ่ายที่จ่าย รวมของเข้าสต๊อก) − ซื้ออุปกรณ์ +
+          เงินลงทุน − ถอนทุน + ยอดเงินยกมาที่ตั้งในช่วงนี้ ·
+          ทุกแถวมาจากสมุดบัญชีหน้า Accounting · ส่วนต่าง = เงินสดจริง −
+          เงินสดตามสูตร
+        </Caption>
+        <GoTo ws={ws} tab="accounting">
+          ตรวจที่มาของยอด
+        </GoTo>
+      </div>
     </FigureCard>
   );
 }
 
-/** 「งบดุล」: `balanceSheet` as rows, and the check: green 「กระทบยอดผ่าน」 or red with the gap. */
+/** 「งบดุล」: `balanceSheet` as rows, and the check: green 「กระทบยอดผ่าน」 or red with the gap
+ *  and the places to check (ยอดยกมา, ค้างผู้ขาย, ทุน). */
 export function BalanceSheet({
+  ws,
   db,
   period,
   today,
 }: {
+  ws: Workspace;
   db: Database;
   period: string;
   today: string;
 }) {
   const s = balanceSheet(db, period, today);
-  const line = (name: string, value: ReactNode, strong = false) => (
-    <tr key={name} className={strong ? "font-semibold" : undefined}>
+  const line = (name: ReactNode, value: ReactNode, strong = false) => (
+    <tr key={String(name)} className={strong ? "font-semibold" : undefined}>
       <td className={td}>{name}</td>
       <Num>{value}</Num>
     </tr>
@@ -240,33 +310,63 @@ export function BalanceSheet({
           <Badge tone="success">กระทบยอดผ่าน</Badge>
         ) : (
           <Badge tone="danger">
-            ต่างกัน {baht(Math.abs(s.gap))} — มีข้อมูลตกหล่น
+            งบยังไม่สมดุล ต่างกัน {baht(Math.abs(s.gap))}
           </Badge>
         )
       }
     >
       <FigureTable aria-label="งบดุล">
         <tbody>
-          {head(`สินทรัพย์ ณ ${dateLabel(s.end)}`)}
+          {head(`สินทรัพย์ ณ ${dateLabel(s.end)} (ทั้งบริษัท)`)}
           {line("เงินสด", balanceBaht(s.assets.cash))}
-          {line("Stock", balanceBaht(s.assets.stock))}
+          {line(
+            s.stockComplete ? "Stock" : `Stock (${costedOnly})`,
+            balanceBaht(s.assets.stock),
+          )}
           {line("เงินค้างรับ", balanceBaht(s.assets.owed))}
           {line("อุปกรณ์ (หลังหักค่าเสื่อม)", balanceBaht(s.assets.equipment))}
           {line("รวมสินทรัพย์", balanceBaht(s.totalAssets), true)}
         </tbody>
         <tbody>
+          {head("หนี้สิน")}
+          {line("ค้างผู้ขาย", balanceBaht(s.payables))}
+          {line("รวมหนี้สิน", balanceBaht(s.payables), true)}
+        </tbody>
+        <tbody>
           {head("ทุน")}
+          {line("ทุนยกมา (ยอดเงินยกมา ยังไม่ยืนยัน)", balanceBaht(s.opening))}
           {line("เงินลงทุนสะสม", balanceBaht(s.invested))}
-          {line("กำไรสะสม", balanceBaht(s.profit))}
           {line("ถอนทุนสะสม", flowBaht(s.withdrawn, "out"))}
+          {line("กำไรสะสม", balanceBaht(s.profit))}
           {line("รวมทุน", balanceBaht(s.equity), true)}
+          {line("รวมหนี้สินและทุน", balanceBaht(s.payables + s.equity), true)}
         </tbody>
       </FigureTable>
+      {!s.stockComplete && (
+        <Caption className="block px-5 pt-3 text-warning">
+          Stock {costedOnly} · ยังไม่มีต้นทุน: {s.stockMissing.join(", ")}
+        </Caption>
+      )}
+      {!s.balanced && (
+        <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
+          <Caption>ตรวจหลักฐานก่อน ระบบไม่ลงรายการชดเชยให้เอง:</Caption>
+          <GoTo ws={ws} tab="settings">
+            ยอดเงินยกมา
+          </GoTo>
+          <GoTo ws={ws} tab="accounting" section="payables">
+            ค้างผู้ขาย
+          </GoTo>
+          <GoTo ws={ws} tab="investment">
+            ทุน
+          </GoTo>
+        </div>
+      )}
       <Caption className="block px-5 py-3">
-        สินทรัพย์ = เงินสด + Stock + เงินค้างรับ + อุปกรณ์หลังหักค่าเสื่อม · ทุน
-        = เงินลงทุนสะสม + กำไรสะสม − ถอนทุนสะสม · กำไรสะสม =
-        กำไรสุทธิแยกสาขาทุกเดือนตั้งแต่บันทึกแรก · สองฝั่งต่างกันไม่เกิน ฿1
-        ถือว่ากระทบยอดผ่าน
+        สินทรัพย์ = เงินสด + Stock + เงินค้างรับ + อุปกรณ์หลังหักค่าเสื่อม ·
+        หนี้สิน = ยอดค้างจ่ายผู้ขาย · ทุน = ทุนยกมา + เงินลงทุนสะสม − ถอนทุนสะสม
+        + กำไรสะสม · กำไรสะสม = กำไรขาดทุนตามเงินรับจ่ายตั้งแต่บันทึกแรก + Stock
+        ที่ยังอยู่ + เงินค้างรับ − ค้างผู้ขาย − ค่าเสื่อมสะสม ·
+        สองฝั่งต่างกันไม่เกิน ฿1 ถือว่ากระทบยอดผ่าน
       </Caption>
     </FigureCard>
   );

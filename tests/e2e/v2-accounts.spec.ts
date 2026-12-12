@@ -22,19 +22,20 @@ import {
 
 const pagesOf = {
   owner: [
+    // วันนี้.
     "Overview",
-    // Daily Work.
+    "Daily Log",
+    // ของและการผลิต.
     "Inventory",
     "Lots & Document",
     "Menu & Recipe",
-    "Staff",
-    "Daily Log",
-    // Finance.
+    // เงิน.
     "Accounting",
+    "Staff",
     "Cost Breakdown",
     "Investment",
     "Feasibility",
-    // System: Maintenance shows on local dev (`devTools`), where e2e runs.
+    // ตั้งค่า: Maintenance shows on local dev (`devTools`), where e2e runs.
     "Settings",
     "Maintenance",
     // Nerdnuea x LINE MAN's, then Nerdnuea x Paragon's.
@@ -53,7 +54,8 @@ const accounts = Object.keys(pagesOf) as (keyof typeof pagesOf)[];
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const optionsOf = (page: Page, label: RegExp) =>
   choices(form(page).getByLabel(label));
-/** The retired 「ยืนยันรับ」 of a transfer: a transfer is at the branch at once, so none shows. */
+/** The old 「ยืนยันรับ …」 of a transfer stays out: a branch receives a transfer with
+ *  「รับของ」 on its Stock page's 「รอรับของ」 (T10, 2026-12-12). */
 const confirmButtons = (page: Page) =>
   page.getByRole("main").getByRole("button", { name: /^ยืนยันรับ / });
 const serverCopy = async (page: Page) =>
@@ -92,7 +94,9 @@ test("1 · V2-ACC-09 Owner has 22 pages, Branch 3, all named in English", async 
   // The numbers are on Settings, outside every project.
   await openPage(page, "Settings");
   await expect(page).toHaveURL(/\/owner\/settings$/);
-  await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toBeVisible();
+  await expect(
+    region(page, "น้ำหนัก ค่าขนส่ง และค่ารมใช้คำนวณต้นทุน"),
+  ).toBeVisible();
   await expect(region(page, "ช่องทางขาย")).toBeVisible();
   // A page the account does not have is not reachable by its address either.
   await signInAs(page, "minburi");
@@ -343,10 +347,11 @@ test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or
   page,
 }) => {
   await start(page, "sample");
-  // The retired accepts stay out (a transfer's 「ยืนยันรับ」 is retired too: it is at the
-  // branch at once).
+  // The retired accepts stay out (a transfer is received with 「รับของ」 since 2026-12-12, T10,
+  // not an old 「ยืนยันรับ…」). Feasibility's hint 「ตรวจยอดขาย…」 (handoff UX-19, decided
+  // 2026-12-12) asks the Owner to check the sales figures: it is no review control.
   const retired =
-    /ปิดวัน|ปิดยอด|ปลดล็อก|ล็อก|ปิด Lot|ยืนยันรับ PO|ยืนยันรับที่|ยืนยันรับวัสดุ|ยืนยันปิด|ตรวจยอด|จับคู่|อนุมัติ/;
+    /ปิดวัน|ปิดยอด|ปลดล็อก|ล็อก|ปิด Lot|ยืนยันรับ PO|ยืนยันรับที่|ยืนยันรับวัสดุ|ยืนยันปิด|ตรวจยอด(?!ขาย)|จับคู่|อนุมัติ/;
   for (const account of accounts) {
     await signInAs(page, account);
     await unfold(page);

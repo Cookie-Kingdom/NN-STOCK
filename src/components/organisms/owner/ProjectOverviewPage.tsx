@@ -22,8 +22,8 @@ import {
   cashOpening,
   ledgerRows,
   ledgerSummary,
+  shopProject,
 } from "@/lib/store";
-import { shopProject } from "@/lib/store/ledger";
 import { cn } from "@/lib/utils";
 import { BranchSalesSummary } from "./BranchSalesSummary";
 import { FigureCard, PlTable, figureGrid, share } from "./PlTable";

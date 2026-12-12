@@ -34,8 +34,18 @@ describe("Menu & Recipe cost", () => {
     expect(cost.food).toBeCloseTo(0.15 * meat);
     expect(cost.total).toBeCloseTo(0.15 * meat + 5);
     expect(cost.missing).toEqual([m20.name]);
+    expect(cost.incomplete).toBe(true);
     // A row with no quantity yet is not missing.
     expect(recipeCost(db, [{ id: m20.id, qty: 0 }], 0).missing).toEqual([]);
+    expect(recipeCost(db, [{ id: "meat", qty: 150 }], 5).incomplete).toBe(
+      false,
+    );
+    // No recipe yet, only the other cost (T03): the cost is not whole.
+    expect(recipeCost(db, [], 25)).toMatchObject({
+      total: 25,
+      missing: [],
+      incomplete: true,
+    });
   });
 
   it("leaves a channel's price less its GP, and the profit over the cost", () => {
@@ -45,7 +55,7 @@ describe("Menu & Recipe cost", () => {
 
   it("counts the pieces sold of each product in every sale", () => {
     const sold = soldPieces(db);
-    const sales = productSales(db, "0000-01-01", "9999-12-31");
+    const sales = productSales(db, "0000-01-01", "9999-12-31", () => null);
     expect(sales.length).toBeGreaterThan(0);
     for (const p of sales) expect(sold.get(p.id)).toBe(p.qty);
   });

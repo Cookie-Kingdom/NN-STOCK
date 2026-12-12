@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { filled } from "../fixtures/ledger";
 import {
   balanceSheet,
+  checkBalance,
   financeBridge,
 } from "@/components/organisms/owner/FinanceBridge";
 import { accountById } from "@/lib/accounts";
@@ -12,6 +14,7 @@ import {
   salesChannels,
   seed,
   stockValueAt,
+  supplierBalances,
   type Database,
   type Values,
 } from "@/lib/store";
@@ -80,25 +83,88 @@ describe("payout days per sales channel", () => {
   });
 });
 
+const opening = (db: Database, amount: string, date: string): Database => ({
+  ...db,
+  config: {
+    ...db.config,
+    cashOpeningBalances: JSON.stringify([
+      { id: "o1", date, amount, purpose: "company", project: "", note: "" },
+    ]),
+  },
+});
+const note = (db: Database, kind: "income" | "expense", values: Values) =>
+  mutate(
+    db,
+    owner,
+    kind,
+    filled(kind, { purpose: "company", status: "paid", ...values }),
+    "",
+    "2026-11-10",
+  );
+
 describe("profit → cash and the balance sheet", () => {
-  it("values the stock at a date as Inventory does today", () => {
-    const value = inventoryOverview(sample, today).reduce(
-      (a, r) => a + (r.value ?? 0),
-      0,
-    );
-    expect(stockValueAt(sample, today)).toBeCloseTo(value, 2);
+  it("values the stock at a date as Inventory does today, costed items only", () => {
+    const rows = inventoryOverview(sample, today);
+    const value = rows.reduce((a, r) => a + (r.value ?? 0), 0);
+    const missing = rows
+      .filter((r) => r.total !== 0 && r.value === null)
+      .map((r) => r.item.name);
+    const at = stockValueAt(sample, today);
+    expect(at.value).toBeCloseTo(value, 2);
+    expect(at.missing).toEqual(missing);
+    expect(at.complete).toBe(!missing.length);
   });
 
-  it("adds the steps up to the expected cash; the gap is the rest", () => {
+  it("adds the steps up to the expected cash, and the sample's rows explain all of it", () => {
     for (const key of ["2026-11", "2026"]) {
       const b = financeBridge(sample, key, today);
       const sum = Object.values(b.steps).reduce((a, x) => a + x, b.start);
       expect(b.expected).toBeCloseTo(sum, 6);
-      expect(b.gap).toBeCloseTo(b.actual - b.expected, 6);
+      expect(b.gap).toBeCloseTo(0, 6);
     }
   });
 
-  it("balances capital put in as cash, and explains it", () => {
+  it("T06: opening 1,000, received 500, operating 200, equipment 100 → 1,200", () => {
+    let db = mutate(
+      opening(seed, "1000", "2026-10-01"),
+      owner,
+      "config",
+      { skuNames: JSON.stringify([{ sku: "", name: "ตู้แช่" }]) },
+      "",
+      day,
+    );
+    db = note(db, "income", {
+      incomeType: "other",
+      purpose: "company",
+      item: "อื่นๆ",
+      amount: "500",
+    });
+    db = note(db, "expense", {
+      source: "transfer",
+      itemType: "อื่นๆ",
+      amount: "200",
+    });
+    db = note(db, "expense", {
+      source: "transfer",
+      itemType: "สินทรัพย์",
+      item: "ตู้แช่",
+      amount: "100",
+    });
+    const b = financeBridge(db, "2026-11", today);
+    // The equipment is its own step, not an expense of the P&L.
+    expect(b.steps).toEqual({
+      profit: 300,
+      assets: -100,
+      invested: 0,
+      withdrawn: -0,
+      opening: 0,
+    });
+    expect([b.start, b.expected, b.actual, b.gap]).toEqual([
+      1000, 1200, 1200, 0,
+    ]);
+  });
+
+  it("balances capital put in as cash", () => {
     const db = capital(seed, "100000", "2026-11-05");
     const b = financeBridge(db, "2026-11", today);
     expect([b.start, b.steps.invested, b.expected, b.actual, b.gap]).toEqual([
@@ -111,38 +177,66 @@ describe("profit → cash and the balance sheet", () => {
       100000,
       true,
     ]);
-  });
-
-  it("flags cash no capital or profit explains", () => {
-    const db = mutate(
-      capital(seed, "100000", "2026-11-05"),
+    const out = mutate(
+      db,
       owner,
       "expense",
       { source: "transfer", itemType: "ถอนทุน", amount: "30000" } as Values,
       "",
       "2026-11-20",
     );
+    const after = balanceSheet(out, "2026-11", today);
+    expect([after.withdrawn, after.equity, after.balanced]).toEqual([
+      30000,
+      70000,
+      true,
+    ]);
+  });
+
+  it("puts the ยอดยกมา under ทุนยกมา, in the bridge as its own step", () => {
+    const db = opening(seed, "5000", "2026-11-01");
+    expect(financeBridge(db, "2026-11", today).steps.opening).toBe(5000);
     const s = balanceSheet(db, "2026-11", today);
-    expect([s.withdrawn, s.equity, s.balanced]).toEqual([30000, 70000, true]);
-    // Cash out with no note behind it in the profit (a ยอดยกมา with no capital).
-    const opening: Database = {
-      ...db,
-      config: {
-        ...db.config,
-        cashOpeningBalances: JSON.stringify([
-          {
-            id: "o1",
-            date: "2026-11-01",
-            amount: "5000",
-            purpose: "company",
-            project: "",
-            note: "",
-          },
-        ]),
-      },
-    };
-    const off = balanceSheet(opening, "2026-11", today);
-    expect(off.balanced).toBe(false);
-    expect(off.gap).toBeCloseTo(5000);
+    expect([s.opening, s.equity, s.balanced]).toEqual([5000, 5000, true]);
+  });
+
+  it("T08: assets 1,000 = debt 400 + equity 600; without the debt a gap of 400, nothing added", () => {
+    // ยอดยกมา 1,100; a bill of 500 to Foodiva, 100 of it paid.
+    const db = mutate(
+      opening(seed, "1100", "2026-10-01"),
+      owner,
+      "pay",
+      { supplier: "Foodiva", amount: "100", fullAmount: "500" },
+      "",
+      "2026-11-10",
+    );
+    const s = balanceSheet(db, "2026-11", today);
+    expect([s.totalAssets, s.payables, s.equity, s.balanced]).toEqual([
+      1000,
+      400,
+      600,
+      true,
+    ]);
+    // The same figures with the debt left out: the gap is shown, never filled by a note.
+    expect(checkBalance(s.totalAssets, 0, s.equity)).toEqual({
+      gap: 400,
+      balanced: false,
+    });
+    expect(db.entries).toHaveLength(1);
+  });
+});
+
+describe("supplierBalances as of a day (balance sheet of a past period)", () => {
+  it("counts only the bills and payments dated on or before it", () => {
+    const now = supplierBalances(sample);
+    expect(supplierBalances(sample, today)).toEqual(now);
+    expect(supplierBalances(sample, "2000-01-01")).toEqual([]);
+    const dates = sample.entries.map((e) => e.date).sort();
+    const mid = dates[Math.floor(dates.length / 2)];
+    for (const past of supplierBalances(sample, mid)) {
+      const all = now.find((s) => s.supplier === past.supplier)!;
+      expect(past.billed).toBeLessThanOrEqual(all.billed);
+      expect(past.paid).toBeLessThanOrEqual(all.paid);
+    }
   });
 });

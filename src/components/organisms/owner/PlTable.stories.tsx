@@ -4,8 +4,7 @@ import {
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
 import { today } from "@/lib/format";
-import { seed } from "@/lib/store";
-import { shopProject } from "@/lib/store/ledger";
+import { seed, shopProject } from "@/lib/store";
 import { PlTable } from "./PlTable";
 
 const meta = {

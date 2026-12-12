@@ -171,7 +171,16 @@ export function AccountingPayables({
           </FigureTable>
         </FigureCard>
       ) : (
-        <EmptyState text="ไม่มีรายการค้างชำระ" />
+        <EmptyState
+          text={
+            <span className="flex flex-col items-center gap-3">
+              ไม่มีบิลที่ร้านค้างจ่าย
+              <Button variant="text" onClick={() => ws.setTab("finance")}>
+                ดูเงินที่ร้านยังไม่ได้รับ
+              </Button>
+            </span>
+          }
+        />
       )}
       {closed.length > 0 && (
         <FigureCard title="รายการปิดยอด">

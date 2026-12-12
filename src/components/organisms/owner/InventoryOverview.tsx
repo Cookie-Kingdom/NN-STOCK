@@ -8,10 +8,14 @@ import { Panel } from "@/components/atoms/Panel";
 import { Select, type Option } from "@/components/atoms/Select";
 import { Spinner } from "@/components/atoms/Spinner";
 import { Stat } from "@/components/atoms/Stat";
+import { Textarea } from "@/components/atoms/Textarea";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { ActionWithError } from "@/components/molecules/ActionWithError";
 import { DayCard } from "@/components/molecules/DayCard";
+import { Dialog } from "@/components/molecules/Dialog";
 import { EditCell } from "@/components/molecules/EditCell";
+import { FileUploadField } from "@/components/molecules/FileUploadField";
+import { FormField } from "@/components/molecules/FormField";
 import {
   TablePagination,
   usePagination,
@@ -25,13 +29,17 @@ import {
 import { td, tf } from "@/components/organisms/shared/tableCell";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
+import { saveAttachment } from "@/lib/attachment-store";
 import { qty } from "@/lib/format";
+import { attachmentFolder } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   adjustStock,
+  centralPlace,
   isMeatItem,
   placeLabel,
   places,
+  shopProject,
   stockStatuses,
   titles,
   type InventoryRow,
@@ -70,59 +78,110 @@ const editable = (item: Material) => !isMeatItem(item.id) && !!item.code;
 /** A balance field's key in a table's draft. */
 const cellKey = (sku: string, place: string) => `${sku}|${place}`;
 
+/** One balance the table edit changes: `before` is the balance the row showed. */
+type Change = {
+  sku: string;
+  place: string;
+  qty: string;
+  before: number;
+  name: string;
+};
+/** What the confirm asks for (T11): the reason, who counted and the evidence. */
+type Count = { note: string; countedBy: string; file: File | null };
+
 /**
  * A table of the overview edited whole: its 「แก้ไข」 turns every editable row's places into
  * balance fields at once, one table at a time. The draft holds only what was typed (by
  * `cellKey`), so it survives paging and the filters; a field starts from the balance its row
- * shows. `save` sets, in one save, each typed balance that differs from the one shown: a
- * `stockAdjust` as of today. Nothing changed closes the table; a refusal (`mutate`'s Thai
- * message) is `error` and the table stays open.
+ * shows. `save` lists each typed balance that differs from the one shown (`asking`) for the
+ * confirm, which asks for a reason, who counted and the evidence (T11); `confirm` sets them in
+ * one save: a `stockAdjust` each as of today, with the balance shown as `before`. Nothing
+ * changed closes the table; a refusal (`mutate`'s Thai message) is `error` and the confirm
+ * stays open.
  */
 function useTableEdit(ws: Workspace) {
   const [open, setOpen] = useState<{ table: string; draft: Values } | null>(
     null,
   );
+  const [asking, setAsking] = useState<Change[] | null>(null);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const cancel = () => {
     // A save in flight is not dropped.
     if (saving) return;
     setError("");
+    setAsking(null);
     setOpen(null);
   };
-  const save = async (rows: InventoryRow[]) => {
+  const save = (rows: InventoryRow[]) => {
     if (!open) return;
     const changed = rows.flatMap(({ item, places }) =>
       editable(item)
-        ? places.flatMap(({ place, balance }) => {
+        ? places.flatMap(({ place, balance }): Change[] => {
             const typed = open.draft[cellKey(item.code, place)];
             return typed !== undefined && Number(typed) !== balance
-              ? [{ sku: item.code, place, qty: typed }]
+              ? [
+                  {
+                    sku: item.code,
+                    place,
+                    qty: typed,
+                    before: balance,
+                    name: item.name,
+                  },
+                ]
               : [];
           })
         : [],
     );
     if (!changed.length) return cancel();
-    const next = await run(() =>
-      changed.reduce(
-        (db, change) =>
+    setError("");
+    setAsking(changed);
+  };
+  const confirm = async ({ note, countedBy, file }: Count) => {
+    if (!asking) return;
+    // Uploaded once, even when a conflict makes `run` build the change again.
+    let stored: string | undefined;
+    const next = await run(async () => {
+      const evidence: Values = file
+        ? {
+            attachment: file.name,
+            attachmentStorageKey: (stored ??= await saveAttachment(
+              file,
+              attachmentFolder("stockAdjust", {}),
+            )),
+          }
+        : {};
+      return asking.reduce(
+        (db, { sku, place, qty, before }) =>
           adjustStock(
             db,
             ws.account,
-            { ...change, note: "ปรับยอดจากตาราง" },
+            {
+              sku,
+              place,
+              qty,
+              before: String(before),
+              note: note.trim(),
+              countedBy: countedBy.trim(),
+              ...evidence,
+            },
             ws.today,
           ),
         latestDatabase(),
-      ),
-    );
+      );
+    });
     if (!next) return;
     ws.setToast("บันทึกแล้ว: ตั้งยอด");
+    setAsking(null);
     setOpen(null);
   };
   return {
     /** The table being edited, or null. */
     table: open?.table ?? null,
     draft: open?.draft ?? {},
+    /** The changes the confirm lists, or null while it is closed. */
+    asking,
     error,
+    setError,
     saving,
     start: (table: string) => {
       setError("");
@@ -136,11 +195,18 @@ function useTableEdit(ws: Workspace) {
     },
     cancel,
     save,
+    /** Back to the table, its draft kept. */
+    back: () => {
+      if (saving) return;
+      setError("");
+      setAsking(null);
+    },
+    confirm,
   };
 }
 type TableEdit = ReturnType<typeof useTableEdit>;
 
-/** 「ภาพรวม Stock」: the stock's value, with 「จัดสรรสินค้า」 and 「เพิ่มรายการ」; then every item at every place in
+/** 「ภาพรวม Stock」: the stock's value, with 「ย้ายของ」 and 「สร้างสินค้าใหม่」; then every item at every place in
  *  two tables, each with its own search and filters: 「Stock」 (meat, cooked meat and
  *  ingredients, each under its group's heading) and 「Inventory」 (packaging), each with a
  *  「แก้ไข」 at its head that sets the balances of all its rows at once (not meat). */
@@ -154,8 +220,14 @@ export function InventoryOverview({
   const [adding, setAdding] = useState(false);
   const edit = useTableEdit(ws);
   // Worked out per rows, not on every keystroke of a filter or a balance field.
-  const value = useMemo(
-    () => rows.reduce((a, row) => a + (row.value ?? 0), 0),
+  // The costed rows only, as the two tables' footers add them; the rest are named (T07).
+  const [value, noCost] = useMemo(
+    () => [
+      rows.reduce((a, row) => a + (row.value ?? 0), 0),
+      rows
+        .filter((row) => row.total !== 0 && row.value === null)
+        .map((row) => row.item.name),
+    ],
     [rows],
   );
   const table = (title: string, stock: boolean) => (
@@ -172,16 +244,31 @@ export function InventoryOverview({
   return (
     <div className="flex flex-col gap-4">
       <Panel className={figureGrid} aria-label="สรุป Stock">
-        <Stat label="มูลค่า Stock รวม" value={balanceBaht(value)} />
-        {/* The page's buttons: 「จัดสรรสินค้า」 (the shell draws no jot button here) and 「เพิ่มรายการ」. */}
+        <Stat
+          label="มูลค่า Stock รวม"
+          value={balanceBaht(value)}
+          note={
+            noCost.length > 0 &&
+            (noCost.length <= 3 ? (
+              `เฉพาะรายการที่มีต้นทุน · ยังไม่มีต้นทุน: ${noCost.join(", ")}`
+            ) : (
+              <details>
+                <summary className="cursor-pointer">
+                  เฉพาะรายการที่มีต้นทุน · ยังไม่มีต้นทุน {noCost.length} รายการ
+                </summary>
+                {noCost.join(", ")}
+              </details>
+            ))
+          }
+        />
+        {/* The page's buttons: 「ย้ายของ」 (the shell draws no jot button here) and 「สร้างสินค้าใหม่」. */}
         <div
           role="group"
-          aria-label="เพิ่มรายการ"
+          aria-label="จัดการสต๊อก"
           className="flex flex-wrap gap-2 max-md:col-span-2"
         >
           <div role="group" aria-label="จดบันทึก" className="flex flex-1">
             <Button
-              variant="primary"
               icon={<Plus />}
               className="flex-1 whitespace-nowrap"
               // Not while the seed stands in for the server payload: a form would read it.
@@ -192,12 +279,31 @@ export function InventoryOverview({
             </Button>
           </div>
           <Button
-            variant="primary"
             icon={<Plus />}
             className="flex-1 whitespace-nowrap"
             onClick={() => setAdding(true)}
           >
-            เพิ่มรายการ
+            สร้างสินค้าใหม่
+          </Button>
+          {/* UX-05: goods of an item that exists come in as Accounting's expense form,
+              for the shop project (the purchases stock counts) into the central warehouse. */}
+          <Button
+            variant="primary"
+            icon={<Plus />}
+            className="flex-1 whitespace-nowrap"
+            disabled={!ws.loaded}
+            onClick={() =>
+              ws.jot({
+                kind: "expense",
+                values: {
+                  purpose: "project",
+                  project: shopProject,
+                  warehouse: centralPlace,
+                },
+              })
+            }
+          >
+            รับของเข้า
           </Button>
         </div>
       </Panel>
@@ -205,6 +311,7 @@ export function InventoryOverview({
       {table("Stock", true)}
       {table("Inventory", false)}
       {adding && <AddItemDialog ws={ws} onClose={() => setAdding(false)} />}
+      {edit.asking && <CountDialog edit={edit} />}
     </div>
   );
 }
@@ -252,7 +359,7 @@ function ItemTable({
     [group, status, place, word].join("|"),
   );
   const value = rows.reduce((a, row) => a + (row.value ?? 0), 0);
-  const noCost = rows.some((row) => row.total > 0 && row.value === null);
+  const noCost = rows.some((row) => row.total !== 0 && row.value === null);
   const page = rows.slice(pagination.start, pagination.end);
   const editing = edit.table === title;
   // In a balance field: Escape drops the drafts, Enter saves; Escape on the edit buttons
@@ -270,7 +377,7 @@ function ItemTable({
       edit.cancel();
     } else if (event.key === "Enter" && field) {
       event.preventDefault();
-      void edit.save(all);
+      edit.save(all);
     }
   };
   return (
@@ -345,7 +452,7 @@ function ItemTable({
             {/* At the card's head, so a phone reaches it without scrolling to a row. */}
             <ActionWithError
               data-edit-actions=""
-              error={editing ? edit.error : undefined}
+              error={editing && !edit.asking ? edit.error : undefined}
               errorClassName="max-w-64 whitespace-normal text-right"
             >
               {editing ? (
@@ -367,7 +474,7 @@ function ItemTable({
                     icon={edit.saving ? <Spinner /> : <Check aria-hidden />}
                     aria-label={`บันทึก ${title}`}
                     disabled={edit.saving}
-                    onClick={() => void edit.save(all)}
+                    onClick={() => edit.save(all)}
                   >
                     บันทึก
                   </Button>
@@ -524,7 +631,8 @@ function ItemTable({
   );
 }
 
-/** One place of a row: red with the word หมด at zero or below. */
+/** One place of a row: red with the word หมด at zero or below; under it, what is on its way
+ *  there (ระหว่างส่ง) and what its receipts came up short (ค้างตรวจ), when not 0 (T10). */
 function PlaceCell({ stock }: { stock: PlaceStock }) {
   const out = stock.status === "out";
   return (
@@ -536,6 +644,110 @@ function PlaceCell({ stock }: { stock: PlaceStock }) {
           {stockStatuses.out}
         </span>
       )}
+      {!!stock.incoming && (
+        <span className="block text-caption whitespace-nowrap text-text-secondary">
+          ระหว่างส่ง {qty(stock.incoming)}
+        </span>
+      )}
+      {!!stock.toCheck && (
+        <span className="block text-caption whitespace-nowrap text-warning">
+          ค้างตรวจ {qty(stock.toCheck)}
+        </span>
+      )}
     </Cell>
+  );
+}
+
+/** 「ยืนยันตั้งยอด」 (T11): each balance the table edit changes, before → after, then the
+ *  reason (required), who counted and the evidence; 「ยืนยัน」 saves them all. */
+function CountDialog({ edit }: { edit: TableEdit }) {
+  const [count, setCount] = useState<Count>({
+    note: "",
+    countedBy: "",
+    file: null,
+  });
+  const change = (next: Partial<Count>) => {
+    edit.setError("");
+    setCount((last) => ({ ...last, ...next }));
+  };
+  return (
+    <Dialog size="sm" title="ยืนยันตั้งยอด" onClose={edit.back}>
+      <form
+        className="flex min-h-0 flex-auto flex-col"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void edit.confirm(count);
+        }}
+      >
+        <div className="grid min-h-0 scroll-area gap-4 overflow-y-auto px-6.5 py-5 max-md:px-4">
+          <ul aria-label="ยอดที่เปลี่ยน" className="m-0 grid gap-1.5 p-0">
+            {edit.asking?.map((c) => (
+              <li
+                key={cellKey(c.sku, c.place)}
+                className="flex flex-wrap justify-between gap-x-3"
+              >
+                <span>
+                  {c.name} · {placeLabel(c.place)}
+                </span>
+                <span className="whitespace-nowrap tabular-nums">
+                  {qty(c.before)} → {qty(Number(c.qty))}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <FormField label="เหตุผล">
+            <Textarea
+              aria-label="เหตุผล"
+              variant="form"
+              required
+              rows={2}
+              value={count.note}
+              onChange={(event) => change({ note: event.target.value })}
+            />
+          </FormField>
+          <FormField label="ผู้นับ" optional>
+            <Input
+              aria-label="ผู้นับ"
+              variant="form"
+              value={count.countedBy}
+              onChange={(event) => change({ countedBy: event.target.value })}
+            />
+          </FormField>
+          <FileUploadField
+            label="หลักฐานการนับ"
+            optional
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif"
+            maxBytes={2 * 1024 * 1024}
+            oversizeMessage="ไฟล์ใหญ่เกิน 2 MB กรุณาเลือกไฟล์ที่เล็กกว่านี้"
+            fileName={count.file?.name}
+            onFile={(file) => change({ file })}
+          />
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-6.5 py-3 max-md:px-4">
+          {edit.error && (
+            <span role="alert" className="mr-auto text-body-sm text-danger">
+              {edit.error}
+            </span>
+          )}
+          <Button
+            tone="danger"
+            type="button"
+            disabled={edit.saving}
+            onClick={edit.back}
+          >
+            ยกเลิก
+          </Button>
+          <Button
+            tone="success"
+            type="submit"
+            variant="primary"
+            disabled={!count.note.trim() || edit.saving}
+            icon={edit.saving ? <Spinner /> : undefined}
+          >
+            ยืนยัน
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

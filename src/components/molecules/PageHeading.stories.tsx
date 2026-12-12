@@ -8,7 +8,7 @@ const meta = {
   component: PageHeading,
   args: {
     title: "Daily Log",
-    description: "บันทึกทั้งหมด เรียงตามวัน",
+    description: "ประวัติการแก้ไขและบันทึก",
     action: (
       <Button variant="primary" icon={<Plus />}>
         จดบันทึก

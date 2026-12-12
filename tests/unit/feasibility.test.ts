@@ -4,6 +4,7 @@ import {
   fixedMonths,
 } from "@/components/organisms/owner/FeasibilityPage";
 import { sampleData } from "@/lib/store/demo";
+import { unpricedSales } from "@/lib/store/derived";
 import {
   channelSales,
   legacySale,
@@ -39,6 +40,25 @@ const withFixed = (base: Database): Database => ({
   },
 });
 
+/** `base` with the data whole: every product made of 150 g of meat (which has a cost) at
+ *  `grams`, and no sale short of money. */
+const complete = (base: Database, grams = 150): Database => {
+  const short = new Set(unpricedSales(base, "", "~").notes.map((e) => e.id));
+  const recipe = [{ id: "meat", qty: grams }];
+  const rows: object[] = JSON.parse(base.config.products || "[]");
+  return {
+    ...base,
+    entries: base.entries.filter((e) => !short.has(e.id)),
+    config: {
+      ...base.config,
+      boxRecipe: JSON.stringify(recipe),
+      ...(rows.length && {
+        products: JSON.stringify(rows.map((r) => ({ ...r, items: recipe }))),
+      }),
+    },
+  };
+};
+
 describe("Feasibility break-even", () => {
   it("shows nothing to break even on without sales", () => {
     const f = feasibility(seed, "2026-12");
@@ -62,12 +82,18 @@ describe("Feasibility break-even", () => {
 
   it("covers the Settings fixed costs with the margin a piece leaves", () => {
     const year = "2026";
-    const f = feasibility(withFixed(db), year, "2026-03-15");
-    const sold = [...soldPieces(db).values()].reduce((a, b) => a + b, 0);
+    const f = feasibility(complete(withFixed(db)), year, "2026-03-15");
+    const sold = [...soldPieces(complete(db)).values()].reduce(
+      (a, b) => a + b,
+      0,
+    );
     expect(sold).toBeGreaterThan(0);
     expect(f.pieces).toBeLessThanOrEqual(sold);
     expect(f.net).toBeCloseTo(
-      channelSales(db, year, `${year}~`).reduce((a, c) => a + c.net, 0),
+      channelSales(complete(db), year, `${year}~`).reduce(
+        (a, c) => a + c.net,
+        0,
+      ),
     );
     expect(f.margin).toBeCloseTo((f.net - f.cost) / f.pieces);
     // January to March: three months of the live rows, the removed one left out.
@@ -78,6 +104,39 @@ describe("Feasibility break-even", () => {
     expect(f.margin).toBeGreaterThan(0);
     expect(f.needed).toBe(Math.ceil(f.fixedTotal / f.margin!));
     expect(f.neededPerDay).toBe(Math.ceil(f.needed! / f.monthDays));
+    expect(f.reason).toBeNull();
+  });
+
+  it("says why there is no break-even, money or recipe missing first (UX-19)", () => {
+    // The sample: a sale with no money and a box with no recipe.
+    const short = feasibility(withFixed(db), "2026", "2026-03-15");
+    expect(short).toMatchObject({
+      pending: true,
+      reason: "ยังหาจุดคุ้มทุนไม่ได้",
+      hint: "ตรวจยอดขายและเพิ่มค่าใช้จ่ายประจำ",
+      needed: null,
+    });
+    // Whole data but no fixed cost: not 0 to sell, no break-even.
+    const unfixed = feasibility(complete(db), "2026", "2026-03-15");
+    expect(unfixed.margin).toBeGreaterThan(0);
+    expect(unfixed).toMatchObject({
+      pending: false,
+      reason: "ยังหาจุดคุ้มทุนไม่ได้",
+      needed: null,
+      neededPerDay: null,
+    });
+    // Whole data, a piece costs more than it brings in.
+    const loss = feasibility(
+      complete(withFixed(db), 1_000_000),
+      "2026",
+      "2026-03-15",
+    );
+    expect(loss.margin).toBeLessThanOrEqual(0);
+    expect(loss).toMatchObject({
+      reason: "ราคาขายยังไม่ครอบคลุมต้นทุนต่อกล่อง",
+      hint: null,
+      needed: null,
+    });
   });
 
   it("counts a month's fixed costs once over its days", () => {

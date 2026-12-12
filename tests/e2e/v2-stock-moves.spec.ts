@@ -1,19 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  confirmMove,
   fill,
   form,
   jot,
   openPage,
+  receiveMove,
   region,
-  save,
-  sheetCell,
   signInAs,
   start,
   toast,
 } from "./helpers";
 
-/* จัดสรรสินค้า (`transfer`) of a material, not meat: from the project's central warehouse to a
- * branch, where it is at once (nothing waits for the branch to confirm). */
+/* ย้ายของ (`transfer`) of a material, not meat: from the project's central warehouse to a
+ * branch. It leaves the warehouse at once and is on its way (ระหว่างส่ง) until the branch
+ * receives it (T10, 2026-12-12). */
 
 const item = "ถุงหิ้วพลาสติกใส 12x20";
 /** The item's row in the Owner's 「Inventory」 table (packaging): รหัส, รายการ, คลังกลาง,
@@ -24,7 +25,7 @@ const ownerRow = async (page: Page) => {
   return region(page, "Inventory").getByRole("row").filter({ hasText: item });
 };
 
-test("V2-CAL-10 the Owner sends a material from Inventory to a branch: it leaves the central warehouse and is at the branch at once", async ({
+test("V2-CAL-10 the Owner sends a material from Inventory to a branch: it leaves the central warehouse at once and is at the branch once received", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -40,9 +41,13 @@ test("V2-CAL-10 the Owner sends a material from Inventory to a branch: it leaves
   await inventory
     .getByRole("button", { name: "บันทึก Inventory", exact: true })
     .click();
+  // T11: the count asks for its reason before it saves.
+  const count = page.getByRole("dialog", { name: "ยืนยันตั้งยอด" });
+  await count.getByLabel("เหตุผล", { exact: true }).fill("นับจริง");
+  await count.getByRole("button", { name: "ยืนยัน", exact: true }).click();
   await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
-  // The page's one 「จัดสรรสินค้า」 at its head; no 「การรับของ」 to pick.
-  await jot(page, "จัดสรรสินค้า");
+  // The page's one 「ย้ายของ」 at its head; no 「การรับของ」 to pick.
+  await jot(page, "ย้ายของ");
   await expect(form(page).getByLabel(/^การรับของ/)).toHaveCount(0);
   await fill(
     page,
@@ -53,28 +58,26 @@ test("V2-CAL-10 the Owner sends a material from Inventory to a branch: it leaves
   // More than the source holds: 「ไม่เพียงพอ」 under the field, and no save.
   await expect(form(page)).toContainText("ไม่เพียงพอ · ต้นทางมี 8");
   await expect(
-    form(page).getByRole("button", { name: "บันทึก", exact: true }),
+    form(page).getByRole("button", { name: "ยืนยันย้ายของ", exact: true }),
   ).toBeDisabled();
   await fill(page, [/^จำนวน/, "5"]);
-  await save(page);
+  await confirmMove(page);
   let cells = (await ownerRow(page)).getByRole("cell");
-  // It leaves the central warehouse and is at the branch at once.
+  // It leaves the central warehouse at once; the branch holds none of it until it receives.
   await expect(cells.nth(2)).toHaveText(/^3/);
-  await expect(cells.nth(3)).toHaveText(/^5/);
-  await expect(region(page, "Inventory")).not.toContainText("ระหว่างส่ง");
+  await expect(cells.nth(3)).toHaveText(/^0/);
+  await expect(cells.nth(3)).toContainText("ระหว่างส่ง 5");
 
   await signInAs(page, "saladaeng");
-  await openPage(page, "Inventory");
-  await expect(region(page, "รอยืนยันรับสินค้า")).toHaveCount(0);
-  // The sheet is paged: the item, last on the list, is found by the search.
-  await page.getByRole("main").getByRole("searchbox").fill(item);
-  await expect(sheetCell(page, "คงเหลือ", item)).toHaveText(/^5 ห่อ/);
-  await expect(page.getByRole("main")).toContainText("รับเข้าอัตโนมัติ 5");
+  await receiveMove(page);
+  await expect(region(page, "รอรับของ")).toHaveCount(0);
 
+  // A branch has no Inventory page: its packaging is read on the Owner's.
   await signInAs(page, "owner");
   cells = (await ownerRow(page)).getByRole("cell");
   await expect(cells.nth(2)).toHaveText(/^3/);
   await expect(cells.nth(3)).toHaveText(/^5/);
+  await expect(region(page, "Inventory")).not.toContainText("ระหว่างส่ง");
 });
 
 test("stock adjustments keep same-name material and ingredient balances separate after reload", async ({
@@ -82,12 +85,13 @@ test("stock adjustments keep same-name material and ingredient balances separate
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Product");
-  await region(page, "รายชื่อวัตถุดิบ")
+  // Maintenance-only list: move when Maintenance is deleted.
+  await openPage(page, "Maintenance");
+  await region(page, "รายการวัตถุดิบ")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
   const list = page.getByRole("dialog", {
-    name: "รายชื่อวัตถุดิบ",
+    name: "รายการวัตถุดิบ",
     exact: true,
   });
   await list
@@ -121,8 +125,12 @@ test("stock adjustments keep same-name material and ingredient balances separate
   await inventory
     .getByRole("button", { name: "บันทึก Inventory", exact: true })
     .click();
+  // T11: the count asks for its reason before it saves.
+  const count = page.getByRole("dialog", { name: "ยืนยันตั้งยอด" });
+  await count.getByLabel("เหตุผล", { exact: true }).fill("นับจริง");
+  await count.getByRole("button", { name: "ยืนยัน", exact: true }).click();
   await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
-  await expect(material.getByRole("cell").nth(3)).toHaveText(/^11 กล่อง/);
+  await expect(material.getByRole("cell").nth(3)).toHaveText(/^11$/);
 
   await openPage(page, "Stock");
   const ingredient = region(page, "วัตถุดิบของสาขา").getByRole("row", {
@@ -148,6 +156,6 @@ test("stock adjustments keep same-name material and ingredient balances separate
   await openPage(page, "Inventory");
   await page.getByLabel("ค้นหา Inventory").fill("MAT-0001");
   await expect(material.getByRole("cell").nth(2)).toHaveText(/^0/);
-  await expect(material.getByRole("cell").nth(3)).toHaveText(/^11 กล่อง/);
-  await expect(material.getByRole("cell").nth(4)).toHaveText(/^0 กล่อง/);
+  await expect(material.getByRole("cell").nth(3)).toHaveText(/^11$/);
+  await expect(material.getByRole("cell").nth(4)).toHaveText(/^0/);
 });

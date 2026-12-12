@@ -388,8 +388,8 @@ export function sampleData(endDate: string): Database {
     warehouse: centralPlace,
   });
   /* The project's stock (Inventory): a Settings material bought into the central warehouse, an
-   * asset there and one bought straight into ศาลาแดง; then three transfers to ศาลาแดง, each in
-   * at once (a material is received on its sheet that day). */
+   * asset there and one bought straight into ศาลาแดง; then three transfers to ศาลาแดง, each
+   * received by it (below). */
   const project = { purpose: "project", project: "Nerdnuea x LINE MAN" };
   add(owner, "expense", 12, "14:20", {
     ...project,
@@ -425,20 +425,50 @@ export function sampleData(endDate: string): Database {
     warehouse: saladaeng,
     location: saladaeng,
   });
+  /* Each transfer to a branch waits for its receipt (T10): ศาลาแดง received the three it was
+   * sent in full (the fridge the Owner received for it). Of the พริกป่น bought three days ago,
+   * มีนบุรี received 2 of 3 (ค้างตรวจ 1) and 1 is on its way to ศาลาแดง today. */
+  const receive = (
+    by: Actor | string,
+    daysAgo: number,
+    time: string,
+    receivedQty: number,
+  ) => {
+    const transferId = db.entries.at(-1)!.id;
+    add(by, "transferReceive", daysAgo, time, {
+      transferId,
+      receivedQty,
+      receiver: "พนักงานสาขา",
+    });
+  };
   add(owner, "transfer", 8, "09:20", {
     item: "ถุงกระดาษ",
     to: saladaeng,
     qty: 500,
   });
+  receive(saladaeng, 8, "15:00", 500);
   add(owner, "transfer", 5, "10:00", {
     item: "ตู้เย็น",
     to: saladaeng,
     qty: 1,
   });
+  receive({ role: "branch", branch: saladaeng, actor: "owner" }, 4, "11:00", 1);
   add(owner, "transfer", 1, "16:30", {
     item: "ถุงสูญญากาศ",
     to: saladaeng,
     qty: 300,
+  });
+  receive(saladaeng, 0, "09:00", 300);
+  add(owner, "transfer", 3, "13:00", {
+    item: "พริกป่น",
+    to: minburi,
+    qty: 3,
+  });
+  receive(minburi, 3, "15:00", 2);
+  add(owner, "transfer", 0, "11:00", {
+    item: "พริกป่น",
+    to: saladaeng,
+    qty: 1,
   });
   /* Money in (V2-PAY-09): other income of the project, one of the office and one still
    * awaited; and LINE MAN's weekly payouts, each a week's sales after GP. The last week is

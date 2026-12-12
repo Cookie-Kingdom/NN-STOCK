@@ -15,10 +15,12 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { ReadRow } from "@/components/atoms/ReadRow";
 import { SearchSelect } from "@/components/atoms/Combobox";
+import { Spinner } from "@/components/atoms/Spinner";
 import { Caption } from "@/components/atoms/Text";
 import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { Dialog } from "@/components/molecules/Dialog";
 import { FormGrid } from "@/components/molecules/FormGrid";
+import { Notice } from "@/components/molecules/Notice";
 import { Toast } from "@/components/molecules/Toast";
 import {
   FieldHint,
@@ -48,6 +50,7 @@ import { QuotationDialog } from "@/components/organisms/shared/QuotationDialog";
 import { PoDocumentDialog } from "@/components/organisms/shared/PoDocumentDialog";
 import {
   editEntry,
+  needsReason,
   useEntryActions,
 } from "@/components/organisms/shared/useEntryActions";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
@@ -72,7 +75,9 @@ import {
   defaultRound,
   dispatchLines,
   editBlock,
+  entries,
   isProductKey,
+  placeLabel,
   isRoundKind,
   productQty,
   products,
@@ -229,6 +234,9 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
   const { confirmRemove } = useEntryActions(ws);
   const textId = useId();
   const close = () => ws.setDeleting(null);
+  // T11: a past day's stock note names why it goes.
+  const ask = needsReason(entry);
+  const [reason, setReason] = useState("");
   const amount = noteAmount(db, entry);
   const rows: [string, ReactNode][] = [
     ["บันทึก", titles[entry.kind]],
@@ -276,6 +284,14 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
         <p id={textId} className="m-0 text-body-sm text-text-secondary">
           ตัวเลขที่คิดจากบันทึกนี้จะเปลี่ยนตาม บันทึกที่ลบยังดูได้ใน Daily Log
         </p>
+        {ask && (
+          <ReasonField
+            label="เหตุผลที่ลบ"
+            hint="ใส่เหตุผลที่ลบรายการของวันก่อนหน้า"
+            value={reason}
+            onChange={setReason}
+          />
+        )}
         <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
           <Button tone="danger" data-autofocus onClick={close}>
             ยกเลิก
@@ -283,9 +299,10 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
           <Button
             tone="success"
             variant="primary"
+            disabled={ask && !reason.trim()}
             onClick={() => {
               close();
-              confirmRemove(entry);
+              confirmRemove(entry, reason.trim());
             }}
           >
             ยืนยัน
@@ -293,6 +310,35 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** 「เหตุผลที่แก้」 / 「เหตุผลที่ลบ」 of a past day's stock note (T11, `needsReason`): tinted, with
+ *  what to do under it, while empty. */
+function ReasonField({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const empty = !value.trim();
+  return (
+    <FormField
+      label={label}
+      hint={empty && <span className="text-warning">{hint}</span>}
+    >
+      <Input
+        autoComplete="off"
+        value={value}
+        className={cn(empty && "border-warning/60 bg-warning-subtle")}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </FormField>
   );
 }
 
@@ -314,10 +360,14 @@ function NoteForm({
   const { db, account, today } = ws;
   const info = kindInfo[kind];
   /* An edit is checked as a note by the account that recorded it (mutate's `recorder`), so
-   * the form offers that account's choices: its categories, its branch. */
+   * the form offers that account's choices: its categories, its branch. A new note the Owner
+   * jots for a branch (`asBranch`, T12) is that branch's, stamped `actor`. */
+  const asBranch = (account.role === "owner" && draft.asBranch) || "";
   const by: Actor = !target
-    ? account
-    : target.role === "branch" && !target.actor
+    ? asBranch
+      ? { role: "branch", branch: asBranch, actor: "owner" }
+      : account
+    : target.role === "branch"
       ? { role: "branch", branch: target.branch }
       : { role: "owner" };
   // Newest first. A PO kind goes on a PO เนื้อ, the other lot kinds on a PO รมควัน.
@@ -359,6 +409,9 @@ function NoteForm({
     }
     return {};
   };
+  /** The transfer a receipt (`transferReceive`) is of. */
+  const sentOf = (id = "") =>
+    id ? entries(db, "transfer").find((e) => e.id === id) : undefined;
   /** The keys the user (or the edited entry, or the todo) gave: a new lot leaves them be. */
   const typed = useRef(
     new Set(Object.keys(target?.values ?? draft.values ?? {})),
@@ -381,6 +434,9 @@ function NoteForm({
       v.item = meat.name;
       if (!v.from || v.from === foodivaPlace) v.from = centralPlace;
     }
+    // A receipt starts on all that was sent (T10).
+    if (kind === "transferReceive" && !target && !v.receivedQty)
+      v.receivedQty = sentOf(v.transferId)?.values.qty ?? "";
     if (!target) return v;
     // A ledger item opens under the name it goes by now (the Owner may have renamed it).
     if (kind === "expense" || kind === "transfer")
@@ -476,12 +532,71 @@ function NoteForm({
       ? (stock.at[values.from] ?? 0)
       : null;
   const short = shortAt !== null && moving - shortAt > 1e-9;
+  // T09: a transfer, new or still a draft, is kept as a draft (「เก็บร่าง」, may be incomplete)
+  // or confirmed (「ยืนยันย้ายของ」); a confirmed one is never a draft again (mutate).
+  const draftOpen = kind === "transfer" && target?.values.draft === "1";
+  const draftable = kind === "transfer" && (!target || draftOpen);
+  /** The values a confirm checks: a draft confirmed is a draft no longer. */
+  const confirmed = draftable ? { ...values, draft: "" } : values;
+  // T10: a receipt names its transfer and who took it; of the receipt the Owner edits only
+  // its note and the check (`checkNote`, the Owner's alone, so not on a new one).
+  const receipt = kind === "transferReceive";
+  const required = (f: Field) =>
+    mustFill(kind, f, confirmed) ||
+    (receipt && !target && (f.key === "transferId" || f.key === "receiver"));
+  const sent = receipt ? sentOf(values.transferId) : undefined;
+  const sentQty = Number(sent?.values.qty) || 0;
+  // Left empty, all of it arrived (mutate).
+  const gotQty = values.receivedQty?.trim()
+    ? Number(values.receivedQty)
+    : sentQty;
+  const overReceived =
+    receipt && !target && !!sent && !(gotQty >= 0 && gotQty <= sentQty);
   const visible = fields(kind, db, by, lotId, target?.values)
-    .filter((f) => !f.when || f.when(values))
+    .filter((f) => !f.hidden && (!f.when || f.when(values)))
+    .filter((f) =>
+      !receipt
+        ? true
+        : target
+          ? f.key === "note" || f.key === "checkNote"
+          : f.key !== "checkNote",
+    )
     .filter((f) => (poPay ? f.key === "amount" : f.key !== "poLotId"))
     .map((f) => (poPay ? { ...f, label: poPayLabel } : f))
-    // A field that must be filled is tinted while empty, as a core one is.
-    .map((f) => (mustFill(kind, f) ? { ...f, core: true } : f))
+    // A field that must be filled is tinted while empty, as a core one is, and says so under
+    // it (UX-07).
+    .map((f) =>
+      required(f)
+        ? {
+            ...f,
+            core: true,
+            ...(!values[f.key]?.trim() &&
+              !f.hint && {
+                hint: (
+                  <span className="text-warning">
+                    {f.type === "select" || f.options ? "เลือก" : "กรอก"}
+                    {f.label}
+                  </span>
+                ),
+              }),
+          }
+        : f,
+    )
+    .map((f) =>
+      // T10: what was sent, what arrived and what fell short, before the save.
+      receipt && !target && f.key === "receivedQty" && sent
+        ? {
+            ...f,
+            hint: (
+              <span className={cn(overReceived && "text-danger")}>
+                ส่ง {qty(sentQty)} · รับ {qty(gotQty || 0)} · ขาด{" "}
+                {qty(Math.max(0, sentQty - (gotQty || 0)))}
+                {overReceived && " · รับได้ 0 ถึงจำนวนที่ส่ง"}
+              </span>
+            ),
+          }
+        : f,
+    )
     .map((f) => {
       // จัดสรรสินค้า: the quantity in the item's unit, 「ไม่เพียงพอ」 under it when the source
       // holds less.
@@ -537,6 +652,12 @@ function NoteForm({
       ...(kind === "expense" &&
         key === "itemType" &&
         value !== last.itemType && { item: "" }),
+      // A receipt of another transfer starts on all of that one.
+      ...(kind === "transferReceive" &&
+        key === "transferId" &&
+        value !== last.transferId && {
+          receivedQty: sentOf(value)?.values.qty ?? "",
+        }),
     }));
   };
   const onFile = (key: string, file: File | null) => {
@@ -548,11 +669,13 @@ function NoteForm({
 
   // A dispatch whose PO เนื้อ lines do not add up cannot be saved.
   const gap = kind === "dispatch" ? lineCheck(values).gap : "";
-  // An income or expense saves only once every field outside 「เพิ่มเติม」 is filled.
-  const unfilled = visible.some(
-    (f) => mustFill(kind, f) && !values[f.key]?.trim(),
-  );
+  // An income or expense saves only once every field outside 「เพิ่มเติม」 is filled; a
+  // transfer is confirmed, and a receipt saved, only once theirs are.
+  const unfilled = visible.some((f) => required(f) && !values[f.key]?.trim());
   const paying = Number(values.amount);
+  // T11: an edit of a past day's stock note names why.
+  const askReason = !!target && needsReason(target);
+  const [reason, setReason] = useState("");
   // 「บันทึก」 stays off until the form can be saved; the footer gives no reason.
   const blocked =
     !!gap ||
@@ -561,7 +684,11 @@ function NoteForm({
         !(paying > 0) ||
         paying - poPay.left >= 0.005)) ||
     unfilled ||
-    short;
+    short ||
+    overReceived ||
+    (askReason && !reason.trim());
+  // A draft moves nothing: only what the edit itself needs.
+  const draftBlocked = askReason && !reason.trim();
   const figures = multi
     ? giftFigures(
         typedPeople,
@@ -589,6 +716,13 @@ function NoteForm({
 
   // A locked form's file field cannot be opened: its file is opened from the footer.
   const file = target && fields(kind, db, by).find((f) => f.type === "file");
+  /** A locked view of no note: the note (`draft.deleteId`) its 「ลบ」 deletes, where it may. */
+  const shownAs =
+    !target && draft.deleteId
+      ? visibleNotes(db, account).find((e) => e.id === draft.deleteId)
+      : undefined;
+  const removable =
+    shownAs && !voidBlock(db, shownAs, account) ? shownAs : undefined;
   const attached = file && target.values[file.key];
 
   const unchanged = () => {
@@ -607,6 +741,7 @@ function NoteForm({
     files.current = {};
     uploaded.current = {};
     setError("");
+    setReason("");
     setLocked(true);
   };
   const cancelEdit = () => {
@@ -617,11 +752,13 @@ function NoteForm({
     relock();
   };
 
-  const save = async () => {
+  /** `keepDraft`: a transfer kept as a draft (「เก็บร่าง」); else a draft open is confirmed. */
+  const save = async (keepDraft = false) => {
     // A locked view of no note (a row worked out from another note) is read only.
     if (locked && !target) return;
     setError("");
-    if (details && unchanged()) {
+    const confirming = draftOpen && !keepDraft;
+    if (details && !confirming && unchanged()) {
       ws.inform("ไม่มีอะไรเปลี่ยน บันทึกยังเหมือนเดิม");
       relock();
       return;
@@ -635,6 +772,12 @@ function NoteForm({
         input[`${key}StorageKey`] = uploaded.current[key] ??=
           await saveAttachment(file, attachmentFolder(kind, input));
       }
+      if (draftable) {
+        if (keepDraft) input.draft = "1";
+        // Confirming a draft is an edit that clears it; a new move confirmed has none.
+        else if (target) input.draft = "";
+        else delete input.draft;
+      }
       const latest = latestDatabase();
       return target
         ? editEntry(
@@ -643,10 +786,11 @@ function NoteForm({
             target.id,
             { ...input, toDate: date },
             lotId,
+            reason.trim(),
           )
         : notes.reduce(
             (to, row) =>
-              mutate(to, account, kind, { ...input, ...row }, lotId, date),
+              mutate(to, by, kind, { ...input, ...row }, lotId, date),
             latest,
           );
     });
@@ -659,7 +803,7 @@ function NoteForm({
       0,
     );
     ws.setToast(
-      `${details ? "บันทึกสำเร็จ" : target ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}${notes.length > 1 ? ` ${notes.length} รายการ` : ""}${missing ? ` · ${missingText} ${missing} ช่อง` : ""}`,
+      `${keepDraft ? "เก็บร่างแล้ว" : confirming ? "ยืนยันแล้ว" : details ? "บันทึกสำเร็จ" : target ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}${notes.length > 1 ? ` ${notes.length} รายการ` : ""}${missing ? ` · ${missingText} ${missing} ช่อง` : ""}`,
     );
     if (details) {
       before.current = { values, date, lotId };
@@ -741,6 +885,35 @@ function NoteForm({
               locked && lockedFields,
             )}
           >
+            {asBranch && !target && (
+              <Notice tone="warning" className="my-0 font-medium">
+                บันทึกแทนสาขา{asBranch}
+              </Notice>
+            )}
+            {draftOpen && !locked && (
+              // What 「ยืนยันย้ายของ」 moves, before it is pressed.
+              <div
+                aria-label="สรุปก่อนยืนยันย้ายของ"
+                className="rounded-md border border-border bg-bg px-4"
+              >
+                <ReadRow
+                  label="ย้าย"
+                  value={
+                    [
+                      values.item,
+                      values.qty &&
+                        `${qty(Number(values.qty))}${stock ? unitText(stock.item) : ""}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || "—"
+                  }
+                />
+                <ReadRow
+                  label="จาก → ไป"
+                  value={`${values.from ? placeLabel(values.from) : "—"} → ${values.to ? placeLabel(values.to) : "—"}`}
+                />
+              </div>
+            )}
             {poPay && (
               <div
                 aria-label="รายการค้างชำระ"
@@ -872,6 +1045,14 @@ function NoteForm({
                 }
               />
             )}
+            {askReason && !locked && (
+              <ReasonField
+                label="เหตุผลที่แก้"
+                hint="ใส่เหตุผลที่แก้รายการของวันก่อนหน้า"
+                value={reason}
+                onChange={setReason}
+              />
+            )}
           </fieldset>
           {figures && rail && (
             <FiguresPanel
@@ -881,7 +1062,22 @@ function NoteForm({
             />
           )}
         </div>
-        {locked && target ? (
+        {locked && !target && removable ? (
+          // A read-only view of a note shown as another's form (a payment as the expense
+          // form): only its 「ลบ」.
+          <FormFooter stack={size === "md"}>
+            <Button
+              variant="danger"
+              icon={<Trash2 size={16} />}
+              onClick={() => {
+                ws.closeDraft();
+                ws.setDeleting(removable);
+              }}
+            >
+              ลบ
+            </Button>
+          </FormFooter>
+        ) : locked && target ? (
           // The header's ✕ closes the details.
           <FormFooter stack={size === "md"}>
             {attached && (
@@ -939,7 +1135,27 @@ function NoteForm({
             >
               ยกเลิก
             </Button>
-            <SaveButton saving={saving} disabled={blocked} />
+            {draftable ? (
+              <>
+                <Button
+                  disabled={saving || draftBlocked}
+                  onClick={() => save(true)}
+                >
+                  เก็บร่าง
+                </Button>
+                <Button
+                  tone="success"
+                  type="submit"
+                  variant="primary"
+                  disabled={saving || blocked}
+                >
+                  {saving && <Spinner />}
+                  ยืนยันย้ายของ
+                </Button>
+              </>
+            ) : (
+              <SaveButton saving={saving} disabled={blocked} />
+            )}
           </FormFooter>
         )}
       </form>

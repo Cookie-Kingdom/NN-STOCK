@@ -7,7 +7,8 @@
 --   * append_entries: the v2 branch kinds (the daily sheet, the opening stock and a list item
 --     among them; no count any more), the four payment categories, changes to its own notes, the
 --     receipt of a transfer sent to it.
---   * save_app_state: the Owner jots no branch's note, but edits, deletes and undoes any
+--   * save_app_state: the Owner jots a branch's note only stamped "owner" for a real branch
+--     (20261212000000; save_app_state_guard_test.sql covers it), but edits, deletes and undoes any
 --     (20261129000001), and the branch receives those changes; an adjustment of a balance at the
 --     branch (`stockAdjust`) reaches it as a stock line.
 --   * Nobody but the Owner selects app_state directly.
@@ -30,7 +31,10 @@ declare
   -- bought for มีนบุรี, pse an edit of that and psv the undo; pd is bought for ศาลาแดง; oe
   -- is the Owner's edit of มีนบุรี's sale; mc the Owner jotted for มีนบุรี; tw is a retired kind.
   -- xe is an expense bought into มีนบุรี's warehouse and xee an edit of it, xc one into the central
-  -- warehouse; t1 is a transfer to มีนบุรี, t2 one to ศาลาแดง, t3 one whose edit t3e names มีนบุรี, t4
+  -- warehouse; t1 is a transfer to มีนบุรี with a receipt, t2 one to ศาลาแดง, t3 one whose edit t3e names
+  -- มีนบุรี and asks a receipt, t5 a draft, t6 one sent after the receipt date, t7 one with no receipt;
+  -- t8 one the Owner re-addressed (t8e) from มีนบุรี to ศาลาแดง, t9 one ศาลาแดง received (r9) before the
+  -- Owner re-addressed it (t9e) to มีนบุรี; t4
   -- one out of มีนบุรี that tv deleted. d1 and op1 are มีนบุรี's daily sheet and opening stock, d2 and
   -- op2 ศาลาแดง's; si is a row ศาลาแดง added to the material list and siv its delete of it.
   v_state constant jsonb := $state$
@@ -62,10 +66,18 @@ declare
     {"id":"xe","kind":"expense","role":"owner","lotId":"","branch":"มีนบุรี","date":"2026-09-01","values":{"item":"ตู้เย็น","sku":"SKU-0011","qty":"2","warehouse":"มีนบุรี","purpose":"project","project":"Nerdnuea x LINE MAN","amount":"9000","vendor":"x","reference":"R1"}},
     {"id":"xee","kind":"entryEdit","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"targetId":"xe","targetKind":"expense","from.qty":"2","to.qty":"3","from.amount":"9000","to.amount":"9500"}},
     {"id":"xc","kind":"expense","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"item":"โต๊ะ","sku":"SKU-0012","qty":"4","warehouse":"central","purpose":"project","project":"Nerdnuea x LINE MAN","amount":"800"}},
-    {"id":"t1","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","receive":"confirm"}},
+    {"id":"t1","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","receive":"confirm","receipt":"1"}},
     {"id":"t2","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"ศาลาแดง","qty":"1","receive":"confirm"}},
-    {"id":"t3","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"","qty":"1","missing":"to"}},
-    {"id":"t3e","kind":"entryEdit","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"targetId":"t3","targetKind":"transfer","from.to":"","to.to":"มีนบุรี","to.receive":"confirm","to.missing":""}},
+    {"id":"t3","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"","qty":"2","missing":"to"}},
+    {"id":"t3e","kind":"entryEdit","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"targetId":"t3","targetKind":"transfer","from.to":"","to.to":"มีนบุรี","to.receive":"confirm","to.receipt":"1","to.missing":""}},
+    {"id":"t5","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","draft":"1","receipt":"1"}},
+    {"id":"t6","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-11","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","receipt":"1"}},
+    {"id":"t7","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1"}},
+    {"id":"t8","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","receipt":"1"}},
+    {"id":"t8e","kind":"entryEdit","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"targetId":"t8","targetKind":"transfer","from.to":"มีนบุรี","to.to":"ศาลาแดง"}},
+    {"id":"t9","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"ศาลาแดง","qty":"1","receipt":"1"}},
+    {"id":"r9","kind":"transferReceive","role":"branch","lotId":"","branch":"ศาลาแดง","date":"2026-09-01","values":{"transferId":"t9","receivedQty":"1"}},
+    {"id":"t9e","kind":"entryEdit","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"targetId":"t9","targetKind":"transfer","from.to":"ศาลาแดง","to.to":"มีนบุรี"}},
     {"id":"t4","kind":"transfer","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"sku":"SKU-0011","itemName":"ตู้เย็น","from":"มีนบุรี","to":"central","qty":"1"}},
     {"id":"tv","kind":"void","role":"owner","lotId":"","branch":"","date":"2026-09-01","values":{"targetId":"t4","targetKind":"transfer"}},
     {"id":"d1","kind":"daily","role":"branch","lotId":"","branch":"มีนบุรี","date":"2026-09-01","values":{"sheet":"meat","used.meat":"3","waste.meat":"1","reason.meat":"x","reporter":"A"}},
@@ -93,9 +105,16 @@ declare
     ["mc", {"kg":"5"}],
     ["xe", {"item":"ตู้เย็น","sku":"SKU-0011","qty":"2","warehouse":"มีนบุรี","purpose":"project","project":"Nerdnuea x LINE MAN"}],
     ["xee", {"targetId":"xe","targetKind":"expense","to.qty":"3"}],
-    ["t1", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","receive":"confirm"}],
-    ["t3", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"","qty":"1","missing":"to"}],
-    ["t3e", {"targetId":"t3","targetKind":"transfer","from.to":"","to.to":"มีนบุรี","to.receive":"confirm","to.missing":""}],
+    ["t1", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","receive":"confirm","receipt":"1"}],
+    ["t3", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"","qty":"2","missing":"to"}],
+    ["t3e", {"targetId":"t3","targetKind":"transfer","from.to":"","to.to":"มีนบุรี","to.receive":"confirm","to.receipt":"1","to.missing":""}],
+    ["t5", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","draft":"1","receipt":"1"}],
+    ["t6", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","receipt":"1"}],
+    ["t7", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1"}],
+    ["t8", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"มีนบุรี","qty":"1","receipt":"1"}],
+    ["t8e", {"targetId":"t8","targetKind":"transfer","from.to":"มีนบุรี","to.to":"ศาลาแดง"}],
+    ["t9", {"sku":"SKU-0012","itemName":"โต๊ะ","from":"central","to":"ศาลาแดง","qty":"1","receipt":"1"}],
+    ["t9e", {"targetId":"t9","targetKind":"transfer","from.to":"ศาลาแดง","to.to":"มีนบุรี"}],
     ["t4", {"sku":"SKU-0011","itemName":"ตู้เย็น","from":"มีนบุรี","to":"central","qty":"1"}],
     ["tv", {"targetId":"t4","targetKind":"transfer"}],
     ["d1", {"sheet":"meat","used.meat":"3","waste.meat":"1","reason.meat":"x","reporter":"A"}],
@@ -145,7 +164,19 @@ declare
     ["x", "void", "", {"targetId": "v3"}, "An undo cannot be undone"],
     ["v4", "void", "", {"targetId": "tw"}, ""],
     ["a5", "transferReceive", "", {"transferId": "t1"}, ""],
-    ["a6", "transferReceive", "", {"transferId": "t3"}, ""],
+    ["x", "transferReceive", "", {"transferId": "t3", "receivedQty": "3"}, "Received quantity is invalid"],
+    ["x", "transferReceive", "", {"transferId": "t3", "receivedQty": "-1"}, "Received quantity is invalid"],
+    ["x", "transferReceive", "", {"transferId": "t3", "receivedQty": "abc"}, "Received quantity is invalid"],
+    ["x", "transferReceive", "", {"transferId": "t3", "checkNote": "x"}, "Only the Owner fills a receipt's check note"],
+    ["a6", "transferReceive", "", {"transferId": "t3", "receivedQty": "1.5"}, ""],
+    ["x", "transferReceive", "", {"transferId": "t3"}, "Transfer is already received"],
+    ["x", "transferReceive", "", {"transferId": "t1"}, "Transfer is already received"],
+    ["x", "transferReceive", "", {"transferId": "t5"}, "Transfer is not one sent to this branch"],
+    ["x", "transferReceive", "", {"transferId": "t7"}, "Transfer is not one sent to this branch"],
+    ["x", "transferReceive", "", {"transferId": "t6"}, "Receipt is dated before the transfer"],
+    ["x", "transferReceive", "", {"transferId": "t8"}, "Transfer is not one sent to this branch"],
+    ["a10", "transferReceive", "", {"transferId": "t9"}, ""],
+    ["x", "transferReceive", "", {"transferId": "t9"}, "Transfer is already received"],
     ["x", "transferReceive", "", {"transferId": "t2"}, "Transfer is not one sent to this branch"],
     ["x", "transferReceive", "", {"transferId": "t4"}, "Transfer is not one sent to this branch"],
     ["x", "transferReceive", "", {"transferId": "xe"}, "Transfer is not one sent to this branch"],
@@ -192,9 +223,10 @@ begin
   assert v_seen -> 'config' = '{"packKg":"0.12","materialList":"[]","rawRiceBranches":"[\"มีนบุรี\"]","boxRecipe":"[]","products":"[{\"id\":\"box\",\"name\":\"กล่องมาตรฐาน\",\"items\":[]}]","meatTypes":"[{\"id\":\"meat\",\"name\":\"เนื้อ\"}]","ingredientList":"[{\"id\":\"ing-1\",\"code\":\"ING-0001\",\"name\":\"ข้าวเหนียว\",\"unit\":\"กก.\"}]"}'::jsonb, format('branch config: %s', v_seen -> 'config');
   assert v_seen ->> 'version' = '9', 'branch version';
   -- Of the branches that count raw rice it is told its own alone (above), so nothing names the other
-  -- but its rows of the shared material list (si, and siv, its delete of one).
+  -- but its rows of the shared material list (si, and siv, its delete of one), and a transfer the
+  -- Owner re-addressed between the two (t8, t8e, t9, t9e), whole as every transfer it receives.
   assert (select string_agg(e::text, '') from jsonb_array_elements(v_seen -> 'entries') e
-      where e ->> 'id' not in ('si', 'siv')) || (v_seen -> 'lots')::text || (v_seen -> 'config')::text
+      where e ->> 'id' not in ('si', 'siv', 't8', 't8e', 't9', 't9e')) || (v_seen -> 'lots')::text || (v_seen -> 'config')::text
     not like '%ศาลาแดง%', 'the branch copy names the other branch';
   assert not exists (select 1 from jsonb_array_elements(v_seen -> 'entries') e where e ->> 'id' in ('d2', 'op2')),
     'the branch copy holds the other branch''s sheet';
@@ -242,13 +274,13 @@ begin
   assert v_err = 'Only an owner can change lots', format('branch lot change: got %s', v_err);
   select l.payload into v_seen from public.load_app_state() l;
   assert (select string_agg(e ->> 'id', ',' order by ord) from jsonb_array_elements(v_seen -> 'entries') with ordinality t(e, ord))
-    = 's1,r1,r0,ov,m0,ps,pse,psv,pb,oe,mc,xe,xee,t1,t3,t3e,t4,tv,d1,op1,si,siv,a1,a2,a3,a4,e1,e2,v1,v2,v3,a5,a6,a7,a8,e3,e4', format('branch load after its appends: %s', v_seen -> 'entries');
+    = 's1,r1,r0,ov,m0,ps,pse,psv,pb,oe,mc,xe,xee,t1,t3,t3e,t5,t6,t7,t8,t8e,t9,t9e,t4,tv,d1,op1,si,siv,a1,a2,a3,a4,e1,e2,v1,v2,v3,a5,a6,a10,a7,a8,e3,e4', format('branch load after its appends: %s', v_seen -> 'entries');
 
   -- save_app_state, as the Owner. Stored history is not to change.
   perform set_config('test.uid', v_owner::text, true);
   select l.payload into v_seen from public.load_app_state() l;
   assert (select string_agg(e ->> 'id', ',' order by ord) from jsonb_array_elements(v_seen -> 'entries') with ordinality t(e, ord))
-    like '%,cf,a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a7,a8,e3,e4', 'the log is not what was appended';
+    like '%,cf,a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a10,a7,a8,e3,e4', 'the log is not what was appended';
   v_err := '';
   begin
     perform public.save_app_state(jsonb_set(v_seen, '{entries,0,values,boxes}', '"9"'), v_rev);
@@ -262,9 +294,9 @@ begin
   exception when others then v_err := sqlerrm;
   end;
   assert v_err = 'Entry actor does not match signed-in account', format('owner actor on its own entry: got %s', v_err);
-  -- A branch's notes are the branch's to jot: the Owner jots none (stamped "owner" or not).
+  -- A branch's notes are the branch's to jot: the Owner jots none unless stamped "owner".
   foreach v_case in array array[
-    '{"kind":"sale","role":"branch","actor":"owner","branch":"ศาลาแดง","values":{"boxes":"1","lineMan":"350"}}',
+    '{"kind":"sale","role":"branch","branch":"ศาลาแดง","values":{"boxes":"1","lineMan":"350"}}',
     '{"kind":"receive","role":"branch","branch":"ศาลาแดง","values":{"kg":"1"}}',
     '{"kind":"transferReceive","role":"branch","branch":"มีนบุรี","values":{"transferId":"t1"}}',
     '{"kind":"daily","role":"branch","branch":"มีนบุรี","values":{"sheet":"meat","used.meat":"1"}}',

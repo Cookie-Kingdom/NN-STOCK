@@ -2,12 +2,13 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import type { Account } from "./accounts";
+import { accountById, type Account } from "./accounts";
 import { scopeDatabase } from "./role-scope";
 import {
   branchCategories,
   canChange,
   changeKinds,
+  entries,
   isVoided,
   seed,
   voidableKinds,
@@ -87,8 +88,12 @@ const branchEditable: EntryKind[] = [
   "opening",
 ];
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
+/** The branches, as the branch accounts name them (the SQL reads its BRANCH locations). */
+const branchNames = (["saladaeng", "minburi"] as const).map(
+  (id) => accountById(id)!.branch,
+);
 
-/** JS port of `save_app_state` (latest in supabase/migrations/20261129000001_owner_manages_all.sql).
+/** JS port of `save_app_state` (latest in supabase/migrations/20261212000000_owner_jots_for_branch.sql).
  * ponytail: duplicated rules, keep in step with that function when it changes. */
 export function saveState(
   db: DatabaseSync,
@@ -123,18 +128,21 @@ export function saveState(
     )
   )
     fail("Existing history cannot be changed");
-  // The Owner stamps "owner" on an entry it jotted for someone else (an old partner step; a
-  // branch's note is refused below).
+  // The Owner stamps "owner" on an entry it jotted for someone else (an old partner step, or a
+  // branch's note it records for that branch).
   for (const entry of payload.entries.slice(old.entries.length)) {
     const actorOk =
       entry?.actor === undefined ||
       (entry.actor === "owner" &&
         ["foodiva", "cm", "branch"].includes(entry.role));
     if (!actorOk) fail("Entry actor does not match signed-in account");
-    // A branch's notes are the branch's to jot (appendState): no new entry with role "branch".
+    // A branch's own notes come through appendState: a new entry with role "branch" here is one
+    // the Owner records for the branch, so it carries actor "owner" and names a real branch.
     // The Owner's changes (role "owner") of any note, a branch's included, it saves.
-    if (entry?.role === "branch")
+    if (entry?.role === "branch" && entry.actor === undefined)
       fail("Only a branch account writes a branch's notes");
+    if (entry?.role === "branch" && !branchNames.includes(entry.branch))
+      fail("Entry branch is not a branch");
   }
   return replaceState(db, payload);
 }
@@ -142,7 +150,7 @@ export function saveState(
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** JS port of `append_entries` (latest in supabase/migrations/20261206000000_product_catalogue_only.sql):
+/** JS port of `append_entries` (latest in supabase/migrations/20261212000002_receipt_checks.sql):
  * a branch save, which sends only its new entries (its lots must be empty).
  * ponytail: duplicated rules, keep in step with that function (and saveState) when they change. */
 export function appendState(
@@ -217,26 +225,42 @@ export function appendState(
     const target = log.entries.find(
       (other) => other?.id === entry.values.targetId,
     );
-    // A receipt names a live transfer sent to this branch (as saved, or as an edit put it).
-    const sent = log.entries.find(
-      (other) => other?.id === entry.values.transferId,
-    );
-    if (
-      entry.kind === "transferReceive" &&
-      !(
-        sent?.kind === "transfer" &&
-        sent.role !== "branch" &&
-        !isVoided(log, sent.id) &&
-        (sent.values?.to === entry.branch ||
-          log.entries.some(
-            (other) =>
-              other?.kind === "entryEdit" &&
-              other.values?.targetId === sent.id &&
-              other.values["to.to"] === entry.branch,
-          ))
+    // T10 (mutate): a receipt names a live transfer which, as its edits leave it (entry_now in
+    // the SQL), is sent to this branch, confirmed and with a receipt; received once (receiptOf:
+    // a live receipt of the branch it is sent to now), no more than was sent, not before it
+    // left; ค้างตรวจ is the Owner's to close.
+    if (entry.kind === "transferReceive") {
+      const now = entries(log, "transfer").find(
+        (e) => e.id === entry.values.transferId,
+      );
+      if (
+        !now ||
+        now.role === "branch" ||
+        now.values.to !== entry.branch ||
+        now.values.draft === "1" ||
+        now.values.receipt !== "1"
       )
-    )
-      fail("Transfer is not one sent to this branch");
+        return fail("Transfer is not one sent to this branch");
+      if (
+        entries(log, "transferReceive", undefined, now.values.to).some(
+          (e) => e.values.transferId === now.id,
+        )
+      )
+        fail("Transfer is already received");
+      const number = /^\s*(\d+\.?\d*|\.\d+)\s*$/;
+      const received = entry.values.receivedQty ?? "";
+      const sentQty = number.test(now.values.qty ?? "")
+        ? Number(now.values.qty)
+        : 0;
+      if (
+        received !== "" &&
+        !(number.test(received) && Number(received) <= sentQty)
+      )
+        fail("Received quantity is invalid");
+      if (entry.values.checkNote)
+        fail("Only the Owner fills a receipt's check note");
+      if (entry.date < now.date) fail("Receipt is dated before the transfer");
+    }
     // editBlock in store/visibility.ts: a branch edits a live entry of its own branch.
     if (entry.kind === "entryEdit") {
       if (!(

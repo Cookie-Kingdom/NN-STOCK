@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { MissingMark } from "@/components/atoms/MissingMark";
 import { Caption } from "@/components/atoms/Text";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -18,6 +19,7 @@ import {
   products,
   salesChannels,
   type Database,
+  unpricedSales,
 } from "@/lib/store";
 import { pieceCost } from "./FeasibilityPage";
 import { balanceBaht, flowBaht } from "./MoneySummary";
@@ -29,21 +31,23 @@ import { usePeriod } from "./overviewParts";
  *  「ยอดเดิม」 typed left out), each costed at its recipe now (`pieceCost`) split into meat,
  *  ingredients, materials and its other cost; and per branch its sales after the channels'
  *  GP (`netSalesByBranch`), of which `unpieced` is the money with no pieces (ยอดเดิม, ไม่ระบุ
- *  ช่องทาง), the cost of its pieces and `contribution` = `net` − `cost`. No fixed costs here:
+ *  ช่องทาง), the cost of its pieces and `contribution` = `net` − `cost`; `pending` while it sold
+ *  pieces with no money typed (`unpricedSales`). A product row's `incomplete` and `noRecipe`
+ *  come from `recipeCost`. No fixed costs here:
  *  Accounting's `branchPl` takes each branch's off this. */
 export function costBreakdown(db: Database, key: string) {
   const to = `${key}~`;
   const list = products(db.config);
-  const channels = salesChannels(db.config);
   const sold = list.map(() => 0);
   const pieces: Record<string, number[]> = {};
   const net: Record<string, number> = {};
   for (const sale of entries(db, "sale")) {
     if (sale.date < key || sale.date > to) continue;
-    // What the channels hold after GP; the rest of the branch's sales has no pieces.
+    // What the channels hold after GP as of the sale's day (T15); the rest of the branch's
+    // sales has no pieces.
     net[sale.branch] =
       (net[sale.branch] ?? 0) +
-      channels.reduce(
+      salesChannels(db.config, sale.date).reduce(
         (a, c) => a + (Number(sale.values[c.key]) || 0) * (1 - c.gp / 100),
         0,
       );
@@ -74,6 +78,8 @@ export function costBreakdown(db: Database, key: string) {
         perPiece: recipe.total,
         cost: sold[i] * recipe.total,
         missing: recipe.missing,
+        incomplete: recipe.incomplete,
+        noRecipe: !recipe.rows.length,
       },
     ];
   });
@@ -81,6 +87,7 @@ export function costBreakdown(db: Database, key: string) {
     rows.map((r) => [list.findIndex((p) => p.id === r.id), r.perPiece]),
   );
   const all = netSalesByBranch(db, key, to);
+  const short = unpricedSales(db, key, to).branches;
   // A sale from the old books names no branch ("").
   const branchRows = [...branches, ...("" in all ? [""] : [])].map((branch) => {
     const by = pieces[branch] ?? [];
@@ -93,6 +100,8 @@ export function costBreakdown(db: Database, key: string) {
       unpieced: (all[branch] ?? 0) - pieced,
       cost,
       contribution: pieced - cost,
+      // Pieces sold with no money typed: the contribution waits, it is no loss (handoff UX-18).
+      pending: short.includes(branch),
     };
   });
   return { rows, branches: branchRows };
@@ -107,6 +116,7 @@ export function CostBreakdownPage({ ws }: { ws: Workspace }) {
   const { rows, branches: branchRows } = costBreakdown(db, key);
   const unit = pieceUnit(products(db.config));
   const missing = rows.filter((r) => r.missing.length);
+  const wait = <MissingMark>รอยอดเงิน</MissingMark>;
   const unpieced = branchRows.some((b) => Math.abs(b.unpieced) >= 0.005);
   const out = (x: number) => flowBaht(x, "out");
   const head = (labels: string[]) => (
@@ -148,7 +158,16 @@ export function CostBreakdownPage({ ws }: { ws: Workspace }) {
             {rows.length === 0 && empty(8)}
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className={td}>{r.name}</td>
+                <td className={td}>
+                  {r.name}
+                  {r.incomplete && (
+                    <Caption className="block text-warning">
+                      {r.noRecipe
+                        ? "ยังไม่ได้ใส่สูตร"
+                        : `ยังขาดราคา: ${r.missing.join(", ")}`}
+                    </Caption>
+                  )}
+                </td>
                 <Num>{`${qty(r.pieces)} ${r.unit}`}</Num>
                 <Num>{out(r.meat)}</Num>
                 <Num>{out(r.ingredients)}</Num>
@@ -161,9 +180,12 @@ export function CostBreakdownPage({ ws }: { ws: Workspace }) {
           </tbody>
         </FigureTable>
         <Caption className="block px-5 py-3">
-          ต้นทุนต่อชิ้น = สูตรของสินค้า ที่ต้นทุนเฉลี่ย (moving average) ณ
-          ตอนนี้ + ต้นทุนอื่นต่อชิ้น (หน้า Menu & Recipe) · ต้นทุนรวม =
-          จำนวนที่ขาย × ต้นทุนต่อชิ้น · ไม่นับบันทึกที่มียอดเดิม
+          <details>
+            <summary className="cursor-pointer">คิดอย่างไร</summary>
+            ต้นทุนต่อชิ้น = สูตรของสินค้า ที่ต้นทุนเฉลี่ย (moving average) ณ
+            ตอนนี้ + ต้นทุนอื่นต่อชิ้น (หน้า Menu & Recipe) · ต้นทุนรวม =
+            จำนวนที่ขาย × ต้นทุนต่อชิ้น · ไม่นับบันทึกที่มียอดเดิม
+          </details>
           {missing.length > 0 && (
             <span className="block text-warning">
               ต้นทุนยังไม่ครบ:{" "}
@@ -190,10 +212,10 @@ export function CostBreakdownPage({ ws }: { ws: Workspace }) {
               <tr key={b.branch}>
                 <td className={td}>{b.branch || noBranch}</td>
                 <Num>{`${qty(b.pieces)} ${unit}`}</Num>
-                <Num>{flowBaht(b.net, "in")}</Num>
+                <Num>{b.pending && !b.net ? wait : flowBaht(b.net, "in")}</Num>
                 {unpieced && <Num>{flowBaht(b.unpieced, "in")}</Num>}
                 <Num>{out(b.cost)}</Num>
-                <Num>{balanceBaht(b.contribution)}</Num>
+                <Num>{b.pending ? wait : balanceBaht(b.contribution)}</Num>
               </tr>
             ))}
           </tbody>

@@ -69,8 +69,8 @@ type Page = {
   icon: LucideIcon;
   /** The project section the page sits in; none: a shop-wide page above the projects. */
   group?: string;
-  /** The heading a shop-wide page sits under in the Owner's menu; none: on top, unheaded. */
-  section?: "Daily Work" | "Finance" | "System";
+  /** The heading a shop-wide page sits under in the Owner's menu (Thai, the client handoff P2). */
+  section?: "วันนี้" | "ของและการผลิต" | "เงิน" | "ตั้งค่า";
   /** Not built yet: the page shows "Under Maintenance" (Phase 2 shell, round01/004). */
   maintenance?: true;
 };
@@ -79,45 +79,46 @@ type Page = {
 export const pages: Record<Tab, Page> = {
   overview: {
     label: "Overview",
-    description: "Financial Overview — ภาพรวมการเงินของบริษัท รวมทุกโปรเจกต์",
+    description: "ภาพรวมร้าน",
     icon: LayoutDashboard,
+    section: "วันนี้",
   },
   feasibility: {
     label: "Feasibility",
     description: "ต้นทุน เงินลงทุน และจุดคืนทุน",
     icon: Calculator,
-    section: "Finance",
+    section: "เงิน",
   },
   investment: {
     label: "Investment",
-    description: "เงินลงทุนเข้ามาและถอนออกเท่าไหร่ คงเหลือเท่าไหร่",
+    description: "เงินลงทุนและถอนทุน",
     icon: PiggyBank,
-    section: "Finance",
+    section: "เงิน",
   },
   // Shop-wide: every purchase, of a project or not.
   accounting: {
     label: "Accounting",
-    description: "รายรับและรายจ่ายทั้งหมดของร้าน",
+    description: "เงินเข้าออกของร้าน",
     icon: BookText,
-    section: "Finance",
+    section: "เงิน",
   },
   staff: {
     label: "Staff",
-    description: "พนักงานและค่าแรง",
+    description: "ค่าแรงและรายการจ่าย",
     icon: Users,
-    section: "Daily Work",
+    section: "เงิน",
   },
   menu: {
     label: "Menu & Recipe",
     description: "สูตรต่อเมนู ต้นทุน และกำไรต่อช่องทาง",
     icon: ChefHat,
-    section: "Daily Work",
+    section: "ของและการผลิต",
   },
   costBreakdown: {
     label: "Cost Breakdown",
-    description: "ต้นทุนละเอียด ต่อโปรเจกต์ ต่อสาขา ต่อเมนู ต่อวัตถุดิบ",
+    description: "ต้นทุนต่อกล่องและแยกสาขา",
     icon: ChartPie,
-    section: "Finance",
+    section: "เงิน",
   },
   // The key `stock` is the Inventory page.
   stock: {
@@ -125,31 +126,31 @@ export const pages: Record<Tab, Page> = {
     description:
       "เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์ ยอดคงเหลือทุกที่ และประวัติของแต่ละรายการ",
     icon: Package,
-    section: "Daily Work",
+    section: "ของและการผลิต",
   },
   lots: {
     label: "Lots & Document",
     description: "PO เนื้อ และ PO รมควัน",
     icon: Factory,
-    section: "Daily Work",
+    section: "ของและการผลิต",
   },
   log: {
     label: "Daily Log",
-    description: "บันทึกทั้งหมด เรียงตามวัน",
+    description: "ประวัติการแก้ไขและบันทึก",
     icon: ClipboardList,
-    section: "Daily Work",
+    section: "วันนี้",
   },
   settings: {
     label: "Settings",
     description:
       "ตัวเลขสำหรับคำนวณ ช่องทางขาย ค่าใช้จ่ายคงที่ ยอดเงินยกมา และข้อมูลเอกสาร",
     icon: Settings,
-    section: "System",
+    section: "ตั้งค่า",
   },
 
   projectOverview: {
     label: "Overview",
-    description: `Financial Overview — ภาพรวมการเงินของ ${shopProject}`,
+    description: `ภาพรวม ${shopProject}`,
     icon: ChartColumn,
     group: shopGroup,
   },
@@ -169,7 +170,7 @@ export const pages: Record<Tab, Page> = {
   // The same Daily Log as the shop-wide one: every note today is the shop project's.
   projectLog: {
     label: "Daily Log",
-    description: "บันทึกทั้งหมด เรียงตามวัน",
+    description: "ประวัติการแก้ไขและบันทึก",
     icon: ClipboardList,
     group: shopGroup,
   },
@@ -182,7 +183,7 @@ export const pages: Record<Tab, Page> = {
 
   paragonOverview: {
     label: "Overview",
-    description: `Financial Overview — ภาพรวมการเงินของ ${paragonProject}`,
+    description: `ภาพรวม ${paragonProject}`,
     icon: ChartColumn,
     group: paragonProject,
     maintenance: true,
@@ -203,7 +204,7 @@ export const pages: Record<Tab, Page> = {
   },
   paragonLog: {
     label: "Daily Log",
-    description: "บันทึกทั้งหมด เรียงตามวัน",
+    description: "ประวัติการแก้ไขและบันทึก",
     icon: ClipboardList,
     group: paragonProject,
     maintenance: true,
@@ -216,10 +217,9 @@ export const pages: Record<Tab, Page> = {
   },
   maintenance: {
     label: "Maintenance",
-    description:
-      "สำหรับนักพัฒนาเท่านั้น: รายการกลาง และค่าที่ยังไม่มีหน้าไหนแสดง",
+    description: "ข้อมูลสินค้าและผู้ขาย",
     icon: Wrench,
-    section: "System",
+    section: "ตั้งค่า",
   },
 };
 
@@ -241,20 +241,20 @@ export const scopeFor = (account: Pick<Account, "role" | "name">, tab: Tab) => {
   return account.role === "branch" ? `${account.name} · ${group}` : group;
 };
 
-/** The pages an account has, in menu order (the Phase 2 mockup): the Owner's shop-wide
- *  pages by their `section` (Overview unheaded, then Daily Work, Finance, System), then each
- *  project's; a branch its project's three. */
+/** The pages an account has, in menu order: the Owner's shop-wide pages by their `section`
+ *  (วันนี้, ของและการผลิต, เงิน, ตั้งค่า; the client handoff P2), then each project's; a branch
+ *  its project's three. */
 export const navFor = (account: Pick<Account, "role">): Tab[] =>
   account.role === "branch"
     ? ["sales", "meatStock", "projectLog"]
     : [
         "overview",
+        "log",
         "stock",
         "lots",
         "menu",
-        "staff",
-        "log",
         "accounting",
+        "staff",
         "costBreakdown",
         "investment",
         "feasibility",

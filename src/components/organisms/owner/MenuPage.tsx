@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
+import { MissingMark } from "@/components/atoms/MissingMark";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
 import { RemovedToggle } from "@/components/molecules/RowOrder";
@@ -112,6 +113,7 @@ export function MenuPage({ ws }: { ws: Workspace }) {
           {shown.map(({ draft, cost, sold }) => {
             const price = draft.price.trim() ? Number(draft.price) : null;
             const on = productChannels(channels, draft.channels);
+            const noRecipe = !draft.items.length;
             return (
               <tr key={draft.id}>
                 <Cell className="max-md:hidden">{draft.code || "—"}</Cell>
@@ -120,13 +122,22 @@ export function MenuPage({ ws }: { ws: Workspace }) {
                     {draft.name}
                   </span>
                   <Muted as="span" className="text-caption">
-                    {draft.items.length} ส่วนประกอบ
+                    {noRecipe
+                      ? "ยังไม่ได้ใส่สูตร"
+                      : `${draft.items.length} ส่วนประกอบ`}
                   </Muted>
                   {draft.off && <Badge className="ml-2">หยุดขาย</Badge>}
                   {draft.removed && <Badge className="ml-2">ลบแล้ว</Badge>}
                 </Cell>
                 <Cell right>
-                  {baht(cost.total)}
+                  {noRecipe ? (
+                    <span className="block max-w-48 text-caption font-normal whitespace-normal text-warning">
+                      {cost.other ? `ต้นทุนอื่น ${baht(cost.other)} · ` : ""}
+                      ยังขาดสูตร
+                    </span>
+                  ) : (
+                    baht(cost.total)
+                  )}
                   {cost.missing.length > 0 && (
                     <span className="block max-w-48 text-caption font-normal whitespace-normal text-warning">
                       ไม่มีต้นทุน: {cost.missing.join(", ")}
@@ -143,10 +154,18 @@ export function MenuPage({ ws }: { ws: Workspace }) {
                       ) : (
                         <>
                           {baht(at)}
+                          {/* A cost still short would show a profit too high (T03). */}
                           <span className="block text-caption">
-                            กำไร{" "}
-                            {balanceBaht(
-                              channelMargin(at, channel.gp, cost.total).margin,
+                            {cost.incomplete ? (
+                              "ยังคำนวณกำไรไม่ได้"
+                            ) : (
+                              <>
+                                กำไร{" "}
+                                {balanceBaht(
+                                  channelMargin(at, channel.gp, cost.total)
+                                    .margin,
+                                )}
+                              </>
                             )}
                           </span>
                         </>
@@ -155,7 +174,13 @@ export function MenuPage({ ws }: { ws: Workspace }) {
                   );
                 })}
                 <Cell right>
-                  {price ? `${qty((cost.total / price) * 100)}%` : none}
+                  {!price ? (
+                    none
+                  ) : cost.incomplete ? (
+                    <MissingMark>รอสูตร</MissingMark>
+                  ) : (
+                    `${qty((cost.total / price) * 100)}%`
+                  )}
                 </Cell>
                 <Cell right>
                   {qty(sold)} {draft.unit}
@@ -163,10 +188,10 @@ export function MenuPage({ ws }: { ws: Workspace }) {
                 <Cell right className="py-0">
                   <Button
                     size="sm"
-                    aria-label={`แก้ไข ${draft.name}`}
+                    aria-label={`${noRecipe ? "ใส่สูตร" : "แก้ไข"} ${draft.name}`}
                     onClick={() => setProduct(draft)}
                   >
-                    แก้ไข
+                    {noRecipe ? "ใส่สูตร" : "แก้ไข"}
                   </Button>
                 </Cell>
               </tr>

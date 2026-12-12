@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -44,13 +44,14 @@ export function Delta({
   );
 }
 
-/** Rows of a name, a figure (money in: green) and a bar as long as its share of the longest. */
+/** Rows of a name, a figure (money in: green) and a bar as long as its share of the longest.
+ *  A row's `pending` (a `MissingMark`) stands in for a figure that is not there yet. */
 export function Bars({
   total,
   rows,
 }: {
   total: number;
-  rows: { name: string; value: number; note?: string }[];
+  rows: { name: string; value: number; note?: string; pending?: ReactNode }[];
 }) {
   const max = Math.max(1, ...rows.map((row) => row.value));
   return (
@@ -59,10 +60,12 @@ export function Bars({
         <div key={row.name}>
           <div className="flex items-baseline justify-between gap-3 text-body-sm">
             <span>{row.name}</span>
-            <span className="font-semibold whitespace-nowrap">
-              {flowBaht(row.value, "in")}{" "}
-              <Caption as="span">{share(row.value, total)}</Caption>
-            </span>
+            {row.pending ?? (
+              <span className="font-semibold whitespace-nowrap">
+                {flowBaht(row.value, "in")}{" "}
+                <Caption as="span">{share(row.value, total)}</Caption>
+              </span>
+            )}
           </div>
           <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-surface-sunken">
             <div

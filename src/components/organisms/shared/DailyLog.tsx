@@ -99,6 +99,14 @@ function Row({
       ? diff.map(([label, text]) => `${label}: ${text}`).join(" · ")
       : noteLine(db, note);
   const later = laterText[row.later];
+  // T09: a transfer kept as a draft moves nothing until it is confirmed.
+  const draft = note.kind === "transfer" && note.values.draft === "1" && (
+    <Badge tone="warning" className="ml-1.5 py-0 font-medium">
+      ร่าง
+    </Badge>
+  );
+  // T11: why a past day's stock note was edited or deleted.
+  const reason = (action === "edit" || action === "void") && e.values.reason;
   // A note jotted for another day than the one it was saved on.
   const backdated = note.date !== row.day;
   const chevron = (
@@ -155,6 +163,7 @@ function Row({
           <span className="line-clamp-2 font-semibold wrap-anywhere">
             {title}
           </span>
+          {draft}
           {later && <Caption as="span"> · {later}</Caption>}
         </td>
         <td
@@ -199,6 +208,7 @@ function Row({
               </span>
               <Badge className="py-0 font-medium">{row.label}</Badge>
               <strong className="font-semibold">{title}</strong>
+              {draft}
             </span>
             <span
               className={cn(
@@ -210,7 +220,7 @@ function Row({
             </span>
             <span className="col-span-2 mt-0.5 line-clamp-2 text-caption wrap-anywhere text-text-secondary">
               {[
-                backdated && `วันที่รายการ ${thaiDay(note.date)}`,
+                backdated && `วันที่เกิดรายการ ${thaiDay(note.date)}`,
                 later,
                 noteSub(db, note, account),
                 detail,
@@ -225,11 +235,17 @@ function Row({
         <tr className="bg-surface-sunken" {...edit.rowProps(e.id)}>
           <td colSpan={columns} className={cn(td, "pt-1 pb-5")}>
             <div className="flex animate-fade-in flex-col gap-3">
-              {diff.length > 0 && (
+              {(diff.length > 0 || reason) && (
                 <div>
                   {diff.map(([label, text]) => (
                     <ReadRow key={label} label={label} value={text} />
                   ))}
+                  {reason && (
+                    <ReadRow
+                      label={action === "void" ? "เหตุผลที่ลบ" : "เหตุผลที่แก้"}
+                      value={reason}
+                    />
+                  )}
                 </div>
               )}
               {editing && inline ? (
@@ -388,10 +404,10 @@ export function DailyLog({ ws }: { ws: Workspace }) {
               <thead className="max-md:hidden">
                 <tr>
                   {[
-                    "บันทึกเมื่อ",
+                    "เวลาที่บันทึก",
                     "การกระทำ",
                     "รายการ",
-                    "วันที่รายการ",
+                    "วันที่เกิดรายการ",
                     ...(own ? [] : ["สาขา"]),
                     "PO / Lot",
                     "รายละเอียด",

@@ -99,6 +99,12 @@ export const ChartTable = ({ children }: { children: ReactNode }) => (
 
 /** The expense type of the monthly bills (rent, utilities): yellow while the period has none. */
 const monthlyType = expenseTypeOf("rent");
+/** True while a period's `monthPl(...).byCategory` holds nothing of ค่าใช้จ่ายรายเดือน. */
+export const monthlyExpenseMissing = (byCategory: Record<string, number>) =>
+  !Object.entries(byCategory).reduce(
+    (sum, [id, x]) => (expenseTypeOf(id) === monthlyType ? sum + x : sum),
+    0,
+  );
 
 export const percent = (x: number) =>
   `${x.toLocaleString("th-TH", { maximumFractionDigits: Math.abs(x) < 10 ? 1 : 0 })}%`;
@@ -144,6 +150,7 @@ export function PlTable({
     return out;
   };
   const [ta, tb] = [byType(a), byType(b)];
+  const missing = monthlyExpenseMissing(a.byCategory);
   const types = expenseTypes.filter(
     (t) => t !== assetType && (t === monthlyType || ta[t] || tb[t]),
   );
@@ -174,7 +181,14 @@ export function PlTable({
         (kind === "total" || kind === "net") && "bg-surface-sunken",
       )}
     >
-      <td className={td}>{name}</td>
+      <td className={td}>
+        {name}
+        {(kind === "net" || kind === "total") && missing && (
+          <Caption className="block text-warning">
+            ยังไม่รวมค่าใช้จ่ายรายเดือน
+          </Caption>
+        )}
+      </td>
       <Money x={x} net={kind === "net"} />
       {ofIncome(x)}
       <Money x={y} net={kind === "net"} />
@@ -196,7 +210,7 @@ export function PlTable({
   );
   return (
     <FigureCard
-      title={full ? `P&L ราย${span}` : "ยอดจ่ายแยกประเภท"}
+      title={full ? `กำไรขาดทุนตามเงินรับจ่าย ราย${span}` : "ยอดจ่ายแยกประเภท"}
       note={
         full
           ? `ยอดตาม${span}ที่จ่ายเงิน เป็นตัวเลขประมาณสำหรับบริหาร ไม่ใช่งบสำหรับยื่นภาษี`
@@ -235,7 +249,7 @@ export function PlTable({
             heading("รายจ่าย"),
           ]}
           {types.map((t) =>
-            t === monthlyType && !ta[t] ? (
+            t === monthlyType && missing ? (
               <tr key={t}>
                 <td className={td}>{t}</td>
                 <Num tone="warning">{missingText}</Num>

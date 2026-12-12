@@ -7,6 +7,7 @@ import { Button } from "@/components/atoms/Button";
 import { CountPill } from "@/components/atoms/CountPill";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
+import { Caption } from "@/components/atoms/Text";
 import { DocumentPrintButton } from "@/components/molecules/DocumentPrintButton";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { EditCell } from "@/components/molecules/EditCell";
@@ -160,11 +161,10 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   const [quoting, setQuoting] = useState<string | null>(null);
   const listing = browsing || !lot;
 
-  const actions = (can("purchase") ||
-    can("smokeOrder") ||
-    can("goodsReceipt") ||
-    can("quotation")) && (
-    <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1">
+  // UX-08 (2026-12-12): the two POs are the page's primary actions; the other documents
+  // sit apart as secondary ones under 「เอกสารอื่น」.
+  const poButtons = (
+    <>
       {can("purchase") && (
         <Button variant="primary" onClick={() => ws.jot({ kind: "purchase" })}>
           + สร้าง PO เนื้อ
@@ -178,11 +178,25 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           + สร้าง PO รมควัน
         </Button>
       )}
+    </>
+  );
+  const docButtons = (can("goodsReceipt") || can("quotation")) && (
+    <div
+      role="group"
+      aria-label="เอกสารอื่น"
+      className="flex flex-wrap items-center gap-2 max-sm:w-full sm:ml-auto max-sm:[&>button]:flex-1"
+    >
+      <Caption className="max-sm:w-full">เอกสารอื่น</Caption>
       {can("goodsReceipt") && (
-        <Button variant="primary" onClick={() => setReceiving("")}>
-          + สร้างใบรับสินค้า
-        </Button>
+        <Button onClick={() => setReceiving("")}>+ สร้างใบรับสินค้า</Button>
       )}
+      {can("quotation") && (
+        <Button onClick={() => setQuoting("")}>+ สร้างใบเสนอราคา</Button>
+      )}
+    </div>
+  );
+  const dialogs = (
+    <>
       {receiving !== null && (
         <GoodsReceiptDialog
           // Another receipt is another form.
@@ -192,11 +206,6 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           onClose={() => setReceiving(null)}
         />
       )}
-      {can("quotation") && (
-        <Button variant="primary" onClick={() => setQuoting("")}>
-          + สร้างใบเสนอราคา
-        </Button>
-      )}
       {quoting !== null && (
         <QuotationDialog
           key={quoting}
@@ -205,6 +214,13 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           onClose={() => setQuoting(null)}
         />
       )}
+    </>
+  );
+  const actions = (
+    <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1">
+      {poButtons}
+      {docButtons}
+      {dialogs}
     </div>
   );
   // The saved documents the tab lists, if it is a document's tab.
@@ -219,8 +235,18 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   )
     return (
       <div className="flex flex-col gap-4">
-        {actions}
-        <EmptyState text="ยังไม่มี PO รมควันและ PO เนื้อ สร้างได้จากปุ่มด้านบน" />
+        {docButtons}
+        {dialogs}
+        <EmptyState
+          text={
+            <>
+              ยังไม่มีใบสั่งซื้อ
+              <span className="mt-4 flex flex-wrap justify-center gap-2">
+                {poButtons}
+              </span>
+            </>
+          }
+        />
       </div>
     );
 
@@ -731,7 +757,7 @@ function RoundCard({
         >
           <strong className="block font-semibold">ต้องจดหลังรมควัน</strong>
           <span className="text-body-sm">
-            เนื้อรอบนี้จะจัดสรรไปสาขาได้เมื่อจดน้ำหนักหลังรมควันแล้ว
+            เนื้อรอบนี้จะย้ายไปสาขาได้เมื่อจดน้ำหนักหลังรมควันแล้ว
           </span>
         </Notice>
       )}

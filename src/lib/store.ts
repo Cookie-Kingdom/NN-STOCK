@@ -40,6 +40,8 @@ export {
   missingText,
   unpack,
   salesChannels,
+  channelGpVersions,
+  type Version,
   legacySale,
   saleTotal,
   incomeTypes,
@@ -149,9 +151,17 @@ export {
   cashBalances,
   salesDue,
   stockMoves,
+  transfers,
+  receiptOf,
+  arrival,
+  type Arrival,
+  pendingTransfers,
+  uncheckedTransfers,
   receiptLines,
   receiptTotals,
   type ReceiptLine,
+  unpricedSales,
+  stockTypes,
 } from "./store/derived";
 export {
   visibleEntries,
@@ -241,5 +251,6 @@ export {
   skuPurgeBlock,
   purgeSku,
   type ConfigList,
+  reasonKinds,
 } from "./store/mutate";
 export { cashOpening } from "./store/cash-opening";

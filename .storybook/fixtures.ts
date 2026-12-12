@@ -519,7 +519,7 @@ export function sheetsDb(on = day): Database {
 /** The name the Owner's stock stories still import: rename there, then drop this. */
 export const countedDb = sheetsDb;
 
-/** Direct meat stock has no PO or cost. `sent`: 20 kg of it sent to ศาลาแดง, there at once. */
+/** Direct meat stock has no PO or cost. `sent`: 20 kg of it sent to ศาลาแดง, waiting for its receipt (T10). */
 export function directMeatDb(on = day, sent = false): Database {
   const owner = accountById("owner")!;
   let db = mutate(
@@ -556,3 +556,38 @@ export const negativeDirectMeatDb = (on: string) =>
     "",
     on,
   );
+
+/** T09–T12: the direct meat stock (100 kg at the central warehouse) with 20 kg sent to
+ *  ศาลาแดง and waiting for its receipt (MV-number), 10 kg sent and received short (8 kg, so
+ *  ค้างตรวจ 2 kg), and a draft to มีนบุรี kept with no quantity. The past-day notes stand on
+ *  `on` − 2 days, so editing them asks 「เหตุผลที่แก้」. */
+export function transferDb(on = day): Database {
+  const owner = accountById("owner")!;
+  const before = new Date(Date.parse(on) - 2 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const move =
+    (values: Values, date = on) =>
+    (db: Database) =>
+      mutate(
+        db,
+        owner,
+        "transfer",
+        { meatType: "meat-cooked", from: "central", ...values },
+        "",
+        date,
+      );
+  let db = directMeatDb(before);
+  db = move({ qty: "10", to: "ศาลาแดง" }, before)(db);
+  const received = db.entries.at(-1)!.id;
+  db = mutate(
+    db,
+    accountById("saladaeng")!,
+    "transferReceive",
+    { transferId: received, receivedQty: "8", receiver: "น้องฝน" },
+    "",
+    before,
+  );
+  db = move({ qty: "20", to: "ศาลาแดง" })(db);
+  return move({ draft: "1", to: "มีนบุรี" })(db);
+}

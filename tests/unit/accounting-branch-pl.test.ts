@@ -52,6 +52,21 @@ describe("Accounting: profit by branch", () => {
     );
   });
 
+  it("waits for a branch's sales money, keeping the numbers (UX-18)", () => {
+    const pl = branchPl(db, "2026", "2026-12-07");
+    const c = costBreakdown(db, "2026");
+    for (const r of pl.rows)
+      expect(r.pending).toBe(
+        c.branches.find((b) => b.branch === r.branch)!.pending,
+      );
+    expect(pl.rows.some((r) => r.pending)).toBe(true);
+    expect(pl).toMatchObject({ pending: true, totals: { pending: true } });
+    expect(typeof pl.net).toBe("number");
+    expect(branchPl(withFixed(seed), "2026-12", "2026-12-07").pending).toBe(
+      false,
+    );
+  });
+
   it("counts the months a year has run", () => {
     const pl = branchPl(db, "2026", "2026-03-15");
     expect(pl.totals.fixed).toBe(150000);

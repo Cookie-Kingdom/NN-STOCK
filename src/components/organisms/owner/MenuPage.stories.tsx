@@ -48,7 +48,7 @@ export const Overview: Story = {
 export const EditMenu: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
-      (await canvas.findAllByRole("button", { name: /^แก้ไข / }))[0],
+      (await canvas.findAllByRole("button", { name: /^(แก้ไข|ใส่สูตร) / }))[0],
     );
     await expect(await canvas.findByText(/^ต้นทุนรวมต่อ/)).toBeVisible();
   },
@@ -63,7 +63,8 @@ export const AddMenu: Story = {
   },
 };
 
-/** ฐานข้อมูลเปล่า: มีแค่กล่องมาตรฐาน */
+/** ฐานข้อมูลเปล่า: มีแค่กล่องมาตรฐาน ยังไม่ได้ใส่สูตร (T03): ปุ่ม 「ใส่สูตร」 · ต้นทุน/ชิ้น
+ *  「ยังขาดสูตร」 · ใต้ราคา 「ยังคำนวณกำไรไม่ได้」 · Food cost 「รอสูตร」 */
 export const Empty: Story = {
   parameters: { db: structuredClone(seed) as Database },
 };
@@ -103,7 +104,8 @@ export const ChosenChannels: Story = {
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
+      // The sample box has no recipe yet: its button reads 「ใส่สูตร」 (UX-09).
+      await canvas.findByRole("button", { name: "ใส่สูตร กล่องมาตรฐาน" }),
     );
     await expect(
       await canvas.findByRole("textbox", { name: "ราคาขาย Grab" }),

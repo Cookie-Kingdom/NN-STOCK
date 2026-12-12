@@ -2,11 +2,13 @@ import { expect, test } from "@playwright/test";
 import {
   bangkokDate,
   choices,
+  confirmMove,
   fill,
   form,
   openPage,
   pick,
   popupTitle,
+  receiveMove,
   region,
   save,
   sheetCell,
@@ -147,22 +149,18 @@ test("a kind of meat added to the meat list is chosen on its PO เนื้อ 
       .nth(2),
   ).toHaveText("0 กก.");
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("120 กก.");
-  await smoked.getByText("รายละเอียด Lot และจัดสรร", { exact: true }).click();
+  await smoked.getByText("รายละเอียด Lot และย้าย", { exact: true }).click();
   await expect(smoked).toContainText(`${SO} · Foodiva 120 กก.`);
-  await smoked.getByRole("button", { name: `จัดสรร ${SO}` }).click();
+  await smoked.getByRole("button", { name: `ย้าย ${SO}` }).click();
   await fill(page, [/^สาขาปลายทาง/, "สาขามีนบุรี"], [/^น้ำหนัก/, "20"]);
-  await save(page);
+  await confirmMove(page);
+  // It leaves Foodiva at once; the branch has it once it receives it (T10).
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("100 กก.");
-  await expect(smoked.getByRole("cell").nth(3)).toContainText("0 กก.");
-  await expect(smoked.getByRole("cell").nth(4)).toContainText("20 กก.");
-  // No 「ระหว่างส่ง」 column any more: what is sent is at the branch at once. รวม is all of it.
-  await expect(smoked.getByRole("cell").nth(5)).toHaveText("120 กก.");
 
-  // The branch's sheet has a row per kind: the วากิว came in, the เนื้อ did not. Sent with
-  // 「เข้าสต๊อกสาขาทันที」 (the default), it is in by itself: nothing to confirm.
+  // The branch's sheet has a row per kind: the วากิว came in, the เนื้อ did not.
   await signInAs(page, "minburi");
-  await openPage(page, "Stock");
-  await expect(region(page, "รอยืนยันรับสินค้า")).toHaveCount(0);
+  await receiveMove(page);
+  await expect(region(page, "รอรับของ")).toHaveCount(0);
   await expect(sheetCell(page, "คงเหลือ", "วากิว")).toHaveText(/^20 /);
   await expect(page.getByRole("main")).toContainText("รับเข้าอัตโนมัติ 20");
   await expect(sheetCell(page, "คงเหลือ", "เนื้อรมควัน")).toHaveText(/^0 /);

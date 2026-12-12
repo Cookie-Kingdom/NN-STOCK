@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { MissingMark } from "@/components/atoms/MissingMark";
 import { Caption } from "@/components/atoms/Text";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -18,6 +19,7 @@ import {
   recipeCost,
   type Database,
   type Product,
+  unpricedSales,
 } from "@/lib/store";
 import { balanceBaht, flowBaht } from "./MoneySummary";
 import { FigureCard, FigureTable, Num } from "./PlTable";
@@ -59,8 +61,11 @@ export const pieceCost = (db: Database, product: Product) =>
  *  notes after each channel's GP (`channelSales`), their pieces costed at each product's recipe
  *  at moving average cost now plus its other cost (`recipeCost`), and the monthly fixed costs
  *  of Settings × the months of the period (`fixedOver`, `fixedMonths`), the branches' apart
- *  from ส่วนกลาง. `needed` = fixed ÷ margin per piece, null while there is no piece sold or no
- *  margin; `neededPerDay` = `needed` ÷ the days of those months (`monthDays`), rounded up.
+ *  from ส่วนกลาง. `needed` = fixed ÷ margin per piece, null with the `reason` why: money or a
+ *  recipe missing (`pending`: `unpricedSales` holds a note, or a product sold has an
+ *  `incomplete` recipe, named in `missing`), no fixed cost, no piece sold, or no margin
+ *  (`hint`: what to check); `neededPerDay` = `needed` ÷ the days of those months
+ *  (`monthDays`), rounded up.
  *  `today` left out counts a year whole. */
 export function feasibility(db: Database, key: string, today = "9999-12-31") {
   const to = `${key}~`;
@@ -76,7 +81,7 @@ export function feasibility(db: Database, key: string, today = "9999-12-31") {
     if (!sold[i]) return;
     const recipe = pieceCost(db, p);
     cost += sold[i] * recipe.total;
-    if (recipe.missing.length) missing.push(p.name);
+    if (recipe.incomplete) missing.push(p.name);
   });
   const pieces = sold.reduce((a, b) => a + b, 0);
   // ยอดเดิม and ไม่ระบุช่องทาง (no slot) are money with no pieces: kept out of the margin.
@@ -96,7 +101,19 @@ export function feasibility(db: Database, key: string, today = "9999-12-31") {
   const monthDays =
     (Date.UTC(year, first + months, 1) - Date.UTC(year, first, 1)) / 86400000;
   const margin = pieces ? (net - cost) / pieces : null;
-  const needed = margin && margin > 0 ? Math.ceil(fixedTotal / margin) : null;
+  // Missing money or a recipe still short: the margin is not known, so no break-even (UX-19).
+  const pending =
+    unpricedSales(db, key, to).notes.length > 0 || !!missing.length;
+  // ceil(0 ÷ margin) would read as nothing to sell: no fixed cost is no break-even either.
+  const reason =
+    pending || !fixedTotal
+      ? "ยังหาจุดคุ้มทุนไม่ได้"
+      : margin === null
+        ? "ยังไม่มียอดขายในช่วงนี้"
+        : margin <= 0
+          ? "ราคาขายยังไม่ครอบคลุมต้นทุนต่อกล่อง"
+          : null;
+  const needed = reason === null ? Math.ceil(fixedTotal / margin!) : null;
   return {
     pieces,
     net,
@@ -108,6 +125,12 @@ export function feasibility(db: Database, key: string, today = "9999-12-31") {
     fixedTotal,
     months,
     monthDays,
+    pending,
+    reason,
+    hint:
+      reason === "ยังหาจุดคุ้มทุนไม่ได้"
+        ? "ตรวจยอดขายและเพิ่มค่าใช้จ่ายประจำ"
+        : null,
     needed,
     neededPerDay:
       needed === null || !monthDays ? null : Math.ceil(needed / monthDays),
@@ -126,10 +149,8 @@ export function FeasibilityPage({ ws }: { ws: Workspace }) {
   const pieces = (x: number | null) => (x === null ? "—" : `${qty(x)} ${unit}`);
   // What must be sold: over the whole months the fixed costs cover; what was sold: over the days gone by.
   const days = period.days;
-  const rows = [
-    ["ต้องขายเพื่อคุ้มค่าใช้จ่ายคงที่", f.needed, f.neededPerDay],
-    ["ขายจริง", f.pieces, f.pieces / days],
-  ] as const;
+  const rows = [["ขายจริง", f.pieces, f.pieces / days]] as const;
+  const wait = <MissingMark>รอยอดเงินขายหรือสูตร</MissingMark>;
 
   const row = (name: string, value: ReactNode) => (
     <tr key={name}>
@@ -151,6 +172,20 @@ export function FeasibilityPage({ ws }: { ws: Workspace }) {
             </tr>
           </thead>
           <tbody>
+            <tr>
+              <td className={td}>ต้องขายเพื่อคุ้มค่าใช้จ่ายคงที่</td>
+              {f.reason === null ? (
+                <>
+                  <Num>{pieces(f.needed)}</Num>
+                  <Num>{pieces(f.neededPerDay)}</Num>
+                </>
+              ) : (
+                <td className={`${td} text-right text-warning`} colSpan={2}>
+                  {f.reason}
+                  {f.hint && <Caption className="block">{f.hint}</Caption>}
+                </td>
+              )}
+            </tr>
             {rows.map(([name, total, day]) => (
               <tr key={name}>
                 <td className={td}>{name}</td>
@@ -164,7 +199,8 @@ export function FeasibilityPage({ ws }: { ws: Workspace }) {
           ต้องขาย = ค่าใช้จ่ายคงที่ ÷ กำไรส่วนเกินต่อชิ้น (ปัดขึ้น) ·{" "}
           {`ต้องขายต่อวัน = หารด้วยวันทั้งหมดของ ${qty(f.months)} เดือน (${qty(f.monthDays)} วัน) · `}
           {`ขายจริงต่อวัน = หารด้วยวันที่ผ่านไป (${qty(days)} วัน) · `}
-          ขึ้น — เมื่อยังไม่มียอดขายหรือกำไรต่อชิ้นไม่เกิน 0
+          ยังหาจุดคุ้มทุนไม่ได้เมื่อยอดเงินขายหรือสูตรยังขาด
+          หรือยังไม่มีค่าใช้จ่ายคงที่
         </Caption>
       </FigureCard>
 
@@ -178,11 +214,18 @@ export function FeasibilityPage({ ws }: { ws: Workspace }) {
                 flowBaht(f.unpieced, "in"),
               )}
             {row("ต้นทุนของที่ขาย", flowBaht(f.cost, "out"))}
-            {row("กำไรส่วนเกิน", balanceBaht(f.net - f.cost))}
+            {row(
+              "กำไรส่วนเกิน",
+              f.pending ? wait : balanceBaht(f.net - f.cost),
+            )}
             {row("จำนวนที่ขาย", pieces(f.pieces))}
             {row(
               "กำไรส่วนเกินต่อชิ้น",
-              f.margin === null ? "—" : balanceBaht(f.margin),
+              f.pending
+                ? wait
+                : f.margin === null
+                  ? "—"
+                  : balanceBaht(f.margin),
             )}
           </tbody>
         </FigureTable>

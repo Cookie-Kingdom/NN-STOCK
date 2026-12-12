@@ -126,7 +126,8 @@ it("files every note under one group: an expense under money, a transfer under t
     "14:00",
   );
   const expense = ledger.entries.at(-1)!.id;
-  ledger = save(ledger, owner, "transfer", {}, "2026-09-09", "15:00");
+  const move = { item: "กล่องบรรจุ", from: "central", to: "ศาลาแดง", qty: "1" };
+  ledger = save(ledger, owner, "transfer", move, "2026-09-09", "15:00");
   ledger = save(
     ledger,
     owner,

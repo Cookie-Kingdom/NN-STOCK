@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/atoms/Button";
+import { DatePicker } from "@/components/atoms/DatePicker";
 import { Combobox, SearchSelect } from "@/components/atoms/Combobox";
 import { Input } from "@/components/atoms/Input";
 import { Spinner } from "@/components/atoms/Spinner";
@@ -10,11 +11,12 @@ import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { Dialog } from "@/components/molecules/Dialog";
 import { FormField } from "@/components/molecules/FormField";
 import { FormGrid } from "@/components/molecules/FormGrid";
+import { Notice } from "@/components/molecules/Notice";
 import { balanceBaht, isNegative } from "./MoneySummary";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { unitOptions } from "@/lib/forms";
-import { baht } from "@/lib/format";
+import { baht, dateLabel } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   channelMargin,
@@ -40,6 +42,60 @@ import {
 } from "@/lib/store";
 
 export const productsTitle = "รายการสินค้า";
+
+/** T15: the day a version of a setting holds from, as read: from the start (`from` ""), or
+ *  from a day, marked while that day is still ahead. */
+export const sinceLabel = (from: string, today: string) =>
+  from
+    ? `ตั้งแต่ ${dateLabel(from)}${from > today ? " (ตั้งไว้ล่วงหน้า)" : ""}`
+    : "ตั้งแต่แรก";
+
+/** T15: 「มีผลตั้งแต่」 of a changed GP, recipe or cost: any day, a later one too. A day
+ *  before `today` says `warning`: what that changes back then. */
+export function EffectiveFrom({
+  today,
+  value,
+  onChange,
+  hint,
+  warning,
+}: {
+  today: string;
+  value: string;
+  onChange: (day: string) => void;
+  hint?: string;
+  warning: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <FormField label="มีผลตั้งแต่" hint={hint}>
+        <DatePicker
+          title="มีผลตั้งแต่"
+          className="mt-2"
+          value={value}
+          onChange={onChange}
+        />
+      </FormField>
+      {value < today && (
+        <Notice tone="warning" role="status" className="my-0">
+          {warning}
+        </Notice>
+      )}
+    </div>
+  );
+}
+
+/** A recipe as `mutate` compares it: its components above 0, in id order. */
+const recipeKey = (items: ProductDraft["items"]) =>
+  items
+    .map((item) => [item.id, Number(item.qty.trim()) || 0] as const)
+    .filter(([, qty]) => qty > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .join("|");
+/** Two costs as `mutate` compares them: empty only equals empty. */
+const sameCost = (a: string, b: string) =>
+  a.trim() === "" || b.trim() === ""
+    ? a.trim() === b.trim()
+    : Number(a) === Number(b);
 
 /** A product as the popup holds it: every figure as typed. `code` is only read (`mutate`
  *  issues it); `prices` is the price per sales channel, by the channel's key. */
@@ -192,6 +248,9 @@ export function ProductDialog({
   const [draft, setDraft] = useState(product);
   /** 「ลบสินค้า」 was pressed: the popup asks once before it takes the product out. */
   const [removing, setRemoving] = useState(false);
+  /** 「มีผลตั้งแต่」 of a changed recipe or cost (T15), and the ask before it is saved. */
+  const [from, setFrom] = useState(today);
+  const [confirming, setConfirming] = useState(false);
   const [all] = useState(() => productItems(latestDatabase()));
   // A channel deleted in Settings is priced no more (its price, if any, is kept).
   const [offered] = useState(() =>
@@ -256,6 +315,11 @@ export function ProductDialog({
   const losing = channels.filter(
     (_, at) => margins[at] && isNegative(margins[at].margin),
   );
+  // A saved product's recipe or cost changed: a new version from `from` (T15).
+  const newRecipe = recipeKey(draft.items) !== recipeKey(product.items);
+  const dated = !isNew && (newRecipe || !sameCost(draft.cost, product.cost));
+  const saved = products(ws.db.config).find((p) => p.id === product.id);
+  const { costFrom } = productMoney(ws.db.config, product.id);
   const left = all.filter(
     (item) =>
       item.offered &&
@@ -271,7 +335,14 @@ export function ProductDialog({
         : productInput(latestDatabase(), draft);
     if (Object.keys(input()).length) {
       const next = await run(() =>
-        mutate(latestDatabase(), account, "config", input(), "", today),
+        mutate(
+          latestDatabase(),
+          account,
+          "config",
+          { ...input(), ...(!remove && dated && { effectiveFrom: from }) },
+          "",
+          today,
+        ),
       );
       if (!next) return;
       ws.setToast(
@@ -328,6 +399,17 @@ export function ProductDialog({
             />
           </FormField>
         </FormGrid>
+        {costFrom && (
+          <Caption className="mb-4.5 block">
+            ต้นทุนอื่น{" "}
+            {costFrom
+              .map(
+                (v) =>
+                  `${v.cost === null ? "—" : baht(v.cost)} ${sinceLabel(v.from, today)}`,
+              )
+              .join(" · ")}
+          </Caption>
+        )}
         <section
           aria-label="ราคาขายแยกตามช่องทางขาย"
           className="mb-4.5 flex flex-col gap-2"
@@ -404,6 +486,17 @@ export function ProductDialog({
           <h3 className="m-0 text-label text-text-secondary">
             ส่วนประกอบต่อ 1 {unit}
           </h3>
+          {saved?.itemsFrom && (
+            <Caption>
+              สูตร{" "}
+              {saved.itemsFrom
+                .map(
+                  (v) =>
+                    `${v.items.size} ส่วนประกอบ ${sinceLabel(v.from, today)}`,
+                )
+                .join(" · ")}
+            </Caption>
+          )}
           {draft.items.length === 0 && (
             <Caption>ยังไม่ตั้งส่วนประกอบ ขายแล้วจะไม่ตัดสต๊อก</Caption>
           )}
@@ -474,6 +567,21 @@ export function ProductDialog({
           <dt className="font-semibold">ต้นทุนรวมต่อ{unit}</dt>
           <dd className="m-0 text-right font-semibold">{baht(cost.total)}</dd>
         </dl>
+        {dated && (
+          <div className="mb-4.5">
+            <EffectiveFrom
+              today={today}
+              value={from}
+              onChange={setFrom}
+              hint="ก่อนวันนั้นใช้สูตรและต้นทุนเดิม"
+              warning={
+                newRecipe
+                  ? "รายการขายและกล่องแจกตั้งแต่วันนั้นจะตัดสต๊อกตามสูตรใหม่"
+                  : "ต้นทุนตั้งแต่วันนั้นจะเปลี่ยนเป็นค่าใหม่"
+              }
+            />
+          </div>
+        )}
         <label className="flex min-h-11 w-fit items-center gap-2 font-semibold">
           <input
             type="checkbox"
@@ -520,6 +628,24 @@ export function ProductDialog({
             ส่วนยอดที่เคยจดยังนับตามเดิม
           </ConfirmDialog>
         )}
+        {confirming && (
+          <ConfirmDialog
+            title="ยืนยันวันที่มีผล"
+            saving={saving}
+            error={refused}
+            onConfirm={() => save()}
+            onClose={() => {
+              setError("");
+              setConfirming(false);
+            }}
+          >
+            {newRecipe ? "สูตร" : "ต้นทุนอื่น"}ใหม่ของ「{draft.name.trim()}」
+            มีผลตั้งแต่ {dateLabel(from)}
+            {newRecipe &&
+              " · สต๊อกที่ตัดจากรายการขายและกล่องแจกตั้งแต่วันนั้นคิดตามสูตรใหม่ (หน้า Stock และ Inventory)"}{" "}
+            · หน้า Menu & Recipe และ Feasibility แสดงค่าที่มีผลในวันที่เปิดดู
+          </ConfirmDialog>
+        )}
         <>
           {!isNew && !product.removed && (
             <Button
@@ -539,7 +665,7 @@ export function ProductDialog({
             variant="primary"
             disabled={saving || !!error}
             icon={saving ? <Spinner /> : undefined}
-            onClick={() => save()}
+            onClick={() => (dated ? setConfirming(true) : save())}
           >
             {saving ? "กำลังบันทึก…" : "บันทึก"}
           </Button>

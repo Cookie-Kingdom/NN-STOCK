@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { Button } from "@/components/atoms/Button";
+import { Textarea } from "@/components/atoms/Textarea";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { EditCell } from "@/components/molecules/EditCell";
+import { FormField } from "@/components/molecules/FormField";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
@@ -14,7 +16,14 @@ import {
   saveDatabase,
   saveDatabaseOrConflict,
 } from "@/lib/persistence";
-import { deleteLot, renameLot, undoGroup, type Lot } from "@/lib/store";
+import {
+  deleteLot,
+  liveEntries,
+  reasonKinds,
+  renameLot,
+  undoGroup,
+  type Lot,
+} from "@/lib/store";
 
 /** A PO's number as its head's heading; the Owner's ✎ edits it in place (a `lotEdit`), and a
  *  number another PO has is refused under the field, which stays open. */
@@ -57,17 +66,32 @@ export function PoNumber({ ws, lot }: { ws: Workspace; lot: Lot }) {
  *  save, put back by 「เลิกทำ」 on its toast). */
 export function LotActions({ ws, lot }: { ws: Workspace; lot: Lot }) {
   const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
   const remove = useSaveMutation("ลบไม่สำเร็จ");
   if (ws.account.role !== "owner") return null;
+  // T11: a past day's note of a kind `mutate` changes only with a reason (`reasonKinds`).
+  const pastDay =
+    open &&
+    liveEntries(ws.db).some(
+      (e) =>
+        e.lotId === lot.id && e.date < ws.today && reasonKinds.includes(e.kind),
+    );
 
   const close = () => {
     remove.setError("");
+    setReason("");
     setOpen(false);
   };
   const saveDelete = async () => {
     let group = "";
     const next = await remove.run(() => {
-      const done = deleteLot(latestDatabase(), ws.account, lot.id, ws.today);
+      const done = deleteLot(
+        latestDatabase(),
+        ws.account,
+        lot.id,
+        ws.today,
+        reason.trim(),
+      );
       group = done.group;
       return done.db;
     });
@@ -100,6 +124,26 @@ export function LotActions({ ws, lot }: { ws: Workspace; lot: Lot }) {
           error={remove.error}
           onConfirm={saveDelete}
           onClose={close}
+          field={
+            pastDay && (
+              <FormField
+                label="เหตุผลที่ลบ"
+                hint="PO นี้มีบันทึกสต๊อกของวันก่อนหน้า ต้องใส่เหตุผล"
+              >
+                <Textarea
+                  aria-label="เหตุผลที่ลบ"
+                  variant="form"
+                  required
+                  rows={2}
+                  value={reason}
+                  onChange={(event) => {
+                    setReason(event.target.value);
+                    remove.setError("");
+                  }}
+                />
+              </FormField>
+            )
+          }
         >
           {`ลบ ${lot.poId} และทุกรายการที่จดไว้ใน PO นี้ ตัวเลขที่มาจาก PO นี้จะหายไปด้วย กด「เลิกทำ」บนข้อความหลังลบเพื่อกู้คืน`}
         </ConfirmDialog>

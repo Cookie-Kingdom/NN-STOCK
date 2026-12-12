@@ -532,7 +532,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                         (meatLots.length || directKg !== 0 ? (
                           <details className="mt-1 text-caption font-normal">
                             <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
-                              รายละเอียด Lot และจัดสรร
+                              รายละเอียด Lot และย้าย
                             </summary>
                             <div className="flex flex-col gap-2 py-2">
                               {meatLots.map((info) => (
@@ -546,7 +546,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                                   </span>
                                   <Button
                                     variant="table-secondary"
-                                    aria-label={`จัดสรร ${info.lot.poId}`}
+                                    aria-label={`ย้าย ${info.lot.poId}`}
                                     disabled={!!item.removed}
                                     onClick={() =>
                                       ws.jot({
@@ -563,7 +563,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                                       })
                                     }
                                   >
-                                    จัดสรร
+                                    ย้าย
                                   </Button>
                                 </div>
                               ))}
@@ -572,7 +572,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                                   <span>เพิ่มโดยตรง {qty(directKg)} กก.</span>
                                   <Button
                                     variant="table-secondary"
-                                    aria-label={`จัดสรร ${item.name} ที่เพิ่มโดยตรง`}
+                                    aria-label={`ย้าย ${item.name} ที่เพิ่มโดยตรง`}
                                     disabled={directKg <= 0 || !!item.removed}
                                     onClick={() =>
                                       ws.jot({
@@ -584,7 +584,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                                       })
                                     }
                                   >
-                                    จัดสรร
+                                    ย้าย
                                   </Button>
                                 </div>
                               )}
@@ -662,11 +662,11 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       <StockNotes ws={ws} title="บันทึกเนื้อและวัตถุดิบ" pick={fedBy} />
       <Caption className="flex flex-col gap-1">
         {[
-          'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรร" ส่งเนื้อรมควันจาก Foodiva ไปสาขา เข้าสต๊อกสาขาทันที',
+          'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "ย้าย" ส่งเนื้อรมควันจาก Foodiva ไปสาขา เข้าสต๊อกสาขาเมื่อสาขากดรับของ',
           "ไอคอนแก้ไขท้ายแถวของวัตถุดิบเปิดช่องยอดคงเหลือของคลังกลางและแต่ละสาขาในแถว พร้อมปุ่มบันทึกและยกเลิก ใช้วันที่ปัจจุบันอัตโนมัติ ยอดที่ตั้งของคลังกลางเป็นยอด ณ ตอนบันทึก (ย้ายหรือซื้อที่บันทึกหลังจากนั้นในวันเดียวกันบวกลบต่อ) ของสาขาเป็นยอดสิ้นวัน และคงอยู่แม้มีการบันทึกย้อนหลัง บันทึกเนื้อและวัตถุดิบท้ายหน้าแก้ไขหรือลบได้",
           "เพิ่มเนื้อได้โดยตรง กดไอคอนแก้ไขท้ายแถวเพื่อเปลี่ยนชื่อและยอดในแถว (ใช้วันที่ปัจจุบันอัตโนมัติ) เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน ชื่อชนิดเนื้อใช้ร่วมกับ Settings",
           "PO จากไฟล์เดิมไม่นับเป็นสต๊อก · SO เดิมที่ไม่ได้ระบุเนื้อปรุงสุกยังนับในชนิดเนื้อเดิมจนกว่าจะย้ายข้อมูลอย่างชัดเจน",
-          "เนื้อปรุงสุกหนึ่งแถวต่อรหัส รวม SO และเนื้อที่เพิ่มโดยตรงครั้งเดียว กางรายละเอียดเพื่อจัดสรรจากแต่ละ Lot คลังกลางของเนื้อคือเนื้อรมควันที่ Foodiva ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก",
+          "เนื้อปรุงสุกหนึ่งแถวต่อรหัส รวม SO และเนื้อที่เพิ่มโดยตรงครั้งเดียว กางรายละเอียดเพื่อย้ายจากแต่ละ Lot คลังกลางของเนื้อคือเนื้อรมควันที่ Foodiva ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่ย้ายออก",
           "คงเหลือ = ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขาย ของใบสต๊อกรายวัน Waste นับรวมอยู่ในยอดใช้ไปแล้ว",
           "ตัดจากยอดขาย: เว็บตัดให้เองจากยอดขายและกล่องที่แจก ตามส่วนประกอบของสินค้าใน Settings ยกเว้นเนื้อ ที่สาขาชั่งแล้วกรอกเองในยอดใช้ไป",
           "วันนี้ยังไม่บันทึก: คงเหลือคือยอดล่าสุดที่ยกมา",

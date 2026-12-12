@@ -72,6 +72,7 @@ import {
   poInfo,
   poLines,
   purchaseLots,
+  receiptOf,
   shipments,
   smokeServiceRate,
 } from "./derived";
@@ -180,8 +181,32 @@ const selectError: Record<string, string> = {
   branch: "เลือกสาขา",
   from: "ไม่พบต้นทางที่เลือก",
   to: "ไม่พบปลายทางที่เลือก",
-  transferId: "ไม่พบรายการจัดสรรที่รอสาขานี้ยืนยันรับ",
+  transferId: "ไม่พบรายการย้ายที่รอสาขานี้ยืนยันรับ",
 };
+/** T10: the number of a move to a branch, `MV-YYYY-NNNN`: `nextNumberPreview`'s once it has a
+ *  "transfer" case, else one past the highest of the year, a deleted move's included (as its
+ *  papers are numbered): a number is never reused. */
+function nextTransferNumber(db: Database, date: string) {
+  const prefix = `MV-${date.slice(0, 4)}-`;
+  const held = db.entries
+    .filter(
+      (e) =>
+        e.kind === "transfer" && e.values.transferNumber?.startsWith(prefix),
+    )
+    .map((e) => Number(e.values.transferNumber.slice(prefix.length)) || 0);
+  return (
+    nextNumberPreview(db, "transfer", date) ??
+    prefix + String(Math.max(0, ...held) + 1).padStart(4, "0")
+  );
+}
+/** T11: a change (edit or delete) of a note of these kinds dated before today names its reason. */
+export const reasonKinds: EntryKind[] = [
+  "daily",
+  "stockAdjust",
+  "transfer",
+  "transferReceive",
+  "meatStock",
+];
 /** A note's values as saved: one pass over the kind's fields for `by` (on `lotId`). A field
  *  whose `when` is false is dropped; a typed number, date, time or choice must be one; an
  *  empty core field is listed in `missing`. Then the numbers the web issues itself, kept when
@@ -226,6 +251,11 @@ function noteValues(
         { poLotId: input.poLotId, kg: input.dispatchKg ?? "" },
       ]),
     };
+  const fillMessage = (f: Field) =>
+    `${f.type === "select" ? "เลือก" : "กรอก"}${f.label}`;
+  const unfilled: Field[] = [];
+  // T09: a move kept as a draft saves with anything left empty; it moves nothing until confirmed.
+  const draft = kind === "transfer" && input.draft === "1";
   for (const f of fields(kind, db, by, lotId, kept)) {
     if (f.when && !f.when(input)) continue;
     let value = (input[f.key] ?? "").trim();
@@ -269,8 +299,10 @@ function noteValues(
     // Parts trimmed, empty ones dropped; an address of one line (saved before) as it is.
     const parts = f.type === "address" && addressParts(value);
     if (parts) value = addressValue(parts);
-    if (!value && mustFill(kind, f))
-      assert(false, `${f.type === "select" ? "เลือก" : "กรอก"}${f.label}`);
+    if (!value && mustFill(kind, f, input))
+      // A move's meat fills its item and source below, so it is checked there.
+      if (kind === "transfer") unfilled.push(f);
+      else assert(false, fillMessage(f));
     if (f.core && !value) missing.push(f.key);
     v[f.key] = value;
   }
@@ -298,6 +330,9 @@ function noteValues(
     for (const key of ["item", "from"])
       if (missing.includes(key)) missing.splice(missing.indexOf(key), 1);
   }
+  // UX-07 (2026-12-12): a move is saved only whole (item, places, quantity).
+  const gap = unfilled.find((f) => !v[f.key]);
+  if (gap) assert(false, fillMessage(gap));
   // A sale's products are rows of one list: none is not jotted while any has a count.
   if (
     kind === "sale" &&
@@ -447,12 +482,15 @@ function noteValues(
   }
   if (kind === "transfer" && !lotId && v.meatType) {
     // A kind of meat, kg from one place to another (an old note's Foodiva is the central one).
-    assert(v.to, "เลือกปลายทาง");
+    assert(draft || v.to, "เลือกปลายทาง");
     assert(
       (v.from === foodivaPlace ? centralPlace : v.from) !== v.to,
       "ต้นทางและปลายทางเป็นที่เดียวกันไม่ได้",
     );
-    assert(v.qty && Number(v.qty) > 0, "ใส่น้ำหนักมากกว่า 0");
+    assert(
+      (draft && !v.qty) || (v.qty && Number(v.qty) > 0),
+      "ใส่น้ำหนักมากกว่า 0",
+    );
     v.sku = "";
   } else if (kind === "transfer" && lotId) {
     // Smoked meat, kg of its PO รมควัน, from Foodiva: no SKU, so no warehouse moves it.
@@ -468,6 +506,47 @@ function noteValues(
     assert(!v.item || item, "ไม่พบรายการนี้ ให้เลือกจากรายการที่มีอยู่");
     v.item = v.itemName = item?.name ?? "";
     v.sku = item?.sku ?? "";
+  }
+  if (kind === "transfer") {
+    if (draft) v.draft = "1";
+    /* T10: a confirmed move (saved whole, or a draft confirmed) is numbered MV-YYYY-NNNN, kept
+     * by every edit after; the number marks it as saved since T10. Such a move to a branch
+     * waits for the branch's receipt (`receipt`), into the central warehouse it arrives at
+     * once, and an edit to another place follows that (mutate refuses the move once a receipt
+     * is in). A move saved before has no number: it arrives on its date, edited or not. */
+    const confirming = !draft && (!Object.keys(kept).length || !!kept.draft);
+    if (!draft && (confirming || kept.transferNumber)) {
+      v.transferNumber = kept.transferNumber || nextTransferNumber(db, date);
+      if (branches.includes(v.to)) v.receipt = "1";
+    }
+  }
+  if (kind === "transferReceive" && !Object.keys(kept).length) {
+    // T10: one receipt of a confirmed move sent to this branch with a receipt, not yet received.
+    const sent = entries(db, "transfer").find((e) => e.id === v.transferId);
+    assert(
+      sent &&
+        sent.values.receipt &&
+        !sent.values.draft &&
+        sent.values.to === by.branch,
+      selectError.transferId,
+    );
+    assert(
+      !entries(db, "transferReceive").some(
+        (e) => e.values.transferId === sent.id,
+      ),
+      "รายการนี้ยืนยันรับแล้ว",
+    );
+    assert(date >= sent.date, "วันที่รับต้องไม่ก่อนวันที่ส่ง");
+    // Left empty, all of it arrived.
+    if (!v.receivedQty) {
+      v.receivedQty = String(Number(sent.values.qty) || 0);
+      missing.splice(missing.indexOf("receivedQty"), 1);
+    }
+    assert(
+      Number(v.receivedQty) <= (Number(sent.values.qty) || 0),
+      "จำนวนที่รับมากกว่าจำนวนที่ส่งไม่ได้",
+    );
+    assert(!v.checkNote, "ผลตรวจส่วนต่างให้ Owner ใส่โดยแก้ไขรายการรับ");
   }
   if (kind === "stockAdjust") {
     // One item of the catalogue, at one place, set to a balance, with a reason.
@@ -925,6 +1004,61 @@ function withCodes(
     return { ...row, ...(key === "meatTypes" && { stage }), code };
   });
 }
+/** T15: the rows of a list being saved (`json`), each keeping the dated versions of `field`
+ *  (`history`) it has in `before` (what is sent for them is ignored). A row whose `field`
+ *  changed keeps its versions (a row with none: its old value from the
+ *  start, "") and gets the new one from `from`. A new row has none: its value holds from the
+ *  start. Unchanged is the value in force today (what the readers show, so a list saved back
+ *  as read keeps a version dated later) or the newest stored; it keeps the stored value and
+ *  versions. A new version goes in date order, replacing only one of the same day; the row's
+ *  own value is the last version's.
+ *  shortcut: a value set back to today's from a later day reads as unchanged; give that its own
+ *  action if the Owner needs it. */
+function versioned(
+  before: Values[],
+  json: string,
+  id: string,
+  field: string,
+  history: string,
+  from: string,
+  same: (a: unknown, b: unknown) => boolean,
+): string {
+  type Row = Record<string, unknown>;
+  const was = new Map((before as Row[]).map((row) => [row?.[id], row]));
+  return JSON.stringify(
+    (JSON.parse(json) as Row[]).map((row) => {
+      const rest = { ...row };
+      delete rest[history];
+      const old = was.get(row[id]);
+      if (!old) return rest;
+      const had = Array.isArray(old[history])
+        ? (old[history] as Row[])
+        : undefined;
+      const on = (day: string) =>
+        had
+          ? (had.findLast((v) => String(v.from) <= day) ?? had[0])[field]
+          : old[field];
+      if (same(on(today()), row[field]) || same(old[field], row[field]))
+        return had ? { ...rest, [field]: old[field], [history]: had } : rest;
+      // In date order; a version of the same day is replaced, the later ones stay.
+      const versions = [
+        ...(had ?? [{ from: "", [field]: old[field] ?? "" }]).filter(
+          (version) => String(version.from) !== from,
+        ),
+        { from, [field]: row[field] ?? "" },
+      ].sort((a, b) => (String(a.from) < String(b.from) ? -1 : 1));
+      return { ...rest, [field]: versions.at(-1)![field], [history]: versions };
+    }),
+  );
+}
+/** A recipe (`[{ id, qty }]`) as compared: its components above 0, in id order. */
+const recipeKey = (items: unknown) =>
+  JSON.stringify(
+    (Array.isArray(items) ? items : [])
+      .map((row) => [String(row?.id ?? ""), Number(row?.qty) || 0])
+      .filter(([id, qty]) => id && qty)
+      .sort(),
+  );
 export function mutate(
   db: Database,
   by: Actor,
@@ -955,6 +1089,16 @@ export function mutate(
     assert(target, "ไม่พบรายการที่จะลบหรือย้อนกลับ");
     const block = voidBlock(db, target, by);
     assert(!block, block);
+    // The day it is filed under now, an edit's move included.
+    const targetDate = (
+      entries(db, target.kind).find((e) => e.id === target.id) ?? target
+    ).date;
+    assert(
+      reason.reason ||
+        !reasonKinds.includes(target.kind) ||
+        targetDate >= today(),
+      "ใส่เหตุผลที่ลบรายการของวันก่อนหน้า",
+    );
     // The entry this is about: the target itself, or the one its edit or delete names.
     const about = changeKinds.includes(target.kind)
       ? db.entries.find((e) => e.id === target.values.targetId)
@@ -972,10 +1116,7 @@ export function mutate(
         // The deletes of one action (deleteLot), undone as one (undoGroup).
         ...(input.group && { group: input.group }),
         targetKind: target.kind,
-        // The day it is filed under now, an edit's move included.
-        targetDate: (
-          entries(db, target.kind).find((e) => e.id === target.id) ?? target
-        ).date,
+        targetDate,
         targetRole: target.role,
         targetBranch: target.branch,
       },
@@ -995,6 +1136,13 @@ export function mutate(
     // `toDate` re-dates the entry, `toLotId` moves it to another lot.
     const toDate = input.toDate || target.date;
     checkDay(toDate);
+    // T11: a note of a past day, or one moved into the past, names its reason.
+    assert(
+      reason.reason ||
+        !reasonKinds.includes(note) ||
+        (target.date >= today() && toDate >= today()),
+      "ใส่เหตุผลที่แก้รายการของวันก่อนหน้า",
+    );
     const toLotId = input.toLotId || target.lotId;
     if (toLotId !== target.lotId) {
       assert(
@@ -1007,7 +1155,7 @@ export function mutate(
     /* Checked like a new entry of the same kind by the account that recorded it: the form
      * that account had (its categories, its branch) is the one the entry stays within. */
     const recorder: Actor =
-      target.role === "branch" && !target.actor
+      target.role === "branch"
         ? { role: "branch", branch: target.branch }
         : { role: "owner" };
     const values = noteValues(
@@ -1029,14 +1177,14 @@ export function mutate(
     assert(
       note !== "transferReceive" ||
         values.transferId === target.values.transferId,
-      "แก้รายการจัดสรรที่รับไม่ได้ ให้ลบแล้วยืนยันรับใหม่",
+      "แก้รายการย้ายที่รับแล้วไม่ได้ ให้ลบแล้วยืนยันรับใหม่",
     );
     // So is the branch an expense (or an adjustment) is of: from there it moves by a `transfer`.
     assert(
       (note !== "expense" && note !== "stockAdjust") ||
         !branches.includes(values.warehouse) ||
         values.warehouse === target.branch,
-      'แก้เป็นคลังของสาขาอื่นไม่ได้ ให้ใช้ "จัดสรรสินค้า" หรือลบแล้วจดใหม่',
+      'แก้เป็นคลังของสาขาอื่นไม่ได้ ให้ใช้ "ย้ายของ" หรือลบแล้วจดใหม่',
     );
     // A payroll payment keeps its receipt in its own folder (Composer): it stays one.
     assert(
@@ -1053,6 +1201,41 @@ export function mutate(
       Object.entries(values).filter(
         ([key, value]) => value !== (target.values[key] ?? ""),
       ),
+    );
+    // T09: a confirmed move is not kept as a draft again.
+    assert(
+      note !== "transfer" || !values.draft || !!target.values.draft,
+      "ย้ายของที่ยืนยันแล้วเก็บเป็นร่างไม่ได้",
+    );
+    // T10: a move its branch received changes only in what the receipt does not count on.
+    const received = note === "transfer" ? receiptOf(db, target) : undefined;
+    assert(
+      !received ||
+        !Object.keys(changed).some((key) =>
+          ["qty", "to", "from", "item", "sku", "meatType", "receipt"].includes(
+            key,
+          ),
+        ),
+      "ลบการรับก่อนแก้",
+    );
+    // A receipt is never dated before its move.
+    const sentOn =
+      note === "transferReceive"
+        ? entries(db, "transfer").find((e) => e.id === target.values.transferId)
+            ?.date
+        : received?.date;
+    if (sentOn)
+      assert(
+        note === "transferReceive" ? toDate >= sentOn : toDate <= sentOn,
+        "วันที่รับต้องไม่ก่อนวันที่ส่ง",
+      );
+    // T10: of a receipt only its note and the Owner's check change (and its date).
+    assert(
+      note !== "transferReceive" ||
+        Object.keys(changed).every((key) =>
+          ["note", "checkNote", "missing"].includes(key),
+        ),
+      "แก้ได้เฉพาะวันที่ หมายเหตุ และผลตรวจส่วนต่างของการรับ",
     );
     const moved: Values = {
       ...(toDate !== target.date && { fromDate: target.date, toDate }),
@@ -1200,7 +1383,53 @@ export function mutate(
         })),
       );
     }
-    next.config = { ...db.config, ...v };
+    // T15: a GP, a recipe or a cost that changed is a new version from `effectiveFrom` (a
+    // day, a later one too: "from tomorrow"; empty is today). The day is kept in the log only.
+    assert(
+      !v.effectiveFrom ||
+        (isDay(v.effectiveFrom) && v.effectiveFrom >= "2020-01-01"),
+      "เลือกวันที่มีผล",
+    );
+    const from = v.effectiveFrom || today();
+    if (v.salesChannels !== undefined)
+      v.salesChannels = versioned(
+        listRows(db, "salesChannels"),
+        v.salesChannels,
+        "key",
+        "gp",
+        "gpFrom",
+        from,
+        (a, b) => Number(a) === Number(b),
+      );
+    if (v.products !== undefined)
+      v.products = versioned(
+        listRows(db, "products"),
+        v.products,
+        "id",
+        "items",
+        "itemsFrom",
+        from,
+        (a, b) => recipeKey(a) === recipeKey(b),
+      );
+    if (v.productMoney !== undefined) {
+      const rows = storedList(db.config, "productMoney");
+      // The box with no row yet costs the old `packCost` (productMoney).
+      if (!rows.some((row) => row?.id === boxProduct))
+        rows.push({ id: boxProduct, cost: db.config.packCost ?? "" });
+      v.productMoney = versioned(
+        rows,
+        v.productMoney,
+        "id",
+        "cost",
+        "costFrom",
+        from,
+        (a, b) =>
+          String(a ?? "") === "" || String(b ?? "") === ""
+            ? String(a ?? "") === String(b ?? "")
+            : Number(a) === Number(b),
+      );
+    }
+    next.config = { ...db.config, ...without(v, ["effectiveFrom"]) };
     // One name, one code: over the materials and the assets, renames included.
     if (v.materialList !== undefined || v.skuNames !== undefined) {
       const error = skuNameError(next, db);
@@ -1227,11 +1456,6 @@ export function mutate(
       branches.includes(v.warehouse)
     )
       branch = v.warehouse;
-    // No transfer waits for a receipt (2026-12-08): it is at the branch on its date.
-    assert(
-      kind !== "transferReceive",
-      "ไม่ต้องยืนยันรับแล้ว ของที่ส่งเข้าสาขาทันที",
-    );
     const day = date.slice(2).replaceAll("-", "");
     if (kind === "purchase") {
       // V2-PO-01: a PO opens its own lot, `F<yymmdd>-NNN` with the next `PO-YYYY-NNNN`.
@@ -1271,7 +1495,13 @@ export function mutate(
     }
     entry = { kind, role: by.role, lotId, branch, date, values: v };
   }
-  next.entries.push({ id: newId(), at: new Date().toISOString(), ...entry });
+  next.entries.push({
+    id: newId(),
+    at: new Date().toISOString(),
+    ...entry,
+    // T12: the Owner jotting for a branch: the branch's entry, stamped with who wrote it.
+    ...(by.role === "branch" && by.actor === "owner" && { actor: "owner" }),
+  });
   /* A branch holds no asset of the Owner's that never reached it, so it cannot tell the
    * highest asset code (`AST-`) from its log alone: the Owner's saves keep it in the
    * settings a branch receives, and `nextSku` reads it. */
@@ -1372,7 +1602,7 @@ export function editMeatStock(
 export function adjustStock(
   db: Database,
   by: Actor,
-  input: { sku: string; place: string; qty: string; note: string },
+  input: { sku: string; place: string; qty: string; note: string } & Values,
   date: string,
 ): Database {
   assert(by.role === "owner", forbidden);
@@ -1395,6 +1625,8 @@ export function adjustStock(
     by,
     "stockAdjust",
     {
+      // T11: `before`, `countedBy` and the evidence (`attachment…`) as sent.
+      ...without(input, ["place"]),
       item: item.name,
       sku: input.sku,
       warehouse: input.place,

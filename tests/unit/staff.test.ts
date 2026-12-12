@@ -41,6 +41,12 @@ describe("Staff wages", () => {
     expect(w.ids.size).toBeGreaterThan(0);
   });
 
+  it("waits for the sales money while pieces sold have none (T01)", () => {
+    const w = staffWages(db, "2026");
+    expect(w.unpriced).toBeGreaterThan(0);
+    expect(staffWages(seed, "2026").unpriced).toBe(0);
+  });
+
   it("counts an old expense typed payroll as ค่าแรง, as the P&L does", () => {
     const before = staffWages(db, "2026");
     const withOld = {

@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, within } from "storybook/test";
+import { Textarea } from "@/components/atoms/Textarea";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { FormField } from "./FormField";
 
 const meta = {
   title: "Molecules/ConfirmDialog",
@@ -40,6 +42,25 @@ export const Saving: Story = { args: { saving: true } };
 /** The save was refused: the reason in place of the message, the confirm off. */
 export const Error: Story = {
   args: { error: "รายการเนื้อ: 「เนื้อ」ลบไม่ได้" },
+};
+
+/** A field to fill under the message (a reason for deleting a past day's notes): it stays
+ *  when the save is refused, the refusal in place of the message. */
+export const WithField: Story = {
+  args: {
+    title: "ลบ PO-2026-0001",
+    error: "ใส่เหตุผลที่ลบรายการของวันก่อนหน้า",
+    field: (
+      <FormField label="เหตุผลที่ลบ">
+        <Textarea aria-label="เหตุผลที่ลบ" rows={2} />
+      </FormField>
+    ),
+  },
+  play: async () => {
+    await expect(
+      within(document.body).getByLabelText("เหตุผลที่ลบ"),
+    ).toBeVisible();
+  },
 };
 
 export const AddMeat: Story = {

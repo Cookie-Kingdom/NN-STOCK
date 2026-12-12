@@ -12,7 +12,9 @@ import { today } from "@/lib/format";
 import {
   adjustStock,
   branches,
+  centralPlace,
   materialList,
+  mutate,
   placeLabel,
   seed,
   type Database,
@@ -49,12 +51,12 @@ const at = (section: string) => ({
   nextjs: { navigation: { pathname: `/owner/inventory/${section}` } },
 });
 
-/** 「ภาพรวม Stock」: แถบเลือกสองแท็บ · การ์ด มูลค่า Stock รวม (สีน้ำเงิน) · ปุ่ม「จัดสรรสินค้า」และ「เพิ่มรายการ」 ·
+/** 「ภาพรวม Stock」: แถบเลือกสองแท็บ · การ์ด มูลค่า Stock รวม (สีน้ำเงิน) · ปุ่ม「ย้ายของ」「สร้างสินค้าใหม่」และ「รับของเข้า」 ·
  *  ตาราง「Stock」: หัวกลุ่ม เนื้อ · เนื้อปรุงสุก · วัตถุดิบ และตาราง「Inventory」: วัสดุบรรจุภัณฑ์ ·
  *  แต่ละตารางมีช่องค้นหา ตัวกรอง ประเภท (เฉพาะ Stock) · สถานะ (หมด / มีของ) · ที่เก็บ ·
  *  รหัส · ยอดแต่ละที่ (แดง「หมด」เมื่อ 0 หรือติดลบ) · รวม · มูลค่า ·
  *  ดินสอแก้ยอด (ไม่มีในแถวเนื้อ) ·
- *  ไม่มีคอลัมน์ระหว่างส่ง: ของที่ส่งเข้าสาขาทันที */
+ *  ไม่มีคอลัมน์ระหว่างส่ง: ระหว่างส่งและค้างตรวจอยู่ใต้ยอดของที่นั้น */
 export const Overview: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -72,13 +74,14 @@ export const Overview: Story = {
     await expect(
       canvas.getByRole("region", { name: "Inventory" }),
     ).toBeVisible();
-    const add = within(canvas.getByRole("group", { name: "เพิ่มรายการ" }));
+    const add = within(canvas.getByRole("group", { name: "จัดการสต๊อก" }));
     await expect(
-      add.getByRole("button", { name: "เพิ่มรายการ" }),
+      add.getByRole("button", { name: "สร้างสินค้าใหม่" }),
     ).toBeVisible();
+    await expect(add.getByRole("button", { name: "รับของเข้า" })).toBeVisible();
     await expect(
       within(add.getByRole("group", { name: "จดบันทึก" })).getByRole("button", {
-        name: "จัดสรรสินค้า",
+        name: "ย้ายของ",
       }),
     ).toBeVisible();
   },
@@ -95,12 +98,12 @@ export const NoMatch: Story = {
   },
 };
 
-/** 「เพิ่มรายการ」เปิดฟอร์ม ชื่อรายการ และประเภท */
+/** 「สร้างสินค้าใหม่」เปิดฟอร์ม ชื่อรายการ และประเภท */
 export const AddItem: Story = {
   tags: ["!autodocs"],
   play: async ({ canvasElement }) => {
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "เพิ่มรายการ" }),
+      within(canvasElement).getByRole("button", { name: "สร้างสินค้าใหม่" }),
     );
     const dialog = within(
       within(canvasElement.ownerDocument.body).getByRole("dialog"),
@@ -130,9 +133,74 @@ export const ByType: Story = {
   },
 };
 
+/** 「รับของเข้า」 เปิดฟอร์มจดรายจ่าย (ซื้อเข้า) ของโปรเจกต์ร้าน สถานที่เริ่มที่คลังกลาง เลือกรายการที่มีอยู่ */
+export const ReceiveGoods: Story = {
+  tags: ["!autodocs"],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "รับของเข้า" }),
+    );
+    await expect(
+      within(canvasElement.ownerDocument.body).getByRole("dialog"),
+    ).toBeVisible();
+  },
+};
+
 const material = materialList(sampleDb).find((m) => m.code)!;
-/** 「แก้ไข」 หัวการ์ด Inventory เปิดช่องยอดทุกแถวพร้อมกัน (อีกการ์ดกดไม่ได้) · บันทึกครั้งเดียว */
+const owner = accountById("owner")!;
+const branch = branches[0];
+/** Two moves of the material to the first branch today: 10 received as 9 by สมชาย (ค้างตรวจ 1),
+ *  and 4 still on its way (ระหว่างส่ง 4). */
+const moving = (() => {
+  const send = (db: Database, qty: string) =>
+    mutate(
+      db,
+      owner,
+      "transfer",
+      { item: material.name, from: centralPlace, to: branch, qty },
+      "",
+      today(),
+    );
+  const sent = send(sampleDb, "10");
+  return mutate(
+    send(sent, "4"),
+    { role: "branch", branch },
+    "transferReceive",
+    {
+      transferId: sent.entries.at(-1)!.id,
+      receivedQty: "9",
+      receiver: "สมชาย",
+    },
+    "",
+    today(),
+  );
+})();
+
+/** ย้ายของไปสาขาที่ต้องยืนยันรับ: ใต้ยอดของสาขาบอก「ระหว่างส่ง 4」(ยังไม่รับ) และ「ค้างตรวจ 1」
+ *  (ส่ง 10 รับจริง 9 ยังไม่มีผลตรวจ) · ยอดของสาขาไม่รวมทั้งสองอย่าง */
+export const InTransit: Story = {
+  parameters: { db: moving },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      canvas.getByLabelText("ค้นหา Inventory"),
+      material.code,
+    );
+    const row = within(
+      within(canvas.getByRole("region", { name: "Inventory" })).getByRole(
+        "row",
+        { name: new RegExp(`^${material.code}`) },
+      ),
+    );
+    await expect(row.getByText(/^ระหว่างส่ง 4/)).toBeVisible();
+    await expect(row.getByText(/^ค้างตรวจ 1/)).toBeVisible();
+  },
+};
+
+/** 「แก้ไข」 หัวการ์ด Inventory เปิดช่องยอดทุกแถวพร้อมกัน (อีกการ์ดกดไม่ได้) · 「บันทึก」 เปิดหน้ายืนยัน
+ *  ยอดก่อน → หลัง · เหตุผล (ต้องใส่ ปุ่มยืนยันจึงกดได้) · ผู้นับ · หลักฐานการนับ · ยืนยันแล้วบันทึกครั้งเดียว */
 export const AdjustBalance: Story = {
+  tags: ["!autodocs"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const inventory = within(canvas.getByRole("region", { name: "Inventory" }));
@@ -154,6 +222,17 @@ export const AdjustBalance: Story = {
     await userEvent.click(
       inventory.getByRole("button", { name: "บันทึก Inventory" }),
     );
+    const dialog = within(
+      within(canvasElement.ownerDocument.body).getByRole("dialog"),
+    );
+    await expect(
+      dialog.getByRole("list", { name: "ยอดที่เปลี่ยน" }),
+    ).toHaveTextContent(/→ 7/);
+    const confirm = dialog.getByRole("button", { name: "ยืนยัน" });
+    await expect(confirm).toBeDisabled();
+    await userEvent.type(dialog.getByLabelText("เหตุผล"), "นับจริง");
+    await userEvent.type(dialog.getByLabelText("ผู้นับ"), "สมชาย");
+    await userEvent.click(confirm);
     await expect(
       await inventory.findByRole("button", { name: "แก้ไข Inventory" }),
     ).toBeEnabled();
@@ -232,6 +311,36 @@ export const History: Story = {
     await expect(moves).toHaveTextContent("ตั้งยอด/นับ");
     // Each line shows the time its note was saved.
     await expect(moves).toHaveTextContent(/\d{2}:\d{2}/);
+  },
+};
+
+/** 「ประวัติรายการ」 ของสาขาที่รับของ: บรรทัด รับจากการย้าย 9 (นับเข้า) · รับขาด 1 พร้อมป้าย ค้างตรวจ ·
+ *  ระหว่างส่ง 4 (สองบรรทัดหลังเป็นสีเทา ไม่นับเข้ายอดของที่ไหน) · แต่ละบรรทัดมีเลขใบย้าย และผู้รับเมื่อรับแล้ว ·
+ *  บรรทัดระหว่างส่งมีปุ่ม「รับแทนสาขา」เปิดฟอร์มรับของของสาขานั้น */
+export const HistoryTransfers: Story = {
+  tags: ["!autodocs"],
+  parameters: { ...at("history"), db: moving },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      within(canvas.getByRole("radiogroup", { name: "สถานที่" })).getByRole(
+        "radio",
+        { name: placeLabel(branch) },
+      ),
+    );
+    await userEvent.type(canvas.getByLabelText("ค้นหารายการ"), material.code);
+    const moves = canvas.getByRole("list", {
+      name: `การเคลื่อนไหว ${material.name} ${placeLabel(branch)}`,
+    });
+    for (const text of ["ระหว่างส่ง", "รับขาด", "ค้างตรวจ", "ผู้รับ สมชาย"])
+      await expect(moves).toHaveTextContent(text);
+    await expect(moves).toHaveTextContent(/MV-\d{4}-\d{4}/);
+    await userEvent.click(
+      within(moves).getByRole("button", { name: "รับแทนสาขา" }),
+    );
+    await expect(
+      within(canvasElement.ownerDocument.body).getByRole("dialog"),
+    ).toHaveTextContent(`บันทึกแทนสาขา${branch}`);
   },
 };
 

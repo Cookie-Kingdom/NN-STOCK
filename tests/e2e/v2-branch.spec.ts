@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
+  confirmMove,
   bangkokDate,
   bell,
   confirmDelete,
@@ -10,6 +11,7 @@ import {
   logRows,
   openBell,
   openPage,
+  receiveMove,
   openRow,
   pageButtons,
   pageTo,
@@ -34,7 +36,7 @@ const year = today.slice(0, 4);
 /** The pay form's ประเภท, not its ประเภทบิล. */
 const category = /^ประเภท(?!บิล)/;
 /** Daily Log: the row of a note as it was jotted, by its kind and the day the note is about
- *  (the cell of วันที่รายการ), `offset` days from today. */
+ *  (the cell of วันที่เกิดรายการ), `offset` days from today. */
 const jotted = (page: Page, kind: string, offset = 0) =>
   rows(page, kind).filter({
     has: page.getByRole("cell", {
@@ -218,7 +220,7 @@ test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are 
 
   await signInAs(page, "owner");
   await openPage(page, "Overview", true);
-  const pl = region(page, "P&L รายเดือน");
+  const pl = region(page, "กำไรขาดทุนตามเงินรับจ่าย รายเดือน");
   const line = (name: RegExp) =>
     pl.getByRole("row", { name }).getByRole("cell").nth(1);
   // The P&L names the expense form's types: a branch expense and a shipping fee are both อื่นๆ.
@@ -528,7 +530,13 @@ test("12b · V2-CAL-10 a product the Owner adds in Menu & Recipe is a count fiel
   await expect(product.getByRole("button", { name: "ลบสินค้า" })).toBeVisible();
   await expect(product.getByLabel("จำนวน เนื้อรมควัน")).toHaveValue("120");
   await component("น้ำพริก", "1");
-  await saveProduct();
+  // A saved product's changed recipe asks from when first (T15): from today, as it starts.
+  await product.getByRole("button", { name: "บันทึก", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "ยืนยันวันที่มีผล" })
+    .getByRole("button", { name: "ยืนยัน" })
+    .click();
+  await expect(product).toHaveCount(0);
   await expect(list).toContainText("2 ส่วนประกอบ");
   // A second product, of two tubes, with nothing set yet.
   await page
@@ -830,18 +838,18 @@ test.describe("phone, 390px wide", () => {
   });
 });
 
-test("Stock: the Owner allocates smoked meat from Foodiva to a branch, where it is at once on its Stock page", async ({
+test("Stock: the Owner allocates smoked meat from Foodiva to a branch, where it is on its Stock page once received", async ({
   page,
 }) => {
   await start(page, "sample");
   await signInAs(page, "owner");
   await openPage(page, "Stock");
   // The sample predates the raw/cooked split: its smoked meat is counted under the old kind,
-  // a Lot รมควัน a line of the row's 「รายละเอียด Lot และจัดสรร」, with what Foodiva holds of it.
+  // a Lot รมควัน a line of the row's 「รายละเอียด Lot และย้าย」, with what Foodiva holds of it.
   const meat = region(page, "เนื้อจากบันทึกเดิม (ยังไม่แยกผลผลิต)")
     .getByRole("row")
     .filter({ hasText: "RM-0001" });
-  await meat.getByText("รายละเอียด Lot และจัดสรร", { exact: true }).click();
+  await meat.getByText("รายละเอียด Lot และย้าย", { exact: true }).click();
   const lines = meat.locator("details span");
   const held = /^(SO-\S+) · Foodiva ([\d,.-]+) กก\.$/;
   let so = "";
@@ -856,24 +864,22 @@ test("Stock: the Owner allocates smoked meat from Foodiva to a branch, where it 
   }
   expect(so).not.toBe("");
   const left = lines.filter({ hasText: new RegExp(`^${so} · Foodiva`) });
-  await meat.getByRole("button", { name: `จัดสรร ${so}`, exact: true }).click();
-  await expect(popupTitle(page)).toHaveText(
-    new RegExp(`^จัดสรรสินค้า · .+ ${so}`),
-  );
+  await meat.getByRole("button", { name: `ย้าย ${so}`, exact: true }).click();
+  await expect(popupTitle(page)).toHaveText(new RegExp(`^ย้ายของ · .+ ${so}`));
   // It starts at all that is left there.
   await expect(form(page).getByLabel(/^น้ำหนัก/)).toHaveValue(String(before));
   await fill(page, [/^สาขาปลายทาง/, "สาขามีนบุรี"], [/^น้ำหนัก/, "4"]);
   await expect(form(page).getByLabel(/^การรับของ/)).toHaveCount(0);
-  await save(page);
+  await confirmMove(page);
   // It leaves Foodiva at once.
   await expect(left).toHaveText(
     `${so} · Foodiva ${+(before - 4).toFixed(2)} กก.`,
   );
 
-  // The branch has it at once on its Stock sheet: nothing to confirm.
+  // The branch has it on its Stock sheet once it receives it (T10).
   await signInAs(page, "minburi");
-  await openPage(page, "Stock");
-  await expect(region(page, "รอยืนยันรับสินค้า")).toHaveCount(0);
+  await receiveMove(page);
+  await expect(region(page, "รอรับของ")).toHaveCount(0);
   await expect(page.getByRole("main")).toContainText("รับเข้าอัตโนมัติ 4");
 });
 

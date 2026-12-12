@@ -58,3 +58,9 @@ export const Empty: Story = { args: { rows: [] } };
 
 /** จอ 390px */
 export const Phone: Story = { ...phone };
+
+/** ช่วงนี้มีบันทึกขายที่ยังไม่จดเงิน: ทุกแถวขึ้น 「ยังคำนวณกำไรไม่ได้」 ไม่มีแถบเขียว ยอดเป็น
+ *  「มูลค่าตามราคาเมนู」 · แถวที่ยังไม่มีต้นทุนมีปุ่ม 「เปิดสูตร」 */
+export const MoneyMissing: Story = {
+  args: { moneyMissing: true, onRecipe: () => {} },
+};

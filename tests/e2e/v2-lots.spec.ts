@@ -99,7 +99,7 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
   await start(page, "seed");
   await signInAs(page, "owner");
   await openPage(page, "Lots & Document");
-  await expect(page.getByText(/ยังไม่มี PO รมควันและ PO เนื้อ/)).toBeVisible();
+  await expect(page.getByText(/ยังไม่มีใบสั่งซื้อ/)).toBeVisible();
 
   // No PO เนื้อ exists yet: the PO รมควัน is its own document, with the number it will get.
   await smokeOrder(page, "100");

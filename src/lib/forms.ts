@@ -102,6 +102,8 @@ export type Field = {
   accept?: string;
   /** Hidden, and not saved, when false. */
   when?: (values: Values) => boolean;
+  /** Never shown: saved as the caller sends it (a count's `before`). */
+  hidden?: boolean;
 };
 const text = (key: string, label: string, extra?: Partial<Field>): Field => ({
   key,
@@ -439,15 +441,19 @@ const roundField = (db: Database, lotId?: string): Field => ({
   })),
 });
 /** The income and expense forms: every field shown outside 「เพิ่มเติม」 must be
- *  filled before a save (create or edit); `mutate` refuses, the Composer keeps 「บันทึก」 off. */
-export const mustFill = (kind: string, f: Field) =>
-  (kind === "income" || kind === "expense") &&
-  !f.more &&
-  f.group !== "extra" &&
-  f.type !== "file" &&
-  f.type !== "textarea" &&
-  // A pick with nothing to pick (a type with no list yet) cannot be filled.
-  !(f.type === "select" && f.options?.length === 0);
+ *  filled before a save (create or edit); `mutate` refuses, the Composer keeps 「บันทึก」 off.
+ *  A move (`transfer`, UX-07 2026-12-12): its item, places and quantity, unless `values`
+ *  is a draft (`draft: "1"`, T09), which saves with any of them left empty. */
+export const mustFill = (kind: string, f: Field, values?: Values) =>
+  kind === "transfer"
+    ? values?.draft !== "1" && ["item", "from", "to", "qty"].includes(f.key)
+    : (kind === "income" || kind === "expense") &&
+      !f.more &&
+      f.group !== "extra" &&
+      f.type !== "file" &&
+      f.type !== "textarea" &&
+      // A pick with nothing to pick (a type with no list yet) cannot be filled.
+      !(f.type === "select" && f.options?.length === 0);
 
 /** The fields of `kind`'s form, in order, for the account `by`. The entry date is not among
  *  them: every form has it (always set, today at most). `lotId`: the PO รมควัน a round step
@@ -494,6 +500,13 @@ export function fields(
         core(placeField("warehouse", "คลัง")),
         core(number("qty", "ยอดคงเหลือ", undefined, { signed: true })),
         core(text("note", "เหตุผล", { type: "textarea" })),
+        // The balance when the count was saved (T11): shown beside the count, never typed.
+        number("before", "ยอดก่อนนับ", undefined, {
+          signed: true,
+          hidden: true,
+        }),
+        text("countedBy", "ผู้นับ"),
+        file("หลักฐานการนับ"),
       ];
     case "purchase": {
       // No hints under the PO forms' inputs (2026-12-11).
@@ -928,7 +941,8 @@ export function fields(
           { when: (values) => values.incomeType === "sales" },
         ),
         text("reference", "เลขที่อ้างอิง", { group: "extra" }),
-        // Core, but a sales receipt naming its channel may leave it empty (`mutate`).
+        // Core and must-fill on every income (Accounting 2026-12-07); `mutate` still lets an
+        // older sales receipt naming its channel keep it empty.
         core(
           text("item", "รายการ", {
             type: "select",
@@ -1004,7 +1018,7 @@ export function fields(
       return [
         {
           key: "transferId",
-          label: "รายการจัดสรร",
+          label: "รายการที่ย้าย",
           type: "select",
           search: true,
           // Every transfer sent to the branch (to any, for another reader), so a saved
@@ -1018,14 +1032,22 @@ export function fields(
                 .join(" · "),
             })),
         },
+        // T10: what arrived (0 up to the quantity sent; empty is all of it) and who took it.
+        core(number("receivedQty", "จำนวนที่รับ")),
+        core(text("receiver", "ผู้รับ")),
         note,
+        file("หลักฐานการรับ"),
+        // Filled only by the Owner, by editing the receipt: it closes ค้างตรวจ (mutate).
+        text("checkNote", "ผลตรวจส่วนต่าง", { type: "textarea", more: true }),
       ];
   }
 }
 /** The storage folder a file of a `kind` note goes to (attachment-store.ts): the kind, but a
  *  payroll receipt goes to `payroll` (Owner only), a Foodiva invoice to `foodivaConfirm`, a
- *  ledger expense's or income's document to `purchase` and a sale's proof to `pay`, the one folder a branch may write to (folders the storage policies already take,
- *  so no SQL change: a folder they do not list is refused with a 400). */
+ *  ledger expense's or income's document to `purchase` and a sale's proof to `pay`. The storage
+ *  policies list the folders each role may write (a folder they do not list is refused with a
+ *  400): a branch `pay` and `transferReceive`, the Owner also `stockAdjust` and
+ *  `transferReceive` (20261212000001_attachments_count_receipt.sql). */
 export const attachmentFolder = (kind: NoteKind, values: Values) =>
   kind === "pay" && values.category === payrollCategory
     ? "payroll"

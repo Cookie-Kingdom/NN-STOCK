@@ -7,6 +7,7 @@ import { td, th } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { baht } from "@/lib/format";
 import { Caption } from "@/components/atoms/Text";
+import { MissingMark } from "@/components/atoms/MissingMark";
 import {
   assetDepreciation,
   ledgerChoices,
@@ -28,7 +29,9 @@ const company = "";
  *  after GP and the recipe cost of what it sold, 「ยอดเดิม」 and money with no pieces left out)
  *  less its own fixed costs of Settings × the months (`fixedOver`, `fixedMonths`); then the
  *  branches' total less the ส่วนกลาง fixed costs and the assets' depreciation of the period
- *  (`assetDepreciation`), neither split to a branch, = `net`. */
+ *  (`assetDepreciation`), neither split to a branch, = `net`. A row's `pending` (from
+ *  `costBreakdown`: it sold pieces with no money typed) makes `totals.pending` and `pending`:
+ *  its figures are kept as numbers, but they are no loss to show (handoff UX-18). */
 export function branchPl(db: Database, key: string, today: string) {
   const months = fixedMonths(key, today);
   const rows = costBreakdown(db, key).branches.map((b) => {
@@ -54,10 +57,12 @@ export function branchPl(db: Database, key: string, today: string) {
       cost: sum((r) => r.cost),
       fixed: sum((r) => r.fixed),
       profit: total,
+      pending: rows.some((r) => r.pending),
     },
     central,
     depreciation,
     net: total - central - depreciation,
+    pending: rows.some((r) => r.pending),
   };
 }
 
@@ -74,6 +79,7 @@ function BranchPl({
   const pl = branchPl(db, month, today);
   const unpieced = pl.rows.some((r) => Math.abs(r.unpieced) >= 0.005);
   const out = (x: number) => flowBaht(x, "out");
+  const wait = <MissingMark>รอยอดเงิน</MissingMark>;
   const line = (
     name: string,
     r: {
@@ -82,16 +88,17 @@ function BranchPl({
       cost: number;
       fixed: number;
       profit: number;
+      pending: boolean;
     },
     strong = false,
   ) => (
     <tr key={name} className={strong ? "font-semibold" : undefined}>
       <td className={td}>{name}</td>
-      <Num>{flowBaht(r.net, "in")}</Num>
+      <Num>{r.pending && !r.net ? wait : flowBaht(r.net, "in")}</Num>
       {unpieced && <Num>{flowBaht(r.unpieced, "in")}</Num>}
       <Num>{out(r.cost)}</Num>
       <Num>{out(r.fixed)}</Num>
-      <Num>{balanceBaht(r.profit)}</Num>
+      <Num>{r.pending ? wait : balanceBaht(r.profit)}</Num>
     </tr>
   );
   const span = unpieced ? 5 : 4;
@@ -130,7 +137,7 @@ function BranchPl({
           <tr className="font-semibold">
             <td className={td}>กำไรสุทธิ</td>
             <td className={td} colSpan={span - 1} />
-            <Num>{balanceBaht(pl.net)}</Num>
+            <Num>{pl.pending ? wait : balanceBaht(pl.net)}</Num>
           </tr>
         </tbody>
       </FigureTable>
@@ -142,6 +149,11 @@ function BranchPl({
         ค่าเสื่อมราคาตามอายุการใช้งานที่ตั้งในแท็บสินทรัพย์ · ค่าใช้จ่ายคงที่ =
         ยอดต่อเดือน × จำนวนเดือนของช่วงนี้ ทุกเดือนใช้รายการตามที่ตั้งไว้ตอนนี้
         (รายการไม่มีวันเริ่ม) · ไม่นับบันทึกที่มียอดเดิม
+        {pl.pending && (
+          <span className="block text-warning">
+            รอยอดเงิน: สาขาที่ขายแล้วแต่ยังไม่จดเงิน ยังสรุปกำไรไม่ได้
+          </span>
+        )}
         {unpieced && (
           <span className="block">
             ยอดเดิมและเงินที่ไม่ระบุช่องทางไม่มีจำนวนชิ้น ไม่นับในกำไร

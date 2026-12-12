@@ -101,6 +101,9 @@ export function FinancePage({
   // Only the channels with a receipt jotted: what another one was paid is not known.
   const known = due.channels.filter((c) => (c.key || c.sold) && c.jotted);
   const unreceived = sumOf(known.map((c) => Math.max(c.left, 0)));
+  // A sales base still short (UX-15): no "รับเกิน", and no 0 owed from it.
+  // Paragon jots no sale notes: its receipts have no base here, as before.
+  const short = shop && known.some((c) => !c.complete);
   /* The chart opens on the month and the five before it, or a year as its twelve months,
    * never past today (a future bar would read as a real ฿0).
    * ponytail: a bar reads the whole log once: one pass that buckets by date if a long log
@@ -252,9 +255,9 @@ export function FinancePage({
         {tabs}
         {control}
         {tab === "bridge" ? (
-          <ProfitToCash db={db} period={key} today={today} />
+          <ProfitToCash ws={ws} db={db} period={key} today={today} />
         ) : (
-          <BalanceSheet db={db} period={key} today={today} />
+          <BalanceSheet ws={ws} db={db} period={key} today={today} />
         )}
       </div>
     );
@@ -287,14 +290,21 @@ export function FinancePage({
             value:
               !known.length && due.channels.some((c) => c.sold) ? (
                 <MissingMark />
+              ) : short && !unreceived ? (
+                <MissingMark>รอตรวจยอดรับ</MissingMark>
               ) : undefined,
-            note: due.pending.count ? (
+            note: (
               <>
-                รอรับอีก {due.pending.count} รายการ{" "}
-                {flowBaht(due.pending.amount, "in")}
+                {short && "เฉพาะรายการที่จดแล้ว · "}
+                {due.pending.count ? (
+                  <>
+                    รอรับอีก {due.pending.count} รายการ{" "}
+                    {flowBaht(due.pending.amount, "in")}
+                  </>
+                ) : (
+                  "ไม่มีรายการรอรับ"
+                )}
               </>
-            ) : (
-              "ไม่มีรายการรอรับ"
             ),
           }}
           toPay={{
@@ -322,7 +332,7 @@ export function FinancePage({
           <div className="flex min-w-0 flex-col gap-4">
             <FigureCard
               title="ยอดค้างรับแยกช่องทางขาย"
-              note="ยอดขายทั้งหมดหลังหัก GP หักเงินที่รับแล้ว นับถึงวันนี้"
+              note={`ยอดขายทั้งหมดหลังหัก GP หักเงินที่รับแล้ว นับ${due.since ? `ตั้งแต่ ${dateLabel(due.since)} ` : ""}ถึงวันนี้`}
             >
               {due.channels.length ? (
                 <FigureTable paginate>
@@ -363,8 +373,21 @@ export function FinancePage({
                           <Num>
                             <MissingMark />
                           </Num>
+                        ) : !x.complete && x.left <= 0 ? (
+                          <Num>
+                            <MissingMark>
+                              รอตรวจยอดรับ {baht(x.received)}
+                            </MissingMark>
+                          </Num>
                         ) : x.left > 0 ? (
-                          <Num tone="warning">{baht(x.left)}</Num>
+                          <Num tone="warning">
+                            {baht(x.left)}
+                            {!x.complete && (
+                              <Caption as="span" className="block">
+                                เฉพาะรายการที่จดแล้ว
+                              </Caption>
+                            )}
+                          </Num>
                         ) : x.left < 0 ? (
                           <Num tone="warning">รับเกิน {baht(-x.left)}</Num>
                         ) : (

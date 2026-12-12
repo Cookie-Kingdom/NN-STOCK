@@ -1,6 +1,8 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Badge } from "@/components/atoms/Badge";
+import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption } from "@/components/atoms/Text";
@@ -18,6 +20,7 @@ import {
   cashBalances,
   channelSales,
   giftBoxes,
+  inventoryOverview,
   legacySale,
   monthPl,
   netSalesByBranch,
@@ -27,8 +30,10 @@ import {
   products,
   receivables,
   salesDue,
-  stockValue,
   todoOpens,
+  type Database,
+  type Product,
+  unpricedSales,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CashLineChart } from "./CashLineChart";
@@ -39,7 +44,14 @@ import {
 } from "./ChannelSalesChart";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { balanceBaht, flowBaht } from "./MoneySummary";
-import { FigureCard, FigureTable, Num, share } from "./PlTable";
+import { pieceCost } from "./FeasibilityPage";
+import {
+  FigureCard,
+  FigureTable,
+  Num,
+  monthlyExpenseMissing,
+  share,
+} from "./PlTable";
 import { TopProducts } from "./TopProducts";
 import {
   Bars,
@@ -47,6 +59,13 @@ import {
   usePeriod,
   type FigureStatus,
 } from "./overviewParts";
+
+/** One piece of `product` as Menu & Recipe and Cost Breakdown cost it (`pieceCost`), or null
+ *  while its recipe is `incomplete` (handoff T04): what `productSales` takes. */
+export const menuCost = (db: Database, product: Product) => {
+  const recipe = pieceCost(db, product);
+  return recipe.incomplete ? null : recipe.total;
+};
 
 /** The shop's Overview (decision 005), by month or year: six headline figures, each with how
  *  far it can be trusted (จริง / ประมาณการ / ยังไม่ครบ); the sales after each channel's GP as
@@ -64,50 +83,91 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
 
   const channels = channelSales(db, key, to);
   const netSales = channels.reduce((a, c) => a + c.net, 0);
-  const menus = productSales(db, key, to);
+  const menus = productSales(db, key, to, (p) => menuCost(db, p));
   const sold = menus.reduce((a, m) => a + m.qty, 0);
   const unit = pieceUnit(products(db.config));
   const cost = menus.reduce((a, m) => a + (m.cost ?? 0), 0);
   const gross = netSales - cost;
   const pl = monthPl(db, key);
+  // Pieces sold with no money typed: the money figures wait for them (handoff UX-03).
+  const unpriced = unpricedSales(db, key, to);
+  const noMoney = unpriced.notes.length > 0;
+  // A sale's money or a menu's cost not typed yet: no margin % from part of the figures.
+  const partialGross = noMoney || menus.some((m) => m.cost === null);
+  const waitMoney = <MissingMark>รอยอดเงินขาย</MissingMark>;
   const owed = receivables(db).channels;
   const toReceive = owed.reduce((a, c) => a + Math.max(0, c.left), 0);
+  const owedShort = owed.some((c) => !c.complete);
   const days: string[] = [];
   for (let d = period.start; d <= last; d = shiftDays(d, 1)) days.push(d);
   const balances = cashBalances(db, days);
-  const stock = stockValue(db);
+  // As the Inventory page totals it: the rows with a cost; one holding stock with none is left out.
+  const stockRows = inventoryOverview(db, today);
+  const stockWorth = stockRows.reduce((a, r) => a + (r.value ?? 0), 0);
+  const noCost = stockRows.filter(
+    (r) => r.total !== 0 && r.value === null,
+  ).length;
+  // UX-02: จริง only once the period holds its monthly bills; else a way to the P&L.
+  const billsMissing = monthlyExpenseMissing(pl.byCategory);
   const kpis: {
     label: string;
     value: number;
     note: string;
     status: FigureStatus;
     way?: "in";
+    /** Stands in for the figure while it waits for data. */
+    pending?: ReactNode;
+    /** Stands in for the status badge. */
+    badge?: ReactNode;
   }[] = [
     {
       label: "ยอดขาย",
       value: netSales,
-      note: `${qty(sold)} ${unit} · แจก ${qty(giftBoxes(db, key).boxes)} · หลังหัก GP`,
-      status: salesDue(db, key, to) ? "inc" : "real",
+      note: `${qty(sold)} ${unit} · แจก ${qty(giftBoxes(db, key).boxes)} · หลังหัก GP${noMoney ? ` · ขาดยอดเงิน ${qty(unpriced.pieces)} ${unit} เฉพาะรายการที่จดแล้ว` : ""}`,
+      status: salesDue(db, key, to) || noMoney ? "inc" : "real",
+      pending: noMoney && !netSales ? waitMoney : undefined,
       way: "in",
     },
     {
       label: "กำไรขั้นต้น",
       value: gross,
-      note: `${share(gross, netSales) || "—"} ของยอดขาย · หักต้นทุนสินค้าแล้ว`,
-      status: menus.some((m) => m.cost === null) ? "inc" : "est",
+      note: partialGross
+        ? "เฉพาะรายการที่จดแล้ว · หักต้นทุนสินค้าแล้ว"
+        : `${share(gross, netSales) || "—"} ของยอดขาย · หักต้นทุนสินค้าแล้ว`,
+      status: partialGross ? "inc" : "est",
+      // Every piece costed against only part of the money would read as a loss.
+      pending: noMoney ? waitMoney : undefined,
     },
     {
       label: "กำไรสุทธิ",
       value: pl.profit,
       note: "รายได้ที่รับแล้ว − ค่าใช้จ่าย",
-      status: "real",
+      status: billsMissing ? "inc" : "real",
+      badge: billsMissing && (
+        <button
+          type="button"
+          className="cursor-pointer rounded-md outline-offset-2 outline-focus-ring focus-visible:outline-2"
+          onClick={() => {
+            ws.setTab("accounting");
+            ws.setAccountingSection("pl");
+          }}
+        >
+          <MissingMark>
+            รอค่าใช้จ่าย{key.length === 7 ? "เดือนนี้" : "รายเดือน"}
+          </MissingMark>
+        </button>
+      ),
     },
     {
       label: "ค้างรับจากช่องทาง",
       value: toReceive,
-      note: "ยอดที่ช่องทางขายยังไม่โอน นับทุกวัน",
+      note: `ยอดที่ช่องทางขายยังไม่โอน นับทุกวัน${owedShort ? " · เฉพาะรายการที่จดแล้ว" : ""}`,
       way: "in",
-      status: "est",
+      status: owedShort ? "inc" : "est",
+      pending:
+        owedShort && !toReceive ? (
+          <MissingMark>รอตรวจยอดรับ</MissingMark>
+        ) : undefined,
     },
     {
       label: "เงินในบัญชีบริษัท",
@@ -117,9 +177,11 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
     },
     {
       label: "มูลค่าสต๊อก",
-      value: stock.value,
-      note: "เนื้อที่ Foodiva ถือ + คลังกลาง ณ วันนี้",
-      status: stock.complete ? "real" : "inc",
+      value: stockWorth,
+      note: noCost
+        ? `เฉพาะรายการที่มีต้นทุน · ยังไม่มีต้นทุน ${qty(noCost)} รายการ`
+        : "ทุกรายการในคลังตามหน้า Inventory ณ วันนี้",
+      status: noCost ? "inc" : "real",
     },
   ];
 
@@ -127,6 +189,7 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
   const range = useChartRange(period.start, period.end);
   const chart = rangeBuckets(range.from, range.to, range.by);
   const series = channelSales(db, range.from, range.to);
+  const chartUnpriced = unpricedSales(db, range.from, range.to);
   const values = (from: string, to: string) => {
     const rows = channelSales(db, from, to);
     return series.map((s) => rows.find((r) => r.key === s.key)?.net ?? 0);
@@ -169,6 +232,10 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
       name: branch || noBranch,
       value: byBranch[branch] ?? 0,
       note: `${qty(piecesOf(branch))} ${unit}`,
+      pending:
+        !byBranch[branch] && unpriced.branches.includes(branch) ? (
+          <MissingMark>รอยอดเงิน</MissingMark>
+        ) : undefined,
     }))
     .sort((a, b) => b.value - a.value);
 
@@ -190,14 +257,15 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
             className="bg-surface"
             label={kpi.label}
             value={
-              kpi.way ? flowBaht(kpi.value, kpi.way) : balanceBaht(kpi.value)
+              kpi.pending ??
+              (kpi.way ? flowBaht(kpi.value, kpi.way) : balanceBaht(kpi.value))
             }
             // Under the figure, as the mockup has it: a 2-column phone has no room beside the label.
             note={
               <>
                 {kpi.note}
                 <span className="mt-2 flex">
-                  <StatusBadge status={kpi.status} />
+                  {kpi.badge || <StatusBadge status={kpi.status} />}
                 </span>
               </>
             }
@@ -207,7 +275,12 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
 
       <Panel aria-label="ยอดขาย">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <Caption>ยอดขายหลังหัก GP แยกช่องทาง{chartName}</Caption>
+          <Caption>
+            ยอดขายหลังหัก GP แยกช่องทาง{chartName}
+            {chartUnpriced.pieces > 0 &&
+              series.length > 0 &&
+              ` · เฉพาะรายการที่จดแล้ว ขาดยอดเงิน ${qty(chartUnpriced.pieces)} ${unit}`}
+          </Caption>
           <ChartRange range={range} />
         </div>
         <ChannelSalesChart
@@ -215,6 +288,11 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
           series={series}
           bars={bars}
           months={months}
+          empty={
+            chartUnpriced.pieces
+              ? `ขายแล้ว ${qty(chartUnpriced.pieces)} ${unit} ยังขาดยอดเงิน`
+              : undefined
+          }
         />
       </Panel>
 
@@ -223,7 +301,11 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
           title="เมนูขายดี"
           note={`${period.name} · ค่าประมาณจากราคาและต้นทุนสินค้า`}
         >
-          <TopProducts rows={menus.slice(0, 6)} />
+          <TopProducts
+            rows={menus.slice(0, 6)}
+            moneyMissing={noMoney}
+            onRecipe={() => ws.setTab("menu")}
+          />
         </FigureCard>
         <FigureCard
           title="ยอดขายตามจุดขาย"
@@ -315,10 +397,10 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
           <tbody>
             {channels.map((row) => {
               // The old books' sales are the receivables' row with no channel.
-              const left =
-                row.key === legacySale.key
-                  ? owed.find((c) => c.key === "")?.left
-                  : owed.find((c) => c.key === row.key)?.left;
+              const due = owed.find(
+                (c) => c.key === (row.key === legacySale.key ? "" : row.key),
+              );
+              const left = due?.left;
               return (
                 <tr key={row.key}>
                   <td className={td}>
@@ -349,6 +431,8 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
                   <td className={td}>
                     {left === undefined ? (
                       "—"
+                    ) : left <= 0 && !due?.complete ? (
+                      <MissingMark>รอตรวจยอดรับ</MissingMark>
                     ) : left > 0 ? (
                       <Badge tone="warning">ค้างรับ {baht(left)}</Badge>
                     ) : (
@@ -361,7 +445,9 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
             {!channels.length && (
               <tr>
                 <td className={cn(td, "text-text-secondary")} colSpan={5}>
-                  ยังไม่มียอดขายในช่วงนี้
+                  {noMoney
+                    ? `ขายแล้ว ${qty(unpriced.pieces)} ${unit} ยังขาดยอดเงิน`
+                    : "ยังไม่มียอดขายในช่วงนี้"}
                 </td>
               </tr>
             )}

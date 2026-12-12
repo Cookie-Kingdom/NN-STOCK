@@ -37,6 +37,8 @@ export function EntryFieldControl({
   /** Read only: the value as text in a grey box (`LockedValue`), not a control. */
   locked?: boolean;
 }) {
+  // Saved as the caller sends it, never shown (a count's `before`).
+  if (f.hidden) return null;
   const value = values[f.key] ?? "";
   const label = (
     <>

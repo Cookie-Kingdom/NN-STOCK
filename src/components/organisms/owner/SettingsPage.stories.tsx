@@ -11,7 +11,8 @@ import {
 import { accountById } from "@/lib/accounts";
 import { fields } from "@/lib/forms";
 import { today } from "@/lib/format";
-import { mutate } from "@/lib/store";
+import { mutate, seed, type Database, type Values } from "@/lib/store";
+import { productDrafts, productInput } from "./ProductDialog";
 import { SettingsPage } from "./SettingsPage";
 
 /** The page, and under it what the sale form now asks for: a channel added above shows here. */
@@ -101,8 +102,9 @@ export const AddCookedProduct: Story = {
   },
 };
 
-/** หน้า Settings ของร้าน (/owner/settings): ตัวเลขคำนวณ ช่องทางขาย (ชื่อและ GP %) ยอดเงินยกมา และข้อมูลเอกสาร
- *  ส่วนรายการกลางอยู่ที่ story「Product」
+/** หน้า Settings ของร้าน (/owner/settings): ตัวเลขคำนวณ ช่องทางขาย (ชื่อและ GP %) ยอดเงินยกมา ข้อมูลเอกสาร
+ *  หมวดจ่ายเงิน และรายชื่อผู้ขาย (UX-21: เจ้าของแก้ได้ที่นี่ ไม่ต้องเข้า Maintenance)
+ *  ส่วนรายการกลางอื่นอยู่ที่ story「Product」
  *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน ผู้ขาย ยอดเงินยกมา) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
  *  ข้อความในแถวกลายเป็นช่องพิมพ์ แล้ว「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc)
  *  แก้ได้ทีละแถว ค่าที่เว็บไม่รับ เช่น ชื่อว่างหรือ GP ติดลบ ขึ้นข้อความสีแดงใต้ปุ่มของแถวนั้น ·
@@ -114,18 +116,17 @@ export const AddCookedProduct: Story = {
 export const Default: Story = {
   play: async ({ canvas }) => {
     for (const name of [
-      "ตัวเลขสำหรับคำนวณ",
+      "น้ำหนัก ค่าขนส่ง และค่ารมใช้คำนวณต้นทุน",
       "ช่องทางขาย",
       "ยอดเงินยกมา",
       "ข้อมูลเอกสาร",
+      "หมวดจ่ายเงิน",
+      "รายชื่อผู้ขาย",
     ]) {
       await expect(await canvas.findByRole("region", { name })).toBeVisible();
     }
     await expect(
       canvas.queryByRole("region", { name: "รายการสินค้า" }),
-    ).not.toBeInTheDocument();
-    await expect(
-      canvas.queryByRole("region", { name: "รายชื่อผู้ขาย" }),
     ).not.toBeInTheDocument();
   },
 };
@@ -150,7 +151,10 @@ export const Product: Story = {
     ]) {
       await expect(await canvas.findByRole("region", { name })).toBeVisible();
     }
-    for (const name of ["ตัวเลขสำหรับคำนวณ", "ช่องทางขาย"])
+    for (const name of [
+      "น้ำหนัก ค่าขนส่ง และค่ารมใช้คำนวณต้นทุน",
+      "ช่องทางขาย",
+    ])
       await expect(
         canvas.queryByRole("region", { name }),
       ).not.toBeInTheDocument();
@@ -785,5 +789,110 @@ export const EditDocumentInfo: Story = {
     await expect(within(card).getByLabelText("แขวง / ตำบล")).toHaveValue(
       "มีนบุรี",
     );
+  },
+};
+
+/** T15: the seed, then LINE MAN's GP 10% → 30% from 11 days ago → 25% from tomorrow, and the
+ *  standard box's recipe (กล่องบรรจุ 1 → 2) and other cost (20 → 25 บาท) the same way. */
+const dayFrom = (days: number) =>
+  new Date(Date.parse(today()) + days * 86400000).toISOString().slice(0, 10);
+const saveConfig = (db: Database, input: Values) =>
+  mutate(db, accountById("owner")!, "config", input, "", today());
+const lineMan = (gp: string) =>
+  JSON.stringify([{ key: "lineMan", name: "LINE MAN", gp }]);
+const boxWith = (db: Database, qty: string, cost: string) =>
+  productInput(db, {
+    ...productDrafts(db).find((p) => p.id === "box")!,
+    price: "350",
+    cost,
+    items: [{ id: "m1", qty }],
+  });
+const versionedDb = [
+  (db: Database) =>
+    saveConfig(db, {
+      salesChannels: lineMan("30"),
+      effectiveFrom: dayFrom(-11),
+    }),
+  (db: Database) =>
+    saveConfig(db, { salesChannels: lineMan("25"), effectiveFrom: dayFrom(1) }),
+  (db: Database) =>
+    saveConfig(db, { ...boxWith(db, "1", "20"), effectiveFrom: dayFrom(-11) }),
+  (db: Database) =>
+    saveConfig(db, { ...boxWith(db, "2", "25"), effectiveFrom: dayFrom(1) }),
+].reduce((db, step) => step(db), structuredClone(seed) as Database);
+
+/** T15: 「ช่องทางขาย」 ใต้ชื่อ LINE MAN บอก GP ตามวันที่: 「GP 10% ตั้งแต่แรก · 30% ตั้งแต่ <11 วันก่อน> ·
+ *  25% ตั้งแต่ <พรุ่งนี้> (ตั้งไว้ล่วงหน้า)」 · ช่อง GP % ของแถวคือค่าที่มีผลวันนี้ (30) */
+export const GpVersions: Story = {
+  parameters: { db: versionedDb },
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "ช่องทางขาย");
+    await expect(await canvas.findByText(/ตั้งไว้ล่วงหน้า/)).toBeVisible();
+  },
+};
+
+/** T15 / UX-20: แก้ GP ของ LINE MAN เป็น 20: ใต้ตารางขึ้น「มีผลตั้งแต่」 (ตั้งต้นวันนี้ เลือกวันหลังได้) ·
+ *  เลือกเมื่อวาน: คำเตือน「รายการขายตั้งแต่วันนั้นจะคิด GP ใหม่」 · ✓ บันทึก: popup บอกวันที่มีผล
+ *  และหน้าที่ได้รับผลก่อนยืนยัน */
+export const ChangeGp: Story = {
+  ...GpVersions,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await openList(canvas, userEvent, "ช่องทางขาย");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "แก้ไข LINE MAN" }),
+    );
+    const gp = await canvas.findByRole("textbox", { name: "GP % LINE MAN" });
+    await userEvent.clear(gp);
+    await userEvent.type(gp, "20");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /^มีผลตั้งแต่/ }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    // Yesterday (on the 1st it is in the month before, off the calendar shown).
+    await userEvent.click(
+      await body.findByRole("button", {
+        name: new Intl.DateTimeFormat("th-TH", { dateStyle: "full" }).format(
+          new Date(`${dayFrom(-1)}T00:00:00`),
+        ),
+      }),
+    );
+    await expect(
+      await canvas.findByText("รายการขายตั้งแต่วันนั้นจะคิด GP ใหม่"),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "บันทึก LINE MAN" }),
+    );
+    await expect(
+      await body.findByRole("dialog", { name: "เปลี่ยน GP" }),
+    ).toBeVisible();
+  },
+};
+
+/** T15: 「รายการสินค้า」 แก้ไข กล่องมาตรฐาน: ใต้หัวส่วนประกอบบอกสูตรตามวันที่ ใต้ราคาบอกต้นทุนอื่นตามวันที่
+ *  (25 บาท ตั้งไว้ล่วงหน้า) · popup แสดงค่าที่มีผลวันนี้ (กล่องบรรจุ 1, ต้นทุนอื่น 20) ·
+ *  แก้จำนวนกล่องบรรจุเป็น 3: ขึ้น「มีผลตั้งแต่」 · 「บันทึก」 ถามยืนยันวันที่มีผลก่อน */
+export const ProductVersions: Story = {
+  args: { catalogue: true },
+  parameters: { db: versionedDb },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await openList(canvas, userEvent, "รายการสินค้า");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
+    );
+    const qty = await canvas.findByRole("textbox", {
+      name: "จำนวน กล่องบรรจุ",
+    });
+    await expect(qty).toHaveValue("1");
+    await userEvent.clear(qty);
+    await userEvent.type(qty, "3");
+    await expect(
+      await canvas.findByRole("button", { name: /^มีผลตั้งแต่/ }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "บันทึก" }));
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+        name: "ยืนยันวันที่มีผล",
+      }),
+    ).toBeVisible();
   },
 };

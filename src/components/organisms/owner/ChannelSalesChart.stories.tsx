@@ -63,3 +63,18 @@ export const Empty: Story = {
 
 /** จอ 390px: ตารางเลื่อนแนวนอน */
 export const Phone: Story = { ...phone };
+
+/** ขายแล้วแต่ยังไม่จดเงิน: ข้อความ `empty` แทน 「ยังไม่มียอดขายในช่วงนี้」 · ช่องที่รอเงิน (`pending`)
+ *  ในตารางขึ้น 「รอยอดเงิน」 แทน — */
+export const MoneyMissing: Story = {
+  args: {
+    series: series.slice(0, 1),
+    bars: names.map((label) => ({
+      label,
+      title: label,
+      values: [0],
+      pending: [label === "ก.ย."],
+    })),
+    empty: "ขายแล้ว 10 กล่อง ยังขาดยอดเงิน",
+  },
+};

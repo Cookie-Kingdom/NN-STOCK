@@ -31,7 +31,7 @@ const tabClass =
 const idleClass = "text-text-secondary hover:bg-bg hover:text-text-primary";
 const openTabClass =
   "max-lg:bg-transparent max-lg:text-accent max-lg:shadow-[inset_0_3px_0_var(--color-accent)]";
-/** A heading over a run of pages (Daily Work, Finance, System, Projects), as the mockup's. */
+/** A heading over a run of pages (วันนี้, ของและการผลิต, เงิน, ตั้งค่า, ยอดขาย; the client handoff P2). */
 const sectionLabel = (text: string) => (
   <p
     aria-hidden
@@ -42,7 +42,7 @@ const sectionLabel = (text: string) => (
 );
 
 /** The workspace's menu (the Phase 2 mockup). From lg up a 264px column: the brand, the shop-wide
- *  pages under their headings, then "Projects" and each project as a header that folds and unfolds its pages
+ *  pages under their headings, then "ยอดขาย" and each project as a header that folds and unfolds its pages
  *  (indented behind a guide line). Only the project of the open page starts unfolded, the way
  *  the mockup opens one project at a time; a folded project that holds the open page still
  *  says so in the accent. The bell, the theme and the account live in the top bar
@@ -126,7 +126,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
           return [
             i === firstGroup && (
               <div key="projects" className="max-lg:hidden">
-                {sectionLabel("Projects")}
+                {sectionLabel("ยอดขาย")}
               </div>
             ),
             <button
@@ -260,7 +260,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
                 );
               return (
                 <div key={group} role="group" aria-label={group}>
-                  {i === firstGroup && sectionLabel("Projects")}
+                  {i === firstGroup && sectionLabel("ยอดขาย")}
                   <p
                     aria-hidden
                     className="m-0 flex min-h-9 items-center gap-3 px-3 text-label text-text-secondary"

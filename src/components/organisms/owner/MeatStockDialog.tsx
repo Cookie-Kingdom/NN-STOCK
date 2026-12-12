@@ -95,7 +95,7 @@ export function MeatStockDialog({
     <Dialog
       size="sm"
       title={title}
-      subtitle="คลังกลาง · เนื้อพร้อมจัดสรร ไม่สร้าง PO หนี้ หรือต้นทุน"
+      subtitle="คลังกลาง · เนื้อพร้อมย้าย ไม่สร้าง PO หนี้ หรือต้นทุน"
       onClose={onClose}
     >
       <form

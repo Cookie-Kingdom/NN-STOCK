@@ -203,7 +203,11 @@ describe("a balance of an item at one place", () => {
         d,
         owner,
         "entryEdit",
-        { targetId: last(d).id, values: '{"warehouse":"มีนบุรี"}' },
+        {
+          targetId: last(d).id,
+          values: '{"warehouse":"มีนบุรี"}',
+          reason: "แก้",
+        },
         "",
         day,
       ),
@@ -251,8 +255,9 @@ describe("a set balance", () => {
     expect(central(buy(d, "10", "2026-09-09"))).toBe(5010);
   });
 
-  const send = (db: Database, qty: string, date = "2026-09-09") =>
-    mutate(
+  // Received whole by the branch the same day (T10).
+  const send = (db: Database, qty: string, date = "2026-09-09") => {
+    const sent = mutate(
       db,
       owner,
       "transfer",
@@ -260,6 +265,15 @@ describe("a set balance", () => {
       "",
       date,
     );
+    return mutate(
+      sent,
+      { role: "branch", branch: "ศาลาแดง", actor: "owner" },
+      "transferReceive",
+      { transferId: last(sent).id, receiver: "ผู้รับ" },
+      "",
+      date,
+    );
+  };
   const at = (db: Database) => itemBalances(db, "m1", "2026-09-09").at;
 
   it("at the central warehouse is the balance when saved: a move of its day saved after it applies on top", () => {
@@ -292,7 +306,7 @@ describe("a set balance", () => {
       d,
       owner,
       "entryEdit",
-      { targetId: count.id, values: '{"qty":"10"}' },
+      { targetId: count.id, values: '{"qty":"10"}', reason: "นับใหม่" },
       "",
       "2026-09-09",
     );

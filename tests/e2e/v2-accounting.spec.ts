@@ -107,10 +107,19 @@ const expense = async (page: Page, ...pairs: [RegExp, string][]) => {
   await fill(page, [/^ประเภทบิล/, "เงินโอน"], ...pairs);
   await save(page);
 };
-/** Presses 「รายละเอียด」 or 「ลบ」 at the end of a book row; a 「ลบ」 is confirmed. */
+/** Presses 「รายละเอียด」 at the end of a book row; a 「ลบ」 is in those details (UX-12) and
+ *  is confirmed. */
 const press = async (cellsOfRow: Locator, name: "รายละเอียด" | "ลบ") => {
-  await cellsOfRow.last().getByRole("button", { name, exact: true }).click();
-  if (name === "ลบ") await confirmDelete(cellsOfRow.page());
+  await cellsOfRow
+    .last()
+    .getByRole("button", { name: "รายละเอียด", exact: true })
+    .click();
+  if (name === "ลบ") {
+    await popup(cellsOfRow.page())
+      .getByRole("button", { name: "ลบ", exact: true })
+      .click();
+    await confirmDelete(cellsOfRow.page());
+  }
 };
 
 test("Accounting: an uploaded attachment survives reload with its name and bytes, and the ledger exports Excel", async ({

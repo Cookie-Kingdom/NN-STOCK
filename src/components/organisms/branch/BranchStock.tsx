@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ComponentProps, type ReactNode } from "react";
+import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
 import { PaginatedTable } from "@/components/molecules/PaginatedTable";
 import { Caption, Muted } from "@/components/atoms/Text";
@@ -9,7 +10,7 @@ import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { qty as fmt, thaiDay } from "@/lib/format";
-import { stockLines } from "@/lib/store";
+import { meatTypeOf, pendingTransfers, stockLines } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { DailySheet } from "./DailySheet";
 
@@ -177,13 +178,69 @@ export function StatusCells({
   );
 }
 
-/** A branch's Stock: the daily sheet of its meat, its raw rice (a branch that steams its
- *  own, V2-BR-08) and its chili. */
+/** 「รอรับของ」 (T10): what was sent to the branch and waits for its receipt, oldest first, each
+ *  with 「รับของ」, which opens the receipt on it. Nothing while none waits. */
+function PendingTransfers({ ws }: { ws: Workspace }) {
+  const list = pendingTransfers(ws.db, ws.account.branch ?? "");
+  if (!list.length) return null;
+  return (
+    <DayCard
+      aria-label="รอรับของ"
+      title="รอรับของ"
+      tone="warning"
+      className="[&_:is(td,th)+:is(td,th)]:border-l"
+      aside={<Caption>{list.length} รายการ</Caption>}
+    >
+      <StockTable
+        paginate={false}
+        columns={["เลขที่", "รายการ", "จำนวน", "วันที่ส่ง", ""]}
+        right={["จำนวน"]}
+      >
+        {list.map((e) => (
+          <tr key={e.id}>
+            <Cell className="font-mono whitespace-nowrap text-accent">
+              {e.values.transferNumber || <Muted as="span">—</Muted>}
+            </Cell>
+            <Cell className="font-semibold">
+              {e.values.itemName || e.values.item || <Muted as="span">—</Muted>}
+            </Cell>
+            <Cell right>
+              {fmt(Number(e.values.qty) || 0)}
+              {/* Meat (by kind, or on a PO รมควัน) is in kg. */}
+              {(e.values.meatType ||
+                (e.lotId &&
+                  meatTypeOf(ws.db.lots.find((lot) => lot.id === e.lotId)))) &&
+                " กก."}
+            </Cell>
+            <Cell className="whitespace-nowrap">{thaiDay(e.date)}</Cell>
+            <Cell className="w-px">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() =>
+                  ws.jot({
+                    kind: "transferReceive",
+                    values: { transferId: e.id },
+                  })
+                }
+              >
+                รับของ
+              </Button>
+            </Cell>
+          </tr>
+        ))}
+      </StockTable>
+    </DayCard>
+  );
+}
+
+/** A branch's Stock: what waits for its receipt (`PendingTransfers`), then the daily sheet of
+ *  its meat, its raw rice (a branch that steams its own, V2-BR-08) and its chili. */
 export function BranchMeatStock({ ws }: { ws: Workspace }) {
   return (
     <div className="flex flex-col gap-4">
+      <PendingTransfers ws={ws} />
       <DailySheet ws={ws} sheet="meat" />
-      <Caption>วัสดุบรรจุภัณฑ์อยู่ที่หน้า Inventory</Caption>
     </div>
   );
 }
@@ -245,7 +302,7 @@ export function BranchStock({ ws }: { ws: Workspace }) {
       <div className="flex flex-col gap-1">
         <Caption>
           {
-            '"สินทรัพย์อื่นของสาขา" คือของที่ซื้อเข้าหรือจัดสรรมาให้สาขา ไม่อยู่ในใบสต๊อกรายวัน ตัวเลขสีแดงคือยอดติดลบ'
+            '"สินทรัพย์อื่นของสาขา" คือของที่ซื้อเข้าหรือย้ายมาให้สาขา ไม่อยู่ในใบสต๊อกรายวัน ตัวเลขสีแดงคือยอดติดลบ'
           }
         </Caption>
         <Caption>เนื้อและวัตถุดิบอยู่ที่หน้า Stock</Caption>

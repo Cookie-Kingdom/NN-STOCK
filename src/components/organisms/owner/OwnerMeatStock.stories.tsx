@@ -74,7 +74,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: สามกล่องเรียงลงมา ·「เนื้อ (กก.)」: เนื้อที่ฝากไว้กับผู้ขาย และเนื้อรมควันที่ Foodiva ของแต่ละ PO รมควัน แถวละปุ่ม「จัดสรร」(เปิดฟอร์มจัดสรรสินค้าของ PO นั้น) ·
+/** Owner: สามกล่องเรียงลงมา ·「เนื้อ (กก.)」: เนื้อที่ฝากไว้กับผู้ขาย และเนื้อรมควันที่ Foodiva ของแต่ละ PO รมควัน แถวละปุ่ม「ย้าย」(เปิดฟอร์มย้ายของของ PO นั้น) ·
  *  「สต๊อกของสาขา」: เนื้อ แล้ววัตถุดิบ (ข้าวเหนียวดิบ น้ำพริก) สองสาขาเคียงกัน สาขาละสองคอลัมน์ (คงเหลือ · Waste วันนี้)
  *  ตัวเลขมีหน่วยของรายการนั้น ป้ายที่หัวกล่องบอกสถานะของแต่ละสาขา ·
  *  ข้อมูลตัวอย่าง: สองสาขายังไม่บันทึกวันนี้ ป้ายเหลือง「รอบันทึกวันนี้」ช่องคงเหลือเป็นยอดล่าสุด
@@ -167,7 +167,7 @@ export const RawAndCooked: Story = {
     // 70 kg + 80 kg from two SOs + 25 kg direct, counted once.
     await expect(cells[2]).toHaveTextContent(/^175 กก\.$/);
     await expect(cells[5]).toHaveTextContent(/^175 กก\.$/);
-    const summary = cooked.getByText("รายละเอียด Lot และจัดสรร");
+    const summary = cooked.getByText("รายละเอียด Lot และย้าย");
     const details = summary.closest("details")!;
     await expect(details).not.toHaveAttribute("open");
     const raw = within(canvas.getByRole("region", { name: "เนื้อดิบ (กก.)" }));
@@ -176,9 +176,9 @@ export const RawAndCooked: Story = {
     await waitFor(async () => {
       await expect(details).toHaveAttribute("open");
       await expect(
-        cooked.getByRole("button", { name: /จัดสรร .*ที่เพิ่มโดยตรง/ }),
+        cooked.getByRole("button", { name: /ย้าย .*ที่เพิ่มโดยตรง/ }),
       ).toBeVisible();
-      const transfers = cooked.getAllByRole("button", { name: /จัดสรร SO-/ });
+      const transfers = cooked.getAllByRole("button", { name: /ย้าย SO-/ });
       await expect(transfers.length).toBeGreaterThanOrEqual(2);
       for (const button of transfers) await expect(button).toBeVisible();
     });
@@ -259,7 +259,7 @@ export const NegativeRawStock: Story = {
 
 /** เนื้อที่ส่งไปรมควันแล้วแต่ยังไม่ได้จดหลังรมควัน: แถว「Chef House (รอจดหลังรมควัน)」คงเหลือเป็น
  *  「ยังไม่ได้จด」 ปุ่ม「+ จดหลังรมควัน」เปิดฟอร์มหลังรมควันของรอบนั้น · จดแล้วแถวนี้หายไป
- *  และเนื้อขึ้นเป็น Foodiva (รมควันแล้ว) ให้จัดสรรได้ */
+ *  และเนื้อขึ้นเป็น Foodiva (รมควันแล้ว) ให้「ย้าย」ได้ */
 export const WaitingForSmoked: Story = {
   parameters: {
     db: (() => {
@@ -285,7 +285,7 @@ export const WaitingForSmoked: Story = {
   },
 };
 
-/** Direct stock starts without any PO and can be allocated to a branch. */
+/** Direct stock starts without any PO and can be moved to a branch (「ย้าย」). */
 export const DirectStock: Story = { parameters: { db: directMeatDb(today()) } };
 
 /** Edit each meat kind from its final-column pencil; no separate top-level edit actions. */
@@ -370,7 +370,7 @@ export const NoDetails: Story = {
       canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
     );
     await expect(
-      cooked.queryByText("รายละเอียด Lot และจัดสรร"),
+      cooked.queryByText("รายละเอียด Lot และย้าย"),
     ).not.toBeInTheDocument();
     await expect(cooked.getByText("-", { exact: true })).toBeVisible();
   },

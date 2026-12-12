@@ -1,4 +1,5 @@
 /** The domain's shapes and fixed tables: types, entry kinds, titles, edit rules, settings, the seed. */
+import { today } from "../format";
 export type Role = "owner" | "foodiva" | "cm" | "branch";
 /** Who can sign in and act: Foodiva and Chef House are stamps on old entries only. */
 export type ActingRole = "owner" | "branch";
@@ -207,7 +208,9 @@ export const kindsFor = (by: Actor): NoteKind[] =>
 export const kindsForPage = (by: Actor, page: string): NoteKind[] => {
   // The Owner's `pay` is jotted from Finance, not from the Stock and Inventory it only looks
   // at; on Inventory it moves stock between the warehouses. A branch's receipt of a transfer
-  // (`transferReceive`) is retired (2026-12-08): a transfer is at the branch on its date.
+  // (`transferReceive`, revived 2026-12-12, T10) is on no page's picker: it is opened from the
+  // transfer it receives (「รับของ」 on the branch's Stock, or the todo 「รอรับของ」); the stock
+  // arrives on the receipt's date.
   if (page === "meatStock" && by.role !== "branch") return [];
   if (page === "stock" && by.role !== "branch") return ["transfer"];
   const may = kindsFor(by);
@@ -215,8 +218,9 @@ export const kindsForPage = (by: Actor, page: string): NoteKind[] => {
     may.includes(kind),
   );
 };
-/** Who is acting: an `Account` is one. */
-export type Actor = { role: ActingRole; branch?: string };
+/** Who is acting: an `Account` is one. `actor: "owner"` with `role: "branch"`: the Owner jots
+ *  a branch kind for `branch` (T12); the entry is the branch's, stamped `actor`. */
+export type Actor = { role: ActingRole; branch?: string; actor?: "owner" };
 export type Entry = {
   id: string;
   kind: EntryKind;
@@ -226,8 +230,8 @@ export type Entry = {
   date: string;
   at: string;
   values: Values;
-  /** "owner": the Owner jotted a branch kind for the branch, on old entries only (no account
-   *  jots for a branch now). Absent: the role's own account. */
+  /** "owner": the Owner jotted a branch kind for the branch (T12, `Actor.actor`). Absent: the
+   *  role's own account. */
   actor?: "owner";
 };
 export type Lot = {
@@ -304,7 +308,7 @@ export const titles: Record<EntryKind, string> = {
   sale: "ยอดขาย",
   receive: "รับเนื้อเข้าสาขา",
   influencerBox: "กล่องแจก",
-  transfer: "จัดสรรสินค้า",
+  transfer: "ย้ายของ",
   transferReceive: "ยืนยันรับสินค้า",
   daily: "ใบสต๊อกรายวัน",
   stockItem: "รายการสินค้า",
@@ -439,13 +443,41 @@ const removedOf = (row: unknown): Removed =>
 /** The rows of a list not deleted in Settings. */
 export const live = <T extends { removed?: unknown }>(rows: T[]) =>
   rows.filter((row) => !row.removed);
-/** `payDays`: the days after a sale the channel pays it out (เงินเข้ากี่วัน; "" = 0). */
+/** A dated version of a setting (T15): in force from `from` ("" = from the start) until the
+ *  next one. Saved oldest first by `mutate`; the row's own value is the newest version's, which
+ *  may be dated later than today. */
+export type Version<T> = { from: string } & T;
+/** The version of `versions` in force on `on` (today when not given, so a version dated later
+ *  never shows early): the newest whose `from` is not after it. Undefined without versions:
+ *  the row's own value stands. */
+const versionOn = <T extends { from: string }>(
+  versions: T[] | undefined,
+  on = today(),
+) =>
+  !versions?.length
+    ? undefined
+    : (versions.findLast((v) => v.from <= on) ?? versions[0]);
+/** A stored version list (`gpFrom`, `itemsFrom`, `costFrom`): its rows with a `from`. */
+const versionsOf = (rows: unknown): Values[] | undefined =>
+  Array.isArray(rows)
+    ? rows.filter((row) => typeof row?.from === "string")
+    : undefined;
+/** `payDays`: the days after a sale the channel pays it out (เงินเข้ากี่วัน; "" = 0). Its GP
+ *  by date is `channelGpVersions`. */
 type Channel = {
   key: string;
   name: string;
   gp: number;
   payDays: number;
 } & Removed;
+/** A channel's stored `gpFrom`: its GP % by date (T15), oldest first; undefined while it never
+ *  changed (`gp` holds from the start). Not on `salesChannels`' rows, which Settings saves
+ *  back as text. */
+const gpVersions = (row: unknown) =>
+  versionsOf((row as { gpFrom?: unknown } | undefined)?.gpFrom)?.map((v) => ({
+    from: v.from,
+    gp: Number(v.gp) || 0,
+  }));
 /** `id` is what entries name (`used.<id>`, a payment's `item`) and never changes; `code` is the
  *  code people read (its SKU), issued by `mutate` when the list is saved ("" until then); `unit`
  *  is what the item is counted in. */
@@ -534,15 +566,22 @@ function list(config: Values, key: keyof typeof listDefaults): Values[] {
   } catch {}
   return JSON.parse(listDefaults[key]);
 }
-/** The sale form has one money field per channel (`key`); `gp` is the channel's GP %. */
-export const salesChannels = (config: Values): Channel[] =>
+/** The sale form has one money field per channel (`key`); `gp` is the channel's GP %: the
+ *  one in force on `on` (a day; today when not given, T15). */
+export const salesChannels = (config: Values, on?: string): Channel[] =>
   list(config, "salesChannels").map((c) => ({
     key: c.key,
     name: c.name,
-    gp: Number(c.gp) || 0,
+    gp: versionOn(gpVersions(c), on)?.gp ?? (Number(c.gp) || 0),
     payDays: Number(c.payDays) || 0,
     ...removedOf(c),
   }));
+/** The GP % versions of the sales channel `key` (T15), for Settings' list of them. */
+export const channelGpVersions = (
+  config: Values,
+  key: string,
+): Version<{ gp: number }>[] | undefined =>
+  gpVersions(list(config, "salesChannels").find((c) => c.key === key));
 /** V2-CAL-01: the money of a sale brought in from the shop's old books, already after the
  *  channel's GP: counted in the sales, GP 0. Not a channel of Settings (`checkConfig` refuses
  *  the key) and not a field of the sale form: nobody jots it, only imported entries carry it. */
@@ -734,6 +773,8 @@ export type Product = {
   off: boolean;
   removed: boolean;
   items: Map<string, number>;
+  /** The recipe by date (T15); `items` is the one in force on `on` (today by default). */
+  itemsFrom?: Version<{ items: Map<string, number> }>[];
 };
 /* รหัสสินค้า (SKU): `SKU-0001` up; only a product for sale has one (2026-12-08). */
 export const productCodeNumber = (code = "") => codeNumber("SKU", code);
@@ -751,23 +792,31 @@ const itemsOf = (rows: unknown): Map<string, number> =>
   );
 /** 「รายการสินค้า」 as Settings holds it (`config.products`). Before any was saved it is the
  *  standard box alone, made of the old 「สูตรต่อกล่อง」 (`config.boxRecipe`, which nothing
- *  writes any more). */
-export const products = (config: Values): Product[] => {
+ *  writes any more). Each recipe is the one in force on `on` (today when not given, T15). */
+export const products = (config: Values, on?: string): Product[] => {
   let rows: unknown;
   try {
     rows = JSON.parse(config.products ?? "");
   } catch {}
   return Array.isArray(rows) && rows.length
-    ? rows.map((row) => ({
-        id: String(row?.id ?? ""),
-        code: String(row?.code ?? ""),
-        name: String(row?.name ?? ""),
-        unit:
-          String(row?.unit ?? "").trim() || productUnit(String(row?.id ?? "")),
-        off: row?.off === true,
-        removed: row?.removed === true,
-        items: itemsOf(row?.items),
-      }))
+    ? rows.map((row) => {
+        const itemsFrom = versionsOf(row?.itemsFrom)?.map((v) => ({
+          from: v.from,
+          items: itemsOf(v.items),
+        }));
+        return {
+          id: String(row?.id ?? ""),
+          code: String(row?.code ?? ""),
+          name: String(row?.name ?? ""),
+          unit:
+            String(row?.unit ?? "").trim() ||
+            productUnit(String(row?.id ?? "")),
+          off: row?.off === true,
+          removed: row?.removed === true,
+          items: versionOn(itemsFrom, on)?.items ?? itemsOf(row?.items),
+          ...(itemsFrom && { itemsFrom }),
+        };
+      })
     : [
         {
           id: boxProduct,
@@ -799,8 +848,9 @@ export const pieceUnit = (list: Product[]) =>
  *  the Owner's only); null where none is set. The box's default to the old `boxPrice` and
  *  `packCost` until it has a row. `prices`: its price per sales channel, by the channel's
  *  key, as typed (`channelPrice` reads one). `channels`: the keys of the sales channels it
- *  is sold on (a key no longer in Settings dropped), null while never chosen. */
-export const productMoney = (config: Values, id: string) => {
+ *  is sold on (a key no longer in Settings dropped), null while never chosen. `costFrom`: the
+ *  cost by date (T15); `cost` is the one in force on `on` (today when not given). */
+export const productMoney = (config: Values, id: string, on?: string) => {
   let rows: unknown;
   try {
     rows = JSON.parse(config.productMoney ?? "");
@@ -817,8 +867,18 @@ export const productMoney = (config: Values, id: string) => {
   const channels = Array.isArray(chosen)
     ? chosen.filter((key): key is string => keys.includes(key as string))
     : null;
+  const costFrom = versionsOf((row as { costFrom?: unknown })?.costFrom)?.map(
+    (v) => ({ from: v.from, cost: figure(v.cost) }),
+  );
+  const version = versionOn(costFrom, on);
   return row || id !== boxProduct
-    ? { price: figure(row?.price), cost: figure(row?.cost), prices, channels }
+    ? {
+        price: figure(row?.price),
+        cost: version ? version.cost : figure(row?.cost),
+        prices,
+        channels,
+        ...(costFrom && { costFrom }),
+      }
     : {
         price: figure(config.boxPrice),
         cost: figure(config.packCost),

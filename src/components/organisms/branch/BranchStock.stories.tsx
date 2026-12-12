@@ -1,4 +1,4 @@
-import { directMeatDb } from "../../../../.storybook/fixtures";
+import { directMeatDb, transferDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { Composer } from "@/components/organisms/workspace/Composer";
@@ -329,7 +329,7 @@ export const ProductCatalogueOnlyDark: Story = {
  *  รายการคงที่ ไม่มี「เพิ่มสินค้า」และ「แก้ชื่อ / หน่วย」 */
 export const StockTodayNotSaved: Story = { args: stock };
 
-/** Stock ของสาขาใหม่ ที่ Owner จัดสรรเนื้อรมควัน 5 กก. มาวันนี้: แถวเนื้อมี「รับเข้าอัตโนมัติ 5」
+/** Stock ของสาขาใหม่ ที่ Owner ย้ายเนื้อรมควัน 5 กก. มาวันนี้: แถวเนื้อมี「รับเข้าอัตโนมัติ 5」
  *  คงเหลือ 5 */
 export const StockSentToNewBranch: Story = {
   args: stock,
@@ -408,8 +408,40 @@ export const PhoneTodaySaved: Story = { ...phoneSaved };
 /** จอ 390px หน้า Stock */
 export const StockPhone: Story = { ...phone, args: stock };
 
-/** A direct meat transfer is in the branch's Stock at once, away from the materials Inventory. */
+/** A direct meat transfer to the branch waits in 「รอรับของ」 on its Stock (T10), away from the
+ *  materials Inventory. */
 export const DirectMeatSent: Story = {
   args: { account: "saladaeng", page: "stock" },
   parameters: { db: dbFor("saladaeng", directMeatDb(today(), true)) },
+};
+
+/** หน้า Stock ของศาลาแดง มีของรอรับ (T10): การ์ด 「รอรับของ」 บนสุด บอกเลขที่ MV · รายการ · จำนวน ·
+ *  วันที่ส่ง · ปุ่ม 「รับของ」 เปิดฟอร์มยืนยันรับของของรายการนั้น จำนวนที่รับเริ่มที่จำนวนที่ส่ง */
+export const PendingTransfers: Story = {
+  args: { account: "saladaeng", page: "stock" },
+  parameters: { db: dbFor("saladaeng", transferDb(today())) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = within(
+      await canvas.findByRole("region", { name: "รอรับของ" }),
+    );
+    await expect(card.getByText(/^MV-/)).toBeInTheDocument();
+    await userEvent.click(card.getByRole("button", { name: "รับของ" }));
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await expect(form.getByLabelText(/^จำนวนที่รับ/)).toHaveValue("20");
+  },
+};
+
+/** หัวคอลัมน์ 「ใช้ไป (นอกจากที่ตัดจากยอดขาย)」: ที่พิมพ์คือส่วนที่เกินจากที่เว็บตัดจากยอดขายให้แล้ว
+ *  (บันทึกวันก่อนซ้ำ มีช่อง 「เหตุผลที่แก้」 ใต้หมายเหตุ) */
+export const UsedColumn: Story = {
+  ...saved,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getAllByRole("columnheader", {
+        name: "ใช้ไป (นอกจากที่ตัดจากยอดขาย)",
+      }).length,
+    ).toBeGreaterThan(0);
+  },
 };

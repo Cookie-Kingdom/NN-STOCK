@@ -158,13 +158,38 @@ export const byDateAt = (
   a: { date: string; at: string },
   b: { date: string; at: string },
 ) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at);
-/** V2-CAL-01: a sale's money in over every channel, and the GP the channels take from it.
+/** T15: a channel's GP % on `date` (`salesChannels(config, date)`), each date's list read
+ *  once per reader. A key not in Settings has none. */
+function gpOn(config: Values) {
+  const byDate = new Map<string, Map<string, number>>();
+  return (key: string, date: string) => {
+    let gps = byDate.get(date);
+    if (!gps)
+      byDate.set(
+        date,
+        (gps = new Map(salesChannels(config, date).map((c) => [c.key, c.gp]))),
+      );
+    return gps.get(key) ?? 0;
+  };
+}
+/** T15: the product list as it stood on `date` (`products(config, date)`), each date's read
+ *  once per reader. */
+function productsOn(config: Values) {
+  const byDate = new Map<string, Product[]>();
+  return (date: string) => {
+    let list = byDate.get(date);
+    if (!list) byDate.set(date, (list = products(config, date)));
+    return list;
+  };
+}
+/** V2-CAL-01: a sale's money in over every channel, and the GP the channels take from it
+ *  (T15: at the GP of the sale's own day).
  *  Money from the old books (`legacySale`) is already after GP: counted whole, GP 0. The
  *  day's total (`saleTotal`), typed, is the money instead of the channels it breaks down. */
 export function saleMoney(config: Values, sale: Entry) {
   let sales = num(sale.values, legacySale.key),
     gp = 0;
-  for (const channel of salesChannels(config)) {
+  for (const channel of salesChannels(config, sale.date)) {
     sales += num(sale.values, channel.key);
     gp += (num(sale.values, channel.key) * channel.gp) / 100;
   }
@@ -709,11 +734,11 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
     yellow,
     complete: yellow === 0,
     yield: sentKg && backKg ? backKg / sentKg : null,
-    // A transfer leaves on its date, confirmed by the branch or not.
+    // A transfer leaves on its date, received by the branch or not; a draft does not.
     centralKg:
       backKg -
       sum(entries(db, "receive", lotId), "kg") -
-      sum(entries(db, "transfer", lotId), "qty"),
+      sum(transfers(db, lotId), "qty"),
     costPerKg,
     meatPerBox,
     costPerBox:
@@ -864,6 +889,74 @@ export const meatSource = (e: Entry) =>
   e.values.from && e.values.from !== foodivaPlace
     ? e.values.from
     : centralPlace;
+/** The confirmed `transfer` notes (A1, T09): a draft (`values.draft` "1") moves nothing until
+ *  it is confirmed. Every reader of stock reads transfers through this. */
+export const transfers = (db: Database, lotId?: string) =>
+  entries(db, "transfer", lotId).filter((e) => e.values.draft !== "1");
+/** The live receipt (`transferReceive`) of a transfer: the destination branch's own. */
+export const receiptOf = (db: Database, transfer: Entry) =>
+  entries(db, "transferReceive", undefined, transfer.values.to).find(
+    (e) => e.values.transferId === transfer.id,
+  );
+export type Arrival = {
+  /** What arrived at `to`: the sent qty, or the receipt's `receivedQty`; 0 while none. */
+  qty: number;
+  /** The day it arrived; null while in transit. */
+  date: string | null;
+  /** The entry it arrived by (the transfer, or its receipt); undefined while in transit. */
+  on?: Entry;
+  /** The live receipt, for a transfer sent with `receipt`. */
+  receipt?: Entry;
+  /** ระหว่างส่ง: the sent qty while no live receipt exists. */
+  inTransit: number;
+  /** ค้างตรวจ: sent − received until the Owner fills the receipt's `checkNote`. */
+  toCheck: number;
+};
+/** A2 (T10): how a confirmed `transfer` reaches its `to`. The source drops the whole `qty` on
+ *  the send date. One sent with `receipt` (to a branch, since 2026-12-12) arrives as its live
+ *  receipt says: `receivedQty` on the receipt's date, and nothing before. What fell short is
+ *  ค้างตรวจ until the receipt's `checkNote` is filled; no place holds those units. Any other
+ *  transfer (an old one, or one into the central warehouse) arrives whole on its own date. */
+export function arrival(db: Database, transfer: Entry): Arrival {
+  const sent = num(transfer.values, "qty");
+  if (transfer.values.receipt !== "1")
+    return {
+      qty: sent,
+      date: transfer.date,
+      on: transfer,
+      inTransit: 0,
+      toCheck: 0,
+    };
+  const receipt = receiptOf(db, transfer);
+  if (!receipt) return { qty: 0, date: null, inTransit: sent, toCheck: 0 };
+  const qty = num(receipt.values, "receivedQty");
+  return {
+    qty,
+    date: receipt.date,
+    on: receipt,
+    receipt,
+    inTransit: 0,
+    toCheck: (receipt.values.checkNote ?? "").trim()
+      ? 0
+      : Math.max(0, sent - qty),
+  };
+}
+/** The confirmed transfers to `branch` still waiting for its receipt (ระหว่างส่ง), oldest
+ *  first. */
+export const pendingTransfers = (db: Database, branch: string) =>
+  transfers(db)
+    .filter(
+      (e) =>
+        e.values.to === branch && e.values.receipt === "1" && !receiptOf(db, e),
+    )
+    .sort(byDateAt);
+/** ค้างตรวจ: the received transfers that fell short of what was sent and whose receipt has no
+ *  `checkNote` yet, oldest first, each with its `arrival`. */
+export const uncheckedTransfers = (db: Database) =>
+  transfers(db)
+    .map((transfer) => ({ transfer, ...arrival(db, transfer) }))
+    .filter((t) => t.toCheck > 0)
+    .sort((a, b) => byDateAt(a.transfer, b.transfer));
 /** Manual central stock, kept apart from PO quantities and costs: the meat added or set
  *  directly, less the meat moved out of the central warehouse with no PO, plus the meat moved
  *  back into it, each on its date. */
@@ -872,7 +965,7 @@ export function directMeatStock(
   meatType: string,
   date = "9999-12-31",
 ) {
-  const moved = entries(db, "transfer").filter(
+  const moved = transfers(db).filter(
     (e) => !e.lotId && e.values.meatType === meatType && e.date <= date,
   );
   return (
@@ -927,7 +1020,8 @@ export function smokeServiceRate(config: Values, kg: number) {
 }
 /** The number the next document of `kind` gets, as `mutate` issues it on `date`: PO เนื้อ
  *  `PO-YYYY-NNNN`, PO รมควัน `SO-YYYY-NNNN` (the lot's number and the entry's orderNumber),
- *  dispatch `TR-YYYY-NNNN`, return `TR-YYYY-RNNNN`, ใบรับสินค้า `GR-YYYY-NNNN`, ใบเสนอราคา `QT-YYYY-NNNN`. Deleted ones count: a number is never given
+ *  dispatch `TR-YYYY-NNNN`, return `TR-YYYY-RNNNN`, ใบรับสินค้า `GR-YYYY-NNNN`, ใบเสนอราคา
+ *  `QT-YYYY-NNNN`, a transfer `MV-YYYY-NNNN`. Deleted ones count: a number is never given
  *  twice. Null for a kind with no number. A draft shows it; the saved one may differ when
  *  another device saved first. */
 export function nextNumberPreview(
@@ -948,8 +1042,9 @@ export function nextNumberPreview(
   const papers = {
     goodsReceipt: ["GR", "receiptNumber"],
     quotation: ["QT", "quotationNumber"],
+    transfer: ["MV", "transferNumber"],
   } as const;
-  if (kind === "goodsReceipt" || kind === "quotation") {
+  if (kind === "goodsReceipt" || kind === "quotation" || kind === "transfer") {
     // One past the highest of the year, a deleted one's included: a number is never reused.
     const [code, key] = papers[kind];
     const prefix = `${code}-${year}-`;
@@ -965,8 +1060,8 @@ export function nextNumberPreview(
 export const stockTypes = {
   buy: "ซื้อเข้า",
   set: "ตั้งยอด/นับ",
-  out: "จัดสรรออก",
-  in: "รับจากจัดสรร",
+  out: "ย้ายออก",
+  in: "รับจากการย้าย",
   sale: "ขาย",
   gift: "กล่องแจก",
   received: "รับเพิ่ม",
@@ -974,6 +1069,8 @@ export const stockTypes = {
   waste: "Waste",
   smoked: "รับจากรมควัน",
   meatAdjust: "ปรับยอด",
+  /** A receipt short of what was sent (ค้างตรวจ): the shop as a whole holds it no more. */
+  short: "รับขาด",
 } as const;
 /** One SKU's quantity into (+) or out of (−) a place: "central" or a branch name. */
 export type StockMove = {
@@ -997,8 +1094,9 @@ export type StockMove = {
 };
 /** Every move of SKU stock in the log: what an `expense` of the shop project bought goes into
  *  its warehouse (the central one unless it names a branch; a cancelled row buys nothing), and
- *  a `transfer` leaves `from` and arrives at `to` on its date (one sent with the retired
- *  "confirm" too: a branch's `transferReceive` no longer moves anything). The Owner's
+ *  a confirmed `transfer` (`transfers`) leaves `from` on its date and arrives at `to` as
+ *  `arrival` says: on its date, or for one sent with `receipt` the received qty on the
+ *  receipt's date and nothing before (an old `transferReceive` moves nothing). The Owner's
  *  `stockAdjust` sets the balance at its `warehouse` to its `qty` (`set`): whoever reads
  *  the moves (`stockLines`, `branchItem`) walks them in date order and counts the difference
  *  from the balance before, so a set balance holds whatever is backdated. At the central
@@ -1068,11 +1166,21 @@ export function stockMoves(db: Database) {
         e.values.note ?? "",
         true,
       );
-  for (const e of entries(db, "transfer")) {
+  for (const e of transfers(db)) {
     const v = e.values;
     if (!v.sku || !typed(v, "qty")) continue;
     move(v, v.from, -1, e, e, stockTypes.out, placeLabel(v.to ?? ""));
-    move(v, v.to, 1, e, e, stockTypes.in, placeLabel(v.from));
+    const got = arrival(db, e);
+    if (got.on)
+      move(
+        { ...v, qty: String(got.qty) },
+        v.to,
+        1,
+        got.on,
+        e,
+        stockTypes.in,
+        placeLabel(v.from),
+      );
   }
   return { moves };
 }
@@ -1117,7 +1225,9 @@ export function sheetItems(db: Database, sheet: Sheet): Material[] {
     if (
       e.role === "branch" ||
       (e.kind === "stockAdjust" && e.branch) ||
-      (e.kind === "transfer" && branches.includes(e.values.to))
+      (e.kind === "transfer" &&
+        e.values.draft !== "1" &&
+        branches.includes(e.values.to))
     ) {
       if (e.values.meatType) referenced.add(e.values.meatType);
       if (e.values.item) referenced.add(e.values.item);
@@ -1190,7 +1300,8 @@ export const noteTakes = (list: Product[], itemId: string, values: Values) =>
  *  - `autoReceived`: what came in by itself that day: the meat a `receive` took in (not from
  *    an old lot, which holds no stock), a payment's `item` + `qty` stamped with the branch, and
  *    for a material or an ingredient what the warehouses moved in or out of it under its SKU
- *    (`stockMoves`: a transfer waiting for the branch counts on the day it confirmed).
+ *    (`stockMoves`), and a transfer of meat as `arrival` says: one waiting for the branch's
+ *    receipt is not in yet; the receipt brings what it counted, on its own date.
  *  - `adjusted`: on a day the Owner set the branch's balance (`stockAdjust`, the latest of the
  *    day), the difference that makes the day end on it, worked out from everything before.
  *  - `received`, `used`, `waste`, `reason`: what the day's `daily` note says. Waste is part of
@@ -1207,8 +1318,7 @@ export const noteTakes = (list: Product[], itemId: string, values: Values) =>
  *  - `set`: whether anything moved the item in or out by `date`. Until then its 0 is
  *    "ยังไม่ตั้งยอด", not "หมด".
  *  Nothing is refused: `remaining` may go below zero.
- *  shortcut: the products are read as they stand now, so a change of one works every past day
- *  out again; date the list (a list of `from` dates) when a past day's stock must stand.
+ *  T15: each note takes by the recipe as it stood on the note's date (`products(config, date)`).
  *  ponytail: walks the branch's notes per call; cache per log (as entryIndex) if a long one
  *  gets slow. */
 export function branchItem(
@@ -1291,22 +1401,25 @@ export function branchDays(
           // From a PO รมควัน the centre's stock: a receipt with none is the branch's alone.
           internal: !!e.lotId,
         });
-    // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the transfer's date.
-    for (const e of entries(db, "transfer"))
+    // Meat sent to the branch (on a PO รมควัน or none), as it arrived (`arrival`).
+    for (const e of transfers(db))
       if (
         (e.lotId || e.values.meatType) &&
         e.values.to === branch &&
         !old(e.lotId) &&
         ofKind(e)
-      )
-        add(e.date, num(e.values, "qty"), {
-          type: stockTypes.in,
-          ref: lots.get(e.lotId)?.poId ?? "",
-          entryId: e.id,
-          internal: true,
-        });
+      ) {
+        const got = arrival(db, e);
+        if (got.on)
+          add(got.on.date, got.qty, {
+            type: stockTypes.in,
+            ref: lots.get(e.lotId)?.poId ?? "",
+            entryId: e.id,
+            internal: true,
+          });
+      }
     // Meat the branch sent on (a transfer with no PO from it), on the transfer's date.
-    for (const e of entries(db, "transfer"))
+    for (const e of transfers(db))
       if (
         !e.lotId &&
         e.values.meatType &&
@@ -1348,11 +1461,11 @@ export function branchDays(
         sets.set(move.date, move);
   // Meat (every kind) is weighed and never comes out as the recipe says: the branch types what it used.
   const weighed = isMeatItem(itemId);
-  const list = products(db.config);
+  const listOn = productsOn(db.config);
   const taken = new Map<string, number>();
   for (const kind of ["sale", "influencerBox"] as const)
     for (const e of entries(db, kind, undefined, branch)) {
-      const qty = noteTakes(list, itemId, e.values);
+      const qty = noteTakes(listOn(e.date), itemId, e.values);
       if (!qty) continue;
       taken.set(e.date, (taken.get(e.date) ?? 0) + qty);
       if (!weighed)
@@ -1422,7 +1535,9 @@ export function salePreview(
   date: string,
   saved?: Entry,
 ) {
-  const list = products(db.config);
+  // T15: the recipe of the sale's day; the saved note took by its own day's.
+  const list = products(db.config, date);
+  const savedList = saved && products(db.config, saved.date);
   return sheets
     .flatMap((sheet) => sheetItems(db, sheet))
     .flatMap((item) => {
@@ -1432,8 +1547,8 @@ export function salePreview(
       // The meat is not taken (branchItem): the branch weighs what it used.
       if (isMeatItem(item.id)) return [{ ...line, left: 0, weigh: true }];
       const own =
-        saved && saved.date <= date
-          ? noteTakes(list, item.id, saved.values)
+        saved && savedList && saved.date <= date
+          ? noteTakes(savedList, item.id, saved.values)
           : 0;
       const left = branchItem(db, branch, item.id, date).remaining + own - take;
       return [{ ...line, left, weigh: false }];
@@ -1480,7 +1595,11 @@ type SupplierBalance = {
 };
 /** V2-CAL-13: per supplier, the bills (a PO เนื้อ's Invoice Foodiva, a PO รมควัน's Chef House invoice, a payment's
  *  "ยอดเต็มจำนวน") less the payments naming it. Only suppliers with a bill are listed. */
-export function supplierBalances(db: Database): SupplierBalance[] {
+export function supplierBalances(
+  db: Database,
+  /** As of this day: only the bills and payments dated on or before it. */
+  on = "9999-12-31",
+): SupplierBalance[] {
   const all = new Map<string, { billed: number; paid: number; on: boolean }>();
   const of = (supplier: string) => {
     if (!all.has(supplier))
@@ -1494,6 +1613,7 @@ export function supplierBalances(db: Database): SupplierBalance[] {
   // A PO เนื้อ's invoice (or, saved before meatInvoice, the PO's own Invoice amount).
   for (const e of entries(db, "purchase")) {
     const invoice = entries(db, "meatInvoice", e.lotId).at(-1);
+    if ((invoice ?? e).date > on) continue;
     // An invoice with no net payable yet bills its kg × price (poTerms).
     const terms = poTerms(db, e.lotId);
     const amount = invoice
@@ -1505,12 +1625,14 @@ export function supplierBalances(db: Database): SupplierBalance[] {
       bill(e.values.supplier, amount);
   }
   for (const e of entries(db, "smokingInvoice"))
-    bill(
-      entries(db, "smokeOrder", e.lotId).at(-1)?.values.smoker || "Chef House",
-      num(e.values, "netPayable"),
-    );
+    if (e.date <= on)
+      bill(
+        entries(db, "smokeOrder", e.lotId).at(-1)?.values.smoker ||
+          "Chef House",
+        num(e.values, "netPayable"),
+      );
   for (const e of entries(db, "pay")) {
-    if (!e.values.supplier) continue;
+    if (!e.values.supplier || e.date > on) continue;
     of(e.values.supplier).paid += num(e.values, "amount");
     if (typed(e.values, "fullAmount"))
       bill(e.values.supplier, num(e.values, "fullAmount"));
@@ -1561,28 +1683,36 @@ export function cashBetween(
   };
 }
 /** V2-CAL-25: what the sales channels still owe, and the income still awaited. `channels`: a
- *  row per channel of Settings: `sold` is every sale jotted for it, after its GP (money from
+ *  row per channel of Settings: `sold` is every sale jotted for it, after the GP of the
+ *  sale's day (T15; money from
  *  the old books, `legacySale`, is already after GP and is the last row's `sold`); `received` the sales receipts
  *  in hand that name it; `left` the difference; `jotted` whether any receipt names it, awaited
- *  ones included (a channel nobody jots receipts for owes all it ever sold). A receipt naming
+ *  ones included (a channel nobody jots receipts for owes all it ever sold); `complete` false
+ *  while the sales base is short (`unpricedSales` holds a note, or money came in against
+ *  nothing sold): `left` is then no รับเกิน nor รับครบ yet; `since` (below) the first date
+ *  counted. A receipt naming
  *  no channel, or one no longer in Settings, makes a last row with key "". `pending`: the
  *  `income` notes of either type still รอรับ. */
 export function receivables(db: Database) {
   const settings = salesChannels(db.config);
   const keys = new Set(settings.map((c) => c.key));
+  const gp = gpOn(db.config);
   const all = inflows(db);
   const sales = entries(db, "sale");
-  const row = (key: string, name: string, gp: number) => {
+  // A sale with no money names no channel: it leaves every row's base short.
+  const unpriced = unpricedSales(db, "", "~").notes.length > 0;
+  const row = (key: string, name: string) => {
     const receipts = all.filter(
       (i) =>
         i.type === "sales" && (keys.has(i.channel) ? i.channel : "") === key,
     );
-    // The last row holds the old books' sales: their receipts name no channel.
+    // The last row holds the old books' sales: their receipts name no channel. T15: each
+    // sale after the GP of its own day.
     const sold = sales.reduce(
       (a, e) =>
         a +
         (key
-          ? num(e.values, key) * (1 - gp / 100)
+          ? num(e.values, key) * (1 - gp(key, e.date) / 100)
           : num(e.values, legacySale.key)),
       0,
     );
@@ -1597,17 +1727,24 @@ export function receivables(db: Database) {
       // To the satang: a GP share leaves float dust, and the form starts on this figure.
       left: Math.round((sold - received) * 100) / 100,
       jotted: receipts.length > 0,
+      // The sales base is whole: no sale without money, and money in is set against some sold.
+      complete: !unpriced && !(sold === 0 && received > 0),
     };
   };
   // A channel deleted in Settings is a row only while anything was sold or jotted on it.
   const channels = settings.flatMap((c) => {
-    const made = row(c.key, c.name, c.gp);
+    const made = row(c.key, c.name);
     return !c.removed || made.sold || made.jotted ? [made] : [];
   });
-  const none = row("", "ไม่ระบุช่องทาง", 0);
+  const none = row("", "ไม่ระบุช่องทาง");
   const waiting = all.filter((i) => !i.received);
   return {
     channels: none.jotted || none.sold ? [...channels, none] : channels,
+    /** The first day the running totals count from (a sale or a sales receipt), or null. */
+    since:
+      [...sales, ...all.filter((i) => i.type === "sales")]
+        .map((x) => x.date)
+        .sort()[0] ?? null,
     pending: {
       count: waiting.length,
       amount: waiting.reduce((a, i) => a + i.amount, 0),
@@ -1621,12 +1758,13 @@ export function receivables(db: Database) {
  *  from `receivables`, which sets the jotted receipts against the sales. */
 export function owedAt(db: Database, date: string) {
   const channels = salesChannels(db.config);
+  const gp = gpOn(db.config);
   let owed = 0;
   for (const sale of entries(db, "sale"))
     if (sale.date <= date)
       for (const c of channels)
         if (shiftDays(sale.date, c.payDays) > date)
-          owed += num(sale.values, c.key) * (1 - c.gp / 100);
+          owed += num(sale.values, c.key) * (1 - gp(c.key, sale.date) / 100);
   return owed;
 }
 /** V2-CAL-14: the month's gift pieces, of every product, and roughly what they cost (each at
@@ -1661,14 +1799,17 @@ export const saleDue = (db: Database, branch: string, date: string) =>
   );
 
 /** Overview (005): the branches' `sale` notes dated `from`..`to` (text bounds, as `plBetween`)
- *  per sales channel: `sales` as jotted, `gpAmount` the channel's GP of it, `net` what is left.
+ *  per sales channel: `sales` as jotted, `gpAmount` the channel's GP of it (each sale at the
+ *  GP of its own day, T15; `gp` is the rate now), `net` what is left.
  *  A row per channel of Settings with any sale, in Settings order (`slot`: its place there,
  *  which picks its chart colour); then the old books' money (`legacySale`, already after GP:
  *  no GP) and what a typed 「ยอดขายรวม」 holds beyond the channels (ไม่ระบุช่องทาง, no GP),
  *  each only when there is some; these two have no slot. */
 export function channelSales(db: Database, from: string, to: string) {
   const settings = salesChannels(db.config);
+  const gpOf = gpOn(db.config);
   const raw: Record<string, number> = {};
+  const gps: Record<string, number> = {};
   let legacy = 0,
     loose = 0;
   for (const sale of entries(db, "sale"))
@@ -1678,6 +1819,8 @@ export function channelSales(db: Database, from: string, to: string) {
       for (const c of settings) {
         const x = num(sale.values, c.key);
         raw[c.key] = (raw[c.key] ?? 0) + x;
+        // T15: each sale's GP at the rate of its own day.
+        gps[c.key] = (gps[c.key] ?? 0) + (x * gpOf(c.key, sale.date)) / 100;
         held += x;
       }
       if (typed(sale.values, saleTotal.key))
@@ -1689,18 +1832,21 @@ export function channelSales(db: Database, from: string, to: string) {
     gp: number,
     slot: number | null,
     sales: number,
+    gpAmount = 0,
   ) => ({
     key,
     name,
     gp,
     slot,
     sales,
-    gpAmount: (sales * gp) / 100,
-    net: sales - (sales * gp) / 100,
+    gpAmount,
+    net: sales - gpAmount,
   });
   return [
     ...settings.flatMap((c, slot) =>
-      raw[c.key] ? [row(c.key, c.name, c.gp, slot, raw[c.key])] : [],
+      raw[c.key]
+        ? [row(c.key, c.name, c.gp, slot, raw[c.key], gps[c.key])]
+        : [],
     ),
     ...(legacy ? [row(legacySale.key, "ยอดเดิม", 0, null, legacy)] : []),
     ...(loose ? [row(saleTotal.key, "ไม่ระบุช่องทาง", 0, null, loose)] : []),
@@ -1708,11 +1854,17 @@ export function channelSales(db: Database, from: string, to: string) {
 }
 /** Overview (005), all estimates: each product sold in the `sale` notes dated `from`..`to`,
  *  most sales first. `sales` = pieces × its price (0 while none is set), `gp` = `sales` × the
- *  span's GP share (`channelSales`: GP ÷ sales), `cost` = pieces × its cost per piece
- *  (`productCosts`; null while it has none), `profit` what is left. */
-export function productSales(db: Database, from: string, to: string) {
+ *  span's GP share (`channelSales`: GP ÷ sales), `cost` = pieces × `costOf` its piece (null
+ *  while that is), `profit` what is left. `costOf` is the caller's: Menu & Recipe's cost
+ *  (`pieceCost`, null while its recipe is `incomplete`, handoff T04) lives in ledger.ts,
+ *  which imports this file and reads it at load: importing it back would break the load. */
+export function productSales(
+  db: Database,
+  from: string,
+  to: string,
+  costOf: (product: Product) => number | null,
+) {
   const list = products(db.config);
-  const costs = productCosts(db);
   const qty = list.map(() => 0);
   for (const sale of entries(db, "sale"))
     if (sale.date >= from && sale.date <= to)
@@ -1725,9 +1877,10 @@ export function productSales(db: Database, from: string, to: string) {
   return list
     .flatMap((p, i) => {
       if (!qty[i]) return [];
-      const { price, total } = costs[i];
+      const { price } = productMoney(db.config, p.id);
+      const each = costOf(p);
       const sales = qty[i] * (price ?? 0);
-      const cost = total === null ? null : qty[i] * total;
+      const cost = each === null ? null : qty[i] * each;
       return [
         {
           id: p.id,
@@ -1782,6 +1935,30 @@ export function cashBalances(db: Database, days: string[]) {
       cashOpening(db, day) +
       moves.reduce((a, [date, x]) => (date <= day ? a + x : a), 0),
   );
+}
+/** Missing is not 0 (handoff UX-03, T01): the live `sale` notes dated `from`..`to` (text
+ *  bounds, as `channelSales`) with pieces but no money typed at all: no channel's of Settings
+ *  (a removed one too), no 「ยอดขายรวม」 and no 「ยอดเดิม」. A typed 0 is money (sold for
+ *  nothing), never missing. `pieces` adds up their pieces; `branches` and `dates` name where
+ *  and when, each once, in log order. Apart from `salesDue` (a day with no sale at all). */
+export function unpricedSales(db: Database, from: string, to: string) {
+  const channels = salesChannels(db.config);
+  const list = products(db.config);
+  const notes = entries(db, "sale").filter(
+    (e) =>
+      e.date >= from &&
+      e.date <= to &&
+      pieces(list, e.values) > 0 &&
+      !typed(e.values, saleTotal.key) &&
+      !typed(e.values, legacySale.key) &&
+      !channels.some((c) => typed(e.values, c.key)),
+  );
+  return {
+    notes,
+    pieces: notes.reduce((a, e) => a + pieces(list, e.values), 0),
+    branches: [...new Set(notes.map((e) => e.branch))],
+    dates: [...new Set(notes.map((e) => e.date))],
+  };
 }
 /** Overview (005): how many branch-days dated `from`..`to` are `saleDue` (the branch was open
  *  and jotted no sale), in one pass over the log. */

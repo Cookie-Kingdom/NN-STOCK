@@ -1,5 +1,6 @@
 "use client";
 
+import { MissingMark } from "@/components/atoms/MissingMark";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import { qty } from "@/lib/format";
 import { legacySale } from "@/lib/store";
@@ -17,6 +18,8 @@ export type ChannelBar = {
   title: string;
   /** Each series' figure, in the order of `series`; null: not reached yet. */
   values: number[] | null;
+  /** Per series: it sold pieces with no money typed (`unpricedSales`), so its figure waits. */
+  pending?: boolean[];
 };
 
 /** Slots 1-5 of the chart palette, in Settings order (a sixth channel takes slot 1 again);
@@ -45,6 +48,7 @@ export function ChannelSalesChart({
   series,
   bars,
   months = bars,
+  empty = "ยังไม่มียอดขายในช่วงนี้",
 }: {
   /** What the chart shows, for a screen reader. */
   label: string;
@@ -52,7 +56,10 @@ export function ChannelSalesChart({
   bars: ChannelBar[];
   /** The table's rows, a month each: the bars themselves when they are months. */
   months?: ChannelBar[];
+  /** Said over an empty plot: pieces sold with no money are not "no sales". */
+  empty?: string;
 }) {
+  const waiting = <MissingMark>รอยอดเงิน</MissingMark>;
   const { at, setAt, plotRef, plotProps } = useChartPointer(bars.length);
   const total = (bar: ChannelBar) =>
     bar.values?.reduce((a, x) => a + Math.max(0, x), 0) ?? 0;
@@ -160,7 +167,7 @@ export function ChannelSalesChart({
           </div>
           {!bars.some(total) && (
             <p className="absolute inset-0 m-0 grid place-items-center text-body-sm text-text-secondary">
-              ยังไม่มียอดขายในช่วงนี้
+              {empty}
             </p>
           )}
           {active && (
@@ -183,7 +190,7 @@ export function ChannelSalesChart({
                 <>
                   {series.map(
                     (s, j) =>
-                      !!active.values![j] && (
+                      (!!active.values![j] || active.pending?.[j]) && (
                         <span
                           key={s.key}
                           className="flex justify-between gap-4"
@@ -194,7 +201,11 @@ export function ChannelSalesChart({
                             />
                             {s.name}
                           </span>
-                          <span>{flowBaht(active.values![j], "in")}</span>
+                          <span>
+                            {active.values![j] || !active.pending?.[j]
+                              ? flowBaht(active.values![j], "in")
+                              : "รอยอดเงิน"}
+                          </span>
                         </span>
                       ),
                   )}
@@ -246,10 +257,18 @@ export function ChannelSalesChart({
                 <tr key={i}>
                   <td className={td}>{bar.title}</td>
                   {bar.values.map((value, j) => (
-                    <Num key={j}>{value ? flowBaht(value, "in") : "—"}</Num>
+                    <Num key={j}>
+                      {value
+                        ? flowBaht(value, "in")
+                        : bar.pending?.[j]
+                          ? waiting
+                          : "—"}
+                    </Num>
                   ))}
                   <Num className="font-semibold">
-                    {flowBaht(total(bar), "in")}
+                    {!total(bar) && bar.pending?.some(Boolean)
+                      ? waiting
+                      : flowBaht(total(bar), "in")}
                   </Num>
                 </tr>
               ),

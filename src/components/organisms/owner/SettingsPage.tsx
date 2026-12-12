@@ -27,8 +27,10 @@ import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { SectionAction } from "@/components/molecules/SectionAction";
 import { Cell, StockTable } from "@/components/organisms/branch/BranchStock";
 import {
+  EffectiveFrom,
   ProductDialog,
   newProduct,
+  sinceLabel,
   productDrafts,
   productItems,
   productRemoval,
@@ -47,10 +49,11 @@ import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { addressParts, addressText, addressValue } from "@/lib/address";
 import { logoAccept, saveLogo, useLogoSrc } from "@/lib/attachment-store";
-import { fmt } from "@/lib/format";
+import { dateLabel, fmt } from "@/lib/format";
 import { unitOptions } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
+  channelGpVersions,
   fixedCosts,
   ingredientList,
   live,
@@ -195,7 +198,7 @@ const lists: Record<
   },
 };
 const titles: Record<Section, string> = {
-  numbers: "ตัวเลขสำหรับคำนวณ",
+  numbers: "น้ำหนัก ค่าขนส่ง และค่ารมใช้คำนวณต้นทุน",
   header: "ข้อมูลเอกสาร",
   channels: lists.channels.title,
   categories: lists.categories.title,
@@ -206,7 +209,7 @@ const titles: Record<Section, string> = {
 };
 const listNotes: Record<OrderedList, string> = {
   channels:
-    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย เงินเข้ากี่วัน = จำนวนวันหลังวันขายที่ช่องทางโอนเงิน (ว่าง = วันเดียวกัน) ใช้คิดเงินค้างรับในหน้า Finance ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
+    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย เงินเข้ากี่วัน = จำนวนวันหลังวันขายที่ช่องทางโอนเงิน (ว่าง = วันเดียวกัน) ใช้คิดเงินค้างรับในหน้า Finance แก้ GP แล้วเลือกวันที่มีผล รายการขายก่อนวันนั้นคิด GP เดิม ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
   categories:
     "หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
   meats:
@@ -216,7 +219,7 @@ const listNotes: Record<OrderedList, string> = {
   fixedCosts:
     "ค่าใช้จ่ายที่เท่ากันทุกเดือน เช่น ค่าเช่า เงินเดือน แต่ละรายการเป็นของสาขาเดียว หรือของส่วนกลางที่ไม่แบ่งให้สาขา รายการที่ลบแล้วกู้คืนได้",
   products:
-    "สินค้าแต่ละรายการมีช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขายหรือแจก 1 ชิ้น เว็บตัดสต๊อกของสาขาตามส่วนประกอบให้เอง แยกจาก “ใช้ไป” ที่สาขาพิมพ์ แก้ส่วนประกอบแล้วยอดย้อนหลังคิดใหม่ตามล่าสุด สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้ SKU ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ กดรูปดินสอเพื่อแก้ไข",
+    "สินค้าแต่ละรายการมีช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขายหรือแจก 1 ชิ้น เว็บตัดสต๊อกของสาขาตามส่วนประกอบให้เอง แยกจาก “ใช้ไป” ที่สาขาพิมพ์ แก้ส่วนประกอบหรือต้นทุนอื่นแล้วเลือกวันที่มีผล ก่อนวันนั้นใช้ค่าเดิม สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้ SKU ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ กดรูปดินสอเพื่อแก้ไข",
 };
 /** A list as its rows are stored: every value a string, the rows deleted (`removed`) too. */
 const rowsOf = (db: Database, section: ListSection): Values[] =>
@@ -376,6 +379,9 @@ export function SettingsPage({
     name: string;
   } | null>(null);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
+  /** 「มีผลตั้งแต่」 of a channel's changed GP (T15; "" = today), and the ask before its save. */
+  const [gpFrom, setGpFrom] = useState("");
+  const [confirmGp, setConfirmGp] = useState(false);
   /** The one row edited in place, of any table on the page, as `list:id`: a list row, a
    *  product's name, price and cost, or a scope of 「ยอดเงินยกมา」. Saved as one `config` note
    *  of its list as it stands now, with only this row changed. */
@@ -411,18 +417,26 @@ export function SettingsPage({
         const key = lists[section].id;
         const now = rowsOf(latest, section);
         const row = { ...typed, name: typed.name.trim() };
+        const was = now.find((x) => x[key] === id);
         input = {
           [lists[section].key]: JSON.stringify(
-            now.some((x) => x[key] === id)
+            was
               ? now.map((x) => (x[key] === id ? { ...x, ...row } : x))
               : [...now, { [key]: id, ...row }],
           ),
+          // T15: a changed GP holds from the day picked.
+          ...(section === "channels" &&
+            was &&
+            Number(was.gp) !== Number(typed.gp) && {
+              effectiveFrom: gpFrom || today,
+            }),
         };
       }
       return mutate(latest, account, "config", input, "", today);
     },
     (at, typed) => {
       const list = at.slice(0, at.indexOf(":")) as Section | "products";
+      setGpFrom("");
       ws.setToast(
         `บันทึกแล้ว: ${list === "products" ? typed.name.trim() : titles[list]}`,
       );
@@ -459,6 +473,15 @@ export function SettingsPage({
     !!rowEdit.draft.unit?.trim() &&
     !rowEdit.error &&
     !rowEdit.saving;
+  /** The saved channel whose GP the open row changes (T15), or undefined. */
+  const gpChange = rowsOf(db, "channels").find(
+    (row) =>
+      rowEdit.id === `channels:${row.key}` &&
+      (rowEdit.draft.gp ?? "").trim() !== "" &&
+      Number(rowEdit.draft.gp) !== Number(row.gp),
+  );
+  /** A changed GP that would save: a popup says from when and what it changes first. */
+  const askGp = () => !!gpChange && !rowEdit.error && !rowEdit.saving;
   /** Another row open, a section open or a save in flight: a row's actions wait. */
   const busy = () =>
     editing !== null || saving || rowEdit.saving || rowEdit.id !== null;
@@ -630,7 +653,10 @@ export function SettingsPage({
     all: Values[],
     at: number,
     values: Values,
-    onEdit = () => rowEdit.start(`${list}:${idOf(list, all[at])}`, values),
+    onEdit = () => {
+      setGpFrom("");
+      rowEdit.start(`${list}:${idOf(list, all[at])}`, values);
+    },
   ) => {
     const row = all[at];
     const key = `${list}:${idOf(list, row)}`;
@@ -659,7 +685,7 @@ export function SettingsPage({
         error={rowEdit.error}
         disabled={busy()}
         onEdit={onEdit}
-        onSave={rowEdit.save}
+        onSave={askGp() ? () => setConfirmGp(true) : rowEdit.save}
         onCancel={rowEdit.cancel}
       >
         <MoveButtons
@@ -810,6 +836,9 @@ export function SettingsPage({
         : null;
     const cells = (row: Values, open: boolean) => {
       const values = open ? rowEdit.draft : row;
+      // A channel's GP by date (T15), once it changed.
+      const gps =
+        section === "channels" ? channelGpVersions(db.config, row.key) : null;
       return (
         <>
           <Cell>
@@ -823,6 +852,14 @@ export function SettingsPage({
               {row.name}
               {removedMark(row)}
             </EditCell>
+            {gps?.length ? (
+              <Muted as="span" className="block text-caption">
+                GP{" "}
+                {gps
+                  .map((v) => `${v.gp}% ${sinceLabel(v.from, today)}`)
+                  .join(" · ")}
+              </Muted>
+            ) : null}
           </Cell>
           {section === "meats" && (
             <Cell>
@@ -922,7 +959,21 @@ export function SettingsPage({
             if (row.removed && !showRemoved[section]) return null;
             const key = prefix + row[id];
             return (
-              <tr key={row[id]} {...rowEdit.rowProps(key)}>
+              <tr
+                key={row[id]}
+                {...rowEdit.rowProps(key)}
+                // Enter asks first too, as the ✓ does.
+                onKeyDownCapture={(event) => {
+                  if (
+                    askGp() &&
+                    event.key === "Enter" &&
+                    event.target instanceof HTMLInputElement
+                  ) {
+                    event.preventDefault();
+                    setConfirmGp(true);
+                  }
+                }}
+              >
                 {code && (
                   <Cell className="font-mono whitespace-nowrap text-accent">
                     {row.code || <Muted as="span">รอบันทึก</Muted>}
@@ -971,6 +1022,17 @@ export function SettingsPage({
             </tr>
           )}
         </StockTable>
+        {section === "channels" && gpChange && (
+          <div className="px-5 pt-3 max-md:px-4">
+            <EffectiveFrom
+              today={today}
+              value={gpFrom || today}
+              onChange={setGpFrom}
+              hint={`GP ${gpChange.name} ${gpChange.gp}% → ${rowEdit.draft.gp.trim()}% ก่อนวันนั้นคิด GP เดิม`}
+              warning="รายการขายตั้งแต่วันนั้นจะคิด GP ใหม่"
+            />
+          </div>
+        )}
         <div className={foot}>
           {removedToggle(section)}
           <Button
@@ -1174,9 +1236,9 @@ export function SettingsPage({
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา ต่อจากเนื้อ
-                เพิ่มวัตถุดิบใหม่ได้จากหน้า Inventory หน้า Accounting
-                เลือกจากรายการที่มีอยู่ รหัส (ING) ออกให้อัตโนมัติตอนบันทึก
-                และไม่เปลี่ยนเมื่อแก้ชื่อ
+                เพิ่มวัตถุดิบใหม่ได้ที่หน้า Maintenance การ์ด「รายการวัตถุดิบ」
+                หน้า Accounting เลือกจากรายการที่มีอยู่ รหัส (ING)
+                ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
               {preview(ingredientList(db.config))}
             </DayCard>
@@ -1194,7 +1256,7 @@ export function SettingsPage({
               }
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                รายการของใบสต๊อกรายวันหน้า Inventory ของสาขา
+                รายการวัสดุบรรจุภัณฑ์ที่หน้า Inventory นับ
                 รายการใหม่เพิ่มได้จากหน้า Inventory &quot;หน่วยนับ&quot;
                 คือหน่วยของตัวเลขในใบสต๊อก เว้นว่างจะเป็น &quot;ชิ้น&quot; รหัส
                 ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
@@ -1213,6 +1275,8 @@ export function SettingsPage({
             )}
             {card("channels", listNotes.channels)}
             {card("fixedCosts", listNotes.fixedCosts)}
+            {/* UX-21 (2026-12-12): the Owner keeps these here too, Maintenance being dev only. */}
+            {card("categories", listNotes.categories)}
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             {card(
@@ -1250,6 +1314,7 @@ export function SettingsPage({
                 ),
               ),
             )}
+            {card("suppliers", listNotes.suppliers)}
           </div>
         </>
       )}
@@ -1404,6 +1469,22 @@ export function SettingsPage({
           เพิ่ม「{rowEdit.draft.name?.trim()}」เป็น{" "}
           <StageBadge stage={meatStage(rowEdit.draft)} />?
           บันทึกแล้วเปลี่ยนประเภทและรหัสไม่ได้
+        </ConfirmDialog>
+      )}
+      {confirmGp && gpChange && (
+        <ConfirmDialog
+          title="เปลี่ยน GP"
+          onConfirm={() => {
+            setConfirmGp(false);
+            rowEdit.save();
+          }}
+          onClose={() => setConfirmGp(false)}
+        >
+          GP {gpChange.name} {gpChange.gp}% → {rowEdit.draft.gp.trim()}%
+          มีผลตั้งแต่ {dateLabel(gpFrom || today)} ·
+          รายการขายตั้งแต่วันนั้นคิดยอดหลัง GP และเงินค้างรับใหม่ ในหน้า
+          Overview, Finance และ Accounting · หน้า Menu & Recipe แสดง GP
+          ที่มีผลในวันที่เปิดดู
         </ConfirmDialog>
       )}
       {skusOpen && <SkuDialog ws={ws} onClose={() => setSkusOpen(false)} />}

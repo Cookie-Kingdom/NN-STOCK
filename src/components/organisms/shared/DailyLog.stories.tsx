@@ -10,7 +10,7 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { seed } from "@/lib/store";
 import { today } from "@/lib/format";
-import { longLogDb } from "../../../../.storybook/fixtures";
+import { longLogDb, transferDb } from "../../../../.storybook/fixtures";
 import { DailyLog } from "./DailyLog";
 
 const Log = ({ account }: { account: AccountId }) => (
@@ -31,7 +31,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** Owner: ตารางเดียว ใหม่สุดอยู่บน เรียงตามเวลาที่บันทึกจริง แถวคั่นบอกวันที่บันทึก
- *  · คอลัมน์「วันที่รายการ」คือวันที่ของบันทึกเอง · กดแถวเพื่อเปิดทุกค่าของบันทึก พร้อม「แก้ไข」「ลบ」
+ *  · คอลัมน์「วันที่เกิดรายการ」คือวันที่ของบันทึกเอง · กดแถวเพื่อเปิดทุกค่าของบันทึก พร้อม「แก้ไข」「ลบ」
  *  (รวมแถวของสาขา: Owner แก้และลบบันทึกของสาขาได้ ยกเว้นรายการสต็อกรายวัน) · ตัวกรอง ทั้งหมด / Lot / เงิน / สาขา และช่วงวันที่บันทึก
  *  · หน้าละ 10 แถว เลือก 10–50 แถวและเปลี่ยนหน้าได้ · หน้านี้ไม่มีป้ายเตือนหรือกล่อง「ยังไม่ได้จด」(อยู่ที่กระดิ่ง) */
 export const Owner: Story = {};
@@ -42,7 +42,7 @@ export const Branch: Story = {
   parameters: { db: dbFor("saladaeng") },
 };
 
-/** จดย้อนหลัง แก้ไข และลบ: บันทึกที่จดวันนี้ของ 5 วันก่อนอยู่บนสุด (วันที่รายการไม่ตรงกับวันที่บันทึก)
+/** จดย้อนหลัง แก้ไข และลบ: บันทึกที่จดวันนี้ของ 5 วันก่อนอยู่บนสุด (วันที่เกิดรายการไม่ตรงกับวันที่บันทึก)
  *  · แถว「แก้ไข」บอกค่าก่อน → หลัง · แถว「ลบ」และ「กู้คืนรายการ」(จาก「เลิกทำ」หลังลบ) เป็นแถวของตัวเอง
  *  · กดแถวลบ แถวแก้ไข (เฉพาะการแก้ไขล่าสุดของบันทึกนั้น) หรือแถวแก้ไขเลข PO: มีปุ่ม「เลิกทำ」
  *  กดแล้วย้อนกลับทันที ขึ้น toast「เลิกทำแล้ว」(ลบทั้ง PO กู้คืนทั้งชุดพร้อมกัน) · แถวกู้คืนไม่มีปุ่ม
@@ -185,4 +185,19 @@ export const DarkStableColumns: Story = {
 export const PhoneLongContent: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: longLogDb(today()) },
+};
+
+/** ย้ายของ (T09–T12): แถวร่างมีป้าย 「ร่าง」 สีเหลืองข้างชื่อรายการ · แถวรับของอ่าน
+ *  「รับของ MV-… · รับ 8 จาก 10」 · ผู้บันทึกจริงขึ้นในรายละเอียด */
+export const TransferDraftBadge: Story = {
+  parameters: { db: transferDb(today()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect((await canvas.findAllByText("ร่าง")).length).toBeGreaterThan(
+      0,
+    );
+    await expect(
+      canvas.getAllByText(/^รับของ MV-\d{4}-\d{4} · รับ 8 จาก 10$/).length,
+    ).toBeGreaterThan(0);
+  },
 };

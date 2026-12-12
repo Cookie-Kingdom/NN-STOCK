@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  confirmMove,
   bangkokDate,
   fill,
   jot,
@@ -23,7 +24,7 @@ import {
 /* The Daily Log: one table of everything saved, newest first by when it was saved. The Owner filters it by group, every account by the days of saving;
  * nothing on it reminds (the bell does). On a phone a row is one cell of two lines. */
 
-/** A day as the cell of วันที่รายการ prints it, `offset` days from today. */
+/** A day as the cell of วันที่เกิดรายการ prints it, `offset` days from today. */
 const noteDate = (offset: number) =>
   new Date(`${bangkokDate(offset)}T00:00:00`).toLocaleDateString("th-TH", {
     day: "numeric",
@@ -72,12 +73,12 @@ test("Daily Log: a note jotted today for an earlier day is the top row, the filt
   const top = entryRows(page).first();
   await expect(top).toHaveAttribute("data-kind", "sale");
   await expect(top).toHaveAttribute("data-action", "jot");
-  // A branch's table has no สาขา column: วันที่รายการ is the fourth.
+  // A branch's table has no สาขา column: วันที่เกิดรายการ is the fourth.
   await expect(page.getByRole("columnheader")).toHaveText([
-    "บันทึกเมื่อ",
+    "เวลาที่บันทึก",
     "การกระทำ",
     "รายการ",
-    "วันที่รายการ",
+    "วันที่เกิดรายการ",
     "PO / Lot",
     "รายละเอียด",
     "จำนวนเงิน",
@@ -156,15 +157,19 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await inventory
     .getByRole("button", { name: "บันทึก Inventory", exact: true })
     .click();
+  // T11: the count asks for its reason before it saves.
+  const count = page.getByRole("dialog", { name: "ยืนยันตั้งยอด" });
+  await count.getByLabel("เหตุผล", { exact: true }).fill("นับจริง");
+  await count.getByRole("button", { name: "ยืนยัน", exact: true }).click();
   await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
-  await jot(page, "จัดสรรสินค้า");
+  await jot(page, "ย้ายของ");
   await fill(
     page,
     [/^รายการ/, "กล่องบรรจุ"],
     [/^ปลายทาง/, "สาขาศาลาแดง"],
     [/^จำนวน/, "5"],
   );
-  await save(page);
+  await confirmMove(page);
   await openPage(page, "Lots & Document");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
   await expect(popupTitle(page)).toHaveText("PO เนื้อ");
@@ -240,7 +245,7 @@ test.describe("phone, 390px wide", () => {
     await expect(cell).toHaveCount(1);
     const title = cell.locator("strong");
     const amount = cell.getByText("+฿6,100.00", { exact: true });
-    const second = cell.getByText(/^วันที่รายการ/);
+    const second = cell.getByText(/^วันที่เกิดรายการ/);
     await expect(title).toHaveText("ยอดขาย");
     await expect(amount).toBeVisible();
     // The second line: the day the note is about (it was jotted for yesterday), then its detail.

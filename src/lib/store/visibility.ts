@@ -9,6 +9,7 @@ import {
   kindInfo,
   missingKeys,
   payCategories,
+  placeLabel,
   rentCategory,
   titles,
   unpack,
@@ -23,7 +24,10 @@ import {
 } from "./model";
 import {
   byDateAt,
+  entries,
+  pendingTransfers,
   saleDue,
+  uncheckedTransfers,
   isVoided,
   liveEntries,
   lotInfo,
@@ -219,7 +223,8 @@ export function logRows(
 }
 /** Why `by` may not edit `target` ("" when it may): the Owner edits any note, a branch's
  *  included (2026-11-29), a branch its own branch's. A transfer's receipt only the Owner
- *  (append_entries takes none from a branch): a branch deletes it and confirms again. */
+ *  (T10: its date, note and the `checkNote` that closes ค้างตรวจ; `mutate` keeps the rest):
+ *  a branch deletes it and receives again. */
 export function editBlock(db: Database, target: Entry, by: Actor) {
   if (!editableKinds.includes(target.kind))
     return "รายการชนิดนี้แก้ไขย้อนหลังไม่ได้";
@@ -255,6 +260,14 @@ export function voidBlock(db: Database, target: Entry, by: Actor) {
   if (!canChange(by, target)) return "ลบได้เฉพาะรายการของบัญชีนี้";
   if (target.kind === "void" && (!about || changeKinds.includes(about.kind)))
     return "รายการนี้ย้อนกลับไม่ได้ ให้แก้ไขหรือลบใหม่แทน";
+  // T10: a received transfer goes only once its receipt is deleted.
+  if (
+    target.kind === "transfer" &&
+    entries(db, "transferReceive").some(
+      (e) => e.values.transferId === target.id,
+    )
+  )
+    return "ลบการรับก่อน";
   if (
     target.kind === "entryEdit" &&
     entryEdits(db, target.values.targetId).at(-1)?.id !== target.id
@@ -290,6 +303,8 @@ export type Todo = {
   /** A round step's form starts on this dispatch round. */
   dispatchId?: string;
   category?: string;
+  /** A receipt's form (`transferReceive`) starts on this transfer. */
+  transferId?: string;
   editId?: string;
   page?: "stock" | "meatStock";
 };
@@ -307,9 +322,13 @@ const thaiDate = (date: string, options: Intl.DateTimeFormatOptions) =>
   });
 const shortDate = (date: string) =>
   thaiDate(date, { day: "numeric", month: "short" });
+const n = (qty = "") =>
+  (Number(qty) || 0).toLocaleString("th-TH", { maximumFractionDigits: 2 });
 /** Spec section 7: everything yellow for an account, as one list for the bell. A branch lists its own branch; the Owner both, each
  *  line led by the branch name: the sale of each of the last 7 days the branch was open and
- *  jotted none (`saleDue`), never a daily sheet not saved. A lot flagged `old` or archived
+ *  jotted none (`saleDue`), never a daily sheet not saved. A branch: each transfer waiting
+ *  for its receipt (T10). The Owner: each draft transfer (T09) and each receipt ค้างตรวจ (T10).
+ *  A lot flagged `old` or archived
  *  (V2-DOC-05) and the notes on it raise none. */
 export function todos(db: Database, by: Actor, today: string): Todo[] {
   const list: Todo[] = [];
@@ -333,7 +352,31 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
         });
     }
   }
+  const moved = (e: Entry) =>
+    `${e.values.transferNumber ? `${e.values.transferNumber} ` : ""}${e.values.itemName || e.values.item || ""}`.trim();
+  // T10: a branch receives what was sent to it; the line opens the receipt on that transfer.
+  if (own)
+    for (const e of pendingTransfers(db, by.branch ?? ""))
+      list.push({
+        text: `รอรับของ ${moved(e)} ${n(e.values.qty)} จาก${placeLabel(e.values.from ?? "")} (${shortDate(e.date)})`,
+        kind: "transferReceive",
+        transferId: e.id,
+        date: today,
+      });
   if (!own) {
+    // T09: each draft transfer waits for the Owner to confirm it (an edit of the draft).
+    for (const e of entries(db, "transfer"))
+      if (e.values.draft === "1")
+        list.push({
+          text: `ร่างย้ายของรอยืนยัน ${shortDate(e.date)}: ${moved(e) || "ยังไม่ระบุรายการ"}`,
+          editId: e.id,
+        });
+    // T10: a receipt short of what was sent is ค้างตรวจ until the Owner notes the check.
+    for (const t of uncheckedTransfers(db))
+      list.push({
+        text: `ค้างตรวจ ${t.transfer.values.to}: ${moved(t.transfer)} ขาด ${n(String(t.toCheck))}`,
+        editId: t.receipt?.id,
+      });
     // A PO รมควัน: no round yet, each round's missing steps, no invoice (V2-LOT-01).
     for (const lot of shipments(db).reverse()) {
       if (old.has(lot.id)) continue;
@@ -391,6 +434,8 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
     const missing = missingKeys(e.values, e.kind).length;
     // A branch's gaps are the branch's bell alone (2026-11-25: the Owner's bell stays quiet).
     if (!own && e.role === "branch") continue;
+    // A draft transfer has its own line above: its gaps are filled when it is confirmed.
+    if (e.kind === "transfer" && e.values.draft === "1") continue;
     if (missing && !old.has(e.lotId))
       list.push({
         text: `${titles[e.kind]} ${shortDate(e.date)}: ยังไม่ได้จด ${missing} ช่อง`,

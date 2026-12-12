@@ -69,7 +69,7 @@ const groups = Object.entries(groupLabels).map(([value, label]) => ({
   label,
 }));
 
-/** 「เพิ่มรายการ」: a new item by its name, type and unit (หน่วยนับ, required; locked to กก. for
+/** 「สร้างสินค้าใหม่」: a new item by its name, type and unit (หน่วยนับ, required; locked to กก. for
  *  meat and cooked meat); meat, cooked meat and ingredients go to the 「Stock」 table,
  *  packaging to 「Inventory」. */
 export function AddItemDialog({
@@ -105,7 +105,7 @@ export function AddItemDialog({
     onClose();
   };
   return (
-    <Dialog size="sm" title="เพิ่มรายการ" onClose={onClose}>
+    <Dialog size="sm" title="สร้างสินค้าใหม่" onClose={onClose}>
       <form
         className="flex min-h-0 flex-auto flex-col"
         onSubmit={(e) => {

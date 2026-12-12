@@ -147,7 +147,12 @@ test("a branch's copy holds its own entries and the cut-down stock lines, nothin
     ]);
   expect(
     payload.entries
-      .filter((e) => e.role !== "branch" && e.kind !== "stockAdjust")
+      .filter(
+        (e) =>
+          e.role !== "branch" &&
+          e.kind !== "stockAdjust" &&
+          e.kind !== "transfer",
+      )
       .map((e) => e.values),
   ).toEqual([
     {
@@ -157,6 +162,12 @@ test("a branch's copy holds its own entries and the cut-down stock lines, nothin
       branch: "มีนบุรี",
     },
   ]);
+  // The transfer the sample sent it (received short): the branch receives it, so it is whole.
+  expect(
+    payload.entries
+      .filter((e) => e.kind === "transfer")
+      .map((e) => [e.values.to, e.values.qty]),
+  ).toEqual([["มีนบุรี", "3"]]);
   expect(payload.lots.map((lot) => lot.kind)).toEqual([
     "shipment",
     "shipment",
@@ -227,8 +238,9 @@ test("the JS ports give what the SQL test expects on the same state and cases", 
     ingredientList:
       '[{"id":"ing-1","code":"ING-0001","name":"ข้าวเหนียว","unit":"กก."}]',
   });
-  // Nothing names the other branch but its rows of the shared material list (si, siv).
-  const shared = ["si", "siv"];
+  // Nothing names the other branch but its rows of the shared material list (si, siv), and a
+  // transfer the Owner re-addressed between the two (t8, t8e, t9, t9e), whole as every transfer.
+  const shared = ["si", "siv", "t8", "t8e", "t9", "t9e"];
   expect(
     JSON.stringify({
       ...scoped,
@@ -287,7 +299,7 @@ test("the JS ports give what the SQL test expects on the same state and cases", 
       .payload.entries.map((e) => e.id)
       .join(),
   ).toBe(
-    "s1,r1,r0,ov,m0,ps,pse,psv,pb,oe,mc,xe,xee,t1,t3,t3e,t4,tv,d1,op1,si,siv,a1,a2,a3,a4,e1,e2,v1,v2,v3,a5,a6,a7,a8,e3,e4",
+    "s1,r1,r0,ov,m0,ps,pse,psv,pb,oe,mc,xe,xee,t1,t3,t3e,t5,t6,t7,t8,t8e,t9,t9e,t4,tv,d1,op1,si,siv,a1,a2,a3,a4,e1,e2,v1,v2,v3,a5,a6,a10,a7,a8,e3,e4",
   );
 
   const log = readState(db).payload.entries;
@@ -297,10 +309,10 @@ test("the JS ports give what the SQL test expects on the same state and cases", 
       .slice(state.entries.length)
       .map((e) => e.id)
       .join(),
-  ).toBe("a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a7,a8,e3,e4");
+  ).toBe("a1,a2,a3,a4,e1,e2,v1,v2,v3,v4,a5,a6,a10,a7,a8,e3,e4");
 });
 
-test("a branch appends only its own branch's kinds, the centre jots none of its notes but changes any, and what the centre buys for it reaches it alone", () => {
+test("a branch appends only its own branch's kinds, the centre jots its notes only stamped for it and changes any, and what the centre buys for it reaches it alone", () => {
   const db = stored(sampleData(today()));
   const { revision } = loadState(db, saladaeng);
   const entry = (over: Partial<Entry>): Entry => ({
@@ -348,8 +360,8 @@ test("a branch appends only its own branch's kinds, the centre jots none of its 
   ).toThrow("State changed on another device. Reload and try again.");
   expect(readState(db).revision).toBe(revision);
 
-  // A branch's notes are the branch's to jot: the Owner jots none, whatever a tampered client
-  // stamps on the entry.
+  // A branch's notes are the branch's to jot: the Owner jots one only stamped "owner" for a
+  // real branch (2026-12-12).
   const copy = loadState(db, owner);
   const full = copy.payload;
   const noteId = full.entries.find((e) => e.role === "branch")!.id;
@@ -361,13 +373,27 @@ test("a branch appends only its own branch's kinds, the centre jots none of its 
       values: { targetId },
       ...(id ? { id } : {}),
     });
-  const centre: Entry[][] = [
-    [entry({ branch: "มีนบุรี" })],
-    [entry({ kind: "opening", branch: "มีนบุรี" })],
-    [entry({ kind: "stockItem", branch: "มีนบุรี" })],
-    [entry({ branch: "มีนบุรี", actor: "owner" })],
+  const centre: [Entry[], string][] = [
+    [
+      [entry({ branch: "มีนบุรี" })],
+      "Only a branch account writes a branch's notes",
+    ],
+    [
+      [entry({ kind: "opening", branch: "มีนบุรี" })],
+      "Only a branch account writes a branch's notes",
+    ],
+    [
+      [entry({ kind: "stockItem", branch: "มีนบุรี" })],
+      "Only a branch account writes a branch's notes",
+    ],
+    // Recorded for a branch (2026-12-12), it must name a real one.
+    [
+      [entry({ branch: "ครัวกลาง", actor: "owner" })],
+      "Entry branch is not a branch",
+    ],
+    [[entry({ branch: "", actor: "owner" })], "Entry branch is not a branch"],
   ];
-  for (const added of centre)
+  for (const [added, message] of centre)
     expect(
       () =>
         saveState(
@@ -377,8 +403,18 @@ test("a branch appends only its own branch's kinds, the centre jots none of its 
           copy.revision,
         ),
       JSON.stringify(added),
-    ).toThrow("Only a branch account writes a branch's notes");
+    ).toThrow(message);
   expect(readState(db).revision).toBe(revision);
+  // A branch's note the Owner records for it (actor "owner", 2026-12-12) it saves.
+  const recorded = stored(full);
+  const forBranch = entry({ branch: "มีนบุรี", actor: "owner" });
+  saveState(
+    recorded,
+    owner,
+    { ...full, entries: [...full.entries, forBranch] },
+    readState(recorded).revision,
+  );
+  expect(readState(recorded).payload.entries.at(-1)).toEqual(forBranch);
   // Its edits, deletes and undos of a branch's note it saves (2026-11-29).
   const changed = stored(full);
   for (const added of [

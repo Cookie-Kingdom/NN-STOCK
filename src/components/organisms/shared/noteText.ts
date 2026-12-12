@@ -375,6 +375,12 @@ export function noteLine(db: Database, e: Entry): string {
       );
     case "transferReceive": {
       const sent = entries(db, "transfer").find((t) => t.id === v.transferId);
+      // T10: 「รับของ MV-… · รับ m จาก n」; an old receipt (no receivedQty) its item and qty.
+      if (has("receivedQty"))
+        return join(
+          `รับของ ${sent?.values.transferNumber ?? ""}`.trim(),
+          `รับ ${n("receivedQty")}${sent ? ` จาก ${qty(Number(sent.values.qty))}` : ""}`,
+        );
       return join(
         sent && skuName(db, sent.values.sku, sent.values.itemName),
         sent?.values.qty && qty(Number(sent.values.qty)),

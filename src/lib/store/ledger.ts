@@ -37,6 +37,7 @@ import {
   branchDays,
   branchItem,
   byDateAt,
+  arrival,
   centralMeatStock,
   dispatchLines,
   entries,
@@ -53,6 +54,7 @@ import {
   shipments,
   stockMoves,
   stockTypes,
+  transfers,
   type StockEvent,
   type StockMove,
 } from "./derived";
@@ -830,7 +832,7 @@ export function stockLines(db: Database, today: string): StockLine[] {
   // A code the catalogue does not hold (an asset sent to a branch, whose copy has no asset
   // list) goes by the name stamped on its notes.
   const names = new Map([
-    ...[...entries(db, "expense"), ...entries(db, "transfer")].map(
+    ...[...entries(db, "expense"), ...transfers(db)].map(
       ({ values: v }): [string, string] => [v.sku, v.itemName || v.item || ""],
     ),
     ...skuCatalogue(db).map((item): [string, string] => [item.sku, item.name]),
@@ -1139,9 +1141,26 @@ export const stockStatuses = {
   ok: "มีของ",
 } as const;
 export type StockStatus = keyof typeof stockStatuses;
+/** The confirmed transfers (`transfers`) that move an item: a meat's with no SKU, of its kind
+ *  (a PO รมควัน's or the note's `meatType`); any other's under its SKU. */
+function itemTransfers(db: Database, itemId: string, pre: InventoryLog = {}) {
+  if (!isMeatItem(itemId)) {
+    const sku = itemOf(db, itemId, pre)?.code;
+    return sku ? transfers(db).filter((e) => e.values.sku === sku) : [];
+  }
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  return transfers(db).filter(
+    (e) =>
+      !e.values.sku &&
+      (e.lotId ? meatTypeOf(lots.get(e.lotId)) : e.values.meatType) === itemId,
+  );
+}
 /** An item's balance at each place on `today`, as the Stock and Inventory pages read it: a
  *  branch's is its daily sheet's (`branchItem`); the central warehouse's is the SKU's moves
- *  there (`stockMoves`), or for meat the smoked and direct meat there (`centralMeatStock`). */
+ *  there (`stockMoves`), or for meat the smoked and direct meat there (`centralMeatStock`).
+ *  Per place, of the confirmed transfers of the item sent by `today` (`arrival`, T10):
+ *  `incoming` what is on its way to it (ระหว่างส่ง) and `toCheck` what its receipts came up
+ *  short (ค้างตรวจ); `at` holds neither. */
 export function itemBalances(
   db: Database,
   itemId: string,
@@ -1151,12 +1170,23 @@ export function itemBalances(
   const item = itemOf(db, itemId, pre);
   const moves = pre.moves ?? stockMoves(db).moves;
   const at: Record<string, number> = {};
+  const incoming: Record<string, number> = {};
+  const toCheck: Record<string, number> = {};
   at[centralPlace] = isMeatItem(itemId)
     ? centralMeatStock(db, itemId)
     : centralBalance(moves, item?.code, today);
   for (const branch of branches)
     at[branch] = branchItem(db, branch, itemId, today, moves).remaining;
-  return { at };
+  for (const place of places) incoming[place] = toCheck[place] = 0;
+  for (const e of itemTransfers(db, itemId, pre)) {
+    if (e.date > today || !(e.values.to in incoming)) continue;
+    const got = arrival(db, e);
+    // Not received by `today`: still on its way then.
+    const late = got.date !== null && got.date > today;
+    incoming[e.values.to] += late ? Number(e.values.qty) || 0 : got.inTransit;
+    if (!late) toCheck[e.values.to] += got.toCheck;
+  }
+  return { at, incoming, toCheck };
 }
 /** A purchase with a cost. `stocked`: it enters the stock card (a row the card never holds,
  *  as a company-scope purchase, is not counted as held). `poLotId`: a PO เนื้อ, whose meat the
@@ -1283,12 +1313,15 @@ export type PlaceStock = {
   balance: number;
   /** หมด at zero or below. */
   status: StockStatus;
+  /** ระหว่างส่ง and ค้างตรวจ to this place (`itemBalances`), set only when not 0. */
+  incoming?: number;
+  toCheck?: number;
 };
 export type InventoryRow = {
   item: InventoryItem;
   /** One per place, in `places` order. */
   places: PlaceStock[];
-  /** Every place. */
+  /** Every place, and what is on its way to one (`incoming`). */
   total: number;
   unitCost: number | null;
   /** total × unitCost; null with no cost. */
@@ -1304,8 +1337,9 @@ export function inventoryOverview(db: Database, today: string): InventoryRow[] {
     items,
   };
   return items.map((item) => {
-    const { at } = itemBalances(db, item.id, today, pre);
-    const total = places.reduce((a, p) => a + at[p], 0);
+    const { at, incoming, toCheck } = itemBalances(db, item.id, today, pre);
+    // The shop's: every place and what is on its way between them (as `stockCard` "all").
+    const total = places.reduce((a, p) => a + at[p] + incoming[p], 0);
     const cost = unitCost(db, item.id, pre);
     return {
       item,
@@ -1313,6 +1347,8 @@ export function inventoryOverview(db: Database, today: string): InventoryRow[] {
         place,
         balance: at[place],
         status: at[place] <= 0 ? "out" : "ok",
+        ...(incoming[place] && { incoming: incoming[place] }),
+        ...(toCheck[place] && { toCheck: toCheck[place] }),
       })),
       total,
       unitCost: cost,
@@ -1424,7 +1460,7 @@ function placeCard(
         row(e, stockTypes.smoked, kg(e, "smokedKg"), lot.poId);
     for (const e of entries(db, "receive", lot.id))
       row(e, stockTypes.out, 0 - kg(e, "kg"), placeLabel(e.branch), true);
-    for (const e of entries(db, "transfer", lot.id))
+    for (const e of transfers(db, lot.id))
       row(
         e,
         stockTypes.out,
@@ -1437,7 +1473,7 @@ function placeCard(
     if (e.values.meatType === itemId)
       row(e, stockTypes.meatAdjust, kg(e, "qty"), e.values.note ?? "");
   // A meat moved with no PO: out when it left the central warehouse, in when it came back.
-  for (const e of entries(db, "transfer"))
+  for (const e of transfers(db))
     if (!e.lotId && e.values.meatType === itemId) {
       if (meatSource(e) === centralPlace)
         row(
@@ -1472,14 +1508,32 @@ export function stockCard(
     place: p,
     ...placeCard(db, itemId, p, today, shared),
   }));
-  const moves = cards
-    .flatMap((card) =>
-      card.rows
-        .filter((r) => place !== "all" || !r.internal)
-        .map((r) => ({ ...r, place: card.place })),
-    )
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const balance = cards.reduce((a, card) => a + card.balance, 0);
+  const rows = cards.flatMap((card) =>
+    card.rows
+      .filter((r) => place !== "all" || !r.internal)
+      .map((r) => ({ ...r, place: card.place })),
+  );
+  let balance = cards.reduce((a, card) => a + card.balance, 0);
+  /* The shop as a whole still holds what is on its way (T10): no place does, so it is added
+   * to the balance (else the opening, worked back from it, would drop by it). What a receipt
+   * came up short leaves the shop on the receipt's date (`short`, at the branch). */
+  if (place === "all")
+    for (const e of itemTransfers(db, itemId, pre)) {
+      if (e.date > today) continue;
+      const got = arrival(db, e);
+      const sent = Number(e.values.qty) || 0;
+      if (got.date === null || got.date > today) balance += sent;
+      else if (got.receipt && got.qty < sent)
+        rows.push({
+          date: got.date,
+          type: stockTypes.short,
+          ref: e.values.transferNumber ?? "",
+          qty: got.qty - sent,
+          entryId: got.receipt.id,
+          place: e.values.to,
+        });
+    }
+  const moves = rows.sort((a, b) => a.date.localeCompare(b.date));
   // Snapped: decimal kg must not show as 1e-16 or −0.
   const opening =
     Math.round((balance - moves.reduce((a, r) => a + r.qty, 0)) * 1e9) / 1e9 +
@@ -1542,20 +1596,25 @@ export function stockSummary(
   return { opening, buckets, closing };
 }
 /** Finance 2026-12-12: the stock's worth at the end of `date`, as the Inventory page values it
- *  (every item at every place × its moving average cost, `unitCost`; one with no cost counts
- *  nothing): each item's balance for the shop as a whole (`stockCard` "all") after its last
- *  move dated by `date`. The cost is the one now, as Inventory and the P&L by branch use it. */
+ *  (every item at every place × its moving average cost, `unitCost`): each item's balance for
+ *  the shop as a whole (`stockCard` "all") after its last move dated by `date`. The cost is
+ *  the one now, as Inventory and the P&L by branch use it. Missing is not 0 (handoff T07): an
+ *  item held with no cost adds nothing to `value` and is named in `missing`; `complete`
+ *  while none is, else `value` covers the costed items only (「เฉพาะรายการที่มีต้นทุน」). */
 export function stockValueAt(db: Database, date: string) {
   const items = inventoryItems(db);
   const pre = { moves: stockMoves(db).moves, ledger: ledgerRows(db), items };
   let value = 0;
+  const missing: string[] = [];
   for (const item of items) {
     const card = stockCard(db, item.id, "all", "9999-12-31", pre);
     const qty =
       card.rows.findLast((r) => r.date <= date)?.balance ?? card.opening;
-    value += qty * (cachedCost(db, item.id) ?? 0);
+    const cost = cachedCost(db, item.id);
+    if (cost !== null) value += qty * cost;
+    else if (qty) missing.push(item.name);
   }
-  return value;
+  return { value, complete: !missing.length, missing };
 }
 
 /** A row of the owner's capital: an `income` of type เงินลงทุน or an `expense` of ถอนทุน. */
@@ -1605,7 +1664,8 @@ const cachedCost = (db: Database, id: string) => {
 /** Menu & Recipe: the cost of one piece built from `items` (`qty` as typed: grams of meat, else
  *  the item's own unit) at each item's moving average cost now (`unitCost`, meat per kg), plus
  *  `other` baht. `food` adds the rows with a cost; `missing` names those with a quantity and
- *  none, so `total` is short of the real cost while it has any. */
+ *  none, so `total` is short of the real cost while it has any. `incomplete`: no items at all
+ *  or some `missing` (handoff UX-09, T03). */
 export function recipeCost(
   db: Database,
   items: { id: string; qty: number }[],
@@ -1627,14 +1687,17 @@ export function recipeCost(
     };
   });
   const food = rows.reduce((a, row) => a + (row.rowCost ?? 0), 0);
+  const missing = rows
+    .filter((row, i) => items[i].qty > 0 && row.unitCost === null)
+    .map((row) => row.name);
   return {
     rows,
     food,
     other,
     total: food + other,
-    missing: rows
-      .filter((row, i) => items[i].qty > 0 && row.unitCost === null)
-      .map((row) => row.name),
+    missing,
+    // No recipe yet, or an item with no cost: `total` is short, so no profit or food cost % from it.
+    incomplete: !items.length || missing.length > 0,
   };
 }
 /** What a sales channel leaves of `price` after its GP (`gp` %), and the profit over `cost`. */

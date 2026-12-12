@@ -34,6 +34,12 @@ export type Draft = {
   /** The edit opens locked: every field read only until 「แก้ไข」 unlocks it (a PO is never
    *  unlocked here, it offers 「เปิด PO」). */
   locked?: boolean;
+  /** The Owner jots this branch kind for the branch named (T12): the note is the branch's,
+   *  stamped `actor: "owner"`. Goes with the draft, never into the next form. */
+  asBranch?: string;
+  /** A locked view of no note (a payment shown as the expense form): the note its 「ลบ」
+   *  deletes. */
+  deleteId?: string;
 };
 
 type ToastState = {
@@ -184,7 +190,9 @@ export function useWorkspace(account: Account) {
             ? { category: todo.category }
             : todo.dispatchId
               ? { dispatchId: todo.dispatchId }
-              : undefined,
+              : todo.transferId
+                ? { transferId: todo.transferId }
+                : undefined,
         });
     },
   };

@@ -102,13 +102,21 @@ const pick =
   };
 
 /** เปิดหน้ามาที่แท็บ PO รมควัน กับ PO รมควันใหม่สุด ยังไม่ได้ส่งรอบไหน · แท็บ PO เนื้อ / PO รมควัน /
- *  ใบรับสินค้า เหนือรายการซ้าย แสดงทีละกลุ่ม · ปุ่มสร้างทั้งสามอยู่บนสุดเสมอ · รายการซ้าย:
+ *  ใบรับสินค้า เหนือรายการซ้าย แสดงทีละกลุ่ม · บนสุด: ปุ่มหลักสร้าง PO สองปุ่ม และ「เอกสารอื่น」
+ *  (ใบรับสินค้า ใบเสนอราคา) เป็นปุ่มรองแยกไว้ทางขวา · รายการซ้าย:
  *  ขอบเขียว = จดครบแล้ว ขอบเหลือง + ตัวเลขแดง = ยังไม่ได้จด N อย่าง */
 export const Owner: Story = {
   play: async ({ canvasElement, args }) => {
     await expect(
       within(canvasElement).getByRole("radio", { name: /^PO รมควัน/ }),
     ).toHaveAttribute("aria-checked", "true");
+    const others = within(
+      within(canvasElement).getByRole("group", { name: "เอกสารอื่น" }),
+    );
+    await expect(others.getAllByRole("button")).toHaveLength(2);
+    await expect(
+      others.getByRole("button", { name: "+ สร้างใบรับสินค้า" }),
+    ).toBeVisible();
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: "+ สร้าง PO รมควัน" }),
     );
@@ -142,7 +150,7 @@ export const TwoRounds: Story = {
   },
 };
 
-/** รอบที่ยังไม่ได้จดหลังรมควันมีแถบเหลือง「ต้องจดหลังรมควัน」เหนือสามขั้น: เนื้อรอบนั้นยังจัดสรร
+/** รอบที่ยังไม่ได้จดหลังรมควันมีแถบเหลือง「ต้องจดหลังรมควัน」เหนือสามขั้น: เนื้อรอบนั้นยังย้าย
  *  ไม่ได้ · กด「จดน้ำหนักหลังรมควัน」เปิดฟอร์มหลังรมควันของรอบนั้น */
 export const SmokedNeeded: Story = {
   parameters: { db: twoRoundsDb },
@@ -380,8 +388,24 @@ export const DeleteLot: Story = {
   },
 };
 
-/** ระบบใหม่ ยังไม่มี PO: เหลือแค่ปุ่มสร้าง PO สองปุ่ม */
-export const Empty: Story = { parameters: { db: structuredClone(seed) } };
+/** ระบบใหม่ ยังไม่มี PO: 「ยังไม่มีใบสั่งซื้อ」 กับปุ่มสร้าง PO สองปุ่มใต้ข้อความ
+ *  「เอกสารอื่น」 อยู่ด้านบน */
+export const Empty: Story = {
+  parameters: { db: structuredClone(seed) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const empty = within(canvas.getByText(/^ยังไม่มีใบสั่งซื้อ/));
+    await expect(
+      empty.getByRole("button", { name: "+ สร้าง PO เนื้อ" }),
+    ).toBeVisible();
+    await expect(
+      empty.getByRole("button", { name: "+ สร้าง PO รมควัน" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("group", { name: "เอกสารอื่น" }),
+    ).toBeVisible();
+  },
+};
 
 /** The ids in the page's list. */
 const listed = (canvasElement: HTMLElement) =>

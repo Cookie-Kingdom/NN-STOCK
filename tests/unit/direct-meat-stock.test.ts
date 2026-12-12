@@ -54,6 +54,40 @@ const send = (db: Database) =>
     day,
   );
 const last = (db: Database) => db.entries.at(-1)!;
+/** T10: every move still waiting for a branch's receipt, received whole on its own date (the
+ *  Owner for the branch). */
+const receiveAll = (db: Database): Database =>
+  entries(db, "transfer")
+    .filter(
+      (e) =>
+        e.values.receipt === "1" &&
+        !entries(db, "transferReceive").some(
+          (r) => r.values.transferId === e.id,
+        ),
+    )
+    .reduce(
+      (d, e) =>
+        mutate(
+          d,
+          { role: "branch", branch: e.values.to, actor: "owner" },
+          "transferReceive",
+          { transferId: e.id, receiver: "ผู้รับ" },
+          "",
+          e.date,
+        ),
+      db,
+    );
+/** The last entry as saved before 2026-12-12 (no `receipt`, T10), with `values` laid on. */
+const asOld = (db: Database, values: Database["config"] = {}): Database => ({
+  ...db,
+  entries: db.entries.map((e) => {
+    if (e !== last(db)) return e;
+    const kept = { ...e.values, ...values };
+    delete kept.receipt;
+    delete kept.transferNumber;
+    return { ...e, values: kept };
+  }),
+});
 // Explicitly select the cooked output; historical sample SOs have no output mapping.
 const cookedSample = () => {
   let db = sampleData(day);
@@ -90,7 +124,7 @@ describe("direct meat stock", () => {
     const local = openLocalDb(":memory:");
     try {
       replaceState(local, fresh());
-      const sent = send(add(fresh()));
+      const sent = receiveAll(send(add(fresh())));
       const persisted = saveState(
         local,
         accountById("owner")!,
@@ -136,12 +170,23 @@ describe("direct meat stock", () => {
       db,
       owner,
       "entryEdit",
-      { targetId: id, values: JSON.stringify({ qty: "80" }) },
+      {
+        targetId: id,
+        values: JSON.stringify({ qty: "80" }),
+        reason: "นับใหม่",
+      },
       "",
       day,
     );
     expect(directMeatStock(edited, "meat-cooked")).toBe(80);
-    const deleted = mutate(edited, owner, "void", { targetId: id }, "", day);
+    const deleted = mutate(
+      edited,
+      owner,
+      "void",
+      { targetId: id, reason: "จดซ้ำ" },
+      "",
+      day,
+    );
     expect(directMeatStock(deleted, "meat-cooked")).toBe(0);
     const restored = mutate(
       deleted,
@@ -194,7 +239,11 @@ describe("direct meat stock", () => {
       sent,
       owner,
       "entryEdit",
-      { targetId: old.id, values: JSON.stringify({ qty: "15" }) },
+      {
+        targetId: old.id,
+        values: JSON.stringify({ qty: "15" }),
+        reason: "ส่งไม่ครบ",
+      },
       "",
       day,
     );
@@ -204,12 +253,13 @@ describe("direct meat stock", () => {
     });
     expect(directMeatStock(edited, "meat-cooked")).toBe(85);
     expect(
-      branchItem(edited, branch.branch!, "meat-cooked", day).remaining,
+      branchItem(receiveAll(edited), branch.branch!, "meat-cooked", day)
+        .remaining,
     ).toBe(15);
   });
 
   it("moves direct stock immediately and preserves branch scoping", () => {
-    const db = send(add(fresh()));
+    const db = receiveAll(send(add(fresh())));
     expect(directMeatStock(db, "meat-cooked")).toBe(80);
     expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
       20,
@@ -225,14 +275,7 @@ describe("direct meat stock", () => {
   it("counts an old transfer sent with confirm on its own date and takes no new receipt", () => {
     const sent = send(add(fresh()));
     // As saved before 2026-12-08 with 「รอสาขายืนยันรับ」.
-    const db: Database = {
-      ...sent,
-      entries: sent.entries.map((e) =>
-        e === last(sent)
-          ? { ...e, values: { ...e.values, receive: "confirm" } }
-          : e,
-      ),
-    };
+    const db = asOld(sent, { receive: "confirm" });
     expect(directMeatStock(db, "meat-cooked")).toBe(80);
     expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
       20,
@@ -286,13 +329,15 @@ describe("direct meat stock", () => {
     );
     expect(directMeatStock(renamed, "meat-cooked")).toBe(100);
     expect(directMeatStock(renamed, "meat-cut")).toBe(30);
-    const sent = mutate(
-      renamed,
-      owner,
-      "transfer",
-      { meatType: "meat-cut", qty: "10", to: branch.branch!, receive: "now" },
-      "",
-      day,
+    const sent = receiveAll(
+      mutate(
+        renamed,
+        owner,
+        "transfer",
+        { meatType: "meat-cut", qty: "10", to: branch.branch!, receive: "now" },
+        "",
+        day,
+      ),
     );
     expect(branchItem(sent, branch.branch!, "meat-cut", day).remaining).toBe(
       10,
@@ -599,12 +644,13 @@ describe("meat moved between places with no PO (2026-12-09)", () => {
     });
     // Its line in the Daily Log goes by kg.
     expect(noteLine(db, last(db))).toContain("30 กก.");
+    db = receiveAll(db);
     expect(at(db)).toEqual({
       [centralPlace]: 70,
       [saladaeng]: 30,
       [minburi]: 0,
     });
-    db = move(db, "เนื้อรมควัน", saladaeng, minburi, "10");
+    db = receiveAll(move(db, "เนื้อรมควัน", saladaeng, minburi, "10"));
     expect(at(db)).toEqual({
       [centralPlace]: 70,
       [saladaeng]: 20,
@@ -646,15 +692,7 @@ describe("meat moved between places with no PO (2026-12-09)", () => {
   });
 
   it("an old note from Foodiva still leaves the central warehouse", () => {
-    const sent = send(add(fresh()));
-    const db: Database = {
-      ...sent,
-      entries: sent.entries.map((e) =>
-        e === last(sent)
-          ? { ...e, values: { ...e.values, from: foodivaPlace } }
-          : e,
-      ),
-    };
+    const db = asOld(send(add(fresh())), { from: foodivaPlace });
     expect(at(db)).toEqual({
       [centralPlace]: 80,
       [saladaeng]: 20,
@@ -665,7 +703,11 @@ describe("meat moved between places with no PO (2026-12-09)", () => {
         db,
         owner,
         "entryEdit",
-        { targetId: last(db).id, values: JSON.stringify({ to: centralPlace }) },
+        {
+          targetId: last(db).id,
+          values: JSON.stringify({ to: centralPlace }),
+          reason: "แก้",
+        },
         "",
         day,
       ),

@@ -89,6 +89,7 @@ test("editing a cooked stock adjustment to a material releases its old meat code
     {
       targetId: target.id,
       values: JSON.stringify({ item: "กล่องบรรจุ" }),
+      reason: "ผิดรายการ",
     },
     "",
     day,

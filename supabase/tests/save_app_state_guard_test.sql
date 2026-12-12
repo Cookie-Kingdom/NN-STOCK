@@ -1,7 +1,8 @@
 -- Failure-case test: save_app_state refuses branch accounts and mismatched actors / roles.
 -- M1: Foodiva / Chef House work is typed by the Owner (actor "owner"); L3 / L4 accounts and the
 -- retired Account Manager (L1_MANAGER) are refused even when active.
--- v2: the Owner jots no branch's note (role "branch").
+-- v2: the Owner jots a branch's note (role "branch") only stamped actor "owner" and naming a real
+-- branch (20261212000000).
 -- Run:  psql "$DATABASE_URL" -f supabase/tests/save_app_state_guard_test.sql
 
 do $$
@@ -67,6 +68,15 @@ begin
   exception when others then v_err := sqlerrm;
   end;
   assert v_err = 'Only a branch account writes a branch''s notes', format('owner as branch: got %s', v_err);
+  -- Recorded for a branch (actor "owner"), it must name a BRANCH location...
+  v_err := null;
+  begin
+    perform public.save_app_state(jsonb_build_object('version', 9, 'lots', jsonb_build_array(lot1), 'config', '{}'::jsonb,
+      'entries', ('[' || v_e12 || ',{"id":"e3","kind":"sale","role":"branch","actor":"owner","branch":"ครัวกลาง"}]')::jsonb), v_rev);
+  exception when others then v_err := sqlerrm;
+  end;
+  assert v_err = 'Entry branch is not a branch', format('owner for non-branch: got %s', v_err);
+  -- (and naming one, the Owner saves it: the last case below.)
 
   -- L3 / L4 and L1_MANAGER are retired: refused up front even when active (this test activated them).
   foreach v_uid in array array[v_cm, v_food, v_mgr] loop
@@ -95,6 +105,11 @@ begin
   exception when others then v_err := sqlerrm;
   end;
   assert v_err = 'Entry actor does not match signed-in account', format('owner as manager: got %s', v_err);
+
+  -- The Owner records a note for มีนบุรี (role "branch", actor "owner"): saved.
+  select s.revision into v_rev from public.save_app_state(jsonb_build_object('version', 9, 'lots', jsonb_build_array(lot1),
+    'config', '{}'::jsonb, 'entries', ('[' || v_e12 || ',{"id":"e3","kind":"sale","role":"branch","actor":"owner","branch":"มีนบุรี"}]')::jsonb), v_rev) s;
+  assert (select payload -> 'entries' -> 2 ->> 'branch' from public.app_state) = 'มีนบุรี', 'owner for branch not saved';
 
   raise exception 'SAVE_APP_STATE_GUARD_TEST_PASSED';
 end $$;

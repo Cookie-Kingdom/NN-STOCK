@@ -230,6 +230,26 @@ export async function save(page: Page) {
   await expect(form(page)).toHaveCount(0);
 }
 
+/** 「ยืนยันย้ายของ」 on a transfer form (T09: its other action, 「เก็บร่าง」, keeps a draft). */
+export async function confirmMove(page: Page) {
+  await form(page)
+    .getByRole("button", { name: "ยืนยันย้ายของ", exact: true })
+    .click();
+  await expect(form(page)).toHaveCount(0);
+}
+
+/** A branch receives (T10): 「รับของ」 on the first move of its Stock page's 「รอรับของ」, all
+ *  that was sent (the form starts there), received by `receiver`. */
+export async function receiveMove(page: Page, receiver = "สมชาย") {
+  await openPage(page, "Stock");
+  await region(page, "รอรับของ")
+    .getByRole("button", { name: "รับของ", exact: true })
+    .first()
+    .click();
+  await fill(page, [/^ผู้รับ/, receiver]);
+  await save(page);
+}
+
 /** 「บันทึก」 on a PO document: it closes on a save, like any form. */
 export const savePo = save;
 

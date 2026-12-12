@@ -9,13 +9,15 @@ import { Dialog } from "./Dialog";
  * A centred ask before an action: `title`, the line that says what happens,
  * 「ยกเลิก」 (or Escape / ✕: `onClose`) and 「ยืนยัน」 (`onConfirm`). `saving` turns the
  * buttons off and spins the confirm; an `error` takes the message's place in red and keeps
- * the confirm off until the caller clears it.
+ * the confirm off until the caller clears it. `field` (e.g. a reason to type) stays under
+ * the message or the error, so a refusal never hides what it asks for.
  */
 export function ConfirmDialog({
   title,
   children,
   saving = false,
   error = "",
+  field,
   onConfirm,
   onClose,
 }: {
@@ -23,6 +25,7 @@ export function ConfirmDialog({
   children: ReactNode;
   saving?: boolean;
   error?: string;
+  field?: ReactNode;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -36,6 +39,7 @@ export function ConfirmDialog({
         ) : (
           <p className="m-0">{children}</p>
         )}
+        {field && <div className="mt-4">{field}</div>}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border px-6.5 py-3 max-md:px-4">
         <Button

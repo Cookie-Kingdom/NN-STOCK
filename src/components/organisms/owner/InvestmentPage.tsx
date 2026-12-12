@@ -26,15 +26,11 @@ export function InvestmentPage({ ws }: { ws: Workspace }) {
         <div className="grid auto-rows-fr grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           <Stat label="เงินลงทุนรวม" value={flowBaht(c.invested, "in")} />
           <Stat label="ถอนทุนรวม" value={flowBaht(c.withdrawn, "out")} />
+          <Stat label="สุทธิช่วงนี้" value={balanceBaht(c.net)} />
           <Stat
-            label="คงเหลือ"
-            value={balanceBaht(c.net)}
-            note="เงินลงทุน − ถอนทุน ของช่วงนี้"
-          />
-          <Stat
-            label="คงเหลือสะสม"
+            label="สะสมตั้งแต่เปิดร้าน"
             value={balanceBaht(c.balance)}
-            note="ตั้งแต่เริ่มจนถึงสิ้นช่วงนี้"
+            note="ถึงสิ้นช่วงนี้"
           />
         </div>
       </Panel>

@@ -11,6 +11,7 @@ import {
 } from "@/lib/persistence";
 import {
   mutate,
+  reasonKinds,
   titles,
   undoGroup,
   type Actor,
@@ -19,21 +20,30 @@ import {
   type Values,
 } from "@/lib/store";
 
+/** Whether editing or deleting `e` asks 「เหตุผลที่แก้」 (T11): a note before today of a kind
+ *  `mutate` refuses to change without one (`reasonKinds`). */
+export const needsReason = (e: Pick<Entry, "kind" | "date">) =>
+  reasonKinds.includes(e.kind) && e.date < today();
+/** The key of 「เหตุผลที่แก้」 in a row edited in place: not a value of the note. */
+export const reasonKey = "changeReason";
+
 /** An edit of a note as `by` saves it: `values` laid over the note's (`toDate` its new day),
- *  `toLotId` its new lot (none keeps it). The one save of the composer's form and of a row
- *  edited in place; throws `mutate`'s refusal. */
+ *  `toLotId` its new lot (none keeps it), `reason` why (a past day's note of `needsReason`).
+ *  The one save of the composer's form and of a row edited in place; throws `mutate`'s
+ *  refusal. */
 export const editEntry = (
   db: Database,
   by: Actor,
   targetId: string,
   { toDate = "", ...values }: Values,
   toLotId = "",
+  reason = "",
 ) =>
   mutate(
     db,
     by,
     "entryEdit",
-    { targetId, values: JSON.stringify(values), toDate, toLotId },
+    { targetId, values: JSON.stringify(values), toDate, toLotId, reason },
     "",
     today(),
   );
@@ -42,7 +52,8 @@ export const editEntry = (
  *  `editEntry` on the latest log and toasts 「แก้แล้ว」. */
 export function useNoteEdit(ws: Pick<Workspace, "account" | "setToast">) {
   return useRowEdit(
-    (id, draft) => editEntry(latestDatabase(), ws.account, id, draft),
+    (id, { [reasonKey]: reason, ...draft }) =>
+      editEntry(latestDatabase(), ws.account, id, draft, "", reason),
     (id) => {
       const kind = latestDatabase().entries.find((e) => e.id === id)?.kind;
       ws.setToast(`แก้แล้ว: ${kind ? titles[kind] : ""}`);
@@ -81,17 +92,20 @@ export function useEntryActions(
     }
   }
   /** Saves a `void` naming `targetId`. */
-  const saveVoid = (targetId: string) =>
-    save((db) => mutate(db, ws.account, "void", { targetId }, "", today()));
-  /** Deletes an entry; its toast offers the undo. */
-  const confirmRemove = async (entry: Entry) => {
+  const saveVoid = (targetId: string, reason = "") =>
+    save((db) =>
+      mutate(db, ws.account, "void", { targetId, reason }, "", today()),
+    );
+  /** Deletes an entry (`reason`: why, for a past day's note of `needsReason`); its toast
+   *  offers the undo, which asks for none. */
+  const confirmRemove = async (entry: Entry, reason = "") => {
     const title = titles[entry.kind];
     // An archive's delete is its Unarchive.
     const [done, back] =
       entry.kind === "archive"
         ? ["Unarchive แล้ว", "Archive แล้ว"]
         : [`ลบแล้ว: ${title}`, `กู้คืนแล้ว: ${title}`];
-    const voidId = await saveVoid(entry.id);
+    const voidId = await saveVoid(entry.id, reason);
     if (voidId)
       ws.setToast(done, async () => {
         if (await saveVoid(voidId)) ws.setToast(back);

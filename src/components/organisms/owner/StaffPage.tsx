@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { MissingMark } from "@/components/atoms/MissingMark";
 import { Caption } from "@/components/atoms/Text";
 import { td } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -13,6 +14,7 @@ import {
   noBranch,
   placeLabel,
   type Database,
+  unpricedSales,
 } from "@/lib/store";
 import { flowBaht } from "./MoneySummary";
 import { FigureCard, FigureTable, Num } from "./PlTable";
@@ -47,6 +49,8 @@ export function staffWages(db: Database, key: string) {
     total,
     byPlace,
     sales,
+    /** Pieces sold with no money typed: the sales are short, so no share (handoff T01). */
+    unpriced: unpricedSales(db, key, to).pieces,
     share: sales > 0 ? total / sales : null,
   };
 }
@@ -60,6 +64,7 @@ export function StaffPage({ ws }: { ws: Workspace }) {
   const { key, period, control } = usePeriod(db, today);
   const w = staffWages(db, key);
   const places = Object.entries(w.byPlace);
+  const wait = <MissingMark>รอยอดเงินขาย</MissingMark>;
   const row = (name: string, value: ReactNode) => (
     <tr key={name}>
       <td className={td}>{name}</td>
@@ -74,10 +79,26 @@ export function StaffPage({ ws }: { ws: Workspace }) {
         <FigureTable aria-label="ค่าแรง">
           <tbody>
             {row("ค่าแรงที่จ่าย", flowBaht(w.total, "out"))}
-            {row("ยอดขายหลังหัก GP", flowBaht(w.sales, "in"))}
+            {row(
+              "ยอดขายหลังหัก GP",
+              w.unpriced && !w.sales ? (
+                wait
+              ) : (
+                <>
+                  {flowBaht(w.sales, "in")}
+                  {!!w.unpriced && (
+                    <Caption className="block">เฉพาะรายการที่จดแล้ว</Caption>
+                  )}
+                </>
+              ),
+            )}
             {row(
               "ค่าแรงต่อยอดขาย",
-              w.share === null ? "—" : `${qty(w.share * 100)}%`,
+              w.unpriced
+                ? wait
+                : w.share === null
+                  ? "—"
+                  : `${qty(w.share * 100)}%`,
             )}
           </tbody>
         </FigureTable>
@@ -85,7 +106,8 @@ export function StaffPage({ ws }: { ws: Workspace }) {
           ค่าแรง = รายจ่ายประเภท ค่าแรง ของทุกโปรเจกต์ ตามหน้า Accounting
           (ไม่นับที่ยกเลิก) · ยอดขาย = ยอดขายของสาขาร้านหลังหัก GP
           รวมยอดเดิมและที่ไม่ระบุช่องทาง · ค่าแรงต่อยอดขาย = ค่าแรง ÷ ยอดขายนั้น
-          · ขึ้น — เมื่อยังไม่มียอดขาย · ยังไม่มีรายชื่อพนักงานและวันทำงานในระบบ
+          · ขึ้น — เมื่อยังไม่มียอดขาย และรอยอดเงินขายเมื่อขายแล้วยังไม่จดเงิน ·
+          ยังไม่มีรายชื่อพนักงานและวันทำงานในระบบ
         </Caption>
       </FigureCard>
 

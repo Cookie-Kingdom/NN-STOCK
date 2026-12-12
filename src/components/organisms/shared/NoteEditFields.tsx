@@ -1,6 +1,10 @@
 "use client";
 
 import { EditCell } from "@/components/molecules/EditCell";
+import {
+  needsReason,
+  reasonKey,
+} from "@/components/organisms/shared/useEntryActions";
 import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { today } from "@/lib/format";
 import { fields, type Field } from "@/lib/forms";
@@ -31,12 +35,14 @@ const formKinds = [
 /** The fields of `e` edited in place (its form's, as `mutate` checks the edit: by the
  *  account that recorded it), its day first; null when its edit stays on the form (a kind
  *  above, or one with PO เนื้อ lines). An attachment and the lot stay on the form
- *  (「แก้ในฟอร์ม」). The Owner changes only the day and the note of a branch's receipt. */
+ *  (「แก้ในฟอร์ม」). Of a branch's receipt only its day, its note and the Owner's check
+ *  (`checkNote`, which closes ค้างตรวจ). A past day's note of `needsReason` ends with
+ *  「เหตุผลที่แก้」 (`reasonKey`, not a value of the note). */
 export function inlineFields(db: Database, e: Entry): Field[] | null {
   // A retired kind or a change (lotEdit, …) has no form fields.
   if (!isNoteKind(e.kind) || formKinds.includes(e.kind)) return null;
   const by: Actor =
-    e.role === "branch" && !e.actor
+    e.role === "branch"
       ? { role: "branch", branch: e.branch }
       : { role: "owner" };
   const list = fields(e.kind as NoteKind, db, by, e.lotId, e.values) ?? [];
@@ -45,10 +51,18 @@ export function inlineFields(db: Database, e: Entry): Field[] | null {
     dateField,
     ...list.filter(
       (f) =>
-        f.type !== "file" && (e.kind !== "transferReceive" || f.key === "note"),
+        f.type !== "file" &&
+        !f.hidden &&
+        (e.kind !== "transferReceive" ||
+          f.key === "note" ||
+          f.key === "checkNote"),
     ),
+    ...(needsReason(e) ? [reasonField] : []),
   ];
 }
+
+/** Why a past day's note is changed (T11): saved on the edit, never on the note. */
+const reasonField: Field = { key: reasonKey, label: "เหตุผลที่แก้" };
 
 /** What `useRowEdit.start` takes for `e`: its day and every field's value as saved (a ledger
  *  item under the name its SKU goes by now, as the form opens it). */

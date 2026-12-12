@@ -1,5 +1,9 @@
 import { useEffect } from "react";
-import { directMeatDb, rawCookedDb } from "../../../../.storybook/fixtures";
+import {
+  directMeatDb,
+  rawCookedDb,
+  transferDb,
+} from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, waitFor, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
@@ -473,8 +477,9 @@ export const ShortNote: Story = {
   parameters: { db: dbFor("saladaeng") },
 };
 
-/** จัดสรรเนื้อรมควัน (ปุ่ม「จัดสรร」ของแถว Foodiva ในหน้า Stock ของ Owner): หัว popup บอกเลข PO รมควัน ·
- *  สาขาปลายทาง · น้ำหนัก (กก.) เริ่มที่คงเหลือที่ Foodiva · ไม่มีช่องการรับของ: เข้าสต๊อกสาขาทันที */
+/** ย้ายเนื้อรมควัน (ปุ่ม「ย้าย」ของแถว Foodiva ในหน้า Stock ของ Owner): หัว popup บอกเลข PO รมควัน ·
+ *  สาขาปลายทาง · น้ำหนัก (กก.) เริ่มที่คงเหลือที่ Foodiva · ไม่มีช่องการรับของ: สาขากด「รับของ」เมื่อของถึง ·
+ *  ปุ่ม「เก็บร่าง」และ「ยืนยันย้ายของ」 */
 export const MeatTransfer: Story = {
   args: {
     open: {
@@ -493,7 +498,7 @@ const railOf = (form: ReturnType<typeof within>) =>
       .find((panel: HTMLElement) => panel.checkVisibility())!,
   );
 
-/** จัดสรรสินค้า ยังไม่ได้กรอก: แถบขวา 「ตัวเลขสรุป」 มีทุกแถว (จำนวนที่ย้าย · ต้นทาง · ปลายทาง)
+/** ย้ายของ ยังไม่ได้กรอก: แถบขวา 「ตัวเลขสรุป」 มีทุกแถว (จำนวนที่ย้าย · ต้นทาง · ปลายทาง)
  *  ค่าเป็น 「—」 จนกว่าจะเลือกช่องที่ต้องใช้ */
 export const EmptyTransfer: Story = {
   args: { open: { kind: "transfer" } },
@@ -509,9 +514,9 @@ export const EmptyTransfer: Story = {
   },
 };
 
-/** จัดสรรสินค้า: แถบขวา 「ตัวเลขสรุป」 บอกจำนวนที่ย้าย แล้วยอดที่ต้นทางและปลายทาง มีอยู่ / หลังย้าย
+/** ย้ายของ: แถบขวา 「ตัวเลขสรุป」 บอกจำนวนที่ย้าย แล้วยอดที่ต้นทางและปลายทาง มีอยู่ / หลังย้าย
  *  ยอดที่ลดเป็นสีแดง ยอดที่เพิ่มเป็นสีเขียว · ใส่จำนวนเกินที่ต้นทางมี ขึ้น 「ไม่เพียงพอ」 ทั้งในแถบและใต้ช่องจำนวน
- *  และกดบันทึกไม่ได้ */
+ *  และกด「ยืนยันย้ายของ」ไม่ได้ */
 export const ItemTransfer: Story = {
   args: {
     open: {
@@ -536,11 +541,13 @@ export const ItemTransfer: Story = {
       ),
     );
     await expect(form.getByText(/^ไม่เพียงพอ · ต้นทางมี/)).toBeInTheDocument();
-    await expect(form.getByRole("button", { name: "บันทึก" })).toBeDisabled();
+    await expect(
+      form.getByRole("button", { name: "ยืนยันย้ายของ" }),
+    ).toBeDisabled();
   },
 };
 
-/** จัดสรรเนื้อที่เพิ่มโดยตรง (ปุ่ม「จัดสรร」ใต้ เพิ่มโดยตรง ในหน้า Stock ของ Owner): รายการขึ้นชื่อเนื้อ
+/** ย้ายเนื้อที่เพิ่มโดยตรง (ปุ่ม「ย้าย」ใต้ เพิ่มโดยตรง ในหน้า Stock ของ Owner): รายการขึ้นชื่อเนื้อ
  *  ต้นทางเป็นคลังกลาง · แถบขวาบอกยอดที่คลังกลางและสาขาปลายทาง มีอยู่ / หลังย้าย */
 export const DirectMeatTransfer: Story = {
   args: {
@@ -563,7 +570,9 @@ export const DirectMeatTransfer: Story = {
     await expect(
       rail.getByText("ปลายทาง หลังย้าย").nextSibling,
     ).toHaveTextContent("20 กก.");
-    await expect(form.getByRole("button", { name: "บันทึก" })).toBeEnabled();
+    await expect(
+      form.getByRole("button", { name: "ยืนยันย้ายของ" }),
+    ).toBeEnabled();
   },
 };
 
@@ -924,3 +933,140 @@ export const LockedSmokeOrder: Story = {
 
 /** จอ 390px: รายละเอียดแบบล็อกเต็มจอ ช่องคอลัมน์เดียว ปุ่มอยู่ล่างจอ */
 export const PhoneLockedExpense: Story = { ...LockedExpense, ...phone };
+
+/** T09–T12: 100 kg of direct meat, 20 kg sent to ศาลาแดง awaiting its receipt, 10 kg received
+ *  short two days ago, a draft to มีนบุรี (`transferDb`). */
+const moves = transferDb(today());
+const moveOf = (match: (e: Entry) => boolean) =>
+  liveEntries(moves).findLast((e) => e.kind === "transfer" && match(e))!;
+const awaited = moveOf((e) => e.values.qty === "20");
+
+/** ย้ายของใหม่ (T09): ปุ่ม 「เก็บร่าง」 กับ 「ยืนยันย้ายของ」 · ช่องที่ต้องกรอกบอกไว้ใต้ช่อง
+ *  (เลือกรายการ · เลือกต้นทาง · เลือกปลายทาง · กรอกจำนวน) · ยืนยันกดไม่ได้จนครบ
+ *  แต่เก็บร่างได้ทั้งที่ยังไม่ครบ */
+export const TransferDraft: Story = {
+  args: { open: { kind: "transfer", values: { meatType: "meat-cooked" } } },
+  parameters: { db: moves },
+  play: async ({ canvas, userEvent }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await expect(form.getByText("เลือกปลายทาง")).toBeInTheDocument();
+    await expect(form.getByText("กรอกจำนวน")).toBeInTheDocument();
+    await expect(
+      form.getByRole("button", { name: "ยืนยันย้ายของ" }),
+    ).toBeDisabled();
+    const before = latestDatabase().entries.length;
+    await userEvent.click(form.getByRole("button", { name: "เก็บร่าง" }));
+    await waitFor(() =>
+      expect(latestDatabase().entries).toHaveLength(before + 1),
+    );
+    await expect(latestDatabase().entries.at(-1)?.values.draft).toBe("1");
+  },
+};
+
+/** เปิดร่างย้ายของ (จากกระดิ่ง 「ร่างย้ายของรอยืนยัน」): สรุป ย้าย / จาก → ไป ก่อนยืนยัน ·
+ *  ใส่จำนวนแล้ว 「ยืนยันย้ายของ」 กดได้ เป็นการแก้ไขร่างให้ไม่เป็นร่าง */
+export const TransferConfirmDraft: Story = {
+  args: {
+    open: { editId: moveOf((e) => e.values.draft === "1").id },
+  },
+  parameters: { db: moves },
+  play: async ({ canvas, userEvent }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    const summary = within(form.getByLabelText("สรุปก่อนยืนยันย้ายของ"));
+    await expect(summary.getByText(/สาขามีนบุรี/)).toBeInTheDocument();
+    const confirm = form.getByRole("button", { name: "ยืนยันย้ายของ" });
+    await expect(confirm).toBeDisabled();
+    await userEvent.type(form.getByLabelText(/^จำนวน/), "5");
+    await expect(confirm).toBeEnabled();
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(canvas.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await expect(latestDatabase().entries.at(-1)?.kind).toBe("entryEdit");
+  },
+};
+
+/** ยืนยันรับของ (T10) ของสาขาศาลาแดง: จำนวนที่รับเริ่มที่จำนวนที่ส่ง · ผู้รับต้องกรอก ·
+ *  ใต้ช่องจำนวนที่รับบอก 「ส่ง n · รับ m · ขาด k」 ก่อนบันทึก · ไม่มีช่องผลตรวจส่วนต่าง (ของ Owner) */
+export const TransferReceive: Story = {
+  args: {
+    account: "saladaeng",
+    open: { kind: "transferReceive", values: { transferId: awaited.id } },
+  },
+  parameters: { db: dbFor("saladaeng", moves) },
+  play: async ({ canvas, userEvent }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await expect(form.getByText("ส่ง 20 · รับ 20 · ขาด 0")).toBeInTheDocument();
+    await expect(form.queryByLabelText(/^ผลตรวจส่วนต่าง/)).toBeNull();
+    await expect(form.getByRole("button", { name: "บันทึก" })).toBeDisabled();
+    const got = form.getByLabelText(/^จำนวนที่รับ/);
+    await userEvent.clear(got);
+    await userEvent.type(got, "18");
+    await expect(form.getByText("ส่ง 20 · รับ 18 · ขาด 2")).toBeInTheDocument();
+    await userEvent.type(form.getByLabelText(/^ผู้รับ/), "น้องฝน");
+    await expect(form.getByRole("button", { name: "บันทึก" })).toBeEnabled();
+  },
+};
+
+/** Owner บันทึกแทนสาขา (T12): แถบ 「บันทึกแทนสาขาศาลาแดง」 บนฟอร์ม · บันทึกเป็นของสาขา
+ *  ประวัติขึ้น 「Owner · แทน ผู้ดูแลสาขา …」 */
+export const OwnerForBranch: Story = {
+  args: {
+    open: {
+      kind: "transferReceive",
+      asBranch: "ศาลาแดง",
+      values: { transferId: awaited.id },
+    },
+  },
+  parameters: { db: moves },
+  play: async ({ canvas }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await expect(form.getByText("บันทึกแทนสาขาศาลาแดง")).toBeInTheDocument();
+  },
+};
+
+/** แก้ไขการรับของเมื่อสองวันก่อน (Owner): เหลือแค่ หมายเหตุ กับ ผลตรวจส่วนต่าง (ปิดค้างตรวจ) ·
+ *  ต้องใส่ 「เหตุผลที่แก้」 ก่อนบันทึก */
+export const ReceiptCheckWithReason: Story = {
+  args: {
+    open: {
+      editId: liveEntries(moves).find((e) => e.kind === "transferReceive")!.id,
+    },
+  },
+  parameters: { db: moves },
+  play: async ({ canvas, userEvent }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await expect(form.queryByLabelText(/^จำนวนที่รับ/)).toBeNull();
+    await userEvent.type(
+      form.getByLabelText(/^ผลตรวจส่วนต่าง/),
+      "ตกหล่นระหว่างทาง",
+    );
+    const save = form.getByRole("button", { name: "บันทึก" });
+    await expect(save).toBeDisabled();
+    await expect(
+      form.getByText("ใส่เหตุผลที่แก้รายการของวันก่อนหน้า"),
+    ).toBeInTheDocument();
+    await userEvent.type(form.getByLabelText(/^เหตุผลที่แก้/), "ตรวจแล้ว");
+    await expect(save).toBeEnabled();
+  },
+};
+
+/** รายละเอียดการจ่ายเงินในบัญชี (UX-12): ฟอร์มรายจ่ายอ่านอย่างเดียว มีปุ่ม 「ลบ」 (`deleteId`)
+ *  กดแล้วขึ้นยืนยันการลบ */
+export const LockedPayDeletable: Story = {
+  args: {
+    open: {
+      kind: "expense",
+      locked: true,
+      deleteId: noteOf((e) => e.kind === "pay" && e.role === "owner"),
+      values: { itemType: "ค่าขนส่ง", amount: "1200" },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await userEvent.click(form.getByRole("button", { name: "ลบ" }));
+    await expect(
+      await canvas.findByRole("alertdialog", { name: "ลบบันทึกนี้?" }),
+    ).toBeInTheDocument();
+  },
+};

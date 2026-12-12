@@ -38,6 +38,8 @@ const num = (text = "") => Number(text) || 0;
 
 /** A card whose table has a line between its columns, as the page's other tables have. */
 const lined = "[&_:is(td,th)+:is(td,th)]:border-l";
+/** ใช้ไป's head: what is typed there is on top of what the sales took by themselves. */
+const usedColumn = "ใช้ไป (นอกจากที่ตัดจากยอดขาย)";
 
 /** One figure of a row, in its own cell: its input, whose accessible name says the item too,
  *  or once the sheet is locked the saved figure as text. */
@@ -156,11 +158,15 @@ function DailyForm({
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const note = sheetNote(db, "daily", branch, sheet, date);
   const locked = !!note && !editing;
+  // T11: saving again a past day's sheet names why.
+  const [reason, setReason] = useState("");
+  const askReason = !!note && date < today;
   /** Back to the day as it is saved. */
   const reset = () => {
     setError("");
     setEdits({});
     setEditing(false);
+    setReason("");
   };
   const at = (key: string) => edits[key] ?? note?.values[key] ?? "";
   const set = (key: string) => (value: string) => {
@@ -199,7 +205,11 @@ function DailyForm({
             latest,
             account,
             "entryEdit",
-            { targetId: saved.id, values: JSON.stringify(values) },
+            {
+              targetId: saved.id,
+              values: JSON.stringify(values),
+              reason: reason.trim(),
+            },
             "",
             today,
           )
@@ -277,16 +287,17 @@ function DailyForm({
             "คงเหลือ",
             ...(soldColumn ? ["ตัดจากยอดขาย"] : []),
             "รับเพิ่ม",
-            "ใช้ไป",
+            usedColumn,
             "Waste / ทิ้ง",
           ]}
           right={[
             "คงเหลือ",
             "ตัดจากยอดขาย",
             "รับเพิ่ม",
-            "ใช้ไป",
+            usedColumn,
             "Waste / ทิ้ง",
           ]}
+          wrap={[usedColumn]}
         >
           {shown.map((item) => {
             const { id, name, unit } = item;
@@ -440,6 +451,29 @@ function DailyForm({
                 onChange={(event) => set("note")(event.target.value)}
               />
             </FormField>
+            {askReason && (
+              <FormField
+                label="เหตุผลที่แก้"
+                hint={
+                  !reason.trim() && (
+                    <span className="text-warning">
+                      ใส่เหตุผลที่แก้รายการของวันก่อนหน้า
+                    </span>
+                  )
+                }
+              >
+                <Input
+                  value={reason}
+                  className={cn(
+                    !reason.trim() && "border-warning/60 bg-warning-subtle",
+                  )}
+                  onChange={(event) => {
+                    setError("");
+                    setReason(event.target.value);
+                  }}
+                />
+              </FormField>
+            )}
           </div>
         )}
         <Caption className="block border-t border-border px-5 py-3 max-md:px-4">

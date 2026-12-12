@@ -97,14 +97,40 @@ const saladaeng: Actor = { role: "branch", branch: "ศาลาแดง" };
 const minburi: Actor = { role: "branch", branch: "มีนบุรี" };
 const last = (d: Database) => d.entries.at(-1)!;
 /** `d` with its last entry, a transfer, as saved before 2026-12-08 with 「รอสาขายืนยันรับ」. */
+// A move saved before 2026-12-12 has no `receipt` (T10): it arrived on its own date.
 const oldConfirm = (d: Database): Database => ({
   ...d,
-  entries: d.entries.map((e, i, all) =>
-    i === all.length - 1
-      ? { ...e, values: { ...e.values, receive: "confirm" } }
-      : e,
-  ),
+  entries: d.entries.map((e, i, all) => {
+    if (i !== all.length - 1) return e;
+    const values: Values = { ...e.values, receive: "confirm" };
+    delete values.receipt;
+    delete values.transferNumber;
+    return { ...e, values };
+  }),
 });
+/** T10: every move still waiting for a branch's receipt, received whole on its own date (the
+ *  Owner for the branch). */
+const receiveAll = (d: Database): Database =>
+  entries(d, "transfer")
+    .filter(
+      (e) =>
+        e.values.receipt === "1" &&
+        !entries(d, "transferReceive").some(
+          (r) => r.values.transferId === e.id,
+        ),
+    )
+    .reduce(
+      (db, e) =>
+        mutate(
+          db,
+          { role: "branch", branch: e.values.to, actor: "owner" },
+          "transferReceive",
+          { transferId: e.id, receiver: "ผู้รับ" },
+          "",
+          e.date,
+        ),
+      d,
+    );
 // Financial fixtures register their master data through Product before recording a note.
 const registeredItems = (
   db: Database,
@@ -485,7 +511,7 @@ describe("mutate", () => {
       db,
       saladaeng,
       "void",
-      { targetId: count.id },
+      { targetId: count.id, reason: "จดซ้ำ" },
       "",
       day,
     );
@@ -512,7 +538,7 @@ describe("mutate", () => {
       db,
       owner,
       "entryEdit",
-      { targetId: count.id, values: '{"used.meat":"1"}' },
+      { targetId: count.id, values: '{"used.meat":"1"}', reason: "แก้" },
       "",
       day,
     );
@@ -527,7 +553,16 @@ describe("mutate", () => {
       visibleEntries(fixed, saladaeng).some((e) => e.id === last(fixed).id),
     ).toBe(true);
     expect(
-      meat(mutate(db, owner, "void", { targetId: count.id }, "", day)),
+      meat(
+        mutate(
+          db,
+          owner,
+          "void",
+          { targetId: count.id, reason: "ลบ" },
+          "",
+          day,
+        ),
+      ),
     ).not.toBe(before);
     // The branch's own delete and edit the Owner undoes; the branch does not undo the Owner's.
     expect(
@@ -544,7 +579,7 @@ describe("mutate", () => {
       fixed,
       saladaeng,
       "entryEdit",
-      { targetId: count.id, values: '{"used.meat":"2"}' },
+      { targetId: count.id, values: '{"used.meat":"2"}', reason: "แก้" },
       "",
       day,
     );
@@ -692,7 +727,7 @@ it("todos: what each account still has to jot", () => {
     open,
     saladaeng,
     "void",
-    { targetId: last(open).id },
+    { targetId: last(open).id, reason: "จดผิดวัน" },
     "",
     day,
   );
@@ -704,7 +739,9 @@ it("todos: what each account still has to jot", () => {
   expect(
     todos(gap, saladaeng, day).find((todo) => todo.editId === last(gap).id),
   ).toMatchObject({ text: expect.stringMatching(/ยังไม่ได้จด 1 ช่อง$/) });
-  expect(todos(gap, owner, day).some((todo) => todo.editId)).toBe(false);
+  expect(
+    todos(gap, owner, day).some((todo) => todo.editId === last(gap).id),
+  ).toBe(false);
   // A branch's line opens its form; for the Owner the same line is a status and opens nothing.
   const line = (by: Actor, text: string) =>
     todos(db, by, day).find((todo) => todo.text === text)!;
@@ -1319,6 +1356,8 @@ describe("figures (V2-CAL)", () => {
           })),
         ),
         ...(money && { productMoney: JSON.stringify(money) }),
+        // T15: the recipe and the cost hold for every sale of these tests.
+        effectiveFrom: "2026-01-01",
       },
       "",
       day,
@@ -1900,7 +1939,11 @@ describe("figures (V2-CAL)", () => {
       built,
       saladaeng,
       "entryEdit",
-      { targetId: sheet10.id, values: JSON.stringify({ "used.meat": "2" }) },
+      {
+        targetId: sheet10.id,
+        values: JSON.stringify({ "used.meat": "2" }),
+        reason: "นับใหม่",
+      },
       "",
       "2026-09-10",
     );
@@ -1945,13 +1988,15 @@ describe("figures (V2-CAL)", () => {
 
   it("CAL-10: a branch starts empty: what was sent is what it holds, and the retired opening is refused and read as nothing", () => {
     // มีนบุรี holds nothing; the Owner sends it 5 กก. of smoked meat.
-    const sent = mutate(
-      built,
-      owner,
-      "transfer",
-      { to: "มีนบุรี", qty: "5", receive: "now" },
-      lot,
-      "2026-09-12",
+    const sent = receiveAll(
+      mutate(
+        built,
+        owner,
+        "transfer",
+        { to: "มีนบุรี", qty: "5", receive: "now" },
+        lot,
+        "2026-09-12",
+      ),
     );
     expect(branchItem(sent, "มีนบุรี", "meat", "2026-09-12")).toMatchObject({
       opening: 0,
@@ -2112,13 +2157,15 @@ describe("figures (V2-CAL)", () => {
     );
     expect(ingredientList(d.config)).toEqual(ingredientList(registered.config));
     expect(last(d).values.sku).toBe(rice.code);
-    const sent = mutate(
-      d,
-      owner,
-      "transfer",
-      { from: "central", to: "ศาลาแดง", item: "ข้าวเหนียว", qty: "3" },
-      "",
-      day,
+    const sent = receiveAll(
+      mutate(
+        d,
+        owner,
+        "transfer",
+        { from: "central", to: "ศาลาแดง", item: "ข้าวเหนียว", qty: "3" },
+        "",
+        day,
+      ),
     );
     expect(branchItem(sent, "ศาลาแดง", rice.id, day).remaining).toBe(3);
     expect(
@@ -3135,7 +3182,7 @@ describe("central warehouse: stock per place", () => {
       d,
       owner,
       "entryEdit",
-      { targetId: id, values: JSON.stringify(values) },
+      { targetId: id, values: JSON.stringify(values), reason: "แก้ไข" },
       "",
       day,
     );
@@ -3189,7 +3236,17 @@ describe("central warehouse: stock per place", () => {
     expect(line(d, fridge).at).toMatchObject({ central: 2, มีนบุรี: 0 });
   });
 
-  it("a transfer arrives at once (an old one sent with confirm too); a balance may go below zero", () => {
+  it("a move is saved only whole: item, source, destination and quantity (UX-07)", () => {
+    const d = buy(seed, { item: "ตู้เย็น", qty: "3" });
+    const whole = { item: "ตู้เย็น", to: "ศาลาแดง", qty: "1" };
+    expect(() => send(d, { ...whole, item: "" })).toThrow("กรอกรายการ");
+    expect(() => send(d, { ...whole, from: "" })).toThrow("เลือกต้นทาง");
+    expect(() => send(d, { ...whole, to: "" })).toThrow("เลือกปลายทาง");
+    expect(() => send(d, { ...whole, qty: "" })).toThrow("กรอกจำนวน");
+    expect(last(send(d, whole)).values.missing ?? "").toBe("");
+  });
+
+  it("a transfer to a branch arrives by its receipt (T10), an old one at once; a balance may go below zero", () => {
     let d = buy(seed, { item: "ตู้เย็น", qty: "3" });
     d = send(d, { item: "ตู้เย็น", to: "ศาลาแดง", qty: "1" });
     expect(last(d)).toMatchObject({
@@ -3201,15 +3258,20 @@ describe("central warehouse: stock per place", () => {
         sku: fridge,
         from: "central",
         to: "ศาลาแดง",
+        receipt: "1",
+        transferNumber: "MV-2026-0001",
       },
     });
+    d = receiveAll(d);
     expect(line(d, fridge).at).toEqual({ central: 2, ศาลาแดง: 1, มีนบุรี: 0 });
-    // Over-allocated. One saved before 2026-12-08 with "confirm" is there at once too.
+    // Over-allocated. One saved before 2026-12-12 (no `receipt`) is there at once.
     d = oldConfirm(send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "4" }));
     const sent = last(d).id;
     expect(line(d, fridge).at).toEqual({ central: -2, ศาลาแดง: 1, มีนบุรี: 4 });
-    // Nothing waits for a receipt: a new one is refused.
-    expect(() => receive(d, minburi, sent)).toThrow("ไม่ต้องยืนยันรับแล้ว");
+    // It waits for no receipt: one is refused. The Owner's own account jots none.
+    expect(() => receive(d, minburi, sent)).toThrow(
+      "ไม่พบรายการย้ายที่รอสาขานี้ยืนยันรับ",
+    );
     expect(() => receive(d, owner, sent)).toThrow(
       "บัญชีนี้ไม่มีสิทธิ์จดรายการนี้",
     );
@@ -3242,21 +3304,31 @@ describe("central warehouse: stock per place", () => {
           got,
           owner,
           "entryEdit",
-          { ...receipt, values: '{"note":"x"}' },
+          { ...receipt, values: '{"note":"x"}', reason: "แก้" },
           "",
           day,
         ),
       ).values["to.note"],
     ).toBe("x");
-    const back = mutate(got, minburi, "void", receipt, "", day);
+    const back = mutate(
+      got,
+      minburi,
+      "void",
+      { ...receipt, reason: "ลบ" },
+      "",
+      day,
+    );
     expect(line(back, fridge)).toEqual(line(d, fridge));
-    // Branch to branch, and back to the central warehouse (there at once, whatever is asked).
-    d = send(got, {
-      item: "ตู้เย็น",
-      from: "ศาลาแดง",
-      to: "มีนบุรี",
-      qty: "1",
-    });
+    // Branch to branch (by its receipt), and back to the central warehouse (there at once,
+    // whatever is asked).
+    d = receiveAll(
+      send(got, {
+        item: "ตู้เย็น",
+        from: "ศาลาแดง",
+        to: "มีนบุรี",
+        qty: "1",
+      }),
+    );
     d = send(d, {
       item: "ตู้เย็น",
       from: "มีนบุรี",
@@ -3269,7 +3341,14 @@ describe("central warehouse: stock per place", () => {
     expect(line(d, fridge).at).toEqual({ central: 0, ศาลาแดง: 0, มีนบุรี: 3 });
     // The Owner edits and deletes one.
     expect(line(edit(d, last(d).id, { qty: "3" }), fridge).at.central).toBe(1);
-    const gone = mutate(d, owner, "void", { targetId: last(d).id }, "", day);
+    const gone = mutate(
+      d,
+      owner,
+      "void",
+      { targetId: last(d).id, reason: "ลบ" },
+      "",
+      day,
+    );
     expect(line(gone, fridge).at).toMatchObject({ central: -2, มีนบุรี: 5 });
   });
 
@@ -3291,7 +3370,9 @@ describe("central warehouse: stock per place", () => {
       "",
       "2026-09-01",
     );
-    d = send(d, { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "40" }, "2026-09-02");
+    d = receiveAll(
+      send(d, { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "40" }, "2026-09-02"),
+    );
     expect(m1(d, "2026-09-02")).toMatchObject({
       opening: 10,
       autoReceived: 40,
@@ -3327,7 +3408,7 @@ describe("central warehouse: stock per place", () => {
       },
       "2026-09-05",
     );
-    // One saved before 2026-12-08 with "confirm": in on its own date all the same.
+    // One saved before 2026-12-12 (no `receipt`): in on its own date all the same.
     d = oldConfirm(
       send(d, { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "7" }, "2026-09-05"),
     );
@@ -3343,14 +3424,14 @@ describe("central warehouse: stock per place", () => {
   it("mutate refuses a place or an item that is not there, the same place twice, and the wrong account", () => {
     const d = buy(seed, { item: "ตู้เย็น", qty: "3" });
     const refused: [Values, string][] = [
-      [{ item: "โต๊ะ", to: "มีนบุรี" }, "ไม่พบรายการนี้"],
+      [{ item: "โต๊ะ", to: "มีนบุรี", qty: "1" }, "ไม่พบรายการนี้"],
       [
-        { item: "ตู้เย็น", from: "ลาดพร้าว", to: "มีนบุรี" },
+        { item: "ตู้เย็น", from: "ลาดพร้าว", to: "มีนบุรี", qty: "1" },
         "ไม่พบต้นทางที่เลือก",
       ],
-      [{ item: "ตู้เย็น", to: "ลาดพร้าว" }, "ไม่พบปลายทางที่เลือก"],
+      [{ item: "ตู้เย็น", to: "ลาดพร้าว", qty: "1" }, "ไม่พบปลายทางที่เลือก"],
       [
-        { item: "ตู้เย็น", to: "central" },
+        { item: "ตู้เย็น", to: "central", qty: "1" },
         "ต้นทางและปลายทางเป็นที่เดียวกันไม่ได้",
       ],
       [{ item: "ตู้เย็น", to: "มีนบุรี", qty: "x" }, "จำนวน"],
@@ -3367,12 +3448,13 @@ describe("central warehouse: stock per place", () => {
         day,
       ),
     ).toThrow("บัญชีนี้ไม่มีสิทธิ์จดรายการนี้");
-    // An empty core field is saved and listed, and moves nothing.
-    const empty = mutate(d, owner, "transfer", {}, "", day);
-    expect(last(empty).values.missing).toBe("item,from,to,qty");
+    // A move is saved only whole (UX-07, 2026-12-12).
+    expect(() => mutate(d, owner, "transfer", {}, "", day)).toThrow(
+      "กรอกรายการ",
+    );
     // Matched as a ledger item is: outer spaces and case aside.
     expect(
-      last(send(d, { item: " ตู้เย็น ", to: "มีนบุรี" })).values,
+      last(send(d, { item: " ตู้เย็น ", to: "มีนบุรี", qty: "1" })).values,
     ).toMatchObject({ item: "ตู้เย็น", sku: fridge });
     // An edit that changes the item takes its SKU and name along; a rename does not stop one.
     let other = buy(d, { item: "เก้าอี้", qty: "1" });
@@ -3401,15 +3483,16 @@ describe("central warehouse: stock per place", () => {
     expect(() => edit(other, moved, { item: "ไม่มี" })).toThrow(
       "ไม่พบรายการนี้",
     );
-    expect(stockLines(empty, day)).toEqual(stockLines(d, day));
-    // One that came in at once has nothing to confirm; nor has one that is not there.
+    // A receipt names a move waiting for this branch: not another branch's, not none.
     const now = send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "1" });
-    for (const transferId of [last(now).id, ""])
-      expect(() => receive(now, minburi, transferId)).toThrow(
-        "ไม่ต้องยืนยันรับแล้ว",
-      );
+    expect(() => receive(now, saladaeng, last(now).id)).toThrow(
+      "ไม่พบรายการย้ายที่รอสาขานี้ยืนยันรับ",
+    );
+    expect(() => receive(now, minburi, "")).toThrow(
+      "ไม่พบรายการย้ายที่รอสาขานี้ยืนยันรับ",
+    );
     expect(() => receive(now, minburi, "nope")).toThrow(
-      "ไม่พบรายการจัดสรรที่รอสาขานี้ยืนยันรับ",
+      "ไม่พบรายการย้ายที่รอสาขานี้ยืนยันรับ",
     );
   });
 
@@ -3421,9 +3504,9 @@ describe("central warehouse: stock per place", () => {
       warehouse: "มีนบุรี",
       amount: "800",
     });
-    d = send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "1" });
+    d = receiveAll(send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "1" }));
     d = oldConfirm(send(d, { item: "ตู้เย็น", to: "มีนบุรี", qty: "2" }));
-    d = send(d, { item: "ตู้เย็น", to: "ศาลาแดง", qty: "1" });
+    d = receiveAll(send(d, { item: "ตู้เย็น", to: "ศาลาแดง", qty: "1" }));
     const copy = scopeDatabase(d, ["มีนบุรี"]);
     expect(copy.entries.some((entry) => entry.branch === "ศาลาแดง")).toBe(
       false,
@@ -3619,6 +3702,7 @@ describe("income (V2-PAY-09)", () => {
       received: 0,
       left: 900,
       jotted: false,
+      complete: true,
     });
     const d = income({
       incomeType: "sales",
@@ -3668,6 +3752,8 @@ describe("income (V2-PAY-09)", () => {
       received: 50,
       left: -50,
       jotted: true,
+      // Money in against nothing sold: the base is missing, no รับเกิน yet (UX-15).
+      complete: false,
     });
     // The old books' sales, already after GP, are what that row sold.
     const old = {
@@ -3681,7 +3767,18 @@ describe("income (V2-PAY-09)", () => {
         },
       ],
     };
-    expect(receivables(old).channels[1]).toMatchObject({ sold: 50, left: 0 });
+    expect(receivables(old).channels[1]).toMatchObject({
+      sold: 50,
+      left: 0,
+      complete: true,
+    });
+    expect(receivables(old).since).toBe(day);
+    // A sale with pieces and no money leaves every row waiting for its base (T05).
+    const unpriced = mutate(old, saladaeng, "sale", { boxes: "10" }, "", day);
+    expect(receivables(unpriced).channels.map((c) => c.complete)).toEqual([
+      false,
+      false,
+    ]);
     expect(lineMan(old).sold).toBe(900);
   });
 
@@ -3855,7 +3952,7 @@ describe("Stock: จัดสรร smoked meat from Foodiva to a branch", () =>
   const send = (d: Database, values: Values) =>
     mutate(d, owner, "transfer", values, lot.lot.id, day);
 
-  it("leaves Foodiva and reaches the branch at once (an old one sent with confirm too)", () => {
+  it("leaves Foodiva at once and reaches the branch by its receipt (an old one at once)", () => {
     expect(lot.centralKg).toBe(14);
     let d = send(db, { to: "ศาลาแดง", qty: "5" });
     expect(last(d)).toMatchObject({
@@ -3864,15 +3961,17 @@ describe("Stock: จัดสรร smoked meat from Foodiva to a branch", () =>
         from: "foodiva",
         sku: "",
         itemName: `เนื้อรมควัน ${lot.lot.poId}`,
+        receipt: "1",
       },
     });
+    d = receiveAll(d);
     expect(lotInfo(d, lot.lot.id).centralKg).toBe(9);
-    expect(meat(d, "ศาลาแดง")).toBe(meat(db, "ศาลาแดง") + 5);
+    expect(meat(d, "ศาลาแดง")).toBe(meat(receiveAll(db), "ศาลาแดง") + 5);
     // No SKU: no warehouse's balance moves.
-    expect(stockLines(d, day)).toEqual(stockLines(db, day));
+    expect(stockLines(d, day)).toEqual(stockLines(receiveAll(db), day));
     d = oldConfirm(send(d, { to: "มีนบุรี", qty: "4" }));
     expect(lotInfo(d, lot.lot.id).centralKg).toBe(5);
-    expect(meat(d, "มีนบุรี")).toBe(meat(db, "มีนบุรี") + 4);
+    expect(meat(d, "มีนบุรี")).toBe(meat(receiveAll(db), "มีนบุรี") + 4);
     // Only a branch: the central warehouse is no place for smoked meat.
     expect(() => send(db, { to: "central", qty: "1" })).toThrow();
   });
@@ -4020,7 +4119,9 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
 
   it("stocks a branch per kind, and a product's meat is costed per kind", () => {
     let s = send(wagyu);
-    s = mutate(s, owner, "transfer", { to: "มีนบุรี", qty: "20" }, lot, day);
+    s = receiveAll(
+      mutate(s, owner, "transfer", { to: "มีนบุรี", qty: "20" }, lot, day),
+    );
     s = historicalReceive(s, "meat");
     expect(sheetItems(s, "meat").map((i) => i.id)).toEqual([
       "meat",

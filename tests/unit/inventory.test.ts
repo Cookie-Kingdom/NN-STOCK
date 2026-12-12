@@ -8,6 +8,7 @@ import {
   branches,
   centralMeatStock,
   centralPlace,
+  entries,
   inventoryOverview,
   lotInfo,
   mutate,
@@ -30,10 +31,35 @@ vi.mock("@/lib/persistence", () => ({ latestDatabase: () => null }));
 const owner = { role: "owner" as const };
 const today = "2026-12-07";
 const [saladaeng, minburi] = branches;
+/** T10: every move still waiting for a branch's receipt, received whole on its own date (the
+ *  Owner for the branch). */
+const receiveAll = (db: Database): Database =>
+  entries(db, "transfer")
+    .filter(
+      (e) =>
+        e.values.receipt === "1" &&
+        !entries(db, "transferReceive").some(
+          (r) => r.values.transferId === e.id,
+        ),
+    )
+    .reduce(
+      (d, e) =>
+        mutate(
+          d,
+          { role: "branch", branch: e.values.to, actor: "owner" },
+          "transferReceive",
+          { transferId: e.id, receiver: "ผู้รับ" },
+          "",
+          e.date,
+        ),
+      db,
+    );
+/** The sample with what it sent to the branches received. */
+const sample = () => receiveAll(sampleData(today));
 const ago = (days: number) =>
   new Date(Date.parse(today) - days * 86400000).toISOString().slice(0, 10);
 describe("balances", () => {
-  const db = sampleData(today);
+  const db = sample();
 
   it("counts what was sent to a branch at the branch at once", () => {
     // 300 ถุงสูญญากาศ sent to ศาลาแดง yesterday.
@@ -44,7 +70,7 @@ describe("balances", () => {
 });
 
 describe("stock card", () => {
-  const db = sampleData(today);
+  const db = sample();
 
   it("lists the centre's purchase and transfer out of a material", () => {
     const card = stockCard(db, "m4", centralPlace, today);
@@ -206,7 +232,7 @@ describe("stock card", () => {
 });
 
 describe("monthly summary", () => {
-  const db = sampleData(today);
+  const db = sample();
   const sum = (s: ReturnType<typeof stockSummary>) =>
     Object.values(s.buckets).reduce((a, b) => a + b.qty, s.opening);
 
@@ -279,7 +305,7 @@ describe("monthly summary", () => {
 });
 
 describe("unit cost", () => {
-  const db = sampleData(today);
+  const db = sample();
 
   it("is a moving average over the purchases; one after the stock ran out restarts it", () => {
     const m20 = inventoryItems(db).find((i) => i.id === "m20")!;
@@ -312,13 +338,15 @@ describe("unit cost", () => {
       unitCost(buy(buy(db, 100, 1000, ago(10)), 100, 2000, ago(10)), "m20"),
     ).toBeCloseTo(15);
     // A transfer out of the centre leaves it.
-    d = mutate(
-      d,
-      owner,
-      "transfer",
-      { item: m20.name, from: centralPlace, to: saladaeng, qty: "50" },
-      "",
-      ago(7),
+    d = receiveAll(
+      mutate(
+        d,
+        owner,
+        "transfer",
+        { item: m20.name, from: centralPlace, to: saladaeng, qty: "50" },
+        "",
+        ago(7),
+      ),
     );
     expect(unitCost(d, "m20")).toBeCloseTo(15);
     // Counted down to none everywhere, then 10 at 30: it restarts at 30.
