@@ -29,6 +29,7 @@ import {
   mutate,
   nameTaken,
   productCodeText,
+  productChannels,
   productMoney,
   productUnit,
   products,
@@ -53,6 +54,8 @@ export type ProductDraft = {
   price: string;
   cost: string;
   prices: Record<string, string>;
+  /** The keys of the sales channels it is sold on; null: never chosen, every channel. */
+  channels: string[] | null;
   items: { id: string; qty: string }[];
 };
 
@@ -77,7 +80,10 @@ export const productItems = (db: Database) =>
 /** 「รายการสินค้า」 as it stands, a draft per product. */
 export const productDrafts = (db: Database): ProductDraft[] =>
   products(db.config).map((product) => {
-    const { price, cost, prices } = productMoney(db.config, product.id);
+    const { price, cost, prices, channels } = productMoney(
+      db.config,
+      product.id,
+    );
     return {
       id: product.id,
       code: product.code,
@@ -88,6 +94,7 @@ export const productDrafts = (db: Database): ProductDraft[] =>
       price: String(price ?? ""),
       cost: String(cost ?? ""),
       prices: { ...prices },
+      channels,
       items: [...product.items].map(([id, qty]) => ({ id, qty: String(qty) })),
     };
   });
@@ -105,6 +112,7 @@ export const newProduct = (): ProductDraft => ({
   price: "",
   cost: "",
   prices: {},
+  channels: [],
   items: [],
 });
 
@@ -125,7 +133,7 @@ const stored = (list: ProductDraft[]): Values => ({
     })),
   ),
   productMoney: JSON.stringify(
-    list.map(({ id, price, cost, prices }) => ({
+    list.map(({ id, price, cost, prices, channels }) => ({
       id,
       price: price.trim(),
       cost: cost.trim(),
@@ -134,6 +142,7 @@ const stored = (list: ProductDraft[]): Values => ({
           .map(([key, value]) => [key, String(value).trim()])
           .filter(([, value]) => value),
       ),
+      ...(channels && { channels }),
     })),
   ),
 });
@@ -185,7 +194,7 @@ export function ProductDialog({
   const [removing, setRemoving] = useState(false);
   const [all] = useState(() => productItems(latestDatabase()));
   // A channel deleted in Settings is priced no more (its price, if any, is kept).
-  const [channels] = useState(() =>
+  const [offered] = useState(() =>
     live(salesChannels(latestDatabase().config)),
   );
   const {
@@ -224,6 +233,19 @@ export function ProductDialog({
     draft.items.map((item) => ({ id: item.id, qty: Number(item.qty) || 0 })),
     Number(draft.cost) || 0,
   );
+  // Only the channels it is sold on are priced and worked out.
+  const channels = productChannels(offered, draft.channels);
+  // A channel deleted in Settings stays chosen, so a restore brings it back.
+  const setChannels = (keys: string[]) =>
+    set({
+      channels: [
+        ...(draft.channels ?? []).filter(
+          (key) => !offered.some((c) => c.key === key),
+        ),
+        ...keys,
+      ],
+    });
+  const unchosen = offered.filter((c) => !channels.includes(c));
   const margins = channels.map((channel) => {
     const typed =
       (draft.prices[channel.key] ?? "").trim() || draft.price.trim();
@@ -313,11 +335,15 @@ export function ProductDialog({
           <h3 className="m-0 text-label text-text-secondary">
             ราคาขายแยกตามช่องทางขาย
           </h3>
-          <Caption>ช่องทางที่เว้นว่างใช้ราคาขายด้านบน</Caption>
+          <Caption>
+            {channels.length === 0
+              ? "ยังไม่เลือกช่องทางขาย เว็บคิด GP และกำไรเฉพาะช่องทางที่เลือก"
+              : "ช่องทางที่เว้นว่างใช้ราคาขายด้านบน"}
+          </Caption>
           {channels.map((channel, at) => (
             <div
               key={channel.key}
-              className="grid grid-cols-[minmax(0,1fr)_5.5rem_3rem] items-center gap-2"
+              className="grid grid-cols-[minmax(0,1fr)_5.5rem_3rem_auto] items-center gap-2"
             >
               <span className="[overflow-wrap:anywhere]">{channel.name}</span>
               <Input
@@ -336,6 +362,18 @@ export function ProductDialog({
                 }
               />
               <Caption as="span">บาท</Caption>
+              <Button
+                variant="link"
+                className="min-h-11 px-2 text-label text-danger hover:text-danger"
+                aria-label={`ลบ ${channel.name}`}
+                onClick={() =>
+                  setChannels(
+                    channels.filter((c) => c !== channel).map((c) => c.key),
+                  )
+                }
+              >
+                ลบ
+              </Button>
               {margins[at] && (
                 <Caption as="span" className="col-span-full block">
                   GP {channel.gp}% {baht(margins[at].gp)} · รับสุทธิ{" "}
@@ -345,6 +383,22 @@ export function ProductDialog({
               )}
             </div>
           ))}
+          {unchosen.length > 0 && (
+            <SearchSelect
+              aria-label="เพิ่มช่องทาง"
+              placeholder="ค้นหาแล้วเลือกช่องทางขาย"
+              // Never holds a choice: a pick becomes a row above.
+              value=""
+              options={unchosen.map((c) => ({
+                value: c.key,
+                label: c.name,
+                hint: `GP ${c.gp}%`,
+              }))}
+              onChange={(key) =>
+                setChannels([...channels.map((c) => c.key), key])
+              }
+            />
+          )}
         </section>
         <section aria-label="ส่วนประกอบ" className="mb-4.5 flex flex-col gap-2">
           <h3 className="m-0 text-label text-text-secondary">

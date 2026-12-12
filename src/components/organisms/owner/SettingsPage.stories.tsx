@@ -101,7 +101,7 @@ export const AddCookedProduct: Story = {
   },
 };
 
-/** หน้า Settings ของร้าน (/owner/settings): ตัวเลขคำนวณ ยอดเงินยกมา และข้อมูลเอกสาร
+/** หน้า Settings ของร้าน (/owner/settings): ตัวเลขคำนวณ ช่องทางขาย (ชื่อและ GP %) ยอดเงินยกมา และข้อมูลเอกสาร
  *  ส่วนรายการกลางอยู่ที่ story「Product」
  *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน ผู้ขาย ยอดเงินยกมา) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
  *  ข้อความในแถวกลายเป็นช่องพิมพ์ แล้ว「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc)
@@ -113,7 +113,12 @@ export const AddCookedProduct: Story = {
  *  「รายการสินทรัพย์」(หน้า Product): จำนวนสินทรัพย์ กด「เปิดรายการ」เพื่อดูและแก้ชื่อใน popup (SkuDialog) */
 export const Default: Story = {
   play: async ({ canvas }) => {
-    for (const name of ["ตัวเลขสำหรับคำนวณ", "ยอดเงินยกมา", "ข้อมูลเอกสาร"]) {
+    for (const name of [
+      "ตัวเลขสำหรับคำนวณ",
+      "ช่องทางขาย",
+      "ยอดเงินยกมา",
+      "ข้อมูลเอกสาร",
+    ]) {
       await expect(await canvas.findByRole("region", { name })).toBeVisible();
     }
     await expect(
@@ -141,14 +146,14 @@ export const Product: Story = {
       "รายการวัสดุบรรจุภัณฑ์",
       "รายการสินทรัพย์",
       "รายชื่อผู้ขาย",
-      "ช่องทางขาย",
       "หมวดจ่ายเงิน",
     ]) {
       await expect(await canvas.findByRole("region", { name })).toBeVisible();
     }
-    await expect(
-      canvas.queryByRole("region", { name: "ตัวเลขสำหรับคำนวณ" }),
-    ).not.toBeInTheDocument();
+    for (const name of ["ตัวเลขสำหรับคำนวณ", "ช่องทางขาย"])
+      await expect(
+        canvas.queryByRole("region", { name }),
+      ).not.toBeInTheDocument();
     await expect(
       canvas.queryByRole("region", { name: "ข้อมูลเอกสาร" }),
     ).not.toBeInTheDocument();
@@ -334,6 +339,52 @@ export const AddSupplier: Story = {
     await openList(canvas, userEvent, "รายชื่อผู้ขาย");
     await userEvent.click(
       await canvas.findByRole("button", { name: "เพิ่มผู้ขาย" }),
+    );
+  },
+};
+
+/** 「ค่าใช้จ่ายคงที่ต่อเดือน」มีสามรายการ: ค่าเช่าของแต่ละสาขา และเงินเดือนส่วนกลาง
+ *  (ไม่แบ่งให้สาขา) · ยอดขึ้นเป็นเงินบาท ไม่มีเครื่องหมาย + */
+export const FixedCosts: Story = {
+  parameters: {
+    db: mutate(
+      sampleDb,
+      accountById("owner")!,
+      "config",
+      {
+        fixedCosts: JSON.stringify([
+          {
+            id: "fc-1",
+            name: "ค่าเช่าศาลาแดง",
+            amount: "25000",
+            branch: "ศาลาแดง",
+          },
+          {
+            id: "fc-2",
+            name: "ค่าเช่ามีนบุรี",
+            amount: "18000",
+            branch: "มีนบุรี",
+          },
+          { id: "fc-3", name: "เงินเดือนออฟฟิศ", amount: "45000", branch: "" },
+        ]),
+      },
+      "",
+      today(),
+    ),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "ค่าใช้จ่ายคงที่ต่อเดือน");
+    await expect(await canvas.findByText("45,000.00")).toBeInTheDocument();
+  },
+};
+
+/** กด「เพิ่มรายการ」: แถวว่างใหม่ เลือกได้ว่าเป็นของสาขาไหนหรือส่วนกลาง (ตั้งต้นเป็นส่วนกลาง) */
+export const AddFixedCost: Story = {
+  ...FixedCosts,
+  play: async ({ canvas, userEvent }) => {
+    await openList(canvas, userEvent, "ค่าใช้จ่ายคงที่ต่อเดือน");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "เพิ่มรายการ" }),
     );
   },
 };

@@ -181,7 +181,7 @@ const historicalMaterial = (
         values: {
           ...values,
           id: values.id || `old-material-${db.entries.length}`,
-          sku: had?.code || nextSku(db),
+          sku: had?.code || nextSku(db, "ITM"),
           name: values.name.trim(),
         },
       },
@@ -2222,7 +2222,7 @@ describe("SKU: materials and ledger items", () => {
   const name = (d: Database, code: string) =>
     skuCatalogue(d).find((item) => item.sku === code)?.name;
 
-  it("the seed's materials are MAT-0001 to MAT-0023, each with its unit, and a new asset is the next ITM-", () => {
+  it("the seed's materials are MAT-0001 to MAT-0023, each with its unit, and a new asset is the next AST-", () => {
     expect(materialList(seed).map((m) => m.code)).toEqual(
       Array.from(
         { length: 23 },
@@ -2240,12 +2240,12 @@ describe("SKU: materials and ledger items", () => {
       unit: "ห่อ",
     });
     let d = jot(seed, "กระดาษ A4");
-    expect(sku(d)).toBe("ITM-0001");
+    expect(sku(d)).toBe("AST-0001");
     d = jot(d, "ปากกา", owner);
-    expect(sku(d)).toBe("ITM-0002");
+    expect(sku(d)).toBe("AST-0002");
     // The same name, trimmed, any case: the same item.
     d = jot(d, "  กระดาษ a4 ");
-    expect(sku(d)).toBe("ITM-0001");
+    expect(sku(d)).toBe("AST-0001");
     // A name of no list gets no code: an asset is added in รายการสินทรัพย์ first.
     expect(skuFor(d, "ยางลบ")).toEqual({ sku: "", isNew: false });
     expect(skuFor(d, " ")).toEqual({ sku: "", isNew: false });
@@ -2290,20 +2290,20 @@ describe("SKU: materials and ledger items", () => {
     d = jot(d, "ปากกา");
     d = mutate(d, owner, "void", { targetId: last(d).id }, "", day);
     d = jot(d, "ยางลบ");
-    expect(sku(d)).toBe("ITM-0003");
+    expect(sku(d)).toBe("AST-0003");
     // Deleting a purchase leaves the explicitly registered Product item intact.
-    expect(skuFor(d, "ปากกา")).toEqual({ sku: "ITM-0002", isNew: false });
+    expect(skuFor(d, "ปากกา")).toEqual({ sku: "AST-0002", isNew: false });
     const id = last(d).id;
     // An edit that keeps the name keeps the SKU; a new name gets a new one; a name that
     // exists gets that item's.
     d = edit(d, id, { item: "ยางลบ", qty: "2" });
-    expect(skuOf(d, id)).toBe("ITM-0003");
+    expect(skuOf(d, id)).toBe("AST-0003");
     d = registeredItems(d, { item: "คลิปหนีบ" }, day);
     d = edit(d, id, { item: "คลิปหนีบ" });
-    expect(skuOf(d, id)).toBe("ITM-0004");
+    expect(skuOf(d, id)).toBe("AST-0004");
     d = edit(d, id, { item: "กระดาษ a4" });
-    expect(skuOf(d, id)).toBe("ITM-0001");
-    expect(nextSku(d)).toBe("ITM-0005");
+    expect(skuOf(d, id)).toBe("AST-0001");
+    expect(nextSku(d)).toBe("AST-0005");
     // A material added in Settings takes the next number, whatever the save sends; one
     // taken out of the list gives its number back.
     const rows = JSON.parse(d.config.materialList);
@@ -2320,7 +2320,7 @@ describe("SKU: materials and ledger items", () => {
       { id: "my", code: "MAT-0025" },
     ]);
     d = config(d, { materialList: JSON.stringify(rows) });
-    expect(jot(d, "ลวดเย็บ").entries.at(-1)!.values.sku).toBe("ITM-0005");
+    expect(jot(d, "ลวดเย็บ").entries.at(-1)!.values.sku).toBe("AST-0005");
   });
 
   it("a rename keeps the SKU: a material in its list, a ledger item in skuNames", () => {
@@ -2340,19 +2340,19 @@ describe("SKU: materials and ledger items", () => {
       name: "ซองข้าว",
     });
     d = config(d, {
-      skuNames: JSON.stringify([{ sku: "ITM-0001", name: " A4 80 แกรม " }]),
+      skuNames: JSON.stringify([{ sku: "AST-0001", name: " A4 80 แกรม " }]),
     });
-    expect(name(d, "ITM-0001")).toBe("A4 80 แกรม");
+    expect(name(d, "AST-0001")).toBe("A4 80 แกรม");
     // The old row shows the new name; its entry keeps what was typed.
     expect(ledgerRows(d).find((row) => row.id === id)).toMatchObject({
       item: "A4 80 แกรม",
-      sku: "ITM-0001",
+      sku: "AST-0001",
     });
     // The new name is that item; the old name is now a new one.
-    expect(sku(jot(d, "a4 80 แกรม"))).toBe("ITM-0001");
-    expect(sku(jot(d, "กระดาษ A4"))).toBe("ITM-0002");
+    expect(sku(jot(d, "a4 80 แกรม"))).toBe("AST-0001");
+    expect(sku(jot(d, "กระดาษ A4"))).toBe("AST-0002");
     // An edit that leaves the item as typed keeps its SKU.
-    expect(skuOf(edit(d, id, { qty: "3" }), id)).toBe("ITM-0001");
+    expect(skuOf(edit(d, id, { qty: "3" }), id)).toBe("AST-0001");
   });
 
   it("refuses a name used twice in the catalogue, an empty one, and a rename by anyone but the Owner", () => {
@@ -2362,8 +2362,8 @@ describe("SKU: materials and ledger items", () => {
         d,
         {
           skuNames: JSON.stringify([
-            { sku: "ITM-0001", name: to },
-            { sku: "ITM-0002", name: "ปากกา" },
+            { sku: "AST-0001", name: to },
+            { sku: "AST-0002", name: "ปากกา" },
           ]),
         },
         by,
@@ -2494,7 +2494,7 @@ describe("SKU: materials and ledger items", () => {
   it("a branch cannot issue a SKU from its scoped copy", () => {
     const d = jot(seed, "กระดาษ A4");
     const copy = scopeDatabase(d, ["มีนบุรี"]);
-    expect(JSON.stringify(copy.entries)).not.toContain("ITM-0001");
+    expect(JSON.stringify(copy.entries)).not.toContain("AST-0001");
     expect(() =>
       mutate(copy, minburi, "stockItem", { name: "หลอด" }, "", day),
     ).toThrow("Product");
@@ -2679,7 +2679,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       other: "อื่นๆ",
       consult: "อื่นๆ",
     });
-    // The hand-jotted form offers its own six types only; it does not offer the PO source.
+    // The hand-jotted form offers its own seven types only; it does not offer the PO source.
     const form = fields("expense", seed, owner);
     expect(
       form.find((f) => f.key === "itemType")!.options!.map((o) => o.value),
@@ -2690,6 +2690,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       "ค่าแรง",
       "ค่าใช้จ่ายรายเดือน",
       "อื่นๆ",
+      "ถอนทุน",
     ]);
     expect(
       form.find((f) => f.key === "source")!.options!.map((o) => o.value),
@@ -3141,7 +3142,7 @@ describe("central warehouse: stock per place", () => {
   const line = (d: Database, sku: string) =>
     stockLines(d, day).find((row) => row.sku === sku)!;
   // The first ledger item bought on the seed (the materials hold MAT-0001 to MAT-0023).
-  const fridge = "ITM-0001";
+  const fridge = "AST-0001";
 
   it("an expense of the project goes into its warehouse, the central one unless it names a branch", () => {
     let d = buy(seed, { item: "ตู้เย็น", qty: "3" });
@@ -3381,20 +3382,20 @@ describe("central warehouse: stock per place", () => {
     expect(entries(other, "transfer")[0].values).toMatchObject({
       item: "เก้าอี้",
       itemName: "เก้าอี้",
-      sku: "ITM-0002",
+      sku: "AST-0002",
     });
     other = mutate(
       other,
       owner,
       "config",
-      { skuNames: JSON.stringify([{ sku: "ITM-0002", name: "เก้าอี้พับ" }]) },
+      { skuNames: JSON.stringify([{ sku: "AST-0002", name: "เก้าอี้พับ" }]) },
       "",
       day,
     );
     other = edit(other, moved, { qty: "2" });
     expect(entries(other, "transfer")[0].values).toMatchObject({
       itemName: "เก้าอี้พับ",
-      sku: "ITM-0002",
+      sku: "AST-0002",
       qty: "2",
     });
     expect(() => edit(other, moved, { item: "ไม่มี" })).toThrow(

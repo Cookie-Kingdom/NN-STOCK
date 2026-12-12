@@ -72,7 +72,7 @@ const columns: Column<BookLine>[] = [
     fixed: (filters) => [
       ...(filters[directionColumn] === directions.out
         ? []
-        : [incomeTypes.sales, incomeTypes.other]),
+        : [incomeTypes.sales, incomeTypes.other, incomeTypes.capital]),
       ...(filters[directionColumn] === directions.in ? [] : expenseTypes),
     ],
     within: [directionColumn],

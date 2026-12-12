@@ -118,5 +118,76 @@ const tab = (section: string): Story => ({
 export const Payables = tab("payables");
 /** 「กำไรขาดทุน」: P&L ของเดือน เลือกโปรเจกต์ได้ และแยกตามโปรเจกต์ */
 export const ProfitAndLoss = tab("pl");
-/** 「สินทรัพย์」: ค่าใช้จ่ายประเภทสินทรัพย์ ราคาทุนรวมและแยกตามสถานที่ */
+/** 「สินทรัพย์」: แถบบนมีตัวเลือกเดือน / ปี และปุ่ม 「รายการสินทรัพย์」 · การ์ดราคาทุนรวม
+ *  ค่าเสื่อมราคางวดนี้ ค่าเสื่อมราคาสะสม (แดง) มูลค่าตามบัญชี (น้ำเงิน) และแยกตามสถานที่ ·
+ *  ตารางแยกตามสินทรัพย์ (ราคาทุน · อายุการใช้งาน (ปี) · ค่าเสื่อมงวดนี้ · สะสม · มูลค่าตามบัญชี
+ *  และปุ่ม 「แก้ไข」 อายุ; ยังไม่ตั้งอายุ = — ไม่คิดค่าเสื่อม) · แถว 「ไม่มีรหัสสินทรัพย์」
+ *  ของที่ซื้อโดยไม่มีรหัส · ตารางรายการซื้อแบบเดิม */
 export const Assets = tab("assets");
+
+/** The sample's assets with a useful life: ตู้เย็น 2 ปี, เครื่องซีลสูญญากาศ 5 ปี. */
+const withLives = {
+  ...sampleDb,
+  config: {
+    ...sampleDb.config,
+    skuNames: JSON.stringify(
+      (JSON.parse(sampleDb.config.skuNames || "[]") as { name: string }[]).map(
+        (row) => ({
+          ...row,
+          life:
+            (
+              { ตู้เย็น: "2", เครื่องซีลสูญญากาศ: "5" } as Record<
+                string,
+                string
+              >
+            )[row.name] ?? "",
+        }),
+      ),
+    ),
+  },
+};
+/** 「สินทรัพย์」 ที่ตั้งอายุแล้ว: ตู้เย็น 25,800 ÷ 24 = 1,075 ต่อเดือน · เครื่องซีล 6,900 ÷ 60 = 115
+ *  ต่อเดือน คิดตั้งแต่เดือนที่ซื้อ ไม่มีมูลค่าซาก */
+export const AssetsWithLife: Story = {
+  parameters: { ...tab("assets").parameters, db: withLives },
+};
+/** 「รายการสินทรัพย์」 เปิดจากแท็บสินทรัพย์: popup เดิม (เพิ่ม แก้ชื่อ ลบ กู้คืน) รหัสใหม่เป็น AST- */
+export const AssetCatalogue: Story = {
+  parameters: tab("assets").parameters,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "รายการสินทรัพย์" }),
+    );
+  },
+};
+
+/** 「กำไรขาดทุน」 ที่มีค่าใช้จ่ายคงที่ใน Settings: ใต้ตาราง P&L มีการ์ด 「กำไรแยกสาขา」 แถวละสาขา
+ *  (ยอดขายหลังหัก GP · ต้นทุนของที่ขาย · ค่าใช้จ่ายคงที่ของสาขา · กำไรส่วนเกินสาขา) แถวรวมทุกสาขา
+ *  ค่าใช้จ่ายคงที่ส่วนกลาง ค่าเสื่อมราคา (ตามอายุที่ตั้งในแท็บสินทรัพย์ ไม่แบ่งให้สาขา) และกำไรสุทธิ
+ *  (น้ำเงินเมื่อไม่ติดลบ แดงเมื่อติดลบ) */
+export const ProfitByBranch: Story = {
+  parameters: {
+    ...tab("pl").parameters,
+    db: {
+      ...withLives,
+      config: {
+        ...withLives.config,
+        fixedCosts: JSON.stringify([
+          {
+            id: "fc-1",
+            name: "ค่าเช่าศาลาแดง",
+            amount: "25000",
+            branch: "ศาลาแดง",
+          },
+          {
+            id: "fc-2",
+            name: "ค่าเช่ามีนบุรี",
+            amount: "18000",
+            branch: "มีนบุรี",
+          },
+          { id: "fc-3", name: "เงินเดือนออฟฟิศ", amount: "45000", branch: "" },
+        ]),
+      },
+    },
+  },
+};

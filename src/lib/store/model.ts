@@ -439,7 +439,13 @@ const removedOf = (row: unknown): Removed =>
 /** The rows of a list not deleted in Settings. */
 export const live = <T extends { removed?: unknown }>(rows: T[]) =>
   rows.filter((row) => !row.removed);
-type Channel = { key: string; name: string; gp: number } & Removed;
+/** `payDays`: the days after a sale the channel pays it out (เงินเข้ากี่วัน; "" = 0). */
+type Channel = {
+  key: string;
+  name: string;
+  gp: number;
+  payDays: number;
+} & Removed;
 /** `id` is what entries name (`used.<id>`, a payment's `item`) and never changes; `code` is the
  *  code people read (its SKU), issued by `mutate` when the list is saved ("" until then); `unit`
  *  is what the item is counted in. */
@@ -451,7 +457,7 @@ export type Material = {
 } & Removed;
 type PayCategory = { id: string; name: string } & Removed;
 /** A code the web issues for a row of a Settings list: `<prefix>-0001` up, one sequence per
- *  prefix (`RM` a kind of meat, `ING` an ingredient, `MAT` a material, `ITM` a ledger item,
+ *  prefix (`RM` a kind of meat, `ING` an ingredient, `MAT` a material, `AST` an asset (`ITM` before 2026-12-12),
  *  `SKU` a product). */
 export const codeNumber = (prefix: string, code = "") =>
   Number(new RegExp(`^${prefix}-(\\d+)$`).exec(code)?.[1] ?? 0);
@@ -517,6 +523,8 @@ const listDefaults = {
   ]),
   // Read only until 「รายการสินค้า」 is saved (products): the standard box's components.
   boxRecipe: "[]",
+  // ค่าใช้จ่ายคงที่ต่อเดือน: none until the Owner adds one (fixedCosts).
+  fixedCosts: "[]",
 };
 /** A list setting as stored; anything unreadable (or not there yet) is the default. */
 function list(config: Values, key: keyof typeof listDefaults): Values[] {
@@ -532,6 +540,7 @@ export const salesChannels = (config: Values): Channel[] =>
     key: c.key,
     name: c.name,
     gp: Number(c.gp) || 0,
+    payDays: Number(c.payDays) || 0,
     ...removedOf(c),
   }));
 /** V2-CAL-01: the money of a sale brought in from the shop's old books, already after the
@@ -546,11 +555,20 @@ export const legacySale = {
 };
 /** What an `income` note is (V2-PAY-09): money beyond the branches' sales, which is revenue,
  *  or the cash a sales channel paid for sales already jotted, which is not (it would count
- *  twice). One with no type reads as `other`. */
+ *  twice), or the owner's capital put in (`capital`): cash, never revenue. One with no type
+ *  reads as `other`. */
 export const incomeTypes = {
   other: "อื่นๆ",
   sales: "ยอดขาย",
+  capital: "เงินลงทุน",
 } as const;
+/** An `income` note's type key: any other stored value reads as `other`. */
+export const incomeTypeOf = (v: Values): keyof typeof incomeTypes =>
+  v.incomeType === "sales" || v.incomeType === "capital"
+    ? v.incomeType
+    : "other";
+/** The `expense` ประเภท of capital the owner takes back out: cash, never a P&L expense. */
+export const capitalOutType = "ถอนทุน";
 /** A sale the old books give no branch for is stored with `branch: ""` and reads as this. */
 export const noBranch = "ไม่ระบุสาขา";
 /** The material list as Settings last saved it. The list in use is `materialList(db)`
@@ -780,7 +798,8 @@ export const pieceUnit = (list: Product[]) =>
 /** A product's selling price and its cost beside the meat, per piece (`config.productMoney`,
  *  the Owner's only); null where none is set. The box's default to the old `boxPrice` and
  *  `packCost` until it has a row. `prices`: its price per sales channel, by the channel's
- *  key, as typed (`channelPrice` reads one). */
+ *  key, as typed (`channelPrice` reads one). `channels`: the keys of the sales channels it
+ *  is sold on (a key no longer in Settings dropped), null while never chosen. */
 export const productMoney = (config: Values, id: string) => {
   let rows: unknown;
   try {
@@ -793,14 +812,26 @@ export const productMoney = (config: Values, id: string) => {
   const typed: unknown = row?.prices;
   const prices: Values =
     typed && typeof typed === "object" ? (typed as Values) : {};
+  const chosen: unknown = row?.channels;
+  const keys = salesChannels(config).map((c) => c.key);
+  const channels = Array.isArray(chosen)
+    ? chosen.filter((key): key is string => keys.includes(key as string))
+    : null;
   return row || id !== boxProduct
-    ? { price: figure(row?.price), cost: figure(row?.cost), prices }
+    ? { price: figure(row?.price), cost: figure(row?.cost), prices, channels }
     : {
         price: figure(config.boxPrice),
         cost: figure(config.packCost),
         prices,
+        channels,
       };
 };
+/** Of the sales channels `list`, those a product is sold on: its `channels`, or every one
+ *  while it never chose (null). Menu & Recipe works out GP and profit for these only. */
+export const productChannels = <C extends { key: string }>(
+  list: C[],
+  chosen: string[] | null,
+) => (chosen ? list.filter((c) => chosen.includes(c.key)) : list);
 /** A product's price on the sales channel `key`: its own there, else its base price. */
 export const channelPrice = (config: Values, id: string, key: string) => {
   const { price, prices } = productMoney(config, id);
@@ -831,6 +862,23 @@ export const payCategories = (config: Values): PayCategory[] =>
   list(config, "payCategories").map((row) => ({
     id: row.id,
     name: row.name,
+    ...removedOf(row),
+  }));
+/** A row of 「ค่าใช้จ่ายคงที่ต่อเดือน」 (`config.fixedCosts`, the Owner's only): the same
+ *  `amount` in baht every month, of one branch (`branches`) or, with `branch` "", ส่วนกลาง,
+ *  which is not split across the branches. */
+export type FixedCost = {
+  id: string;
+  name: string;
+  amount: number;
+  branch: string;
+} & Removed;
+export const fixedCosts = (config: Values): FixedCost[] =>
+  list(config, "fixedCosts").map((row) => ({
+    id: row.id,
+    name: row.name,
+    amount: Number(row.amount) || 0,
+    branch: row.branch ?? "",
     ...removedOf(row),
   }));
 /* The ten category ids of the seed are fixed: these rules hang on them. */

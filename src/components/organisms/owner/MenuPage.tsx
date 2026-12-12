@@ -14,6 +14,7 @@ import { baht, qty } from "@/lib/format";
 import {
   channelMargin,
   live,
+  productChannels,
   recipeCost,
   salesChannels,
   soldPieces,
@@ -30,7 +31,7 @@ const none = <Muted as="span">—</Muted>;
 
 /** 「Menu & Recipe」: every product of 「รายการสินค้า」 with what one piece costs now (its
  *  components at their moving average cost, `recipeCost`, plus its other cost), its price
- *  and profit per piece on each sales channel after the channel's GP, its food cost % and
+ *  and profit per piece on each sales channel it is sold on after the channel's GP, its food cost % and
  *  the pieces sold. 「เพิ่มเมนู」 and 「แก้ไข」 open `ProductDialog`, which saves and deletes. */
 export function MenuPage({ ws }: { ws: Workspace }) {
   const { db } = ws;
@@ -110,6 +111,7 @@ export function MenuPage({ ws }: { ws: Workspace }) {
         >
           {shown.map(({ draft, cost, sold }) => {
             const price = draft.price.trim() ? Number(draft.price) : null;
+            const on = productChannels(channels, draft.channels);
             return (
               <tr key={draft.id}>
                 <Cell className="max-md:hidden">{draft.code || "—"}</Cell>
@@ -136,7 +138,7 @@ export function MenuPage({ ws }: { ws: Workspace }) {
                   const at = typed ? Number(typed) : price;
                   return (
                     <Cell key={channel.key} right>
-                      {at === null ? (
+                      {at === null || !on.includes(channel) ? (
                         none
                       ) : (
                         <>

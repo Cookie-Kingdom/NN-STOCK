@@ -51,6 +51,7 @@ import { fmt } from "@/lib/format";
 import { unitOptions } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
+  fixedCosts,
   ingredientList,
   live,
   materialList,
@@ -68,6 +69,7 @@ import {
   seed,
   shopProject,
   skuCatalogue,
+  branches,
   type ConfigList,
   type Database,
   type Values,
@@ -79,9 +81,11 @@ type Section =
   | "categories"
   | "meats"
   | "suppliers"
+  | "fixedCosts"
   | "header"
   | "opening";
-type ListSection = "channels" | "categories" | "meats" | "suppliers";
+type ListSection =
+  "channels" | "categories" | "meats" | "suppliers" | "fixedCosts";
 /** A list whose rows move, delete and come back: a list section, or 「รายการสินค้า」. */
 type OrderedList = ListSection | "products";
 type Setting = {
@@ -127,6 +131,8 @@ const lists: Record<
       key: string;
       label: string;
       figure?: boolean;
+      /** A figure in baht, read as money. */
+      money?: boolean;
       lines?: boolean;
     }[];
     /** The column of the code the web issues a row on the save (read-only). */
@@ -140,7 +146,10 @@ const lists: Record<
     key: "salesChannels",
     id: "key",
     name: "ช่องทาง",
-    extras: [{ key: "gp", label: "GP %", figure: true }],
+    extras: [
+      { key: "gp", label: "GP %", figure: true },
+      { key: "payDays", label: "เงินเข้ากี่วัน", figure: true },
+    ],
     add: "เพิ่มช่องทาง",
     // An added channel keeps its money under this prefix (checkConfig).
     prefix: "sales.",
@@ -175,6 +184,15 @@ const lists: Record<
     add: "เพิ่มผู้ขาย",
     prefix: "sup-",
   },
+  fixedCosts: {
+    title: "ค่าใช้จ่ายคงที่ต่อเดือน",
+    key: "fixedCosts",
+    id: "id",
+    name: "รายการ",
+    extras: [{ key: "amount", label: "บาท/เดือน", figure: true, money: true }],
+    add: "เพิ่มรายการ",
+    prefix: "fc-",
+  },
 };
 const titles: Record<Section, string> = {
   numbers: "ตัวเลขสำหรับคำนวณ",
@@ -183,35 +201,49 @@ const titles: Record<Section, string> = {
   categories: lists.categories.title,
   meats: lists.meats.title,
   suppliers: lists.suppliers.title,
+  fixedCosts: lists.fixedCosts.title,
   opening: "ยอดเงินยกมา",
 };
 const listNotes: Record<OrderedList, string> = {
   channels:
-    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
+    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย เงินเข้ากี่วัน = จำนวนวันหลังวันขายที่ช่องทางโอนเงิน (ว่าง = วันเดียวกัน) ใช้คิดเงินค้างรับในหน้า Finance ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
   categories:
     "หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
   meats:
     "เนื้อดิบใช้รหัส RM และเนื้อปรุงสุกใช้รหัส CM เลือกประเภทตอนเพิ่มรายการ รหัสและประเภทเดิมเปลี่ยนไม่ได้ PO รมควันเลือกเนื้อดิบที่ใช้และเนื้อปรุงสุกที่ได้รับกลับ สต๊อกรวมตามรหัสและเก็บรายละเอียด Lot ชนิดที่ลบแล้วยังเก็บประวัติและกู้คืนได้",
   suppliers:
     "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้ แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
+  fixedCosts:
+    "ค่าใช้จ่ายที่เท่ากันทุกเดือน เช่น ค่าเช่า เงินเดือน แต่ละรายการเป็นของสาขาเดียว หรือของส่วนกลางที่ไม่แบ่งให้สาขา รายการที่ลบแล้วกู้คืนได้",
   products:
     "สินค้าแต่ละรายการมีช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขายหรือแจก 1 ชิ้น เว็บตัดสต๊อกของสาขาตามส่วนประกอบให้เอง แยกจาก “ใช้ไป” ที่สาขาพิมพ์ แก้ส่วนประกอบแล้วยอดย้อนหลังคิดใหม่ตามล่าสุด สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้ SKU ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ กดรูปดินสอเพื่อแก้ไข",
 };
 /** A list as its rows are stored: every value a string, the rows deleted (`removed`) too. */
 const rowsOf = (db: Database, section: ListSection): Values[] =>
   section === "channels"
-    ? salesChannels(db.config).map((c) => ({ ...c, gp: String(c.gp) }))
+    ? salesChannels(db.config).map((c) => ({
+        ...c,
+        gp: String(c.gp),
+        payDays: c.payDays ? String(c.payDays) : "",
+      }))
     : section === "meats"
       ? meatTypes(db.config)
       : section === "suppliers"
         ? suppliers(db.config)
-        : payCategories(db.config);
+        : section === "fixedCosts"
+          ? fixedCosts(db.config).map((c) => ({
+              ...c,
+              amount: String(c.amount),
+            }))
+          : payCategories(db.config);
 /** The values a row of `section` is edited by: its name and its extras. */
 const editable = (section: ListSection, row: Values): Values => ({
   name: row.name ?? "",
   ...(section === "meats"
     ? { stage: row.stage || "raw", unit: row.unit ?? "" }
-    : {}),
+    : section === "fixedCosts"
+      ? { branch: row.branch ?? "" }
+      : {}),
   ...Object.fromEntries(
     (lists[section].extras ?? []).map((extra) => [
       extra.key,
@@ -252,6 +284,12 @@ const openingDraft = (config: Values): Values[] =>
         note: "",
       },
   );
+/** Whose a fixed cost is: a branch, or ส่วนกลาง (`branch` ""). */
+const centralCost = "ส่วนกลาง";
+const costOwners = [
+  ...branches.map((branch) => ({ value: branch })),
+  { value: "", label: centralCost },
+];
 /** A kind of meat's stage, coloured so raw and cooked rows read apart at a glance. */
 const StageBadge = ({ stage }: { stage: "raw" | "cooked" }) =>
   stage === "cooked" ? (
@@ -815,6 +853,20 @@ export function SettingsPage({
               />
             </Cell>
           )}
+          {section === "fixedCosts" && (
+            <Cell>
+              <EditCell
+                editing={open}
+                type="select"
+                label={`ของ ${row.name || "ใหม่"}`}
+                options={costOwners}
+                value={values.branch ?? ""}
+                onChange={(value) => rowEdit.set("branch", value)}
+              >
+                {row.branch || centralCost}
+              </EditCell>
+            </Cell>
+          )}
           {extras.map((extra) => (
             <Cell
               key={extra.key}
@@ -832,7 +884,17 @@ export function SettingsPage({
                 value={values[extra.key] ?? ""}
                 onChange={(value) => rowEdit.set(extra.key, value)}
               >
-                {extra.figure ? (
+                {extra.money ? (
+                  <ReadOnlyValue>
+                    {row[extra.key] ? (
+                      <span className="text-accent">
+                        {fmt(Number(row[extra.key]))}
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </ReadOnlyValue>
+                ) : extra.figure ? (
                   <ReadOnlyValue>{row[extra.key] || "—"}</ReadOnlyValue>
                 ) : undefined}
               </EditCell>
@@ -848,6 +910,7 @@ export function SettingsPage({
             ...(code ? [code] : []),
             name,
             ...(section === "meats" ? ["ประเภท", "หน่วยนับ"] : []),
+            ...(section === "fixedCosts" ? ["ของ"] : []),
             ...extras.map((extra) => extra.label),
             "",
           ]}
@@ -1057,7 +1120,6 @@ export function SettingsPage({
       {catalogue ? (
         <>
           <div className="flex min-w-0 flex-col gap-4">
-            {card("channels", listNotes.channels)}
             {card("categories", listNotes.categories)}
             <DayCard
               aria-label={assetsTitle}
@@ -1112,7 +1174,7 @@ export function SettingsPage({
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา ต่อจากเนื้อ
-                เพิ่มวัตถุดิบใหม่ได้จาก Product เท่านั้น หน้า Accounting
+                เพิ่มวัตถุดิบใหม่ได้จากหน้า Inventory หน้า Accounting
                 เลือกจากรายการที่มีอยู่ รหัส (ING) ออกให้อัตโนมัติตอนบันทึก
                 และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
@@ -1133,7 +1195,7 @@ export function SettingsPage({
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 รายการของใบสต๊อกรายวันหน้า Inventory ของสาขา
-                รายการใหม่เพิ่มได้จาก Product เท่านั้น &quot;หน่วยนับ&quot;
+                รายการใหม่เพิ่มได้จากหน้า Inventory &quot;หน่วยนับ&quot;
                 คือหน่วยของตัวเลขในใบสต๊อก เว้นว่างจะเป็น &quot;ชิ้น&quot; รหัส
                 ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
@@ -1149,6 +1211,8 @@ export function SettingsPage({
               "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
               plain("numbers", numbers),
             )}
+            {card("channels", listNotes.channels)}
+            {card("fixedCosts", listNotes.fixedCosts)}
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             {card(

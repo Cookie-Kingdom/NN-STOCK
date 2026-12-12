@@ -38,6 +38,8 @@ import {
   legacySale,
   saleTotal,
   type incomeTypes,
+  capitalOutType,
+  incomeTypeOf,
   shopProject,
   type Database,
   type Entry,
@@ -47,6 +49,7 @@ import {
   unpack,
 } from "./model";
 import { cashOpening } from "./cash-opening";
+import { shiftDays } from "../pickers";
 const num = (v: Values, key: string) => Number(v[key] || 0);
 export const n = num;
 export const sum = (items: Entry[], key: string) =>
@@ -218,7 +221,7 @@ export function inflows(db: Database): Inflow[] {
     .filter((e) => e.values.status !== "cancelled" && typed(e.values, "amount"))
     .map(({ id, date, values: v }) => ({
       date,
-      type: v.incomeType === "sales" ? "sales" : "other",
+      type: incomeTypeOf(v),
       item: v.item ?? "",
       channel: v.incomeType === "sales" ? (v.channel ?? "") : "",
       purpose: v.purpose === "project" ? "project" : "company",
@@ -261,6 +264,8 @@ const expenseTypes: Record<string, string> = {
   วัตถุดิบ: "ingredient",
   สินทรัพย์: capexCategory,
   อื่นๆ: "other",
+  // Its own key whatever Settings names a pay category: `plBetween` leaves it out.
+  [capitalOutType]: capitalOutType,
 };
 /** V2-LED-06 (2026-10-14): the `expense` notes of Accounting with an amount, as money
  *  out: an expense is paid (an old one jotted รอจ่าย too); only an old cancelled one is not. With `project`, only those jotted for it;
@@ -290,7 +295,8 @@ export function expensesPaid(db: Database, project?: string) {
  *  the sales, a branch's `sale` notes are not money here, only `byBranch`); with `project`, only what was
  *  jotted for that project (none of บริษัทส่วนกลาง). The money out is the shop project's
  *  money-out lines (`outflows`) and the paid `expense` notes (`expensesPaid`, of `project`
- *  when given). The bounds compare as text: a prefix is a `from` (`2026-09`), and a prefix
+ *  when given). Capital in (เงินลงทุน) and out (ถอนทุน) is cash, never profit: left out.
+ *  The bounds compare as text: a prefix is a `from` (`2026-09`), and a prefix
  *  with `~` behind it a `to` that takes in every date under it. */
 export function plBetween(
   db: Database,
@@ -315,7 +321,7 @@ export function plBetween(
     live(payCategories(db.config)).map((c) => [c.id, 0]),
   );
   for (const o of [...outflows(db), ...expensesPaid(db, project)])
-    if (within(o.date))
+    if (within(o.date) && o.category !== capitalOutType)
       byCategory[o.category] = (byCategory[o.category] ?? 0) + o.amount;
   const capex = byCategory[capexCategory] ?? 0;
   const opex = Object.values(byCategory).reduce((a, b) => a + b, 0) - capex;
@@ -326,6 +332,7 @@ export function plBetween(
   for (const i of inflows(db))
     if (
       i.received &&
+      i.type !== "capital" &&
       within(i.date) &&
       (project === undefined ||
         (i.purpose === "project" && i.project === project))
@@ -1522,7 +1529,7 @@ export function supplierBalances(db: Database): SupplierBalance[] {
  *  shop's money (2026-12-07: nobody advances it; an old reimbursement is no money out, the
  *  expense it paid back already is). Money in is the `income` notes received in the span
  *  (V2-PAY-09), never the sales as jotted: `salesReceived` is what the channels paid,
- *  `otherReceived` the other income, and `received` both. With `project`, only the money in and the `expense` notes jotted for that
+ *  `otherReceived` the other income (capital put in, เงินลงทุน, too: it is cash), and `received` both. With `project`, only the money in and the `expense` notes jotted for that
  *  project, as `plBetween` reads them; the other money out is the shop project's either way. */
 export function cashBetween(
   db: Database,
@@ -1606,6 +1613,21 @@ export function receivables(db: Database) {
       amount: waiting.reduce((a, i) => a + i.amount, 0),
     },
   };
+}
+/** Finance 2026-12-12: the money the sales channels still owe at the end of `date`, worked
+ *  out, never jotted: each live `sale` dated by `date`, per channel of Settings, after its GP
+ *  (as `channelSales`), whose payout day (sale date + the channel's `payDays`) is after
+ *  `date`. Money from the old books and a typed total beyond the channels pay at once. Apart
+ *  from `receivables`, which sets the jotted receipts against the sales. */
+export function owedAt(db: Database, date: string) {
+  const channels = salesChannels(db.config);
+  let owed = 0;
+  for (const sale of entries(db, "sale"))
+    if (sale.date <= date)
+      for (const c of channels)
+        if (shiftDays(sale.date, c.payDays) > date)
+          owed += num(sale.values, c.key) * (1 - c.gp / 100);
+  return owed;
 }
 /** V2-CAL-14: the month's gift pieces, of every product, and roughly what they cost (each at
  *  its product's cost; null while one given away has none); never part of the P&L. */

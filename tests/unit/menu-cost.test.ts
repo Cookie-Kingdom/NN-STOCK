@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { accountById } from "@/lib/accounts";
 import { sampleData } from "@/lib/store/demo";
 import { inventoryItems, unitCost } from "@/lib/store/ledger";
 import {
   channelMargin,
+  mutate,
+  productChannels,
+  productMoney,
   productSales,
+  salesChannels,
   recipeCost,
   soldPieces,
 } from "@/lib/store";
@@ -43,5 +48,32 @@ describe("Menu & Recipe cost", () => {
     const sales = productSales(db, "0000-01-01", "9999-12-31");
     expect(sales.length).toBeGreaterThan(0);
     for (const p of sales) expect(sold.get(p.id)).toBe(p.qty);
+  });
+
+  it("works a product out on the sales channels it chose, every one while it never chose", () => {
+    const owner = accountById("owner")!;
+    const list = salesChannels(db.config);
+    expect(productMoney(db.config, "box").channels).toBeNull();
+    expect(productChannels(list, null)).toEqual(list);
+    const save = (channels: unknown) =>
+      mutate(
+        db,
+        owner,
+        "config",
+        {
+          productMoney: JSON.stringify([{ id: "box", price: "350", channels }]),
+        },
+        "",
+        "2026-12-07",
+      );
+    const next = save([list[0].key]);
+    const chosen = productMoney(next.config, "box").channels;
+    expect(chosen).toEqual([list[0].key]);
+    expect(productChannels(list, chosen)).toEqual([list[0]]);
+    expect(productChannels(list, [])).toEqual([]);
+    // A channel not in Settings, or one twice, is refused.
+    expect(() => save(["sales.nope"])).toThrow(/ช่องทางขาย/);
+    expect(() => save([list[0].key, list[0].key])).toThrow(/ช่องทางขาย/);
+    expect(() => save("lineMan")).toThrow(/ช่องทางขาย/);
   });
 });

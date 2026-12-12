@@ -8,6 +8,7 @@ import {
   entries,
   entryBy,
   incomeStatuses,
+  incomeTypeOf,
   incomeTypes,
   ingredientList,
   isNoteKind,
@@ -341,7 +342,7 @@ export function noteLine(db: Database, e: Entry): string {
       return join(has("payer") && `คืนให้ ${v.payer}`);
     case "income":
       return join(
-        incomeTypes[v.incomeType === "sales" ? "sales" : "other"],
+        incomeTypes[incomeTypeOf(v)],
         salesChannels(db.config).find((c) => c.key === v.channel)?.name,
         v.item,
         has("customer") && `รับจาก ${v.customer}`,

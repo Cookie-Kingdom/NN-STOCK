@@ -29,6 +29,7 @@ import {
   cashOpening,
   editBlock,
   incomeStatuses,
+  incomeTypeOf,
   incomeTypes,
   ledgerSources,
   liveEntries,
@@ -44,6 +45,7 @@ import {
 import { cn } from "@/lib/utils";
 import { BranchSalesSummary } from "./BranchSalesSummary";
 import { CashFlowChart } from "./CashFlowChart";
+import { BalanceSheet, ProfitToCash } from "./FinanceBridge";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { MoneySummary, flowBaht } from "./MoneySummary";
 import { FigureCard, FigureTable, Num, PlTable, cardGrid } from "./PlTable";
@@ -60,7 +62,9 @@ const none = <Muted as="span">—</Muted>;
  *  is still unpaid per supplier; each branch's sales per day or month
  *  (`BranchSalesSummary`); and the latest money in and out, a table
  *  with 「แก้ไข」 and 「ลบ」 at the end of each row. Money in is the `income` notes jotted for
- *  the project (V2-PAY-09), never the sales as jotted: the revenue is the project's Overview. */
+ *  the project (V2-PAY-09), never the sales as jotted: the revenue is the project's Overview.
+ *  The shop's page has two more tabs over the same period: 「กำไร → เงินสด」 (`ProfitToCash`)
+ *  and 「งบดุล」 (`BalanceSheet`). */
 export function FinancePage({
   ws,
   project = shopProject,
@@ -85,6 +89,7 @@ export function FinancePage({
   const { remove } = useEntryActions(ws);
   const { view, key, span, control } = usePeriod(db, today);
   const [show, setShow] = useState<"all" | "in" | "out">("all");
+  const [tab, setTab] = useState<"overview" | "bridge" | "sheet">("overview");
   const cash = cashBetween(db, key, `${key}~`, project);
   // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
   const before = cashBetween(db, "", key, project);
@@ -159,7 +164,7 @@ export function FinancePage({
         </td>
         <td className={cn(td, "whitespace-nowrap")}>
           {income ? (
-            incomeTypes[v.incomeType === "sales" ? "sales" : "other"]
+            incomeTypes[incomeTypeOf(v)]
           ) : expense ? (
             v.itemType || none
           ) : v.category ? (
@@ -228,9 +233,35 @@ export function FinancePage({
       </tr>
     );
   };
+  // The shop's tabs (2026-12-12); Paragon has only the overview.
+  const tabs = shop && (
+    <SegmentedChoice
+      label="มุมมอง"
+      value={tab}
+      onChange={setTab}
+      options={[
+        { value: "overview", label: "ภาพรวม" },
+        { value: "bridge", label: "กำไร → เงินสด" },
+        { value: "sheet", label: "งบดุล" },
+      ]}
+    />
+  );
+  if (shop && tab !== "overview")
+    return (
+      <div className="flex flex-col gap-4">
+        {tabs}
+        {control}
+        {tab === "bridge" ? (
+          <ProfitToCash db={db} period={key} today={today} />
+        ) : (
+          <BalanceSheet db={db} period={key} today={today} />
+        )}
+      </div>
+    );
 
   return (
     <div className="flex flex-col gap-4">
+      {tabs}
       {control}
       {/* The groups are sections, not divs: a figure is found as the div holding its label. */}
       <Panel aria-label={`เงินของ${span}`}>

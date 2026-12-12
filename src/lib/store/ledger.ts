@@ -8,6 +8,8 @@ import {
   centralPlace,
   codeNumber,
   codeText,
+  capitalOutType,
+  incomeTypeOf,
   incomeTypes,
   ingredientList,
   isGramItem,
@@ -99,7 +101,8 @@ export const payCategoryOf = (itemType = "") =>
 /** The ประเภท payroll is jotted under, on the expense form (the employee typed as its item). */
 export const labourType = "ค่าแรง";
 /** 「ประเภท」 of the `expense` form, the only ones it offers. The first three are things
- *  bought (`expenseBought`): what was bought, how many, from whom. */
+ *  bought (`expenseBought`): what was bought, how many, from whom. The last, ถอนทุน, is
+ *  capital taken out: money out of the book, never a P&L line (`plBetween`). */
 export const expenseTypes = [
   categoryTypes.packaging,
   categoryTypes.ingredient,
@@ -107,6 +110,7 @@ export const expenseTypes = [
   labourType,
   "ค่าใช้จ่ายรายเดือน",
   categoryTypes.other,
+  capitalOutType,
 ] as const;
 export type ExpenseType = (typeof expenseTypes)[number];
 const oldCategoryTypes: Record<string, ExpenseType> = {
@@ -126,7 +130,7 @@ export const expenseTypeOf = (categoryId: string): ExpenseType =>
     ? (categoryId as ExpenseType)
     : (oldCategoryTypes[categoryId] ?? "อื่นๆ");
 export const packagingType = categoryTypes.packaging;
-/** An `expense` of a thing bought; ค่าแรง, ค่าใช้จ่ายรายเดือน and อื่นๆ are not. A type of an
+/** An `expense` of a thing bought; ค่าแรง, ค่าใช้จ่ายรายเดือน, อื่นๆ and ถอนทุน are not. A type of an
  *  older note that the form no longer offers is taken as bought (every field shown). */
 export const expenseBought = (itemType = "") =>
   !expenseTypes.slice(3).includes(itemType as (typeof expenseTypes)[number]);
@@ -202,14 +206,15 @@ const numberOr = (v: Values, key: string) =>
 const norm = (name = "") => name.trim().toLowerCase();
 
 /** An item's code (field `sku`), each its own sequence: a material of Settings `MAT-0001`
- *  up, an asset `ITM-0001` up (2026-12-08). An ingredient goes by its `ING-` code
- *  (`lastCode`); `SKU-` is a product's (`productCodeText`). Any other item typed on a note
- *  has no code (2026-12-08).
- *  The assets (Settings 「รายการสินทรัพย์」): `[{ sku, name, removed? }]`. `removed`: deleted
- *  there, still named, offered nowhere new. */
+ *  up, an asset `AST-0001` up (2026-12-12; one issued before as `ITM-` keeps its code). An
+ *  ingredient goes by its `ING-` code (`lastCode`); `SKU-` is a product's
+ *  (`productCodeText`). Any other item typed on a note has no code (2026-12-08).
+ *  The assets (「รายการสินทรัพย์」): `[{ sku, name, removed?, life? }]`. `removed`: deleted
+ *  there, still named, offered nowhere new. `life`: its useful life in years (Accounting
+ *  「สินทรัพย์」); "" or absent is not depreciated. */
 export function skuNames(
   config: Values,
-): Map<string, { name: string; removed?: string }> {
+): Map<string, { name: string; removed?: string; life?: string }> {
   try {
     const parsed: unknown = JSON.parse(config.skuNames || "[]");
     if (Array.isArray(parsed))
@@ -219,6 +224,7 @@ export function skuNames(
           {
             name: String(row?.name ?? "").trim(),
             ...(row?.removed && { removed: "1" }),
+            ...(row?.life && { life: String(row.life) }),
           },
         ]),
       );
@@ -277,12 +283,12 @@ export const knownSku = (db: Database, sku: string | undefined) =>
  *  ponytail: builds the catalogue per call; pass a Map around if a long ledger gets slow. */
 export const skuName = (db: Database, sku: string | undefined, typed = "") =>
   (sku && skuCatalogue(db).find((item) => item.sku === sku)?.name) || typed;
-/** The highest asset code (`ITM-`, or `prefix`) of the catalogue as it stands: of
+/** The highest asset code (`AST-`, or `prefix`) of the catalogue as it stands: of
  *  the materials (a deleted one still holds its code; one deleted for good gave it back) and of the notes that name one
  *  (`stampedCodes`: a ledger item's, deleted notes too). With `saved`, also the one the
  *  Owner's last save knew of (`config.skuHigh`: a branch's copy holds no ledger item that
  *  never reached it); the Owner's save writes it without, so it falls when a code is freed. */
-export function skuHigh(db: Database, saved = true, prefix = "ITM") {
+export function skuHigh(db: Database, saved = true, prefix = "AST") {
   const issued = [
     saved ? db.config.skuHigh : "",
     ...materialList(db).map((m) => m.code),
@@ -294,9 +300,9 @@ export function skuHigh(db: Database, saved = true, prefix = "ITM") {
     Math.max(0, ...issued.map((code) => codeNumber(prefix, code))),
   );
 }
-/** The next asset's code (`ITM-`), or with `prefix` "MAT" a material's: one past the
+/** The next asset's code (`AST-`), or with `prefix` "MAT" a material's: one past the
  *  highest held now. The ones after it: `skuAfter`. */
-export const nextSku = (db: Database, prefix = "ITM") =>
+export const nextSku = (db: Database, prefix = "AST") =>
   skuAfter(skuHigh(db, true, prefix));
 export const skuAfter = (sku: string) => {
   const [prefix, n] = sku.split("-");
@@ -697,7 +703,8 @@ export function ledgerRows(db: Database): LedgerRow[] {
   );
   for (const e of entries(db, "income")) {
     const v = e.values;
-    const sales = v.incomeType === "sales";
+    const type = incomeTypeOf(v);
+    const sales = type === "sales";
     rows.push({
       id: e.id,
       date: e.date,
@@ -709,7 +716,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       entry: e,
       reference: v.reference ?? "",
       // Accounting says what the money is: a channel pays the sale less its GP.
-      itemType: incomeTypes[sales ? "sales" : "other"],
+      itemType: incomeTypes[type],
       // A sales receipt with no item goes by its channel.
       item: v.item || (sales && channels.get(v.channel)) || "",
       sku: "",
@@ -1009,6 +1016,63 @@ export const ledgerAssets = (rows: LedgerRow[]) =>
       inBook(row) &&
       row.itemType.trim() === assetType,
   );
+
+/** `YYYY-MM` as a count of months. */
+const monthNo = (ym: string) => +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1;
+
+/** The last month of `key` (`YYYY-MM` or `YYYY`). */
+const lastMonth = (key: string) => (key.length === 7 ? key : `${key}-12`);
+/** Whether `row` was bought by the end of `key`: one bought later was not held then. */
+export const boughtBy = (row: LedgerRow, key: string) =>
+  row.date.slice(0, 7) <= lastMonth(key);
+/** Straight-line depreciation of one asset purchase (`ledgerAssets`) of useful `life` years
+ *  ("" or absent: none), monthly from the month of purchase, no salvage value: cost ÷ (life ×
+ *  12) a month while within life. `period`: over `key` (`YYYY-MM` or `YYYY`); `accumulated`:
+ *  from purchase to the end of `key`; both stop at today's month. `book` = cost − accumulated.
+ *  The cost is what was paid, or the amount jotted on one still to pay (`paid`). One bought
+ *  after `key` (`boughtBy`) is all 0: not held then. */
+export function depreciation(
+  row: LedgerRow,
+  life: string | undefined,
+  key: string,
+  today: string,
+) {
+  if (!boughtBy(row, key))
+    return { cost: 0, period: 0, accumulated: 0, book: 0 };
+  const cost = row.paid ?? 0;
+  // Whole months: `mutate` refuses a life under 1 month.
+  const months = Math.round(Number(life || 0) * 12);
+  const start = monthNo(row.date);
+  const first = monthNo(key.length === 7 ? key : `${key}-01`);
+  const last = Math.min(monthNo(lastMonth(key)), monthNo(today));
+  // The months of its life from the purchase month through month `to`.
+  const run = (to: number) =>
+    Math.max(0, Math.min(to + 1, start + months) - start);
+  const perMonth = months > 0 ? cost / months : 0;
+  const accumulated = perMonth * run(last);
+  return {
+    cost,
+    period: perMonth * Math.max(0, run(last) - run(first - 1)),
+    accumulated,
+    book: cost - accumulated,
+  };
+}
+
+/** Every asset purchase of `db` depreciated over `key` (`depreciation`), by the life its
+ *  code holds in 「รายการสินทรัพย์」: the P&L's 「ค่าเสื่อมราคา」 is the sum of `period`. */
+export const assetDepreciation = (
+  db: Database,
+  key: string,
+  today: string,
+  rows = ledgerAssets(ledgerRows(db)),
+) => {
+  const lives = skuNames(db.config);
+  return rows.map((row) => ({
+    row,
+    life: lives.get(row.sku)?.life ?? "",
+    ...depreciation(row, lives.get(row.sku)?.life, key, today),
+  }));
+};
 
 /* Inventory (`/owner/inventory`): the materials, the ingredients and the meat, at every place:
  * what is there and each item's moves. All read from the log as the pages above. */
@@ -1476,6 +1540,58 @@ export function stockSummary(
     Object.values(buckets).reduce((a, b) => a + b.qty, opening),
   );
   return { opening, buckets, closing };
+}
+/** Finance 2026-12-12: the stock's worth at the end of `date`, as the Inventory page values it
+ *  (every item at every place × its moving average cost, `unitCost`; one with no cost counts
+ *  nothing): each item's balance for the shop as a whole (`stockCard` "all") after its last
+ *  move dated by `date`. The cost is the one now, as Inventory and the P&L by branch use it. */
+export function stockValueAt(db: Database, date: string) {
+  const items = inventoryItems(db);
+  const pre = { moves: stockMoves(db).moves, ledger: ledgerRows(db), items };
+  let value = 0;
+  for (const item of items) {
+    const card = stockCard(db, item.id, "all", "9999-12-31", pre);
+    const qty =
+      card.rows.findLast((r) => r.date <= date)?.balance ?? card.opening;
+    value += qty * (cachedCost(db, item.id) ?? 0);
+  }
+  return value;
+}
+
+/** A row of the owner's capital: an `income` of type เงินลงทุน or an `expense` of ถอนทุน. */
+const isCapital = (r: LedgerRow) =>
+  r.origin === "manual" &&
+  (r.direction === "in"
+    ? incomeTypeOf(r.entry?.values ?? {}) === "capital"
+    : r.entry?.values.itemType === capitalOutType);
+
+/** The owner's capital over `key` (`YYYY-MM` or `YYYY`), from the Accounting rows that are in
+ *  the book (`inBook`: not cancelled, not awaited): `invested` the เงินลงทุน received in the
+ *  period, `withdrawn` the ถอนทุน paid, `net` = invested − withdrawn; `investedAll`,
+ *  `withdrawnAll` and `balance` the same over every row dated up to the period's end.
+ *  `rows`: the period's rows, newest first. Neither is in the P&L (`plBetween`). */
+export function capitalSummary(db: Database, key: string) {
+  const to = `${key}~`;
+  const all = ledgerRows(db).filter((r) => isCapital(r) && inBook(r));
+  const sum = (rows: LedgerRow[], way: LedgerRow["direction"]) =>
+    rows
+      .filter((r) => r.direction === way)
+      .reduce((a, r) => a + (r.paid ?? 0), 0);
+  const upTo = all.filter((r) => r.date <= to);
+  const rows = upTo.filter((r) => r.date >= key);
+  const invested = sum(rows, "in");
+  const withdrawn = sum(rows, "out");
+  const investedAll = sum(upTo, "in");
+  const withdrawnAll = sum(upTo, "out");
+  return {
+    rows,
+    invested,
+    withdrawn,
+    net: invested - withdrawn,
+    investedAll,
+    withdrawnAll,
+    balance: investedAll - withdrawnAll,
+  };
 }
 
 /** `unitCost` of each item, once per database (a save makes a new one). */

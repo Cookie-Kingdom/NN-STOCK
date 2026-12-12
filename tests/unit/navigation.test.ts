@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   movedTo,
   navFor,
@@ -28,6 +28,9 @@ test("the Phase 2 menu: shop-wide pages, then each project's", () => {
     "settings",
   ]);
   expect(navFor(owner)).not.toContain("product");
+  // The developer-only Maintenance page: `pnpm dev` on local SQLite only, not here.
+  expect(navFor(owner)).not.toContain("maintenance");
+  expect(tabAt(owner, "/owner/maintenance")).toBeUndefined();
   expect(navFor(branch)).toEqual(["sales", "meatStock", "projectLog"]);
   // Every page has its own address, and each address leads back to its page.
   for (const account of [owner, branch]) {
@@ -43,13 +46,8 @@ test("the Phase 2 menu: shop-wide pages, then each project's", () => {
   expect(pagePath(branch, "sales")).toBe("/branch/nn-x-lm/sales");
 });
 
-test("pages not built yet are under maintenance; the Owner's Sales too", () => {
+test("pages not built yet are under maintenance; the Owner's Sales, Feasibility, Cost Breakdown, Staff and Investment are built", () => {
   expect(navFor(owner).filter((tab) => underMaintenance(owner, tab))).toEqual([
-    "feasibility",
-    "investment",
-    "staff",
-    "costBreakdown",
-    "sales",
     "paragonOverview",
     "paragonSales",
     "paragonStock",
@@ -94,4 +92,28 @@ test("each Inventory section has its own address, all on the Inventory page", ()
   expect(tabAt(owner, "/owner/inventory/overview")).toBeUndefined();
   expect(tabAt(owner, "/owner/inventory/usage")).toBeUndefined();
   expect(tabAt(branch, "/branch/inventory/history")).toBeUndefined();
+});
+
+test("the Maintenance page is the Owner's last, under `pnpm dev` on local SQLite only", async () => {
+  const navIn = async (db: string, env: string) => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_LOCAL_DB", db);
+    vi.stubEnv("NODE_ENV", env);
+    return import("@/lib/nav");
+  };
+  try {
+    const dev = await navIn("1", "development");
+    expect(dev.navFor(owner).at(-1)).toBe("maintenance");
+    expect(dev.navFor(branch)).not.toContain("maintenance");
+    expect(dev.tabAt(owner, "/owner/maintenance")).toBe("maintenance");
+    expect((await navIn("1", "production")).navFor(owner)).not.toContain(
+      "maintenance",
+    );
+    expect((await navIn("", "development")).navFor(owner)).not.toContain(
+      "maintenance",
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
 });

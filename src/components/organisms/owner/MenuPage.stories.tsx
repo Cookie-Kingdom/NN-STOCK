@@ -6,7 +6,9 @@ import {
   wide,
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
-import { seed, type Database } from "@/lib/store";
+import { accountById } from "@/lib/accounts";
+import { today } from "@/lib/format";
+import { mutate, productMoney, seed, type Database } from "@/lib/store";
 import { MenuPage } from "./MenuPage";
 
 const Menu = () => (
@@ -71,3 +73,43 @@ export const Phone: Story = { ...phone };
 
 /** จอ 1920px */
 export const Wide: Story = { ...wide };
+
+/** ช่องทางขาย LINE MAN และ Grab: กล่องมาตรฐานเลือกขายเฉพาะ Grab ช่อง LINE MAN ของแถวนี้เป็น「—」·
+ *  กด「แก้ไข กล่องมาตรฐาน」: popup มีแถวราคาเฉพาะ Grab พร้อมปุ่ม「ลบ」และ「เพิ่มช่องทาง」เหลือ LINE MAN ·
+ *  สินค้าอื่นที่ยังไม่เคยเลือกช่องทางคิดทุกช่องทางตามเดิม */
+export const ChosenChannels: Story = {
+  parameters: {
+    db: mutate(
+      sampleDb,
+      accountById("owner")!,
+      "config",
+      {
+        salesChannels: JSON.stringify([
+          { key: "lineMan", name: "LINE MAN", gp: "10" },
+          { key: "sales.grab", name: "Grab", gp: "30" },
+        ]),
+        productMoney: JSON.stringify([
+          {
+            id: "box",
+            price: String(productMoney(sampleDb.config, "box").price ?? ""),
+            cost: String(productMoney(sampleDb.config, "box").cost ?? ""),
+            channels: ["sales.grab"],
+          },
+        ]),
+      },
+      "",
+      today(),
+    ),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
+    );
+    await expect(
+      await canvas.findByRole("textbox", { name: "ราคาขาย Grab" }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("textbox", { name: "ราคาขาย LINE MAN" }),
+    ).not.toBeInTheDocument();
+  },
+};

@@ -2,16 +2,30 @@
 
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/atoms/Badge";
+import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
 import { ScrollX } from "@/components/atoms/ScrollX";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption, Muted } from "@/components/atoms/Text";
+import { EditCell } from "@/components/molecules/EditCell";
 import { EmptyState } from "@/components/molecules/EmptyState";
+import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
+import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { dateLabel, qty } from "@/lib/format";
-import { ledgerAssets, placeLabel, type LedgerRow } from "@/lib/store";
+import { latestDatabase } from "@/lib/persistence";
+import {
+  assetDepreciation,
+  boughtBy,
+  ledgerAssets,
+  mutate,
+  placeLabel,
+  skuNames,
+  type LedgerRow,
+  type Values,
+} from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Num, figureGrid } from "./PlTable";
 import {
@@ -25,7 +39,9 @@ import {
   type Ledger,
 } from "./accountingParts";
 import { RowActions } from "./AccountingRowDialog";
-import { balanceBaht } from "./MoneySummary";
+import { balanceBaht, flowBaht } from "./MoneySummary";
+import { usePeriod } from "./overviewParts";
+import { SkuDialog, assetsTitle } from "./SkuDialog";
 
 const unplaced = "ยังไม่ระบุ";
 const placeOf = (row: LedgerRow) =>
@@ -47,8 +63,9 @@ const columns: Column<LedgerRow>[] = [
 ];
 
 /** 「สินทรัพย์」: what the expenses of ประเภทสินค้า สินทรัพย์ bought (`ledgerAssets`), at cost,
- *  with no depreciation: where each stands (the expense's สถานที่), the cost in all and per
- *  place, a filter under every column, and the row's 「รายละเอียด」 「แก้ไข」 「ลบ」. */
+ *  where each stands (the expense's สถานที่), the cost in all and per place, a filter under
+ *  every column, and the row's 「รายละเอียด」 「แก้ไข」 「ลบ」. Over the period picked: each
+ *  asset's depreciation (`AssetLives`, its life set there) and 「รายการสินทรัพย์」 (`SkuDialog`). */
 export function AccountingAssets({
   ws,
   ledger,
@@ -56,28 +73,69 @@ export function AccountingAssets({
   ws: Workspace;
   ledger: Ledger;
 }) {
+  const { db, today } = ws;
+  const { key, control } = usePeriod(db, today);
+  const [managing, setManaging] = useState(false);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const assets = useMemo(() => ledgerAssets(ledger.all), [ledger]);
+  // The stats and the per-asset table count what was held by the end of the period.
+  const held = assets.filter((row) => boughtBy(row, key));
+  const worn = assetDepreciation(db, key, today, held);
+  const total = (pick: (d: (typeof worn)[number]) => number) =>
+    worn.reduce((a, d) => a + pick(d), 0);
   // What was paid, or the amount jotted on one still to pay: the book's figure of an expense.
   const sum = (rows: LedgerRow[]) =>
     rows.reduce((a, row) => a + (row.paid ?? 0), 0);
-  const places = [...new Set(assets.map(placeOf))];
+  const places = [...new Set(held.map(placeOf))];
   const rows = assets.filter((row) =>
     columns.every((column) =>
       passes(column, row, (filters[column.name] ?? "").trim()),
     ),
   );
-  if (!assets.length) return <EmptyState text="ยังไม่มีสินทรัพย์" />;
+  const head = (
+    <Panel className="flex flex-wrap items-stretch justify-between gap-3">
+      {control}
+      <Button onClick={() => setManaging(true)}>{assetsTitle}</Button>
+      {managing && <SkuDialog ws={ws} onClose={() => setManaging(false)} />}
+    </Panel>
+  );
+  if (!assets.length)
+    return (
+      <>
+        {head}
+        <AssetLives ws={ws} worn={worn} />
+        <EmptyState text="ยังไม่มีสินทรัพย์" />
+      </>
+    );
   return (
     <>
+      {head}
       <Panel className={figureGrid} aria-label="สรุปสินทรัพย์">
         <Stat
           label="ราคาทุนรวม"
-          value={balanceBaht(sum(assets))}
-          note={`${assets.length} รายการ`}
+          value={balanceBaht(sum(held))}
+          note={`${held.length} รายการ`}
+        />
+        <Stat
+          label="ค่าเสื่อมราคางวดนี้"
+          value={flowBaht(
+            total((d) => d.period),
+            "out",
+          )}
+        />
+        <Stat
+          label="ค่าเสื่อมราคาสะสม"
+          value={flowBaht(
+            total((d) => d.accumulated),
+            "out",
+          )}
+        />
+        <Stat
+          label="มูลค่าตามบัญชี"
+          value={balanceBaht(total((d) => d.book))}
         />
         {places.map((place) => {
-          const of = assets.filter((row) => placeOf(row) === place);
+          const of = held.filter((row) => placeOf(row) === place);
           return (
             <Stat
               key={place}
@@ -88,6 +146,7 @@ export function AccountingAssets({
           );
         })}
       </Panel>
+      <AssetLives ws={ws} worn={worn} />
       <Panel flush className="overflow-hidden">
         <ScrollX className="relative">
           <table className={grid} aria-label="สินทรัพย์">
@@ -174,5 +233,149 @@ export function AccountingAssets({
         </ScrollX>
       </Panel>
     </>
+  );
+}
+
+/** Per asset of 「รายการสินทรัพย์」 (a deleted one only while bought), then the purchases of no
+ *  code there: cost, useful life (edited in place, saved on its `skuNames` row), depreciation
+ *  of the period, accumulated and book value (`depreciation`, each purchase apart, summed). */
+function AssetLives({
+  ws,
+  worn,
+}: {
+  ws: Workspace;
+  worn: ReturnType<typeof assetDepreciation>;
+}) {
+  const { db, account, today } = ws;
+  const edit = useRowEdit(
+    (sku, draft) => {
+      const latest = latestDatabase();
+      const rows: Values[] = JSON.parse(latest.config.skuNames || "[]");
+      return mutate(
+        latest,
+        account,
+        "config",
+        {
+          skuNames: JSON.stringify(
+            rows.map((row) =>
+              row.sku === sku ? { ...row, life: draft.life.trim() } : row,
+            ),
+          ),
+        },
+        "",
+        today,
+      );
+    },
+    (sku) =>
+      ws.setToast(
+        `บันทึกแล้ว: อายุการใช้งาน ${skuNames(db.config).get(sku)?.name ?? ""}`,
+      ),
+  );
+  const busy = edit.saving || edit.id !== null;
+  const sum = (sku: string | null) => {
+    const of = worn.filter((d) =>
+      sku === null ? !skuNames(db.config).has(d.row.sku) : d.row.sku === sku,
+    );
+    const add = (pick: (d: (typeof of)[number]) => number) =>
+      of.reduce((a, d) => a + pick(d), 0);
+    return {
+      bought: of.length,
+      cost: add((d) => d.cost),
+      period: add((d) => d.period),
+      accumulated: add((d) => d.accumulated),
+      book: add((d) => d.book),
+    };
+  };
+  const rows = [
+    ...[...skuNames(db.config)].map(([sku, asset]) => ({
+      sku,
+      name: asset.name,
+      removed: asset.removed,
+      life: asset.life ?? "",
+      ...sum(sku),
+    })),
+    {
+      sku: "",
+      name: "ไม่มีรหัสสินทรัพย์",
+      removed: "",
+      life: "",
+      ...sum(null),
+    },
+  ].filter((row) => (row.sku && !row.removed) || row.bought);
+  if (!rows.length) return null;
+  return (
+    <Panel flush className="overflow-hidden">
+      <ScrollX className="relative">
+        <table className={grid} aria-label="ค่าเสื่อมราคาแยกตามสินทรัพย์">
+          <thead>
+            <tr>
+              <th className={th}>สินทรัพย์</th>
+              {[
+                "ราคาทุน",
+                "อายุการใช้งาน (ปี)",
+                "ค่าเสื่อมราคางวดนี้",
+                "ค่าเสื่อมราคาสะสม",
+                "มูลค่าตามบัญชี",
+              ].map((name) => (
+                <th key={name} className={cn(th, "text-right")}>
+                  {name}
+                </th>
+              ))}
+              <th className={th}>
+                <span className="sr-only">แก้ไขอายุการใช้งาน</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.sku} {...edit.rowProps(row.sku)}>
+                <td className={cn(td, "min-w-40")}>
+                  <span className="block">
+                    {row.name}
+                    {row.removed && <Badge className="ml-2">ลบแล้ว</Badge>}
+                  </span>
+                  {row.sku && <Caption as="span">{row.sku}</Caption>}
+                </td>
+                <Num>{balanceBaht(row.cost)}</Num>
+                <Num>
+                  {row.sku ? (
+                    <EditCell
+                      editing={edit.editing(row.sku)}
+                      autoFocus
+                      type="number"
+                      min="0"
+                      label={`อายุการใช้งาน (ปี) ${row.name}`}
+                      value={edit.draft.life ?? ""}
+                      onChange={(life) => edit.set("life", life)}
+                    >
+                      {row.life ? qty(Number(row.life)) : none}
+                    </EditCell>
+                  ) : (
+                    none
+                  )}
+                </Num>
+                <Num>{flowBaht(row.period, "out")}</Num>
+                <Num>{flowBaht(row.accumulated, "out")}</Num>
+                <Num>{balanceBaht(row.book)}</Num>
+                <td className={cn(td, "px-2 whitespace-nowrap")}>
+                  {row.sku && (
+                    <RowEditActions
+                      name={row.name}
+                      editing={edit.editing(row.sku)}
+                      saving={edit.saving}
+                      error={edit.error}
+                      disabled={busy}
+                      onEdit={() => edit.start(row.sku, { life: row.life })}
+                      onSave={edit.save}
+                      onCancel={edit.cancel}
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollX>
+    </Panel>
   );
 }

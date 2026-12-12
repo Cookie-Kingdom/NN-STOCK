@@ -14,9 +14,11 @@ import {
   Settings,
   Users,
   Wallet,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import type { Account } from "./accounts";
+import { LOCAL_DB } from "./local-db";
 import { paragonProject, shopProject } from "./store/ledger";
 
 export type Tab =
@@ -43,7 +45,13 @@ export type Tab =
   | "paragonSales"
   | "paragonStock"
   | "paragonLog"
-  | "paragonFinance";
+  | "paragonFinance"
+  // Developer only (`devTools`).
+  | "maintenance";
+
+/** The developer-only Maintenance page exists: `pnpm dev` on local SQLite, never in a
+ *  production build (local or Vercel). Delete it with the page when development ends. */
+export const devTools = LOCAL_DB && process.env.NODE_ENV !== "production";
 
 /** The sidebar section that holds the shop project's pages. */
 export const shopGroup = shopProject;
@@ -76,13 +84,11 @@ export const pages: Record<Tab, Page> = {
     label: "Feasibility",
     description: "ต้นทุน เงินลงทุน และจุดคืนทุน",
     icon: Calculator,
-    maintenance: true,
   },
   investment: {
     label: "Investment",
-    description: "เงินลงทุนเข้ามาเท่าไหร่ ลงไปที่โปรเจกต์ไหน ใช้กับอะไร",
+    description: "เงินลงทุนเข้ามาและถอนออกเท่าไหร่ คงเหลือเท่าไหร่",
     icon: PiggyBank,
-    maintenance: true,
   },
   // Shop-wide: every purchase, of a project or not.
   accounting: {
@@ -94,7 +100,6 @@ export const pages: Record<Tab, Page> = {
     label: "Staff",
     description: "พนักงานและค่าแรง",
     icon: Users,
-    maintenance: true,
   },
   menu: {
     label: "Menu & Recipe",
@@ -105,7 +110,6 @@ export const pages: Record<Tab, Page> = {
     label: "Cost Breakdown",
     description: "ต้นทุนละเอียด ต่อโปรเจกต์ ต่อสาขา ต่อเมนู ต่อวัตถุดิบ",
     icon: ChartPie,
-    maintenance: true,
   },
   // The key `stock` is the Inventory page.
   stock: {
@@ -126,7 +130,8 @@ export const pages: Record<Tab, Page> = {
   },
   settings: {
     label: "Settings",
-    description: "ตัวเลขสำหรับคำนวณ ยอดเงินยกมา และข้อมูลเอกสาร",
+    description:
+      "ตัวเลขสำหรับคำนวณ ช่องทางขาย ค่าใช้จ่ายคงที่ ยอดเงินยกมา และข้อมูลเอกสาร",
     icon: Settings,
   },
 
@@ -136,7 +141,7 @@ export const pages: Record<Tab, Page> = {
     icon: ChartColumn,
     group: shopGroup,
   },
-  // A branch jots its sale and its gift boxes here; the Owner's view is not built yet.
+  // A branch jots its sale and its gift boxes here; the Owner reads every branch's sales.
   sales: {
     label: "Sales",
     description: "ยอดขายและกล่องแจกของสาขา",
@@ -197,12 +202,17 @@ export const pages: Record<Tab, Page> = {
     icon: Wallet,
     group: paragonProject,
   },
+  maintenance: {
+    label: "Maintenance",
+    description:
+      "สำหรับนักพัฒนาเท่านั้น: รายการกลาง และค่าที่ยังไม่มีหน้าไหนแสดง",
+    icon: Wrench,
+  },
 };
 
-/** Whether `tab` shows "Under Maintenance" for this account. The Owner's Sales is not built
- *  yet; a branch's is its own page. */
-export const underMaintenance = (account: Pick<Account, "role">, tab: Tab) =>
-  !!pages[tab].maintenance || (tab === "sales" && account.role !== "branch");
+/** Whether `tab` shows "Under Maintenance" for this account. */
+export const underMaintenance = (_account: Pick<Account, "role">, tab: Tab) =>
+  !!pages[tab].maintenance;
 
 /** The line under a page's name. A branch's Stock holds its own branch only. */
 export const descriptionFor = (account: Pick<Account, "role">, tab: Tab) =>
@@ -245,6 +255,7 @@ export const navFor = (account: Pick<Account, "role">): Tab[] =>
         "paragonStock",
         "paragonLog",
         "paragonFinance",
+        ...(devTools ? (["maintenance"] as const) : []),
       ];
 
 /** The pages in a phone's bottom bar. An account with five pages or fewer: all of them, as

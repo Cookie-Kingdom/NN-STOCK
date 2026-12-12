@@ -75,12 +75,12 @@ test("1 · V2-ACC-09 Owner has 11 pages, Branch 4, all named in English", async 
   // The catalogue lists are on Product, the numbers on Settings, outside every project.
   await openPage(page, "Product");
   await expect(page).toHaveURL(/\/owner\/product$/);
-  await expect(region(page, "ช่องทางขาย")).toBeVisible();
+  await expect(region(page, "ช่องทางขาย")).toHaveCount(0);
   await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toHaveCount(0);
   await openPage(page, "Settings");
   await expect(page).toHaveURL(/\/owner\/settings$/);
   await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toBeVisible();
-  await expect(region(page, "ช่องทางขาย")).toHaveCount(0);
+  await expect(region(page, "ช่องทางขาย")).toBeVisible();
   // A page the account does not have is not reachable by its address either.
   await signInAs(page, "minburi");
   for (const tab of ["lots", "finance", "overview", "product", "settings"]) {

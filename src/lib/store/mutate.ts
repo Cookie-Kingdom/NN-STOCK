@@ -21,6 +21,7 @@ import {
   ingredientType,
   isIngredientItem,
   products,
+  salesChannels,
   listNameError,
   branches,
   centralPlace,
@@ -614,6 +615,7 @@ const settingLists: Record<string, { label: string; id: string }> = {
   meatTypes: { label: "รายการเนื้อ", id: "id" },
   ingredientList: { label: "รายการวัตถุดิบ", id: "id" },
   suppliers: { label: "รายชื่อผู้ขาย", id: "id" },
+  fixedCosts: { label: "ค่าใช้จ่ายคงที่ต่อเดือน", id: "id" },
 };
 /** The rows of list `key` of `config`, as stored (the seed's when none is). */
 function storedList(config: Values, key: string): Values[] {
@@ -704,6 +706,18 @@ function checkConfig(v: Values, before: Values, stored: Values = before) {
       ),
       `${label}: ราคาและต้นทุน${figure}`,
     );
+    // The sales channels a product is sold on: absent is every channel.
+    const keys = salesChannels({ ...before, ...v }).map((c) => c.key);
+    assert(
+      rows.every(({ channels }: { channels?: unknown }) =>
+        channels === undefined
+          ? true
+          : Array.isArray(channels) &&
+            once(channels) &&
+            channels.every((key) => keys.includes(key)),
+      ),
+      `${label}: ช่องทางขายของสินค้าไม่มีในหน้า Settings`,
+    );
   }
   if (v.skuNames !== undefined) {
     let rows: unknown;
@@ -712,6 +726,17 @@ function checkConfig(v: Values, before: Values, stored: Values = before) {
     } catch {}
     // The names themselves are checked over the whole catalogue (skuNameError).
     assert(Array.isArray(rows), "รายการสินทรัพย์: อ่านรายการไม่ได้");
+    // A useful life in years: empty (not depreciated) or at least 1 month (depreciation
+    // counts whole months).
+    const bad = (rows as Values[]).find(
+      (row) =>
+        (row?.life ?? "") !== "" &&
+        !(Math.round(decimal(String(row.life)) * 12) >= 1),
+    );
+    assert(
+      !bad,
+      `รายการสินทรัพย์: อายุการใช้งานของ「${bad?.name}」ใส่เป็นตัวเลขอย่างน้อย 1 เดือน (0.05 ปี)`,
+    );
   }
   for (const [key, { label, id }] of Object.entries(settingLists)) {
     if (v[key] === undefined) continue;
@@ -790,6 +815,25 @@ function checkConfig(v: Values, before: Values, stored: Values = before) {
       const none = rows.find((row) => empty(row, "gp"));
       assert(!none, `${label}: ยังไม่ได้ใส่ GP % ของ「${none?.name}」`);
       numbers("gp", "GP % ");
+      const days = rows.find(
+        (row) =>
+          !empty(row, "payDays") &&
+          !(/^\d+$/.test(String(row.payDays)) && Number(row.payDays) <= 365),
+      );
+      assert(
+        !days,
+        `${label}: เงินเข้ากี่วันของ「${days?.name}」ต้องเป็นจำนวนวันเต็ม 0–365`,
+      );
+    }
+    if (key === "fixedCosts") {
+      const none = rows.find((row) => empty(row, "amount"));
+      assert(!none, `${label}: ยังไม่ได้ใส่ยอดเงินของ「${none?.name}」`);
+      numbers("amount", "ยอดเงิน");
+      // "" is ส่วนกลาง.
+      const stray = rows.find(
+        (row) => !empty(row, "branch") && !branches.includes(row.branch),
+      );
+      assert(!stray, `${label}: เลือกสาขาหรือส่วนกลางของ「${stray?.name}」`);
     }
     if (key === "payCategories") {
       const seeded = payCategories(seed.config).map((c) => c.id);
@@ -1229,7 +1273,7 @@ export function mutate(
   }
   next.entries.push({ id: newId(), at: new Date().toISOString(), ...entry });
   /* A branch holds no asset of the Owner's that never reached it, so it cannot tell the
-   * highest asset code (`ITM-`) from its log alone: the Owner's saves keep it in the
+   * highest asset code (`AST-`) from its log alone: the Owner's saves keep it in the
    * settings a branch receives, and `nextSku` reads it. */
   if (by.role === "owner" && skuHigh(next, false) !== next.config.skuHigh)
     next.config.skuHigh = skuHigh(next, false);

@@ -26,11 +26,12 @@ import {
   purgeSku,
   removeSku,
   skuCatalogue,
+  skuNames,
   skuPurgeBlock,
   type Database,
 } from "@/lib/store";
 
-/** The assets (`skuNames`, ITM- codes): what the `expense` form's สินทรัพย์ picks from. */
+/** The assets (`skuNames`, AST- codes; ITM- before 2026-12-12): what the `expense` form's สินทรัพย์ picks from. */
 export const assetsTitle = "รายการสินทรัพย์";
 
 const catalogue = (db: Database) =>
@@ -59,6 +60,7 @@ export function SkuDialog({
   const edit = useRowEdit(
     (sku, draft) => {
       const latest = latestDatabase();
+      const rows = skuNames(latest.config);
       return mutate(
         latest,
         account,
@@ -70,6 +72,10 @@ export function SkuDialog({
               sku: item.sku,
               name: item.sku === sku ? draft.name.trim() : item.name,
               ...(item.removed && { removed: item.removed }),
+              // Set on Accounting 「สินทรัพย์」: a rename keeps it.
+              ...(rows.get(item.sku)?.life && {
+                life: rows.get(item.sku)!.life,
+              }),
             })),
             ...(sku === "new" ? [{ sku: "", name: draft.name.trim() }] : []),
           ]),

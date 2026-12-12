@@ -100,3 +100,44 @@ export const Phone: Story = { ...phone };
 
 /** จอ 1920px: การ์ดเงินสี่ใบแล้วสองใบในแถวเดียว ตารางยอดจ่ายแยกหมวดอยู่ข้างการ์ดค้างรับ / ค้างจ่าย */
 export const Wide: Story = { ...wide };
+
+/** แท็บ 「กำไร → เงินสด」: เงินสดต้นงวด + กำไรสุทธิ + ค่าเสื่อม − Stock ที่เพิ่ม − เงินค้างรับที่เพิ่ม
+ *  − ซื้ออุปกรณ์ + เงินลงทุน − ถอนทุน = เงินสดปลายงวดตามสูตร แล้วส่วนต่างกับเงินสดจริง
+ *  แต่ละแถวมีแท่งน้ำตก (ซ่อนบนมือถือ) · ตามช่วงเวลาเดียวกับภาพรวม */
+export const ProfitToCashTab: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("radio", { name: "กำไร → เงินสด" }));
+    await expect(
+      canvas.getByRole("table", { name: "กำไร → เงินสด" }),
+    ).toHaveTextContent("ส่วนต่างที่อธิบายไม่ได้");
+  },
+};
+export const ProfitToCashTabPhone: Story = { ...ProfitToCashTab, ...phone };
+
+/** แท็บ 「งบดุล」: สินทรัพย์ (เงินสด Stock เงินค้างรับ อุปกรณ์หลังหักค่าเสื่อม) กับทุน
+ *  (เงินลงทุนสะสม + กำไรสะสม − ถอนทุนสะสม) ป้ายเขียว 「กระทบยอดผ่าน」 หรือแดงพร้อมยอดที่ต่าง */
+export const BalanceSheetTab: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("radio", { name: "งบดุล" }));
+    await expect(
+      canvas.getByRole("table", { name: "งบดุล" }),
+    ).toHaveTextContent("รวมทุน");
+  },
+};
+
+/** ไม่มีข้อมูล: งบดุลเป็นศูนย์ทั้งสองฝั่ง ป้ายเขียว */
+export const BalanceSheetEmpty: Story = {
+  parameters: { db: seed },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("radio", { name: "งบดุล" }));
+    await expect(canvas.getByText("กระทบยอดผ่าน")).toBeInTheDocument();
+  },
+};
+
+/** Paragon has no profit → cash or balance sheet tab. */
+export const ParagonNoTabs: Story = {
+  ...Paragon,
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole("radio", { name: "งบดุล" })).toBeNull();
+  },
+};

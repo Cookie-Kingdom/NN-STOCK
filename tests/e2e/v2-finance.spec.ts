@@ -267,7 +267,7 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Product");
+  await openPage(page, "Settings");
   await region(page, "ช่องทางขาย")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import {
   branchCategories,
   branches,
+  capitalOutType,
   companyPayer,
   incomeTypes,
   ingredientList,
@@ -844,6 +845,8 @@ export function fields(
       // ค่าแรง: the employee's name is typed (there is no employee list yet), as อื่นๆ is.
       const listed = types.slice(0, 5).filter((type) => type !== labourType);
       const bought = (values: Values) => expenseBought(values.itemType);
+      // ถอนทุน: the owner's money out, of no item, project or place; who goes in รายละเอียด.
+      const capital = (values: Values) => values.itemType === capitalOutType;
       return [
         // A PO row is worked out from the log: a hand-jotted row is one of the others.
         sourceField(kept),
@@ -878,15 +881,17 @@ export function fields(
         // Typed: อื่นๆ, ค่าแรง (the employee) and a type no longer offered.
         text("item", "รายการ", {
           when: (values) =>
-            !!values.itemType && !listed.includes(values.itemType),
+            !!values.itemType &&
+            !listed.includes(values.itemType) &&
+            !capital(values),
         }),
         number("amount", "ยอดจ่าย", "บาท", { group: "detail" }),
         number("qty", "จำนวน/น้ำหนัก", undefined, { when: bought }),
         // No สถานะ: an expense is paid; money owed comes from the POs.
         // บริษัท or a project by its name, in one pick: `mutate` saves it as purpose and project.
-        purposeField(db, "รายจ่ายของ"),
+        { ...purposeField(db, "รายจ่ายของ"), when: (v) => !capital(v) },
         // Where what was bought is kept or stands; none typed (an old row) is the central warehouse.
-        placeField("warehouse", "สถานที่"),
+        placeField("warehouse", "สถานที่", { when: (v) => !capital(v) }),
         text("vendor", "ผู้ขาย / ร้านค้า", {
           group: "extra",
           when: bought,
@@ -897,14 +902,19 @@ export function fields(
             ].filter(Boolean),
           ),
         }),
-        text("detail", "รายละเอียด / สเปก", { group: "extra", when: bought }),
+        text("detail", "รายละเอียด / สเปก", {
+          group: "extra",
+          when: (v) => bought(v) || capital(v),
+        }),
         file("เอกสารแนบ"),
         ...more(linkField, note),
       ];
     }
     /* Money in (V2-PAY-09). รับเงินค่าขาย is the cash a channel paid for sales the branches
      * already jotted: it names the channel, and is never revenue again. */
-    case "income":
+    case "income": {
+      // เงินลงทุน: the owner's capital in, of no branch, project or channel; who goes in รายละเอียด.
+      const trade = (values: Values) => values.incomeType !== "capital";
       return [
         select("incomeType", "ประเภท", incomeTypes),
         select(
@@ -932,15 +942,17 @@ export function fields(
                 ]),
               ].filter(Boolean),
             ),
+            when: trade,
           }),
         ),
         // No สถานะ: money in is jotted once it is in hand (nothing is awaited, nothing cancelled).
         core(number("amount", "ยอดรับ", "บาท", { group: "detail" })),
         // As the expense form's รายจ่ายของ: บริษัท or a project by its name, split by `mutate`.
-        purposeField(db, "รายรับของ"),
+        { ...purposeField(db, "รายรับของ"), when: trade },
         // Saved as the channel's name, as the ledger reads it (an older typed one stands).
         text("customer", "รับจาก", {
           group: "extra",
+          when: trade,
           type: "select",
           options: choices(
             salesChannels(db.config)
@@ -952,6 +964,7 @@ export function fields(
         file("เอกสารแนบ"),
         ...more(linkField, note),
       ];
+    }
     case "transfer":
       // Smoked meat (jotted on its PO รมควัน): from where it is kept at Foodiva to a branch.
       if (lotId)
