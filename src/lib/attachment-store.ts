@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { fileNameOf, objectName } from "./attachment-name";
 import { newId } from "./id";
 import { LOCAL_DB } from "./local-db";
 import { createClient } from "./supabase/browser";
@@ -106,10 +107,14 @@ export async function saveAttachment(
   await putLocal({ id, name: file.name, type, blob });
   const remote = storage();
   if (remote) {
-    // The object name carries the original file name so a download keeps it.
-    const { error } = await remote.upload(`${id}/${file.name}`, blob, {
-      contentType: type,
-    });
+    // The object name carries the original file name, encoded to a key Storage accepts.
+    const { error } = await remote.upload(
+      `${id}/${objectName(file.name)}`,
+      blob,
+      {
+        contentType: type,
+      },
+    );
     if (error) throw new Error(`อัปโหลดไฟล์ไม่สำเร็จ: ${error.message}`);
   }
   return id;
@@ -178,7 +183,7 @@ export async function getAttachment(
   const { data: blob, error } = await remote.download(`${id}/${name}`);
   if (error || !blob)
     throw new Error(`ดาวน์โหลดไฟล์ไม่สำเร็จ: ${error?.message || "ไม่พบไฟล์"}`);
-  const record = { id, name, type: blob.type, blob };
+  const record = { id, name: fileNameOf(name), type: blob.type, blob };
   await putLocal(record).catch(() => undefined);
   return record;
 }
