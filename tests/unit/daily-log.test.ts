@@ -319,3 +319,44 @@ it("an old payable (a retired kind) still reads under money", () => {
     "old-payable",
   ]);
 });
+
+it("a project's log keeps its points' notes, a move at either end; says who and where (2026-12-13)", () => {
+  let d = save(
+    db,
+    { role: "branch", branch: "pt-1", actor: "owner" },
+    "sale",
+    { closed: "1" },
+    "2026-09-09",
+    "13:00",
+  );
+  d = mutate(
+    d,
+    owner,
+    "config",
+    {
+      materialList: JSON.stringify([{ id: "m1", name: "ถุง", unit: "ใบ" }]),
+    },
+    "",
+    "2026-09-09",
+  );
+  d = save(
+    d,
+    owner,
+    "transfer",
+    { item: "ถุง", from: "central", to: "ศาลาแดง", qty: "3" },
+    "2026-09-09",
+    "14:00",
+  );
+  const paragon = logRows(d, owner, "all", { project: "Nerdnuea x Paragon" });
+  expect(paragon.map((row) => row.note.kind)).toEqual(["sale"]);
+  expect(paragon[0]).toMatchObject({
+    place: "pt-1",
+    who: "Owner · แทน บูธ Paragon Food Hall",
+  });
+  const shop = logRows(d, owner, "all", { point: "ศาลาแดง" });
+  expect(shop[0]).toMatchObject({ place: "ศาลาแดง", who: "Owner" });
+  expect(shop.find((row) => row.note.kind === "sale")?.who).toBe(
+    "ผู้ดูแลสาขาศาลาแดง",
+  );
+  expect(shop.some((row) => row.note.branch === "มีนบุรี")).toBe(false);
+});

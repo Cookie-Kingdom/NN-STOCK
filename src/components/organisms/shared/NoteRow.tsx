@@ -40,6 +40,7 @@ import {
   isProductKey,
   missingKeys,
   noBranch,
+  placeName,
   knownSku,
   skuName,
   titles,
@@ -81,7 +82,9 @@ export function NoteRow({
   const line = noteLine(db, e);
   const branch =
     account.role !== "branch" &&
-    (e.branch ? `สาขา${e.branch}` : e.role === "branch" && noBranch);
+    (e.branch
+      ? placeName(db.config, e.branch)
+      : e.role === "branch" && noBranch);
   const flagged = tags.length > 0;
   return (
     <div
@@ -157,7 +160,7 @@ export function NoteRow({
             <NoteValues entry={e} ws={ws} />
           )}
           <p className="text-caption text-text-secondary">
-            จดโดย {entryWho(e)} · {jottedAt(e.at)}
+            จดโดย {entryWho(db.config, e)} · {jottedAt(e.at)}
           </p>
           {editing ? (
             <NoteEditActions entry={e} ws={ws} edit={edit} />
@@ -236,7 +239,13 @@ export function NoteEditActions({
 export function NoteValues({ entry: e, ws }: { entry: Entry; ws: Workspace }) {
   const { db, account } = ws;
   const v = e.values;
-  const list = fieldsOf(db, e.kind, account, v);
+  // A sale's fields are its point's (menus × channels), whoever reads it.
+  const list = fieldsOf(
+    db,
+    e.kind,
+    e.kind === "sale" ? { role: "branch", branch: e.branch } : account,
+    v,
+  );
   const rows: [string, ReactNode][] = isNoteKind(e.kind)
     ? [
         ...list.flatMap((f): [string, ReactNode][] => {

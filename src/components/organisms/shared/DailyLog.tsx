@@ -50,6 +50,7 @@ import {
   liveEntries,
   logRows,
   noBranch,
+  placeName,
   titles,
   voidBlock,
   type LogGroup,
@@ -79,12 +80,15 @@ function Row({
   ws,
   columns,
   edit,
+  scoped,
 }: {
   row: LogRow;
   ws: Workspace;
   columns: number;
   /** The log's one row edit (`useNoteEdit`). */
   edit: RowEdit;
+  /** A project's log: the mockup's six columns (ผู้บันทึก, สาขา / จุดเก็บ; no PO, no amount). */
+  scoped: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { db, account } = ws;
@@ -156,46 +160,84 @@ function Row({
             {jottedAt(e.at)}
           </button>
         </td>
-        <td className={cn(td, hidden)}>
-          <Badge className="py-0 font-medium">{row.label}</Badge>
-        </td>
-        <td className={cn(td, hidden)}>
-          <span className="line-clamp-2 font-semibold wrap-anywhere">
-            {title}
-          </span>
-          {draft}
-          {later && <Caption as="span"> · {later}</Caption>}
-        </td>
-        <td
-          className={cn(
-            td,
-            hidden,
-            "whitespace-nowrap",
-            !backdated && "text-text-secondary",
-          )}
-        >
-          {dateLabel(note.date)}
-        </td>
-        {!own && (
-          <td className={cn(td, hidden)}>
-            <span className="line-clamp-2 wrap-anywhere">
-              {note.branch || (note.role === "branch" ? noBranch : none)}
-            </span>
-          </td>
+        {scoped ? (
+          <>
+            <td
+              className={cn(
+                td,
+                hidden,
+                "whitespace-nowrap",
+                !backdated && "text-text-secondary",
+              )}
+            >
+              {dateLabel(note.date)}
+            </td>
+            <td className={cn(td, hidden)}>
+              <span className="line-clamp-2 wrap-anywhere">{row.who}</span>
+            </td>
+            <td className={cn(td, hidden)}>
+              <span className="line-clamp-2 wrap-anywhere">
+                {row.place ? placeName(db.config, row.place) : none}
+              </span>
+            </td>
+            <td className={cn(td, hidden)}>
+              <span className="line-clamp-2 wrap-anywhere">
+                <Badge className="mr-1.5 py-0 font-medium">{row.label}</Badge>
+                <span className="font-semibold">{title}</span>
+              </span>
+              {draft}
+              {later && <Caption as="span"> · {later}</Caption>}
+            </td>
+            <td className={cn(td, hidden, "text-text-secondary")}>
+              <span data-summary className="line-clamp-2 wrap-anywhere">
+                {detail}
+              </span>
+            </td>
+          </>
+        ) : (
+          <>
+            <td className={cn(td, hidden)}>
+              <Badge className="py-0 font-medium">{row.label}</Badge>
+            </td>
+            <td className={cn(td, hidden)}>
+              <span className="line-clamp-2 font-semibold wrap-anywhere">
+                {title}
+              </span>
+              {draft}
+              {later && <Caption as="span"> · {later}</Caption>}
+            </td>
+            <td
+              className={cn(
+                td,
+                hidden,
+                "whitespace-nowrap",
+                !backdated && "text-text-secondary",
+              )}
+            >
+              {dateLabel(note.date)}
+            </td>
+            {!own && (
+              <td className={cn(td, hidden)}>
+                <span className="line-clamp-2 wrap-anywhere">
+                  {note.branch || (note.role === "branch" ? noBranch : none)}
+                </span>
+              </td>
+            )}
+            <td className={cn(td, hidden)}>
+              <span className="line-clamp-2 wrap-anywhere">
+                {note.lotId ? lotLabel(db, note.lotId) : none}
+              </span>
+            </td>
+            <td className={cn(td, hidden, "text-text-secondary")}>
+              <span data-summary className="line-clamp-2 wrap-anywhere">
+                {detail}
+              </span>
+            </td>
+            <Num tone={amount?.tone} className={hidden}>
+              {amount?.text}
+            </Num>
+          </>
         )}
-        <td className={cn(td, hidden)}>
-          <span className="line-clamp-2 wrap-anywhere">
-            {note.lotId ? lotLabel(db, note.lotId) : none}
-          </span>
-        </td>
-        <td className={cn(td, hidden, "text-text-secondary")}>
-          <span data-summary className="line-clamp-2 wrap-anywhere">
-            {detail}
-          </span>
-        </td>
-        <Num tone={amount?.tone} className={hidden}>
-          {amount?.text}
-        </Num>
         <td colSpan={columns} className={cn(td, "py-0 md:hidden")}>
           <button
             type="button"
@@ -221,6 +263,7 @@ function Row({
             <span className="col-span-2 mt-0.5 line-clamp-2 text-caption wrap-anywhere text-text-secondary">
               {[
                 backdated && `วันที่เกิดรายการ ${thaiDay(note.date)}`,
+                scoped && row.who,
                 later,
                 noteSub(db, note, account),
                 detail,
@@ -259,7 +302,7 @@ function Row({
                 )
               )}
               <Caption>
-                {row.label}โดย {entryWho(e)} · {jottedAt(e.at)}
+                {row.label}โดย {entryWho(db.config, e)} · {jottedAt(e.at)}
               </Caption>
               {editing && live ? (
                 <NoteEditActions entry={live} ws={ws} edit={edit} />
@@ -325,27 +368,53 @@ function Row({
  *  วันที่รายการ is the day the note is about, so one jotted for
  *  an earlier day reads as such. A page for looking: nothing here opens a new note, only a
  *  row its edit, delete or undo, and nothing here reminds (the bell does). The Owner filters
- *  by group, every account by the days of saving. */
-export function DailyLog({ ws }: { ws: Workspace }) {
+ *  the shop's log by group, every account by the days of saving. A project's log (the
+ *  mockup's, 2026-12-13) holds only the notes of its points, or of `point`, in six columns:
+ *  เวลาที่บันทึก, วันที่เกิดจริง, ผู้บันทึก (「Owner · แทน …」), สาขา / จุดเก็บ, รายการ, รายละเอียด;
+ *  no group filter there. */
+export function DailyLog({
+  ws,
+  project,
+  point,
+}: {
+  ws: Workspace;
+  /** A project's page: the project's id; its log keeps its points' notes. */
+  project?: string;
+  /** One point of the project; none: all of them. */
+  point?: string;
+}) {
   const { db, account, today } = ws;
   const table = useStableColumns();
   const [group, setGroup] = useState<LogGroup>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const own = account.role === "branch";
-  const all = useMemo(() => logRows(db, account, group), [db, account, group]);
+  const scoped = !!(project || point);
+  const all = useMemo(
+    () =>
+      logRows(
+        db,
+        account,
+        scoped ? "all" : group,
+        scoped ? (point ? { point } : { project }) : undefined,
+      ),
+    [db, account, group, scoped, project, point],
+  );
   const rows = all.filter(
     (row) => (!from || row.day >= from) && (!to || row.day <= to),
   );
-  const pagination = usePagination(rows.length, `${group}|${from}|${to}`);
-  const columns = own ? 7 : 8;
+  const pagination = usePagination(
+    rows.length,
+    `${group}|${from}|${to}|${project}|${point}`,
+  );
+  const columns = scoped ? 6 : own ? 7 : 8;
   const edit = useNoteEdit(ws);
   const filtered = group !== "all" || !!from || !!to;
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        {!own && (
+        {!own && !scoped && (
           <SegmentedChoice
             label="กรองบันทึก"
             value={group}
@@ -391,36 +460,67 @@ export function DailyLog({ ws }: { ws: Workspace }) {
               // Authored widths keep pagination and expanded notes from resizing columns.
               className="w-full table-fixed border-collapse md:min-w-296 md:[&_:is(td,th)+:is(td,th)]:border-l [&_td]:px-3 [&_th]:px-3"
             >
-              <colgroup className="max-md:hidden">
-                <col className="w-44" />
-                <col className="w-24" />
-                <col className="w-40" />
-                <col className="w-28" />
-                {!own && <col className="w-24" />}
-                <col className="w-36" />
-                <col />
-                <col className="w-32" />
-              </colgroup>
-              <thead className="max-md:hidden">
-                <tr>
-                  {[
-                    "เวลาที่บันทึก",
-                    "การกระทำ",
-                    "รายการ",
-                    "วันที่เกิดรายการ",
-                    ...(own ? [] : ["สาขา"]),
-                    "PO / Lot",
-                    "รายละเอียด",
-                  ].map((name) => (
-                    <th key={name} scope="col" className={th}>
-                      {name}
-                    </th>
-                  ))}
-                  <th scope="col" className={cn(th, "text-right")}>
-                    จำนวนเงิน
-                  </th>
-                </tr>
-              </thead>
+              {scoped ? (
+                <>
+                  <colgroup className="max-md:hidden">
+                    <col className="w-44" />
+                    <col className="w-28" />
+                    <col className="w-44" />
+                    <col className="w-36" />
+                    <col className="w-56" />
+                    <col />
+                  </colgroup>
+                  <thead className="max-md:hidden">
+                    <tr>
+                      {[
+                        "เวลาที่บันทึก",
+                        "วันที่เกิดจริง",
+                        "ผู้บันทึก",
+                        "สาขา / จุดเก็บ",
+                        "รายการ",
+                        "รายละเอียด",
+                      ].map((name) => (
+                        <th key={name} scope="col" className={th}>
+                          {name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                </>
+              ) : (
+                <>
+                  <colgroup className="max-md:hidden">
+                    <col className="w-44" />
+                    <col className="w-24" />
+                    <col className="w-40" />
+                    <col className="w-28" />
+                    {!own && <col className="w-24" />}
+                    <col className="w-36" />
+                    <col />
+                    <col className="w-32" />
+                  </colgroup>
+                  <thead className="max-md:hidden">
+                    <tr>
+                      {[
+                        "เวลาที่บันทึก",
+                        "การกระทำ",
+                        "รายการ",
+                        "วันที่เกิดรายการ",
+                        ...(own ? [] : ["สาขา"]),
+                        "PO / Lot",
+                        "รายละเอียด",
+                      ].map((name) => (
+                        <th key={name} scope="col" className={th}>
+                          {name}
+                        </th>
+                      ))}
+                      <th scope="col" className={cn(th, "text-right")}>
+                        จำนวนเงิน
+                      </th>
+                    </tr>
+                  </thead>
+                </>
+              )}
               <tbody>
                 {rows.slice(pagination.start, pagination.end).map((row) => (
                   <Row
@@ -429,6 +529,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
                     ws={ws}
                     columns={columns}
                     edit={edit}
+                    scoped={scoped}
                   />
                 ))}
               </tbody>

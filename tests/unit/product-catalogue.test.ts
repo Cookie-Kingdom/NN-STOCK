@@ -1,5 +1,5 @@
 import { filled } from "../fixtures/ledger";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { accountById } from "@/lib/accounts";
 import { fields } from "@/lib/forms";
 import {
@@ -17,6 +17,14 @@ import {
 } from "@/lib/store";
 import { nextSku } from "@/lib/store/ledger";
 import { editDiff } from "@/components/organisms/shared/noteText";
+import {
+  newProduct,
+  productDrafts,
+  productInput,
+} from "@/components/organisms/owner/ProductDialog";
+
+// ProductDialog reads the cache for a new product's code.
+vi.mock("@/lib/persistence", () => ({ latestDatabase: () => seed }));
 
 const owner = accountById("owner")!;
 const branch = accountById("saladaeng")!;
@@ -89,7 +97,7 @@ describe("Product-only catalogue creation", () => {
         "",
         day,
       ),
-    ).toThrow("Product");
+    ).toThrow("หน้าตั้งค่า");
     const db = structuredClone(seed);
     db.entries.push({
       id: "old-item",
@@ -344,5 +352,64 @@ describe("Product-only catalogue creation", () => {
     const codes = skuCatalogue(db).map((row) => row.sku);
     expect(new Set(codes).size).toBe(codes.length);
     expect(codes).toHaveLength(skuCatalogue(seed).length + 2);
+  });
+});
+
+// Menu & Recipe 2026-12-13: Settings' product popup saves the whole list, so a menu's หมวด, its
+// projects and its ฿ / % other cost go through it untouched.
+describe("a menu saved again from Settings", () => {
+  it("keeps the หมวด, the projects and the % other cost", () => {
+    const delivery = "Nerdnuea x LINE MAN";
+    const menu = mutate(
+      seed,
+      owner,
+      "config",
+      {
+        products: JSON.stringify([
+          { id: "box", name: "กล่องมาตรฐาน", items: [] },
+          {
+            id: "p1",
+            name: "ซี่โครง",
+            category: "ข้าวกล่อง",
+            projects: [delivery],
+            items: [{ id: "meat", qty: "150" }],
+          },
+        ]),
+        productMoney: JSON.stringify([
+          {
+            id: "p1",
+            cost: "10",
+            otherMode: "pct",
+            prices: { lineMan: "200", "sales.grab": "250" },
+          },
+        ]),
+      },
+      "",
+      day,
+    );
+    const draft = productDrafts(menu).find((p) => p.id === "p1")!;
+    expect(draft).toMatchObject({
+      category: "ข้าวกล่อง",
+      projects: [delivery],
+      otherMode: "pct",
+    });
+    const renamed = mutate(
+      menu,
+      owner,
+      "config",
+      productInput(menu, { ...draft, name: "ซี่โครงรมควัน" }),
+      "",
+      day,
+    );
+    const p1 = productDrafts(renamed).find((p) => p.id === "p1")!;
+    expect(p1).toMatchObject({
+      name: "ซี่โครงรมควัน",
+      code: draft.code,
+      category: "ข้าวกล่อง",
+      projects: [delivery],
+      otherMode: "pct",
+    });
+    // A product Settings adds is of no project: the menu rules do not apply to it.
+    expect(newProduct().projects).toBeNull();
   });
 });

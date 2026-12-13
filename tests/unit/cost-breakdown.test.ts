@@ -24,9 +24,12 @@ describe("Cost Breakdown", () => {
       expect(r.meat + r.ingredients + r.materials + r.other).toBeCloseTo(
         r.perPiece,
       );
-      expect(r.cost).toBeCloseTo(r.pieces * r.perPiece);
+      // The gifts cost as pieces do (the mockup's ต้นทุนขาย).
+      expect(r.cost).toBeCloseTo((r.pieces + r.gifts) * r.perPiece);
     }
     expect(sum(c.rows.map((r) => r.pieces))).toBe(f.pieces);
+    // Feasibility's cost carries the gifts too.
+    expect(sum(c.rows.map((r) => r.gifts))).toBeGreaterThan(0);
     expect(sum(c.rows.map((r) => r.cost))).toBeCloseTo(f.cost);
     // The branches share out the same pieces, cost and sales after GP.
     expect(sum(c.branches.map((b) => b.pieces))).toBe(f.pieces);

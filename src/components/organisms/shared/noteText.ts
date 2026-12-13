@@ -4,6 +4,7 @@ import { addressText } from "@/lib/address";
 import { fields, type Field } from "@/lib/forms";
 import { baht, dateLabel, fmt, qty } from "@/lib/format";
 import {
+  branches,
   dispatchLines,
   entries,
   entryBy,
@@ -15,7 +16,6 @@ import {
   isUnlinkedDispatch,
   legacySale,
   logRows,
-  saleTotal,
   pieces,
   pieceUnit,
   productKey,
@@ -28,17 +28,21 @@ import {
   missingText,
   noBranch,
   payCategories,
-  placeLabel,
+  placeName,
   foodivaPlace,
   poLines,
   receiptLines,
   receiptTotals,
+  supplyLines,
   saleMoney,
+  saleLines,
+  projectOfPoint,
   salesChannels,
   sheetItems,
   sheets,
   knownSku,
   skuName,
+  staffList,
   unpack,
   type Actor,
   type Database,
@@ -82,10 +86,15 @@ export const jottedAt = (at: string) =>
     timeZone: "Asia/Bangkok",
   });
 
-/** Who jotted an entry, a branch with its name: "ผู้ดูแลสาขา ศาลาแดง". A sale from the old
- *  books with no branch says so. */
-export const entryWho = (e: Entry) =>
-  `${entryBy(e)}${e.role === "branch" ? ` ${e.branch || noBranch}` : ""}`;
+/** Who jotted an entry, a branch with its name: "ผู้ดูแลสาขา ศาลาแดง", a booth with its
+ *  point's ("ผู้ดูแลสาขา บูธ Paragon Food Hall", never its id). A sale from the old books with
+ *  no branch says so. */
+export const entryWho = (config: Values, e: Entry) =>
+  `${entryBy(e)}${
+    e.role === "branch"
+      ? ` ${!e.branch ? noBranch : branches.includes(e.branch) ? e.branch : placeName(config, e.branch)}`
+      : ""
+  }`;
 
 /** A dispatch whose meat is not fully linked to live POs เนื้อ: what turns its PO รมควัน
  *  yellow (V2-LOT-03). */
@@ -113,6 +122,22 @@ export const receiptLinesText = (value: string) =>
         line.qty &&
           [qty(Number(line.qty)), line.unit].filter(Boolean).join(" "),
         line.price && `× ${baht(Number(line.price))}`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+    .join(", ");
+
+/** "แก้วกาแฟ 100 ชิ้น × ฿2.50, …" of a supply PO's lines; of its receipt's (no price) "แก้วกาแฟ
+ *  80 ชิ้น หมดอายุ 1 ม.ค. 2027". */
+export const supplyLinesText = (value = "") =>
+  supplyLines(value)
+    .map((line) =>
+      [
+        line.name || line.item,
+        [qty(line.qty), line.unit].filter(Boolean).join(" "),
+        line.price > 0 && `× ${baht(line.price)}`,
+        line.expiry && `หมดอายุ ${dateLabel(line.expiry)}`,
       ]
         .filter(Boolean)
         .join(" "),
@@ -153,6 +178,7 @@ export function fieldText(db: Database, f: Field | undefined, value: string) {
   if (f.key === "poLotId") return lotLabel(db, value);
   if (f.type === "poLines") return linesText(db, poLines(value));
   if (f.type === "receiptLines") return receiptLinesText(value);
+  if (f.type === "supplyLines") return supplyLinesText(value);
   if (f.type === "address") return addressText(value);
   // Not from `options`: a form offers only the categories of the account it is for.
   if (f.key === "category")
@@ -224,7 +250,13 @@ export function editDiff(
 
 /** The yellow tags of a row: a dispatch with no PO เนื้อ, and each core field left empty. */
 export function noteTags(db: Database, e: Entry, by: Actor): string[] {
-  const list = fieldsOf(db, e.kind, by, e.values);
+  // A sale's fields are its point's: a channel's report left empty is named.
+  const list = fieldsOf(
+    db,
+    e.kind,
+    e.kind === "sale" ? { role: "branch", branch: e.branch } : by,
+    e.values,
+  );
   return [
     ...(isUnlinked(db, e) ? ["ยังไม่ได้เลือก PO เนื้อ"] : []),
     ...missingKeys(e.values, e.kind).map(
@@ -239,7 +271,9 @@ export const noteSub = (db: Database, e: Entry, by: Actor) =>
   join(
     e.lotId && lotLabel(db, e.lotId),
     by.role !== "branch" &&
-      (e.branch ? `สาขา${e.branch}` : e.role === "branch" && noBranch),
+      (e.branch
+        ? placeName(db.config, e.branch)
+        : e.role === "branch" && noBranch),
   );
 
 /** One line of what was jotted, after the title. */
@@ -328,7 +362,9 @@ export function noteLine(db: Database, e: Entry): string {
           v.category,
         v.detail,
         v.employee,
-        item && has("qty") ? `${item} ${n("qty")} เข้าสาขา${e.branch}` : item,
+        item && has("qty")
+          ? `${item} ${n("qty")} เข้า${placeName(db.config, e.branch)}`
+          : item,
         v.supplier,
         has("payableId") &&
           `ค้างชำระ ${entries(db, "payable").find((p) => p.id === v.payableId)?.values.item ?? ""}`.trim(),
@@ -371,7 +407,7 @@ export function noteLine(db: Database, e: Entry): string {
             : n("qty")),
         has("from") &&
           has("to") &&
-          `${placeLabel(v.from)} → ${placeLabel(v.to)}`,
+          `${placeName(db.config, v.from)} → ${placeName(db.config, v.to)}`,
       );
     case "transferReceive": {
       const sent = entries(db, "transfer").find((t) => t.id === v.transferId);
@@ -408,8 +444,23 @@ export function noteLine(db: Database, e: Entry): string {
       );
     case "ownerWasteReceive":
       return join(v.receiver, v.note);
-    case "sale":
+    case "sale": {
+      // 2026-12-13: a closed day, or pieces per channel and the gifts (saleLines).
+      if (v.closed)
+        return projectOfPoint(db.config, e.branch)?.type === "booth"
+          ? "บูธไม่เปิด"
+          : "ปิด / ไม่มีขาย";
+      const lines = saleLines(db.config, e).filter((l) => l.product);
+      const names = new Map(
+        salesChannels(db.config).map((c) => [c.key, c.name]),
+      );
+      const per = new Map<string, number>();
+      for (const l of lines)
+        if (!l.gift) per.set(l.channel, (per.get(l.channel) ?? 0) + l.qty);
+      const gifts = lines.reduce((a, l) => a + (l.gift ? l.qty : 0), 0);
       return join(
+        ...[...per].map(([key, n]) => `${names.get(key) ?? key} ${qty(n)}`),
+        gifts > 0 && `แจก ${qty(gifts)}${v.giftTo ? ` (${v.giftTo})` : ""}`,
         ...sold,
         has(legacySale.key) &&
           `${legacySale.name} ${baht(Number(v[legacySale.key]))}`,
@@ -417,15 +468,55 @@ export function noteLine(db: Database, e: Entry): string {
         has("wasteKg") && `เนื้อเสีย ${n("wasteKg")} กก.`,
         has("expense") && `ค่าใช้จ่ายสาขา ${baht(Number(v.expense))}`,
       );
+    }
     case "meatStock":
       return join(meatTypeName(db.config, v.meatType), v.note);
     case "stockAdjust":
       return join(
         v.itemName || v.item,
-        placeLabel(v.warehouse || "central"),
-        has("qty") && `ตั้งยอด ${n("qty")}`,
+        placeName(db.config, v.warehouse || "central"),
+        // A confirmed count adds its difference (2026-12-13); any other sets the balance.
+        has("qty") &&
+          (v.delta === "1"
+            ? `ปรับยอดจากการนับ ${Number(v.qty) > 0 ? "+" : ""}${n("qty")}`
+            : `ตั้งยอด ${n("qty")}`),
         v.note,
       );
+    case "stockCount":
+      return join(
+        v.itemName,
+        placeName(db.config, v.place || "central"),
+        has("qty") &&
+          `ระบบ ${n("before")} → นับได้ ${n("qty")}${Number(v.damaged) > 0 ? ` · เสียหาย ${n("damaged")}` : ""}`,
+        v.reason,
+        v.note,
+        has("recountNote") && `ให้นับใหม่: ${v.recountNote}`,
+      );
+    case "workDay":
+      return join(
+        staffList(db.config).find((s) => s.id === v.staff)?.name,
+        has("place") && `ที่ ${placeName(db.config, v.place)}`,
+        v.days === "0.5" ? "ครึ่งวัน" : "เต็มวัน",
+        Number(v.ot) > 0 && `OT ${n("ot")} ชม.`,
+        v.note,
+      );
+    case "supplyOrder":
+      return join(
+        v.orderNumber,
+        v.supplier,
+        has("to") && `ส่งที่ ${placeName(db.config, v.to)}`,
+        supplyLinesText(v.lines),
+        v.cancelled === "1" && "ยกเลิก",
+      );
+    case "supplyReceive": {
+      const order = entries(db, "supplyOrder").find((o) => o.id === v.orderId);
+      return join(
+        `รับของ ${order?.values.orderNumber ?? ""}`.trim(),
+        order?.values.supplier,
+        supplyLinesText(v.lines),
+        has("invoiceNumber") && `Invoice ${v.invoiceNumber}`,
+      );
+    }
     case "lotEdit":
       return join(v.fromPoId && `${v.fromPoId} → ${v.poId}`, v.reason);
     case "receive":
@@ -517,6 +608,12 @@ export function noteAmount(
     return has("orderedKg") && has("price")
       ? { text: baht(Number(v.orderedKg) * Number(v.price)), tone: "net" }
       : null;
+  // A supply PO's value as ordered, a PO's tone.
+  if (e.kind === "supplyOrder")
+    return {
+      text: baht(supplyLines(v.lines).reduce((a, l) => a + l.qty * l.price, 0)),
+      tone: "net",
+    };
   // A bill, as an invoice is: no money moved yet.
   if (e.kind === "payable")
     return has("amount") ? { text: baht(Number(v.amount)), tone: "out" } : null;
@@ -533,10 +630,9 @@ export function noteAmount(
       ? { text: `+${baht(Number(v.amount))}`, tone: "in" }
       : null;
   if (e.kind === "sale")
-    return has(legacySale.key) ||
-      has(saleTotal.key) ||
-      salesChannels(db.config).some((channel) => has(channel.key))
-      ? { text: `+${baht(saleMoney(db.config, e).sales)}`, tone: "in" }
+    return saleLines(db.config, e).some((l) => l.price !== null || l.gross)
+      ? // No sign under money (2026-12-13): the colour says it came in.
+        { text: baht(saleMoney(db.config, e).sales), tone: "in" }
       : null;
   if (e.kind === "influencerBox") {
     const list = products(db.config);

@@ -163,12 +163,16 @@ declare
     ["v3", "void", "", {"targetId": "e1"}, ""],
     ["x", "void", "", {"targetId": "v3"}, "An undo cannot be undone"],
     ["v4", "void", "", {"targetId": "tw"}, ""],
+    ["x", "sale", "", {"price.box.lineMan": "-1"}, "Sale money is invalid"],
+    ["x", "sale", "", {"closed": "0"}, "Sale closed day is invalid"],
     ["a5", "transferReceive", "", {"transferId": "t1"}, ""],
     ["x", "transferReceive", "", {"transferId": "t3", "receivedQty": "3"}, "Received quantity is invalid"],
     ["x", "transferReceive", "", {"transferId": "t3", "receivedQty": "-1"}, "Received quantity is invalid"],
     ["x", "transferReceive", "", {"transferId": "t3", "receivedQty": "abc"}, "Received quantity is invalid"],
     ["x", "transferReceive", "", {"transferId": "t3", "checkNote": "x"}, "Only the Owner fills a receipt's check note"],
-    ["a6", "transferReceive", "", {"transferId": "t3", "receivedQty": "1.5"}, ""],
+    ["x", "transferReceive", "", {"transferId": "t3", "receivedQty": "1.5"}, "A short receipt needs a note"],
+    ["x", "transferReceive", "", {"transferId": "t3", "receivedQty": "1.5", "note": "  "}, "A short receipt needs a note"],
+    ["a6", "transferReceive", "", {"transferId": "t3", "receivedQty": "1.5", "note": "ขาดมา"}, ""],
     ["x", "transferReceive", "", {"transferId": "t3"}, "Transfer is already received"],
     ["x", "transferReceive", "", {"transferId": "t1"}, "Transfer is already received"],
     ["x", "transferReceive", "", {"transferId": "t5"}, "Transfer is not one sent to this branch"],
@@ -220,7 +224,7 @@ begin
   assert v_seen -> 'lots' = '[
     {"id":"S1","poId":"SH-1","kind":"shipment","config":{"packKg":"0.12"},"values":{"note":"x"}},
     {"id":"S2","poId":"SH-2","kind":"shipment","config":{},"values":{}}]'::jsonb, format('branch lots: %s', v_seen -> 'lots');
-  assert v_seen -> 'config' = '{"packKg":"0.12","materialList":"[]","rawRiceBranches":"[\"มีนบุรี\"]","boxRecipe":"[]","products":"[{\"id\":\"box\",\"name\":\"กล่องมาตรฐาน\",\"items\":[]}]","meatTypes":"[{\"id\":\"meat\",\"name\":\"เนื้อ\"}]","ingredientList":"[{\"id\":\"ing-1\",\"code\":\"ING-0001\",\"name\":\"ข้าวเหนียว\",\"unit\":\"กก.\"}]"}'::jsonb, format('branch config: %s', v_seen -> 'config');
+  assert v_seen -> 'config' = '{"packKg":"0.12","materialList":"[]","rawRiceBranches":"[\"มีนบุรี\"]","boxRecipe":"[]","products":"[{\"id\":\"box\",\"name\":\"กล่องมาตรฐาน\",\"items\":[]}]","productMoney":"[{\"id\":\"box\",\"price\":\"350\",\"cost\":\"25\"}]","meatTypes":"[{\"id\":\"meat\",\"name\":\"เนื้อ\"}]","ingredientList":"[{\"id\":\"ing-1\",\"code\":\"ING-0001\",\"name\":\"ข้าวเหนียว\",\"unit\":\"กก.\"}]"}'::jsonb, format('branch config: %s', v_seen -> 'config');
   assert v_seen ->> 'version' = '9', 'branch version';
   -- Of the branches that count raw rice it is told its own alone (above), so nothing names the other
   -- but its rows of the shared material list (si, and siv, its delete of one), and a transfer the

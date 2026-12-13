@@ -2,63 +2,50 @@
 
 import type { ReactNode } from "react";
 import { Badge } from "@/components/atoms/Badge";
-import { MissingMark } from "@/components/atoms/MissingMark";
-import { Panel } from "@/components/atoms/Panel";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption } from "@/components/atoms/Text";
-import { AlertListItem } from "@/components/molecules/AlertListItem";
-import { EmptyState } from "@/components/molecules/EmptyState";
-import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { baht, dateLabel, qty, thaiDay } from "@/lib/format";
 import { shiftDays } from "@/lib/pickers";
-import { rangeBuckets, stepName } from "@/lib/period";
 import {
-  branchSalesSummary,
-  branches,
   cashBalances,
   channelSales,
+  followUps,
   giftBoxes,
   inventoryOverview,
-  legacySale,
-  monthPl,
-  netSalesByBranch,
-  noBranch,
+  liveEntries,
   pieceUnit,
+  placeName,
+  points,
+  pointOpen,
   productSales,
   products,
-  receivables,
-  salesDue,
-  todoOpens,
+  profitWaterfall,
+  projects,
+  salesByPoint,
+  salesChannels,
+  saleDays,
+  scopePoints,
+  unpricedSales,
   type Database,
   type Product,
-  unpricedSales,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { plStatement } from "./AccountingPl";
 import { CashLineChart } from "./CashLineChart";
 import {
   ChannelSalesChart,
   seriesTone,
   type ChannelBar,
 } from "./ChannelSalesChart";
-import { ChartRange, useChartRange } from "./ChartRange";
 import { balanceBaht, flowBaht } from "./MoneySummary";
 import { pieceCost } from "./FeasibilityPage";
-import {
-  FigureCard,
-  FigureTable,
-  Num,
-  monthlyExpenseMissing,
-  share,
-} from "./PlTable";
+import { FigureCard, FigureTable, Num, share } from "./PlTable";
+import { ProfitWaterfall } from "./ProfitWaterfall";
+import { ProjectCards } from "./ProjectCards";
 import { TopProducts } from "./TopProducts";
-import {
-  Bars,
-  StatusBadge,
-  usePeriod,
-  type FigureStatus,
-} from "./overviewParts";
+import { Bars, StatusBadge, type FigureStatus } from "./overviewParts";
 
 /** One piece of `product` as Menu & Recipe and Cost Breakdown cost it (`pieceCost`), or null
  *  while its recipe is `incomplete` (handoff T04): what `productSales` takes. */
@@ -67,184 +54,202 @@ export const menuCost = (db: Database, product: Product) => {
   return recipe.incomplete ? null : recipe.total;
 };
 
-/** The shop's Overview (decision 005), by month or year: six headline figures, each with how
- *  far it can be trusted (จริง / ประมาณการ / ยังไม่ครบ); the sales after each channel's GP as
- *  stacked bars per channel over a span of its own (the period until another is picked); the
- *  best-selling products split into cost, GP and profit; the sales per branch; the company's
- *  money day by day; the Owner's bell list; and the sales, GP and money still owed per
- *  channel. The sales figures are the branches' `sale` notes after the channels' GP; the net
- *  profit is the receipts less the expenses (`monthPl`). One project's detail is on its own
- *  Overview (`ProjectOverviewPage`): nothing of this layout is shared with it. */
-export function OverviewPage({ ws }: { ws: Workspace }) {
+/** ภาพรวม (mockup `overviewMock`, 2026-12-13): the company's, or one project's (`project`),
+ *  or one point's of it (`point`), always this month up to today (no period picker). Six
+ *  headline figures with how far each can be trusted (จริง / ประมาณการ / ยังไม่ครบ; the net
+ *  profit only for the company or a whole project); the daily sales by channel before GP (a
+ *  day's points not jotted in its read-out); where the sales went (`ProfitWaterfall`); the
+ *  best-selling menus; the sales per point (one point: per channel); the company's money
+ *  since the first note; the follow-up counters (`followUps`); on a project, the payback and
+ *  the other projects (`ProjectCards`); then the income per channel. */
+export function OverviewPage({
+  ws,
+  project,
+  point,
+}: {
+  ws: Workspace;
+  /** A project's page: the project's id. */
+  project?: string;
+  /** One point of the project; none: all of them. */
+  point?: string;
+}) {
   const { db, today } = ws;
-  const { key, period, control } = usePeriod(db, today);
-  const to = `${key}~`;
-  const last = period.end < today ? period.end : today;
+  const scope = { project, point };
+  const company = !project;
+  const full = !point;
+  const month = today.slice(0, 7);
+  const from = `${month}-01`;
+  const ids = scopePoints(db.config, scope);
+  const inScope = (branch: string) => !ids || ids.includes(branch);
 
-  const channels = channelSales(db, key, to);
-  const netSales = channels.reduce((a, c) => a + c.net, 0);
-  const menus = productSales(db, key, to, (p) => menuCost(db, p));
-  const sold = menus.reduce((a, m) => a + m.qty, 0);
+  const channels = channelSales(db, from, today, scope);
+  const settings = salesChannels(db.config);
+  const gross = channels.reduce((a, c) => a + c.sales, 0);
+  const pieces = channels.reduce((a, c) => a + c.pieces, 0);
   const unit = pieceUnit(products(db.config));
-  const cost = menus.reduce((a, m) => a + (m.cost ?? 0), 0);
-  const gross = netSales - cost;
-  const pl = monthPl(db, key);
-  // Pieces sold with no money typed: the money figures wait for them (handoff UX-03).
-  const unpriced = unpricedSales(db, key, to);
-  const noMoney = unpriced.notes.length > 0;
-  // A sale's money or a menu's cost not typed yet: no margin % from part of the figures.
-  const partialGross = noMoney || menus.some((m) => m.cost === null);
-  const waitMoney = <MissingMark>รอยอดเงินขาย</MissingMark>;
-  const owed = receivables(db).channels;
-  const toReceive = owed.reduce((a, c) => a + Math.max(0, c.left), 0);
-  const owedShort = owed.some((c) => !c.complete);
-  const days: string[] = [];
-  for (let d = period.start; d <= last; d = shiftDays(d, 1)) days.push(d);
-  const balances = cashBalances(db, days);
-  // As the Inventory page totals it: the rows with a cost; one holding stock with none is left out.
-  const stockRows = inventoryOverview(db, today);
-  const stockWorth = stockRows.reduce((a, r) => a + (r.value ?? 0), 0);
-  const noCost = stockRows.filter(
-    (r) => r.total !== 0 && r.value === null,
+  const follow = followUps(db, scope, today);
+  // Sold pieces with no money typed: the figures are short of them.
+  const unpriced = unpricedSales(db, from, today).notes.filter((e) =>
+    inScope(e.branch),
   ).length;
-  // UX-02: จริง only once the period holds its monthly bills; else a way to the P&L.
-  const billsMissing = monthlyExpenseMissing(pl.byCategory);
+  const short = follow.unsold.length > 0 || unpriced > 0;
+  const pl = full
+    ? plStatement(db, month, today, company ? undefined : project)
+    : null;
+  const flow = profitWaterfall(db, scope, month, pl?.expenses);
+  const isApp = (key: string) =>
+    settings.find((s) => s.key === key)?.settle === "app";
+  // Every app channel that sold in the period, a removed one too; none: the live ones' names.
+  const appSold = channels.filter((c) => isApp(c.key));
+  const apps = appSold.length
+    ? appSold
+    : settings.filter((c) => c.settle === "app" && !c.removed);
+  const appIn = appSold.reduce((a, c) => a + c.net, 0);
+  // The company's money since its first note (mockup: since opening).
+  const first = liveEntries(db).reduce(
+    (a, e) => (e.date < a ? e.date : a),
+    today,
+  );
+  const cashDays: string[] = [];
+  for (let d = first; d <= today; d = shiftDays(d, 1)) cashDays.push(d);
+  const balances = cashBalances(db, cashDays);
+  // The company: every place (Inventory's total); a project: its points' stock.
+  const stockRows = inventoryOverview(db, today);
+  const stock = company
+    ? stockRows.map((r) => ({ held: r.total, value: r.value }))
+    : stockRows.flatMap((r) =>
+        r.places
+          .filter((p) => inScope(p.place) && p.balance > 0)
+          .map((p) => ({
+            held: p.balance,
+            value: r.unitCost === null ? null : p.balance * r.unitCost,
+          })),
+      );
+  const stockWorth = stock.reduce((a, r) => a + (r.value ?? 0), 0);
+  const noCost = stock.some((r) => r.held > 0 && r.value === null);
+
   const kpis: {
     label: string;
-    value: number;
+    value: ReactNode;
     note: string;
     status: FigureStatus;
-    way?: "in";
-    /** Stands in for the figure while it waits for data. */
-    pending?: ReactNode;
-    /** Stands in for the status badge. */
-    badge?: ReactNode;
   }[] = [
     {
       label: "ยอดขาย",
-      value: netSales,
-      note: `${qty(sold)} ${unit} · แจก ${qty(giftBoxes(db, key).boxes)} · หลังหัก GP${noMoney ? ` · ขาดยอดเงิน ${qty(unpriced.pieces)} ${unit} เฉพาะรายการที่จดแล้ว` : ""}`,
-      status: salesDue(db, key, to) || noMoney ? "inc" : "real",
-      pending: noMoney && !netSales ? waitMoney : undefined,
-      way: "in",
+      value: flowBaht(gross, "in"),
+      note: `${qty(pieces)} ${unit} · แจก ${qty(giftBoxes(db, month, scope).boxes)}`,
+      status: short ? "inc" : "real",
     },
     {
       label: "กำไรขั้นต้น",
-      value: gross,
-      note: partialGross
-        ? "เฉพาะรายการที่จดแล้ว · หักต้นทุนสินค้าแล้ว"
-        : `${share(gross, netSales) || "—"} ของยอดขาย · หักต้นทุนสินค้าแล้ว`,
-      status: partialGross ? "inc" : "est",
-      // Every piece costed against only part of the money would read as a loss.
-      pending: noMoney ? waitMoney : undefined,
+      value: balanceBaht(flow.grossProfit),
+      note: `${share(flow.grossProfit, gross) || "—"} ของยอดขาย · หัก GP และต้นทุนแล้ว`,
+      status: !flow.cogsComplete || short ? "inc" : "est",
     },
+    ...(pl
+      ? [
+          {
+            label: "กำไรสุทธิเดือนนี้",
+            value: balanceBaht(pl.net),
+            note: "หักค่าเช่า ค่าแรง ค่าเสื่อมแล้ว",
+            status: (pl.pending || !flow.cogsComplete
+              ? "inc"
+              : "est") as FigureStatus,
+          },
+        ]
+      : []),
     {
-      label: "กำไรสุทธิ",
-      value: pl.profit,
-      note: "รายได้ที่รับแล้ว − ค่าใช้จ่าย",
-      status: billsMissing ? "inc" : "real",
-      badge: billsMissing && (
-        <button
-          type="button"
-          className="cursor-pointer rounded-md outline-offset-2 outline-focus-ring focus-visible:outline-2"
-          onClick={() => {
-            ws.setTab("accounting");
-            ws.setAccountingSection("pl");
-          }}
-        >
-          <MissingMark>
-            รอค่าใช้จ่าย{key.length === 7 ? "เดือนนี้" : "รายเดือน"}
-          </MissingMark>
-        </button>
-      ),
-    },
-    {
-      label: "ค้างรับจากช่องทาง",
-      value: toReceive,
-      note: `ยอดที่ช่องทางขายยังไม่โอน นับทุกวัน${owedShort ? " · เฉพาะรายการที่จดแล้ว" : ""}`,
-      way: "in",
-      status: owedShort ? "inc" : "est",
-      pending:
-        owedShort && !toReceive ? (
-          <MissingMark>รอตรวจยอดรับ</MissingMark>
-        ) : undefined,
+      label: `เงินเข้าจาก ${apps.map((c) => c.name).join(" / ") || "แอป"}`,
+      value: flowBaht(appIn, "in"),
+      note: "โอนเข้าบัญชีตามรอบ หัก GP แล้ว",
+      status: "est",
     },
     {
       label: "เงินในบัญชีบริษัท",
-      value: balances.at(-1) ?? 0,
-      note: `เงินคงเหลือ ณ ${dateLabel(last)}`,
+      value: balanceBaht(balances.at(-1) ?? 0),
+      note: "ทั้งบริษัท ณ วันนี้",
       status: "real",
     },
     {
       label: "มูลค่าสต๊อก",
-      value: stockWorth,
-      note: noCost
-        ? `เฉพาะรายการที่มีต้นทุน · ยังไม่มีต้นทุน ${qty(noCost)} รายการ`
-        : "ทุกรายการในคลังตามหน้า Inventory ณ วันนี้",
+      value: balanceBaht(stockWorth),
+      note: company ? "รวมคลังกลางและทุกจุดขาย" : "ที่จุดขายในขอบเขตนี้",
       status: noCost ? "inc" : "real",
     },
   ];
 
-  // The chart's own span: the page's period until another is picked.
-  const range = useChartRange(period.start, period.end);
-  const chart = rangeBuckets(range.from, range.to, range.by);
-  const series = channelSales(db, range.from, range.to);
-  const chartUnpriced = unpricedSales(db, range.from, range.to);
-  const values = (from: string, to: string) => {
-    const rows = channelSales(db, from, to);
-    return series.map((s) => rows.find((r) => r.key === s.key)?.net ?? 0);
-  };
-  /* ponytail: a bar reads the sales once: 62 passes for 62 days. One pass that buckets by
-   * date if a long log makes the page slow. */
-  const bars: ChannelBar[] = chart.bars.map((bar) => ({
-    label: chart.byDay ? String(+bar.from.slice(8)) : bar.label,
-    title: chart.byDay
-      ? thaiDay(bar.from, { weekday: "long", day: "numeric", month: "long" })
-      : bar.title,
-    values: bar.from > today ? null : values(bar.from, bar.to),
-  }));
-  // The table under the chart is by month, whatever the bars' step.
-  const months =
-    chart.by === "month"
-      ? bars
-      : rangeBuckets(range.from, range.to, "month").bars.map((bar) => ({
-          label: bar.label,
-          title: bar.title,
-          values: bar.from > today ? null : values(bar.from, bar.to),
-        }));
-  const chartName = ` ${stepName[chart.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
+  // ยอดขายรายวัน: this month's days, each channel before GP; the points not jotted that day.
+  const days: string[] = [];
+  for (let d = from; d <= today; d = shiftDays(d, 1)) days.push(d);
+  const grid = saleDays(db, from, today, today, scope).cells;
+  const bars: ChannelBar[] = days.map((day) => {
+    const rows = channelSales(db, day, day, scope);
+    const unjotted = grid
+      .filter(
+        (c) =>
+          c.date === day && (c.status === "missing" || c.status === "today"),
+      )
+      .map((c) => placeName(db.config, c.point));
+    return {
+      label: String(+day.slice(8)),
+      title: `${thaiDay(day, { weekday: "long", day: "numeric", month: "long" })}${unjotted.length ? ` · ยังไม่จด: ${unjotted.join(", ")}` : ""}`,
+      values: channels.map(
+        (s) => rows.find((r) => r.key === s.key)?.sales ?? 0,
+      ),
+    };
+  });
+  const span = `${dateLabel(from)} – ${dateLabel(today)}`;
 
-  const byBranch = netSalesByBranch(db, key, to);
-  const counted = branchSalesSummary(db, key, "month").rows;
-  const piecesOf = (branch: string) =>
-    counted
-      .filter((row) => row.branch === branch)
-      .reduce(
-        (a, row) => a + Object.values(row.counts).reduce((x, y) => x + y, 0),
-        0,
-      );
-  const branchRows = [
-    ...branches,
-    // Sales from the old books that name no branch, when there are some.
-    ...(byBranch[""] ? [""] : []),
-  ]
-    .map((branch) => ({
-      name: branch || noBranch,
-      value: byBranch[branch] ?? 0,
-      note: `${qty(piecesOf(branch))} ${unit}`,
-      pending:
-        !byBranch[branch] && unpriced.branches.includes(branch) ? (
-          <MissingMark>รอยอดเงิน</MissingMark>
-        ) : undefined,
-    }))
-    .sort((a, b) => b.value - a.value);
+  const menus = productSales(db, from, today, (p) => menuCost(db, p), scope);
+  const live = new Set(
+    projects(db.config)
+      .filter((p) => !p.removed)
+      .flatMap((p) => p.points.map((pt) => pt.id)),
+  );
+  const open = new Map(points(db.config).map((pt) => [pt.id, pt]));
+  const byPoint = salesByPoint(db, from, today, scope).filter(
+    (r) =>
+      r.gross > 0 ||
+      (live.has(r.point) && pointOpen(open.get(r.point)!, today)),
+  );
+  // One point in scope (a point picked, or a project of one): its sales per channel instead.
+  const scoped = ids ?? [...open.keys()];
+  const only = scoped.length === 1 ? scoped[0] : "";
 
-  const todos = ws.todos;
-  const { limit, more } = useShowMore("", 6);
+  const counters: { text: string; n: number; names?: string[] }[] = [
+    {
+      text: "จุดขายที่ยังไม่จดยอดขายเมื่อวาน",
+      n: follow.unsold.length,
+      names: follow.unsold,
+    },
+    { text: "ของจัดสรรที่ยังไม่ยืนยันรับ", n: follow.unreceived },
+    { text: "รับของไม่ครบตามที่ส่ง", n: follow.shortReceived },
+    { text: "ยอดขายที่สต๊อกไม่พอตามสูตร", n: follow.shortSales },
+    ...(company
+      ? [
+          {
+            text: "PO รมควันที่ยังไม่มี Invoice ค่ารม",
+            n: follow.noInvoice.length,
+            names: follow.noInvoice,
+          },
+        ]
+      : []),
+    ...(projects(db.config).some(
+      (p) => p.type === "booth" && p.points.some((pt) => inScope(pt.id)),
+    )
+      ? [
+          {
+            text: "บูธจบงานแล้วแต่ยังมีของค้าง",
+            n: follow.leftovers.length,
+            names: follow.leftovers,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="flex flex-col gap-4">
-      {control}
+      <Caption>ข้อมูล {span}</Caption>
 
       <section
         aria-label="ตัวเลขหลัก"
@@ -256,16 +261,13 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
             aria-label={kpi.label}
             className="bg-surface"
             label={kpi.label}
-            value={
-              kpi.pending ??
-              (kpi.way ? flowBaht(kpi.value, kpi.way) : balanceBaht(kpi.value))
-            }
+            value={kpi.value}
             // Under the figure, as the mockup has it: a 2-column phone has no room beside the label.
             note={
               <>
                 {kpi.note}
                 <span className="mt-2 flex">
-                  {kpi.badge || <StatusBadge status={kpi.status} />}
+                  <StatusBadge status={kpi.status} />
                 </span>
               </>
             }
@@ -273,134 +275,142 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
         ))}
       </section>
 
-      <Panel aria-label="ยอดขาย">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <Caption>
-            ยอดขายหลังหัก GP แยกช่องทาง{chartName}
-            {chartUnpriced.pieces > 0 &&
-              series.length > 0 &&
-              ` · เฉพาะรายการที่จดแล้ว ขาดยอดเงิน ${qty(chartUnpriced.pieces)} ${unit}`}
-          </Caption>
-          <ChartRange range={range} />
-        </div>
-        <ChannelSalesChart
-          label={`กราฟแท่งยอดขายหลังหัก GP แยกช่องทาง${chartName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[chart.by].unit}`}
-          series={series}
-          bars={bars}
-          months={months}
-          empty={
-            chartUnpriced.pieces
-              ? `ขายแล้ว ${qty(chartUnpriced.pieces)} ${unit} ยังขาดยอดเงิน`
-              : undefined
-          }
-        />
-      </Panel>
-
       <div className="grid items-start gap-4 lg:grid-cols-2">
+        <FigureCard title="ยอดขายรายวัน" note="แยกตามช่องทาง · ก่อนหัก GP">
+          <div className="px-5 py-4 max-md:px-4">
+            <ChannelSalesChart
+              label={`กราฟแท่งยอดขายรายวันแยกช่องทาง ${span} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละวัน`}
+              series={channels}
+              bars={bars}
+              months={[
+                {
+                  label: month,
+                  title: span,
+                  values: channels.map((c) => c.sales),
+                },
+              ]}
+              empty={
+                unpriced
+                  ? `มียอดขายที่ยังขาดยอดเงิน ${qty(unpriced)} รายการ`
+                  : undefined
+              }
+            />
+          </div>
+        </FigureCard>
+        <FigureCard
+          title="ยอดขายเหลือเป็นกำไรเท่าไร"
+          note={
+            full ? "เดือนนี้ถึงวันนี้" : "ระดับจุดขาย (ยังไม่หักค่าใช้จ่าย)"
+          }
+        >
+          <ProfitWaterfall data={flow} otherIncome={pl?.otherIncome} />
+        </FigureCard>
         <FigureCard
           title="เมนูขายดี"
-          note={`${period.name} · ค่าประมาณจากราคาและต้นทุนสินค้า`}
+          note="ยอดขายแต่ละเมนูไปเป็นต้นทุน GP และกำไร"
         >
           <TopProducts
             rows={menus.slice(0, 6)}
-            moneyMissing={noMoney}
+            moneyMissing={unpriced > 0}
             onRecipe={() => ws.setTab("menu")}
           />
         </FigureCard>
-        <FigureCard
-          title="ยอดขายตามจุดขาย"
-          note={`${period.name} · หลังหัก GP`}
-        >
-          <Bars
-            total={Object.values(byBranch).reduce((a, b) => a + b, 0)}
-            rows={branchRows}
-          />
-        </FigureCard>
+        {!only ? (
+          <FigureCard title="ยอดขายตามจุดขาย" note="เรียงจากมากไปน้อย">
+            <Bars
+              total={byPoint.reduce((a, r) => a + r.gross, 0)}
+              rows={byPoint.map((r) => ({
+                name: r.name,
+                value: r.gross,
+                note: (
+                  <>
+                    {qty(r.qty)} {unit} · กำไร{" "}
+                    {balanceBaht(Math.round(r.profit))}
+                  </>
+                ),
+              }))}
+            />
+          </FigureCard>
+        ) : (
+          <FigureCard
+            title="ยอดขายตามช่องทาง"
+            note={placeName(db.config, only)}
+          >
+            <Bars
+              total={gross}
+              rows={channels.map((c) => ({
+                name: c.name,
+                value: c.sales,
+                note: c.gp ? `GP ${c.gp}%` : undefined,
+              }))}
+            />
+          </FigureCard>
+        )}
         <FigureCard
           title="เงินในบัญชีบริษัท"
-          note={`เงินคงเหลือรายวัน ${dateLabel(period.start)} – ${dateLabel(last)}`}
+          note={`ตั้งแต่ ${dateLabel(first)}`}
         >
           <div className="px-5 py-4 max-md:px-4">
             <CashLineChart
-              label={`กราฟเส้นเงินในบัญชีบริษัทรายวัน ${dateLabel(period.start)} – ${dateLabel(last)} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละวัน`}
-              points={days.map((day, i) => ({
-                label:
-                  String(+day.slice(8)) +
-                  (key.length === 4
-                    ? ` ${thaiDay(day, { month: "short" })}`
-                    : ""),
+              label={`กราฟเส้นเงินในบัญชีบริษัทรายวัน ${dateLabel(first)} – ${dateLabel(today)} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละวัน`}
+              points={cashDays.map((day, i) => ({
+                label: thaiDay(day, { day: "numeric", month: "short" }),
                 title: dateLabel(day),
                 value: balances[i],
               }))}
             />
           </div>
         </FigureCard>
-        <FigureCard
-          title="รายการที่ต้องตาม"
-          note={todos.length ? `${todos.length} รายการ` : undefined}
-        >
-          {todos.length ? (
-            <div className="grid gap-1.75 px-5 py-4 max-md:px-4">
-              {todos
-                .slice(0, limit)
-                .map((todo, index) =>
-                  todoOpens(todo) ? (
-                    <AlertListItem
-                      as="button"
-                      key={`${todo.text}-${index}`}
-                      title={todo.text}
-                      className="min-h-11 items-center"
-                      onClick={() => ws.openTodo(todo)}
-                    />
-                  ) : (
-                    <AlertListItem
-                      key={`${todo.text}-${index}`}
-                      title={todo.text}
-                      className="min-h-11 items-center border-transparent bg-bg p-2.5"
-                    />
-                  ),
-                )}
-            </div>
-          ) : (
-            <EmptyState
-              compact
-              text="ไม่มีรายการค้าง"
-              className="m-0 px-5 py-4"
-            />
-          )}
-          <ShowMore shown={limit} total={todos.length} onMore={more} />
+        <FigureCard title="รายการที่ต้องตาม">
+          <ul className="m-0 grid list-none gap-0 px-5 py-2 max-md:px-4">
+            {counters.map((c) => (
+              <li
+                key={c.text}
+                className="flex items-center justify-between gap-3 border-b border-border py-2.5 text-body-sm last:border-b-0"
+              >
+                <span>
+                  {c.text}
+                  {!!c.names?.length && (
+                    <Caption as="span" className="ml-1.5">
+                      {c.names.join(", ")}
+                    </Caption>
+                  )}
+                </span>
+                <Badge tone={c.n ? "warning" : "neutral"}>{qty(c.n)}</Badge>
+              </li>
+            ))}
+          </ul>
           <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border px-5 py-3 text-caption text-text-secondary max-md:px-4">
             <span className="inline-flex items-center gap-1.5">
               <StatusBadge status="real" /> จดครบ
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <StatusBadge status="est" /> คำนวณจาก GP หรือต้นทุนสินค้า
+              <StatusBadge status="est" /> คำนวณจาก GP หรือสูตร
             </span>
             <span className="inline-flex items-center gap-1.5">
               <StatusBadge status="inc" /> ยังจดไม่ครบ ตัวเลขอาจต่ำกว่าจริง
             </span>
           </p>
         </FigureCard>
+        {project && <ProjectCards db={db} project={project} today={today} />}
       </div>
 
-      <FigureCard title="รายได้ตามช่องทาง" note={period.name}>
+      <FigureCard title="รายได้ตามช่องทาง" note={span}>
         <FigureTable>
           <thead>
             <tr>
               <th className={th}>ช่องทาง</th>
+              <th className={th}>วิธีที่เงินเข้า</th>
+              <th className={cn(th, "text-right")}>จำนวน</th>
               <th className={cn(th, "text-right")}>ยอดขาย</th>
               <th className={cn(th, "text-right")}>GP</th>
-              <th className={cn(th, "text-right")}>ควรได้รับ</th>
+              <th className={cn(th, "text-right")}>เงินเข้าร้าน</th>
               <th className={th}>สถานะเงิน</th>
             </tr>
           </thead>
           <tbody>
             {channels.map((row) => {
-              // The old books' sales are the receivables' row with no channel.
-              const due = owed.find(
-                (c) => c.key === (row.key === legacySale.key ? "" : row.key),
-              );
-              const left = due?.left;
+              const c = settings.find((s) => s.key === row.key);
               return (
                 <tr key={row.key}>
                   <td className={td}>
@@ -414,6 +424,10 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
                       {row.name}
                     </span>
                   </td>
+                  <td className={cn(td, "text-text-secondary")}>
+                    {c?.note || "—"}
+                  </td>
+                  <Num>{qty(row.pieces)}</Num>
                   <Num>{flowBaht(row.sales, "in")}</Num>
                   <Num>
                     {row.gpAmount ? (
@@ -429,14 +443,10 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
                   </Num>
                   <Num className="font-semibold">{flowBaht(row.net, "in")}</Num>
                   <td className={td}>
-                    {left === undefined ? (
-                      "—"
-                    ) : left <= 0 && !due?.complete ? (
-                      <MissingMark>รอตรวจยอดรับ</MissingMark>
-                    ) : left > 0 ? (
-                      <Badge tone="warning">ค้างรับ {baht(left)}</Badge>
+                    {c?.settle === "handover" ? (
+                      <Badge tone="warning">รอนำส่ง</Badge>
                     ) : (
-                      <Badge tone="success">รับครบ</Badge>
+                      <Badge tone="success">เข้าบัญชีแล้ว</Badge>
                     )}
                   </td>
                 </tr>
@@ -444,30 +454,14 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
             })}
             {!channels.length && (
               <tr>
-                <td className={cn(td, "text-text-secondary")} colSpan={5}>
-                  {noMoney
-                    ? `ขายแล้ว ${qty(unpriced.pieces)} ${unit} ยังขาดยอดเงิน`
-                    : "ยังไม่มียอดขายในช่วงนี้"}
+                <td className={cn(td, "text-text-secondary")} colSpan={7}>
+                  ไม่มียอดขายในช่วงนี้
                 </td>
               </tr>
             )}
           </tbody>
         </FigureTable>
       </FigureCard>
-
-      {!!pl.otherIncome && (
-        <FigureCard title="รายได้อื่นแยกรายการ" note="นับเมื่อได้รับเงินแล้ว">
-          <Bars
-            total={pl.otherIncome}
-            rows={Object.entries(pl.byIncome)
-              .map(([item, value]) => ({
-                name: item || "ไม่ระบุรายการ",
-                value,
-              }))
-              .sort((a, b) => b.value - a.value)}
-          />
-        </FigureCard>
-      )}
     </div>
   );
 }

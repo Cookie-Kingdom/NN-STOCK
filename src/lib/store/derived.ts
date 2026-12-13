@@ -1,7 +1,6 @@
 /** Figures recomputed from the entry log (stock, cost, yield, money); nothing here is stored.
  *  `today` is always a parameter (`YYYY-MM-DD`, Bangkok), so every function stays pure. */
 import {
-  branches,
   canChange,
   capexCategory,
   centralPlace,
@@ -27,8 +26,17 @@ import {
   productMeatKg,
   productMoney,
   productQty,
+  giftQty,
   products,
+  projects,
+  projectOfPoint,
+  points,
+  pointOpen,
+  placeName,
+  pointOf,
   sheets,
+  type CountStatus,
+  type TransferStatus,
   type Material,
   type Product,
   type Sheet,
@@ -41,6 +49,7 @@ import {
   capitalOutType,
   incomeTypeOf,
   shopProject,
+  suppliers,
   type Database,
   type Entry,
   type EntryKind,
@@ -158,20 +167,6 @@ export const byDateAt = (
   a: { date: string; at: string },
   b: { date: string; at: string },
 ) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at);
-/** T15: a channel's GP % on `date` (`salesChannels(config, date)`), each date's list read
- *  once per reader. A key not in Settings has none. */
-function gpOn(config: Values) {
-  const byDate = new Map<string, Map<string, number>>();
-  return (key: string, date: string) => {
-    let gps = byDate.get(date);
-    if (!gps)
-      byDate.set(
-        date,
-        (gps = new Map(salesChannels(config, date).map((c) => [c.key, c.gp]))),
-      );
-    return gps.get(key) ?? 0;
-  };
-}
 /** T15: the product list as it stood on `date` (`products(config, date)`), each date's read
  *  once per reader. */
 function productsOn(config: Values) {
@@ -182,21 +177,123 @@ function productsOn(config: Values) {
     return list;
   };
 }
-/** V2-CAL-01: a sale's money in over every channel, and the GP the channels take from it
- *  (T15: at the GP of the sale's own day).
- *  Money from the old books (`legacySale`) is already after GP: counted whole, GP 0. The
- *  day's total (`saleTotal`), typed, is the money instead of the channels it breaks down. */
-export function saleMoney(config: Values, sale: Entry) {
-  let sales = num(sale.values, legacySale.key),
-    gp = 0;
-  for (const channel of salesChannels(config, sale.date)) {
-    sales += num(sale.values, channel.key);
-    gp += (num(sale.values, channel.key) * channel.gp) / 100;
+/** One line of a sale (`saleLines`): `qty` pieces of `product` on `channel` at the `price` stamped
+ *  at the save (null: the menu had no price then), `gross` = qty × price, `gp` the channel's
+ *  share of it at the GP of the sale's day (T15). A gift line (`gift`) has no channel, price or
+ *  money. A sale saved before 2026-12-13 has no pieces per channel: each channel's money is a
+ *  line of no product (its pieces stay `productQty`'s), money from the old books a `legacySale`
+ *  line with no GP, and a typed 「ยอดขายรวม」 beyond the channels a `saleTotal` line. */
+export type SaleLine = {
+  product: string;
+  channel: string;
+  qty: number;
+  price: number | null;
+  gross: number;
+  gp: number;
+  gift: boolean;
+};
+/** `salesChannels(config, date)` once per config and day: every reader of the sales walks them. */
+const channelsCache = new WeakMap<
+  Values,
+  Map<string, ReturnType<typeof salesChannels>>
+>();
+const channelsOn = (config: Values, date: string) => {
+  let byDay = channelsCache.get(config);
+  if (!byDay) channelsCache.set(config, (byDay = new Map()));
+  let list = byDay.get(date);
+  if (!list) byDay.set(date, (list = salesChannels(config, date)));
+  return list;
+};
+/** The one reader of a `sale` note's lines (2026-12-13): every figure of a sale (money, pieces,
+ *  GP, what it cuts) is worked out from these. A closed day has none. */
+export function saleLines(config: Values, sale: Entry): SaleLine[] {
+  const v = sale.values;
+  // A day jotted as not selling holds no money, whatever else it holds.
+  if (v.closed) return [];
+  const channels = channelsOn(config, sale.date);
+  const lines: SaleLine[] = [];
+  const line = (
+    product: string,
+    channel: string,
+    qty: number,
+    price: number | null,
+    gross: number,
+    gp = 0,
+  ) => lines.push({ product, channel, qty, price, gross, gp, gift: false });
+  for (const key in v) {
+    const qty = num(v, key);
+    if (!qty) continue;
+    if (key.startsWith("gift."))
+      lines.push({
+        product: key.slice(5),
+        channel: "",
+        qty,
+        price: null,
+        gross: 0,
+        gp: 0,
+        gift: true,
+      });
+    if (!key.startsWith("qty.")) continue;
+    const channel = channels.find((c) => key.endsWith(`.${c.key}`));
+    const ch = channel?.key ?? key.slice(key.lastIndexOf(".") + 1);
+    const product = key.slice(4, -ch.length - 1);
+    const stamped = v[`price.${product}.${ch}`] ?? "";
+    const price = stamped === "" ? null : Number(stamped) || 0;
+    const gross = qty * (price ?? 0);
+    line(product, ch, qty, price, gross, (gross * (channel?.gp ?? 0)) / 100);
   }
-  if (typed(sale.values, saleTotal.key))
-    sales = num(sale.values, saleTotal.key);
+  // Saved before the lines (no piece, gift or price key at all): the money as jotted.
+  if (lines.length || Object.keys(v).some((k) => /^(qty|gift|price)\./.test(k)))
+    return lines;
+  let held = 0;
+  for (const c of channels)
+    if (num(v, c.key)) {
+      held += num(v, c.key);
+      line("", c.key, 0, null, num(v, c.key), (num(v, c.key) * c.gp) / 100);
+    }
+  if (num(v, legacySale.key))
+    line("", legacySale.key, 0, null, num(v, legacySale.key));
+  held += num(v, legacySale.key);
+  if (typed(v, saleTotal.key) && num(v, saleTotal.key) !== held)
+    line("", saleTotal.key, 0, null, num(v, saleTotal.key) - held);
+  return lines;
+}
+/** V2-CAL-01: a sale's money in over every channel (`saleLines`: pieces × the price stamped),
+ *  and the GP the channels take from it (T15: at the GP of the sale's own day). */
+export function saleMoney(config: Values, sale: Entry) {
+  let sales = 0,
+    gp = 0;
+  for (const l of saleLines(config, sale)) {
+    sales += l.gross;
+    gp += l.gp;
+  }
   return { sales, gp };
 }
+/** Which points a reader takes in: one `point`, the points of one `project`, or every sale
+ *  (none given). */
+export type SaleScope = { project?: string; point?: string };
+/** The points of `scope`, or null for every sale (a sale of no point, the old books', too). */
+export const scopePoints = (config: Values, scope: SaleScope = {}) =>
+  scope.point
+    ? [scope.point]
+    : scope.project
+      ? (projects(config)
+          .find((p) => p.id === scope.project)
+          ?.points.map((pt) => pt.id) ?? [])
+      : null;
+/** The live `sale` notes in `scope` dated `from`..`to` (text bounds, as `plBetween`), closed
+ *  days included. */
+export const salesIn = (
+  db: Database,
+  from: string,
+  to: string,
+  scope: SaleScope = {},
+) => {
+  const ids = scopePoints(db.config, scope);
+  return entries(db, "sale").filter(
+    (e) => e.date >= from && e.date <= to && (!ids || ids.includes(e.branch)),
+  );
+};
 type Outflow = {
   date: string;
   category: string;
@@ -236,13 +333,21 @@ type Inflow = {
   amount: number;
   /** In hand (status รับแล้ว); false while it is still awaited (รอรับ). */
   received: boolean;
+  /** The point the money is of: booth cash handed over names it (`values.point`), a direct
+   *  channel's sale is its own point's; "" otherwise. */
+  point: string;
   entryId: string;
 };
 /** V2-PAY-09: every money-in line of the `income` notes: one with an amount typed that is not
  *  cancelled. The only reader of income, as `outflows` is of money out; a branch's sales are
  *  `saleMoney`. A status never picked is รับแล้ว (an amount is typed), as the ledger reads it. */
 export function inflows(db: Database): Inflow[] {
-  return entries(db, "income")
+  const direct = new Set(
+    salesChannels(db.config)
+      .filter((c) => c.settle === "direct")
+      .map((c) => c.key),
+  );
+  const jotted: Inflow[] = entries(db, "income")
     .filter((e) => e.values.status !== "cancelled" && typed(e.values, "amount"))
     .map(({ id, date, values: v }) => ({
       date,
@@ -253,8 +358,34 @@ export function inflows(db: Database): Inflow[] {
       project: v.purpose === "project" ? (v.project ?? "") : "",
       amount: num(v, "amount"),
       received: v.status !== "pending",
+      point: v.point ?? "",
       entryId: id,
     }));
+  // 2026-12-13: a direct channel (QR into the shop's account) is received on the sale's day,
+  // nobody jots it: a sales receipt of the point's project per sale and channel.
+  const paid: Inflow[] = [];
+  if (direct.size)
+    for (const sale of entries(db, "sale")) {
+      const by = new Map<string, number>();
+      for (const l of saleLines(db.config, sale))
+        if (direct.has(l.channel))
+          by.set(l.channel, (by.get(l.channel) ?? 0) + l.gross - l.gp);
+      for (const [channel, amount] of by)
+        if (amount)
+          paid.push({
+            date: sale.date,
+            type: "sales",
+            item: placeName(db.config, sale.branch),
+            channel,
+            purpose: "project",
+            project: projectOfPoint(db.config, sale.branch)?.id ?? "",
+            amount,
+            received: true,
+            point: sale.branch,
+            entryId: sale.id,
+          });
+    }
+  return [...jotted, ...paid];
 }
 type Pl = {
   /** The sales receipts received (V2-PAY-09 `รับเงินค่าขาย`): what the channels paid, already
@@ -413,7 +544,7 @@ type SalesSummaryRow = {
 };
 /** สรุปยอดขายสาขา: the branches' live `sale` notes dated under `period` (a `YYYY-MM` or a
  *  `YYYY` prefix), one row per day or per month and branch, newest first, then in the order
- *  of `branches` (a sale with no branch last); only a day or month with a sale. `total` adds
+ *  of the points (`points`, a sale with no point last); only a day or month with a sale. `total` adds
  *  them up, so its money is the period's `byBranch` summed. */
 export function branchSalesSummary(
   db: Database,
@@ -439,9 +570,10 @@ export function branchSalesSummary(
       add(rows.get(id)!, sale);
       add(total, sale);
     }
+  const ids = points(db.config).map((pt) => pt.id);
   const order = (branch: string) => {
-    const at = branches.indexOf(branch);
-    return at < 0 ? branches.length : at;
+    const at = ids.indexOf(branch);
+    return at < 0 ? ids.length : at;
   };
   return {
     rows: [...rows.values()].sort(
@@ -527,6 +659,107 @@ export function receiptTotals(
   const tax = Math.round(sum * rate) / 100;
   return { amounts, priced, sum, rate, vat: tax, total: sum + tax };
 }
+/** One line of a supply PO (`supplyOrder.lines`, Inventory 2026-12-13): an ingredient or a
+ *  material by its id, with the code (`sku`), name and unit `mutate` stamped on it, and its
+ *  qty and price a unit. A receipt's line (`supplyReceive.lines`) names the item, the qty
+ *  received and its `expiry` ("" for none). */
+export type SupplyLine = {
+  item: string;
+  sku: string;
+  name: string;
+  unit: string;
+  qty: number;
+  price: number;
+  expiry: string;
+};
+/** Lines stored as JSON, like `poLines`; anything unreadable is no line. */
+export function supplyLines(json = ""): SupplyLine[] {
+  let rows: unknown = [];
+  try {
+    rows = JSON.parse(json || "[]");
+  } catch {}
+  const text = (value: unknown) => (value == null ? "" : String(value));
+  return Array.isArray(rows)
+    ? rows
+        .filter((row) => row && typeof row.item === "string")
+        .map((row) => ({
+          item: row.item,
+          sku: text(row.sku),
+          name: text(row.name),
+          unit: text(row.unit),
+          qty: Number(row.qty) || 0,
+          price: Number(row.price) || 0,
+          expiry: text(row.expiry),
+        }))
+    : [];
+}
+/** A supply PO's state (`supplyOrders`), as the Inventory page badges it. */
+export const supplyStatuses = {
+  ordered: "รอรับของ",
+  received: "รับครบ",
+  partial: "รับไม่ครบ",
+  cancelled: "ยกเลิก",
+} as const;
+export type SupplyStatus = keyof typeof supplyStatuses;
+/** The live receipt of the supply PO `orderId` (one at most: `mutate` refuses a second). */
+export const supplyReceiptOf = (db: Database, orderId: string) =>
+  entries(db, "supplyReceive").find((e) => e.values.orderId === orderId);
+/** The day `days` after `date` (`YYYY-MM-DD`). */
+const plusDays = (date: string, days: number) =>
+  new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+/** Every live supply PO (Inventory 「สั่งซื้อและรับของ」), newest first: its lines with what
+ *  arrived (`received`, null before the receipt) and the expiry typed, what it is worth as
+ *  ordered (`value`, Σ qty × price) and as received (`receivedValue`); its state: `cancelled`
+ *  (an edit set `cancelled`), `ordered` before its receipt, then `received` when every line
+ *  came in full, else `partial` (one receipt closes it). `due`: the receipt's day plus the
+ *  supplier's credit days (`creditDays` of 「รายชื่อผู้ขาย」, by name; none = the same day),
+ *  null before the receipt. */
+export function supplyOrders(db: Database) {
+  const credit = new Map(
+    suppliers(db.config).map((s) => [s.name, s.creditDays ?? 0]),
+  );
+  return entries(db, "supplyOrder")
+    .map((entry) => {
+      const v = entry.values;
+      const receipt = supplyReceiptOf(db, entry.id);
+      const got = supplyLines(receipt?.values.lines);
+      const lines = supplyLines(v.lines).map((line) => {
+        const r = got.find((g) => g.item === line.item);
+        return {
+          ...line,
+          received: receipt ? (r?.qty ?? 0) : null,
+          expiry: r?.expiry ?? "",
+        };
+      });
+      const status: SupplyStatus =
+        v.cancelled === "1"
+          ? "cancelled"
+          : !receipt
+            ? "ordered"
+            : lines.every((l) => (l.received ?? 0) >= l.qty)
+              ? "received"
+              : "partial";
+      return {
+        entry,
+        number: v.orderNumber ?? "",
+        supplier: v.supplier ?? "",
+        to: v.to ?? "",
+        lines,
+        value: lines.reduce((a, l) => a + l.qty * l.price, 0),
+        receivedValue: lines.reduce(
+          (a, l) => a + (l.received ?? 0) * l.price,
+          0,
+        ),
+        status,
+        receipt,
+        due: receipt
+          ? plusDays(receipt.date, credit.get(v.supplier ?? "") ?? 0)
+          : null,
+      };
+    })
+    .sort((a, b) => byDateAt(b.entry, a.entry));
+}
+export type SupplyOrder = ReturnType<typeof supplyOrders>[number];
 /** The live `purchase` entry of a PO lot. */
 const purchaseOf = (db: Database, poLotId: string) =>
   entries(db, "purchase", poLotId).at(-1);
@@ -941,6 +1174,60 @@ export function arrival(db: Database, transfer: Entry): Arrival {
       : Math.max(0, sent - qty),
   };
 }
+/** 2026-12-13: a confirmed move's state at its `to`: `wait` while its receipt is not in
+ *  (ระหว่างทาง), `bad` when the receipt fell short of what was sent (รับไม่ครบ, its `note`
+ *  saying why), else `ok`: received whole, or one that needs no receipt (into the central
+ *  warehouse, or saved before T10). `received` is null while waiting. */
+export function transferStatus(
+  db: Database,
+  transfer: Entry,
+): {
+  status: TransferStatus;
+  sent: number;
+  received: number | null;
+  reason: string;
+  receipt?: Entry;
+} {
+  const got = arrival(db, transfer);
+  const sent = num(transfer.values, "qty");
+  if (got.date === null)
+    return { status: "wait", sent, received: null, reason: "" };
+  return {
+    status: got.qty < sent ? "bad" : "ok",
+    sent,
+    received: got.qty,
+    reason: got.receipt?.values.note ?? "",
+    receipt: got.receipt,
+  };
+}
+/** The live `stockAdjust` notes that confirm a count (`countId`, 2026-12-13): each adds the
+ *  count's difference (`delta`) at its place. */
+export const countAdjusts = (db: Database) =>
+  entries(db, "stockAdjust").filter((e) => !!e.values.countId);
+/** A count's state (2026-12-13): `confirmed` once a live adjustment names it; `matched` with
+ *  no difference and nothing damaged; `superseded` once a later live count of the same item
+ *  at the same place is in; `recount` when the Owner sent it back (`recountNote`); else
+ *  `pending`, waiting for the Owner. */
+export function countStatus(db: Database, count: Entry): CountStatus {
+  if (countAdjusts(db).some((e) => e.values.countId === count.id))
+    return "confirmed";
+  const v = count.values;
+  if (num(v, "qty") === num(v, "before") && !(num(v, "damaged") > 0))
+    return "matched";
+  // Of two saved in the same instant, the later in the log.
+  const seq = (e: Entry) => db.entries.findIndex((x) => x.id === e.id);
+  if (
+    entries(db, "stockCount").some(
+      (e) =>
+        e.id !== count.id &&
+        e.values.place === v.place &&
+        e.values.item === v.item &&
+        (byDateAt(e, count) || seq(e) - seq(count)) > 0,
+    )
+  )
+    return "superseded";
+  return (v.recountNote ?? "").trim() ? "recount" : "pending";
+}
 /** The confirmed transfers to `branch` still waiting for its receipt (ระหว่างส่ง), oldest
  *  first. */
 export const pendingTransfers = (db: Database, branch: string) =>
@@ -972,6 +1259,15 @@ export function directMeatStock(
     sum(
       entries(db, "meatStock").filter(
         (e) => e.values.meatType === meatType && e.date <= date,
+      ),
+      "qty",
+    ) +
+    sum(
+      countAdjusts(db).filter(
+        (e) =>
+          e.values.item === meatType &&
+          e.values.warehouse === centralPlace &&
+          e.date <= date,
       ),
       "qty",
     ) -
@@ -1021,7 +1317,7 @@ export function smokeServiceRate(config: Values, kg: number) {
 /** The number the next document of `kind` gets, as `mutate` issues it on `date`: PO เนื้อ
  *  `PO-YYYY-NNNN`, PO รมควัน `SO-YYYY-NNNN` (the lot's number and the entry's orderNumber),
  *  dispatch `TR-YYYY-NNNN`, return `TR-YYYY-RNNNN`, ใบรับสินค้า `GR-YYYY-NNNN`, ใบเสนอราคา
- *  `QT-YYYY-NNNN`, a transfer `MV-YYYY-NNNN`. Deleted ones count: a number is never given
+ *  `QT-YYYY-NNNN`, a transfer `MV-YYYY-NNNN`, a supply PO `PS-YYYY-NNNN`. Deleted ones count: a number is never given
  *  twice. Null for a kind with no number. A draft shows it; the saved one may differ when
  *  another device saved first. */
 export function nextNumberPreview(
@@ -1043,8 +1339,14 @@ export function nextNumberPreview(
     goodsReceipt: ["GR", "receiptNumber"],
     quotation: ["QT", "quotationNumber"],
     transfer: ["MV", "transferNumber"],
+    supplyOrder: ["PS", "orderNumber"],
   } as const;
-  if (kind === "goodsReceipt" || kind === "quotation" || kind === "transfer") {
+  if (
+    kind === "goodsReceipt" ||
+    kind === "quotation" ||
+    kind === "transfer" ||
+    kind === "supplyOrder"
+  ) {
     // One past the highest of the year, a deleted one's included: a number is never reused.
     const [code, key] = papers[kind];
     const prefix = `${code}-${year}-`;
@@ -1071,6 +1373,10 @@ export const stockTypes = {
   meatAdjust: "ปรับยอด",
   /** A receipt short of what was sent (ค้างตรวจ): the shop as a whole holds it no more. */
   short: "รับขาด",
+  /** A count's difference the Owner confirmed, when it adds; one that takes is `waste`. */
+  count: "ปรับยอดจากการนับ",
+  /** What a supply PO's receipt brought in (`supplyReceive`). */
+  po: "รับเข้า (PO)",
 } as const;
 /** One SKU's quantity into (+) or out of (−) a place: "central" or a branch name. */
 export type StockMove = {
@@ -1082,7 +1388,7 @@ export type StockMove = {
   /** Its note's place in the log (an edit keeps the note's): orders the moves of one day. */
   seq: number;
   /** A `stockAdjust`: `qty` is the balance the place holds then (a branch's: at the end of
-   *  `date`), not a change. */
+   *  `date`), not a change. Not on a confirmed count's (`delta`): that one is a change. */
   set?: boolean;
   /** The note that moved it: the expense, the stockAdjust or the transfer (both legs). */
   entryId: string;
@@ -1153,19 +1459,41 @@ export function stockMoves(db: Database) {
         v.reference || v.vendor || "",
       );
   }
-  // The Owner's set balance at one place (adjustStock).
+  // The Owner's set balance at one place (adjustStock), or a count's confirmed difference
+  // (`delta`, 2026-12-13): added, never written over; one that takes is Waste.
   for (const e of entries(db, "stockAdjust"))
-    if (e.values.sku && typed(e.values, "qty"))
+    if (e.values.sku && typed(e.values, "qty")) {
+      const delta = e.values.delta === "1";
       move(
         e.values,
         e.values.warehouse || centralPlace,
         1,
         e,
         e,
-        stockTypes.set,
+        !delta
+          ? stockTypes.set
+          : num(e.values, "qty") < 0
+            ? stockTypes.waste
+            : stockTypes.count,
         e.values.note ?? "",
-        true,
+        !delta || undefined,
       );
+    }
+  // A supply PO's receipt brings each line's qty received into the PO's `to`, on its day; a
+  // cancelled PO's brings nothing (mutate refuses one anyway).
+  for (const o of supplyOrders(db))
+    if (o.receipt && o.status !== "cancelled")
+      for (const line of o.lines)
+        if (line.sku && line.received)
+          move(
+            { sku: line.sku, qty: String(line.received) },
+            o.to,
+            1,
+            o.receipt,
+            o.receipt,
+            stockTypes.po,
+            [o.number, o.supplier].filter(Boolean).join(" "),
+          );
   for (const e of transfers(db)) {
     const v = e.values;
     if (!v.sku || !typed(v, "qty")) continue;
@@ -1227,7 +1555,7 @@ export function sheetItems(db: Database, sheet: Sheet): Material[] {
       (e.kind === "stockAdjust" && e.branch) ||
       (e.kind === "transfer" &&
         e.values.draft !== "1" &&
-        branches.includes(e.values.to))
+        !!pointOf(db.config, e.values.to ?? ""))
     ) {
       if (e.values.meatType) referenced.add(e.values.meatType);
       if (e.values.item) referenced.add(e.values.item);
@@ -1282,12 +1610,15 @@ function sheetDays(
   return days;
 }
 /** What a `sale` or an `influencerBox` note of these `values` takes of an item by itself
- *  (V2-CAL-10): over every product, its count × the product's quantity of the item, and for
- *  the chili the `chiliAddons` of a note saved when tubes sold apart had their own field. */
+ *  (V2-CAL-10, the recipe cut of 2026-12-13): over every product, its pieces sold and given
+ *  away × the product's quantity of the item, the meat too, and for the chili the
+ *  `chiliAddons` of a note saved when tubes sold apart had their own field. */
 export const noteTakes = (list: Product[], itemId: string, values: Values) =>
   // Divided last: 27 boxes of 120 g are 3.24 kg, not 27 × 0.12.
   list.reduce(
-    (a, p) => a + productQty(p, values) * (p.items.get(itemId) ?? 0),
+    (a, p) =>
+      a +
+      (productQty(p, values) + giftQty(p, values)) * (p.items.get(itemId) ?? 0),
     0,
   ) /
     (isGramItem(itemId) ? 1000 : 1) +
@@ -1371,7 +1702,6 @@ export function branchDays(
   moves = stockMoves(db).moves,
 ) {
   const sheet = sheetOf(itemId);
-  const key = (figure: string) => `${figure}.${itemId}`;
   const auto = new Map<string, number>();
   const events: StockEvent[] = [];
   const add = (
@@ -1459,8 +1789,8 @@ export function branchDays(
         });
       else if ((sets.get(move.date)?.at ?? "") <= move.at)
         sets.set(move.date, move);
-  // Meat (every kind) is weighed and never comes out as the recipe says: the branch types what it used.
-  const weighed = isMeatItem(itemId);
+  // 2026-12-13: the sales and gifts cut every item of their recipe, the meat too; the daily
+  // sheet is gone (an old `daily` note still reads in the log, it moves no stock).
   const listOn = productsOn(db.config);
   const taken = new Map<string, number>();
   for (const kind of ["sale", "influencerBox"] as const)
@@ -1468,40 +1798,28 @@ export function branchDays(
       const qty = noteTakes(listOn(e.date), itemId, e.values);
       if (!qty) continue;
       taken.set(e.date, (taken.get(e.date) ?? 0) + qty);
-      if (!weighed)
-        events.push({
-          date: e.date,
-          type: kind === "sale" ? stockTypes.sale : stockTypes.gift,
-          ref: e.values.influencer ?? "",
-          qty: -qty,
-          entryId: e.id,
-        });
+      events.push({
+        date: e.date,
+        type: kind === "sale" ? stockTypes.sale : stockTypes.gift,
+        ref: e.values.influencer ?? e.values.giftTo ?? "",
+        qty: -qty,
+        entryId: e.id,
+      });
     }
-  const dailyIds = new Map<string, string>();
-  const daily = sheetDays(db, "daily", branch, sheet, dailyIds);
   let opening = 0;
-  const days = [
-    ...new Set([
-      ...auto.keys(),
-      ...taken.keys(),
-      ...daily.keys(),
-      ...sets.keys(),
-    ]),
-  ]
+  const days = [...new Set([...auto.keys(), ...taken.keys(), ...sets.keys()])]
     .sort()
     .map((date) => {
-      const noted = daily.get(date) ?? {};
-      /* A day's own figures after `opening`: in by itself, typed in, typed out, taken by the
-       * boxes, and what the Owner's set balance of the day changed (`adjusted`: it is what the
-       * day ends with, whatever else the day holds). */
+      /* A day's own figures after `opening`: in by itself, taken by the sales, and what the
+       * Owner's set balance of the day changed (`adjusted`: it is what the day ends with,
+       * whatever else the day holds). The sheet's figures are 0. */
       const moved = {
         autoReceived: auto.get(date) ?? 0,
-        received: num(noted, key("received")),
-        used: num(noted, key("used")),
-        sold: weighed ? 0 : (taken.get(date) ?? 0),
+        received: 0,
+        used: 0,
+        sold: taken.get(date) ?? 0,
       };
-      const left =
-        opening + moved.autoReceived + moved.received - moved.used - moved.sold;
+      const left = opening + moved.autoReceived - moved.sold;
       const target = sets.get(date);
       const adjusted = target ? target.qty - left : 0;
       const day = {
@@ -1509,13 +1827,13 @@ export function branchDays(
         opening,
         ...moved,
         adjusted,
-        waste: num(noted, key("waste")),
-        reason: noted[key("reason")] ?? "",
+        waste: 0,
+        reason: "",
         remaining: left + adjusted,
-        saved: daily.has(date),
+        saved: false,
         set: !!target || Object.values({ ...moved, adjusted }).some(Boolean),
-        weigh: weighed && taken.has(date),
-        dailyId: dailyIds.get(date),
+        weigh: false,
+        dailyId: undefined as string | undefined,
         setId: target?.entryId,
       };
       opening = day.remaining;
@@ -1526,8 +1844,8 @@ export function branchDays(
 /** The sale form's preview (V2-BR-13): what a sale of these `values` takes from the branch's
  *  stock and what is left of each item on `date` once it is saved, a line per item of the
  *  branch's sheets that the typed products hold. `saved`: the note being edited, which the
- *  stock already counts when its date is not after `date`. `weigh`: the meat, which the sale
- *  does not take: the form asks for the weight on the sheet instead of a figure. */
+ *  stock already counts when its date is not after `date`. The meat is cut by the recipe too
+ *  (2026-12-13): `weigh` is always false. `saleShortage` (ledger.ts) adds the cost. */
 export function salePreview(
   db: Database,
   branch: string,
@@ -1544,8 +1862,6 @@ export function salePreview(
       const take = noteTakes(list, item.id, values);
       if (!take) return [];
       const line = { id: item.id, name: item.name, unit: item.unit, take };
-      // The meat is not taken (branchItem): the branch weighs what it used.
-      if (isMeatItem(item.id)) return [{ ...line, left: 0, weigh: true }];
       const own =
         saved && savedList && saved.date <= date
           ? noteTakes(savedList, item.id, saved.values)
@@ -1593,7 +1909,7 @@ type SupplierBalance = {
   paid: number;
   left: number;
 };
-/** V2-CAL-13: per supplier, the bills (a PO เนื้อ's Invoice Foodiva, a PO รมควัน's Chef House invoice, a payment's
+/** V2-CAL-13: per supplier, the bills (a PO เนื้อ's Invoice Foodiva, a PO รมควัน's Chef House invoice, a supply PO received, a payment's
  *  "ยอดเต็มจำนวน") less the payments naming it. Only suppliers with a bill are listed. */
 export function supplierBalances(
   db: Database,
@@ -1631,6 +1947,10 @@ export function supplierBalances(
           "Chef House",
         num(e.values, "netPayable"),
       );
+  // A supply PO, once received: what came in (Inventory 2026-12-13).
+  for (const o of supplyOrders(db))
+    if (o.receipt && o.status !== "cancelled" && o.receipt.date <= on)
+      bill(o.supplier, o.receivedValue);
   for (const e of entries(db, "pay")) {
     if (!e.values.supplier || e.date > on) continue;
     of(e.values.supplier).paid += num(e.values, "amount");
@@ -1696,9 +2016,21 @@ export function cashBetween(
 export function receivables(db: Database) {
   const settings = salesChannels(db.config);
   const keys = new Set(settings.map((c) => c.key));
-  const gp = gpOn(db.config);
   const all = inflows(db);
   const sales = entries(db, "sale");
+  // T15: each sale after the GP of its own day (saleLines). The last row holds the old
+  // books' sales: their receipts name no channel.
+  const soldBy = new Map<string, number>();
+  for (const e of sales)
+    for (const l of saleLines(db.config, e)) {
+      const key = keys.has(l.channel)
+        ? l.channel
+        : l.channel === legacySale.key
+          ? ""
+          : null;
+      if (key !== null && !l.gift)
+        soldBy.set(key, (soldBy.get(key) ?? 0) + l.gross - l.gp);
+    }
   // A sale with no money names no channel: it leaves every row's base short.
   const unpriced = unpricedSales(db, "", "~").notes.length > 0;
   const row = (key: string, name: string) => {
@@ -1706,16 +2038,7 @@ export function receivables(db: Database) {
       (i) =>
         i.type === "sales" && (keys.has(i.channel) ? i.channel : "") === key,
     );
-    // The last row holds the old books' sales: their receipts name no channel. T15: each
-    // sale after the GP of its own day.
-    const sold = sales.reduce(
-      (a, e) =>
-        a +
-        (key
-          ? num(e.values, key) * (1 - gp(key, e.date) / 100)
-          : num(e.values, legacySale.key)),
-      0,
-    );
+    const sold = soldBy.get(key) ?? 0;
     const received = receipts
       .filter((i) => i.received)
       .reduce((a, i) => a + i.amount, 0);
@@ -1752,33 +2075,52 @@ export function receivables(db: Database) {
   };
 }
 /** Finance 2026-12-12: the money the sales channels still owe at the end of `date`, worked
- *  out, never jotted: each live `sale` dated by `date`, per channel of Settings, after its GP
- *  (as `channelSales`), whose payout day (sale date + the channel's `payDays`) is after
- *  `date`. Money from the old books and a typed total beyond the channels pay at once. Apart
- *  from `receivables`, which sets the jotted receipts against the sales. */
+ *  out, never jotted, per how each channel pays (`settle`, 2026-12-13), each sale after its GP
+ *  (`saleLines`): an app's sale until its payout day (sale date + `payDays`); a booth's cash
+ *  sold by `date` less the cash handed over by then (`boothCash`); a QR (direct) never. Money
+ *  from the old books and a typed total beyond the channels pay at once. Apart from
+ *  `receivables`, which sets the jotted receipts against the sales. */
 export function owedAt(db: Database, date: string) {
-  const channels = salesChannels(db.config);
-  const gp = gpOn(db.config);
+  const channels = new Map(salesChannels(db.config).map((c) => [c.key, c]));
   let owed = 0;
   for (const sale of entries(db, "sale"))
     if (sale.date <= date)
-      for (const c of channels)
-        if (shiftDays(sale.date, c.payDays) > date)
-          owed += num(sale.values, c.key) * (1 - gp(c.key, sale.date) / 100);
+      for (const l of saleLines(db.config, sale)) {
+        const c = channels.get(l.channel);
+        if (
+          c &&
+          (c.settle === "handover" ||
+            (c.settle === "app" && shiftDays(sale.date, c.payDays) > date))
+        )
+          owed += l.gross - l.gp;
+      }
+  for (const i of inflows(db))
+    if (
+      i.received &&
+      i.date <= date &&
+      i.type === "sales" &&
+      channels.get(i.channel)?.settle === "handover"
+    )
+      owed -= i.amount;
   return owed;
 }
 /** V2-CAL-14: the month's gift pieces, of every product, and roughly what they cost (each at
- *  its product's cost; null while one given away has none); never part of the P&L. */
-export function giftBoxes(db: Database, month: string) {
-  const gifts = entries(db, "influencerBox").filter((e) =>
-    e.date.startsWith(month),
+ *  its product's cost; null while one given away has none); never part of the P&L. The gifts
+ *  of the sales (`gift.<id>`, 2026-12-13) and of the older gift notes (`influencerBox`). */
+export function giftBoxes(db: Database, month: string, scope: SaleScope = {}) {
+  const ids = scopePoints(db.config, scope);
+  const old = entries(db, "influencerBox").filter(
+    (e) => e.date.startsWith(month) && (!ids || ids.includes(e.branch)),
   );
+  const sales = salesIn(db, month, `${month}~`, scope);
   const list = products(db.config);
   const costs = productCosts(db);
   let boxes = 0;
   let value: number | null = 0;
   for (const [at, product] of list.entries()) {
-    const qty = gifts.reduce((a, e) => a + productQty(product, e.values), 0);
+    const qty =
+      old.reduce((a, e) => a + productQty(product, e.values), 0) +
+      sales.reduce((a, e) => a + giftQty(product, e.values), 0);
     boxes += qty;
     const cost = costs[at].total;
     // The box's cost is asked for even with none given, as before the list.
@@ -1798,100 +2140,126 @@ export const saleDue = (db: Database, branch: string, date: string) =>
     (e) => e.role === "branch" && e.branch === branch && e.date === date,
   );
 
-/** Overview (005): the branches' `sale` notes dated `from`..`to` (text bounds, as `plBetween`)
- *  per sales channel: `sales` as jotted, `gpAmount` the channel's GP of it (each sale at the
- *  GP of its own day, T15; `gp` is the rate now), `net` what is left.
+/** Overview (005): the `sale` notes in `scope` dated `from`..`to` (text bounds, as `plBetween`)
+ *  per sales channel (`saleLines`): `sales` the gross (pieces × price), `gpAmount` the channel's
+ *  GP of it (each sale at the GP of its own day, T15; `gp` is the rate now), `net` what is
+ *  left, `pieces` sold (gifts apart).
  *  A row per channel of Settings with any sale, in Settings order (`slot`: its place there,
  *  which picks its chart colour); then the old books' money (`legacySale`, already after GP:
  *  no GP) and what a typed 「ยอดขายรวม」 holds beyond the channels (ไม่ระบุช่องทาง, no GP),
  *  each only when there is some; these two have no slot. */
-export function channelSales(db: Database, from: string, to: string) {
+export function channelSales(
+  db: Database,
+  from: string,
+  to: string,
+  scope: SaleScope = {},
+) {
   const settings = salesChannels(db.config);
-  const gpOf = gpOn(db.config);
-  const raw: Record<string, number> = {};
-  const gps: Record<string, number> = {};
-  let legacy = 0,
-    loose = 0;
-  for (const sale of entries(db, "sale"))
-    if (sale.date >= from && sale.date <= to) {
-      let held = num(sale.values, legacySale.key);
-      legacy += held;
-      for (const c of settings) {
-        const x = num(sale.values, c.key);
-        raw[c.key] = (raw[c.key] ?? 0) + x;
-        // T15: each sale's GP at the rate of its own day.
-        gps[c.key] = (gps[c.key] ?? 0) + (x * gpOf(c.key, sale.date)) / 100;
-        held += x;
-      }
-      if (typed(sale.values, saleTotal.key))
-        loose += Math.max(0, num(sale.values, saleTotal.key) - held);
+  const sums = new Map<string, { sales: number; gp: number; pieces: number }>();
+  for (const sale of salesIn(db, from, to, scope))
+    for (const l of saleLines(db.config, sale)) {
+      // A line with no price waits (`unpricedSales`): never ฿0 of a channel.
+      if (l.gift || (l.product && l.price === null)) continue;
+      const s = sums.get(l.channel) ?? { sales: 0, gp: 0, pieces: 0 };
+      sums.set(l.channel, {
+        sales: s.sales + l.gross,
+        gp: s.gp + l.gp,
+        pieces: s.pieces + l.qty,
+      });
     }
-  const row = (
-    key: string,
-    name: string,
-    gp: number,
-    slot: number | null,
-    sales: number,
-    gpAmount = 0,
-  ) => ({
-    key,
-    name,
-    gp,
-    slot,
-    sales,
-    gpAmount,
-    net: sales - gpAmount,
-  });
+  const row = (key: string, name: string, gp: number, slot: number | null) => {
+    const s = sums.get(key) ?? { sales: 0, gp: 0, pieces: 0 };
+    return {
+      key,
+      name,
+      gp,
+      slot,
+      sales: s.sales,
+      gpAmount: s.gp,
+      net: s.sales - s.gp,
+      pieces: s.pieces,
+    };
+  };
+  const loose = row(saleTotal.key, "ไม่ระบุช่องทาง", 0, null);
   return [
     ...settings.flatMap((c, slot) =>
-      raw[c.key]
-        ? [row(c.key, c.name, c.gp, slot, raw[c.key], gps[c.key])]
+      sums.get(c.key)?.sales || sums.get(c.key)?.pieces
+        ? [row(c.key, c.name, c.gp, slot)]
         : [],
     ),
-    ...(legacy ? [row(legacySale.key, "ยอดเดิม", 0, null, legacy)] : []),
-    ...(loose ? [row(saleTotal.key, "ไม่ระบุช่องทาง", 0, null, loose)] : []),
+    ...(sums.get(legacySale.key)?.sales
+      ? [row(legacySale.key, "ยอดเดิม", 0, null)]
+      : []),
+    ...(loose.sales > 0 ? [loose] : []),
   ];
 }
-/** Overview (005), all estimates: each product sold in the `sale` notes dated `from`..`to`,
- *  most sales first. `sales` = pieces × its price (0 while none is set), `gp` = `sales` × the
- *  span's GP share (`channelSales`: GP ÷ sales), `cost` = pieces × `costOf` its piece (null
- *  while that is), `profit` what is left. `costOf` is the caller's: Menu & Recipe's cost
- *  (`pieceCost`, null while its recipe is `incomplete`, handoff T04) lives in ledger.ts,
- *  which imports this file and reads it at load: importing it back would break the load. */
+/** Overview (005), all estimates: each product sold in the `sale` notes in `scope` dated
+ *  `from`..`to` (`saleLines`), most sales first. `sales` = its pieces × the price stamped on each
+ *  line, `gp` the channels' share of it, `cost` = (pieces + gifts) × `costOf` its piece, the gifts
+ *  being cost of sales as in `plStatement` (null while that is), `profit` what is left; a menu
+ *  only given away has a row with no pieces. `costOf` is
+ *  the caller's: Menu & Recipe's cost (`pieceCost`, null while its recipe is `incomplete`,
+ *  handoff T04) lives in ledger.ts, which imports this file and reads it at load: importing it
+ *  back would break the load. An older sale with pieces and no lines counts its pieces at the
+ *  product's price now, and the span's GP share. */
 export function productSales(
   db: Database,
   from: string,
   to: string,
   costOf: (product: Product) => number | null,
+  scope: SaleScope = {},
 ) {
   const list = products(db.config);
-  const qty = list.map(() => 0);
-  for (const sale of entries(db, "sale"))
-    if (sale.date >= from && sale.date <= to)
-      list.forEach((p, i) => (qty[i] += productQty(p, sale.values)));
-  const channels = channelSales(db, from, to);
-  const gross = channels.reduce((a, c) => a + c.sales, 0);
-  const share = gross
-    ? channels.reduce((a, c) => a + c.gpAmount, 0) / gross
-    : 0;
+  const sums = list.map(() => ({ qty: 0, gifts: 0, sales: 0, gp: 0 }));
+  const old: Entry[] = [];
+  for (const sale of salesIn(db, from, to, scope)) {
+    const lines = saleLines(db.config, sale);
+    if (!lines.some((l) => l.product)) old.push(sale);
+    for (const l of lines) {
+      const at = list.findIndex((p) => p.id === l.product);
+      if (at < 0) continue;
+      if (l.gift) {
+        sums[at].gifts += l.qty;
+        continue;
+      }
+      sums[at].qty += l.qty;
+      sums[at].sales += l.gross;
+      sums[at].gp += l.gp;
+    }
+  }
+  if (old.length) {
+    const channels = channelSales(db, from, to, scope);
+    const gross = channels.reduce((a, c) => a + c.sales, 0);
+    const share = gross
+      ? channels.reduce((a, c) => a + c.gpAmount, 0) / gross
+      : 0;
+    list.forEach((p, i) => {
+      const qty = old.reduce((a, e) => a + productQty(p, e.values), 0);
+      const sales = qty * (productMoney(db.config, p.id).price ?? 0);
+      sums[i].qty += qty;
+      sums[i].sales += sales;
+      sums[i].gp += sales * share;
+    });
+  }
   return list
     .flatMap((p, i) => {
-      if (!qty[i]) return [];
+      const { qty, gifts, sales, gp } = sums[i];
+      if (!qty && !gifts) return [];
       const { price } = productMoney(db.config, p.id);
       const each = costOf(p);
-      const sales = qty[i] * (price ?? 0);
-      const cost = each === null ? null : qty[i] * each;
+      // The gifts cost as pieces do: the cost of sales (mockup aggCost, plStatement).
+      const cost = each === null ? null : (qty + gifts) * each;
       return [
         {
           id: p.id,
           name: p.name,
           unit: p.unit,
-          qty: qty[i],
+          qty,
           price,
           sales,
-          gp: sales * share,
+          gp,
           cost,
-          profit: sales - sales * share - (cost ?? 0),
+          profit: sales - gp - (cost ?? 0),
         },
       ];
     })
@@ -1937,22 +2305,25 @@ export function cashBalances(db: Database, days: string[]) {
   );
 }
 /** Missing is not 0 (handoff UX-03, T01): the live `sale` notes dated `from`..`to` (text
- *  bounds, as `channelSales`) with pieces but no money typed at all: no channel's of Settings
- *  (a removed one too), no 「ยอดขายรวม」 and no 「ยอดเดิม」. A typed 0 is money (sold for
- *  nothing), never missing. `pieces` adds up their pieces; `branches` and `dates` name where
- *  and when, each once, in log order. Apart from `salesDue` (a day with no sale at all). */
+ *  bounds, as `channelSales`) whose money is not known: a line sold with no price stamped (the
+ *  menu had none on that channel), or, saved before the lines, pieces with no money typed at
+ *  all (no channel's of Settings, a removed one too, no 「ยอดขายรวม」 and no 「ยอดเดิม」). A
+ *  typed 0 is money (sold for nothing), never missing. `pieces` adds up their pieces;
+ *  `branches` and `dates` name where and when, each once, in log order. Apart from `salesDue`
+ *  (a day with no sale at all). */
 export function unpricedSales(db: Database, from: string, to: string) {
   const channels = salesChannels(db.config);
   const list = products(db.config);
-  const notes = entries(db, "sale").filter(
-    (e) =>
-      e.date >= from &&
-      e.date <= to &&
-      pieces(list, e.values) > 0 &&
-      !typed(e.values, saleTotal.key) &&
-      !typed(e.values, legacySale.key) &&
-      !channels.some((c) => typed(e.values, c.key)),
-  );
+  const notes = entries(db, "sale").filter((e) => {
+    if (e.date < from || e.date > to) return false;
+    const lines = saleLines(db.config, e);
+    return lines.some((l) => l.product)
+      ? lines.some((l) => l.product && !l.gift && l.price === null)
+      : pieces(list, e.values) > 0 &&
+          !typed(e.values, saleTotal.key) &&
+          !typed(e.values, legacySale.key) &&
+          !channels.some((c) => typed(e.values, c.key));
+  });
   return {
     notes,
     pieces: notes.reduce((a, e) => a + pieces(list, e.values), 0),
@@ -1960,19 +2331,173 @@ export function unpricedSales(db: Database, from: string, to: string) {
     dates: [...new Set(notes.map((e) => e.date))],
   };
 }
-/** Overview (005): how many branch-days dated `from`..`to` are `saleDue` (the branch was open
- *  and jotted no sale), in one pass over the log. */
-export function salesDue(db: Database, from: string, to: string) {
-  const within = (date: string) => date >= from && date <= to;
-  const sold = new Set(
-    entries(db, "sale")
-      .filter((e) => within(e.date))
-      .map((e) => `${e.branch} ${e.date}`),
+/** A text bound of a span (`2026-12`, `2026`, `2026-12~`) as its first or last day. */
+const boundDay = (bound: string, end: boolean) => {
+  const b = bound.replace("~", "");
+  if (b.length === 10) return b;
+  if (b.length === 4) return `${b}-${end ? "12-31" : "01-01"}`;
+  if (!end) return `${b}-01`;
+  const [y, m] = b.split("-").map(Number);
+  return `${b}-${new Date(Date.UTC(y, m, 0)).getUTCDate()}`;
+};
+/** How a point's day stands on the sales grid (สถานะการจดยอดรายวัน): `ok` a sale jotted, `closed`
+ *  jotted as not selling, `missing` an open day before `today` with neither, `today` today
+ *  with neither, `off` a day the point does not sell (a booth outside its dates, a point with
+ *  no dates before its first note) or after today. */
+export type SaleDayStatus = "ok" | "closed" | "missing" | "today" | "off";
+/** Sales (mockup สถานะการจดยอดรายวัน): each point of `scope` (every point when none) × each day
+ *  `from`..`to` (days, or text bounds as `plBetween`), its status and gross (`saleMoney`).
+ *  `missing`: how many cells are `missing`. */
+export function saleDays(
+  db: Database,
+  from: string,
+  to: string,
+  today: string,
+  scope: SaleScope = {},
+) {
+  const first = boundDay(from, false),
+    last = boundDay(to, true);
+  const days: string[] = [];
+  for (let d = first; d <= last; d = shiftDays(d, 1)) days.push(d);
+  const ids = scopePoints(db.config, scope);
+  const list = points(db.config).filter((pt) => !ids || ids.includes(pt.id));
+  const byDay = new Map<string, Entry[]>();
+  for (const e of salesIn(db, first, last, scope)) {
+    const key = `${e.branch} ${e.date}`;
+    byDay.set(key, [...(byDay.get(key) ?? []), e]);
+  }
+  // A point with no dates (a branch) sells from its first note on.
+  const since = new Map<string, string>();
+  for (const e of liveEntries(db))
+    if (e.branch && (!since.has(e.branch) || e.date < since.get(e.branch)!))
+      since.set(e.branch, e.date);
+  const cells = list.flatMap((pt) =>
+    days.map((date) => {
+      const notes = byDay.get(`${pt.id} ${date}`) ?? [];
+      const sold = notes.filter((e) => !e.values.closed);
+      const status: SaleDayStatus = sold.length
+        ? "ok"
+        : notes.length
+          ? "closed"
+          : !pointOpen(pt, date) ||
+              date > today ||
+              (!pt.from && !(since.get(pt.id)! <= date))
+            ? "off"
+            : date < today
+              ? "missing"
+              : "today";
+      return {
+        point: pt.id,
+        date,
+        status,
+        gross: sold.reduce((a, e) => a + saleMoney(db.config, e).sales, 0),
+      };
+    }),
   );
-  const open = new Set(
-    liveEntries(db)
-      .filter((e) => e.role === "branch" && within(e.date))
-      .map((e) => `${e.branch} ${e.date}`),
+  return {
+    days,
+    points: list,
+    cells,
+    missing: cells.filter((c) => c.status === "missing").length,
+  };
+}
+/** Overview (005): how many point-days `from`..`to` (text bounds) are `missing` on the sales
+ *  grid (`saleDays`): open, before `today`, with no sale and not closed. */
+export const salesDue = (
+  db: Database,
+  from: string,
+  to: string,
+  today: string,
+  scope: SaleScope = {},
+) => saleDays(db, from, to, today, scope).missing;
+
+/** Finance (mockup เงินสดหน้าบูธ): per point of `scope` that sells on a handover channel (booth
+ *  cash), the cash it sold after GP (`saleLines`), what the Owner recorded handed over (a sales
+ *  `income` of such a channel naming the point) and what it still holds. `waiting` adds up the
+ *  points still holding some. */
+export function boothCash(db: Database, scope: SaleScope = {}) {
+  const cash = new Set(
+    salesChannels(db.config)
+      .filter((c) => c.settle === "handover")
+      .map((c) => c.key),
   );
-  return [...open].filter((day) => !sold.has(day)).length;
+  const ids = scopePoints(db.config, scope);
+  const all = inflows(db);
+  const rows = points(db.config)
+    .filter(
+      (pt) =>
+        (!ids || ids.includes(pt.id)) && pt.channels.some((c) => cash.has(c)),
+    )
+    .map((pt) => {
+      const sold = entries(db, "sale", undefined, pt.id).reduce(
+        (a, e) =>
+          a +
+          saleLines(db.config, e)
+            .filter((l) => cash.has(l.channel))
+            .reduce((b, l) => b + l.gross - l.gp, 0),
+        0,
+      );
+      const received = all
+        .filter(
+          (i) =>
+            i.received &&
+            i.type === "sales" &&
+            cash.has(i.channel) &&
+            i.point === pt.id,
+        )
+        .reduce((a, i) => a + i.amount, 0);
+      return {
+        point: pt.id,
+        name: pt.name,
+        sold,
+        received,
+        waiting: Math.round((sold - received) * 100) / 100,
+      };
+    });
+  return {
+    rows,
+    waiting: rows.reduce((a, r) => a + Math.max(0, r.waiting), 0),
+  };
+}
+/** Finance (mockup เงินเข้าจากแอปรายวัน): what each app channel (`settle` app) pays for the sales
+ *  of `scope`, after GP, on its payout day (sale date + `payDays`) dated `from`..`to` (text
+ *  bounds, as `plBetween`). `days`: oldest first, only a day with a payout; `channels`: each
+ *  app channel of Settings with its total. Worked out from the sales, never jotted. */
+export function appPayouts(
+  db: Database,
+  from: string,
+  to: string,
+  scope: SaleScope = {},
+) {
+  const apps = salesChannels(db.config).filter((c) => c.settle === "app");
+  const byDay = new Map<string, Record<string, number>>();
+  for (const sale of salesIn(db, "", "~", scope))
+    for (const l of saleLines(db.config, sale)) {
+      const c = apps.find((a) => a.key === l.channel);
+      if (!c) continue;
+      const on = shiftDays(sale.date, c.payDays);
+      if (on < from || on > to) continue;
+      const day = byDay.get(on) ?? {};
+      day[c.key] = (day[c.key] ?? 0) + l.gross - l.gp;
+      byDay.set(on, day);
+    }
+  const days = [...byDay]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, byChannel]) => ({
+      date,
+      byChannel,
+      total: Object.values(byChannel).reduce((a, x) => a + x, 0),
+    }));
+  const channels = apps.map((c) => ({
+    key: c.key,
+    name: c.name,
+    total: days.reduce((a, d) => a + (d.byChannel[c.key] ?? 0), 0),
+  }));
+  return {
+    days,
+    channels: channels.filter(
+      (c) => c.total || !apps.find((a) => a.key === c.key)?.removed,
+    ),
+    total: days.reduce((a, d) => a + d.total, 0),
+  };
 }

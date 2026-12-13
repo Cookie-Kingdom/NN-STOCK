@@ -207,8 +207,12 @@ test("saving strips attachment bytes, updates the cache first and sends the know
   expect(latestDatabase().entries[0].values).toEqual({ attachment: "inv.pdf" });
   await settle();
   await expect(saved).resolves.toBe(true);
+  // The Owner's save also stamps each item's unit cost for the branches (none here).
   expect(mocks.rpc).toHaveBeenLastCalledWith("save_app_state", {
-    p_payload: latestDatabase(),
+    p_payload: {
+      ...latestDatabase(),
+      config: { ...latestDatabase().config, unitCosts: "{}" },
+    },
     p_expected_revision: 7,
   });
   saveDatabase(db);
@@ -246,7 +250,7 @@ test("saving sends the stored history back untouched and appends only the new en
   expect(mocks.rpc).toHaveBeenLastCalledWith("save_app_state", {
     p_payload: expect.objectContaining({
       entries: [smoke, { ...added, values: { boxes: "1" } }],
-      config,
+      config: { ...config, unitCosts: "{}" },
     }),
     p_expected_revision: 4,
   });
@@ -513,4 +517,28 @@ test("the revision poll reloads only when someone else saved", async () => {
   });
   await checkForUpdates();
   expect(latestDatabase().entries).toHaveLength(1);
+});
+
+test("only a branch's cache keeps the unit costs the Owner's save stamped", async () => {
+  const payload = {
+    version: 9,
+    lots: [],
+    entries: [],
+    config: { unitCosts: '{"m20":10}' },
+  };
+  await signInWithRow({ revision: 3, payload });
+  // The Owner always works the cost out: the stamp is not in its copy.
+  expect(latestDatabase().config.unitCosts).toBeUndefined();
+  // The role may be set after the load landed.
+  setSaveAppendOnly(true);
+  try {
+    expect(latestDatabase().config.unitCosts).toBe('{"m20":10}');
+  } finally {
+    setSaveAppendOnly(false);
+  }
+  expect(latestDatabase().config.unitCosts).toBeUndefined();
+  // The Owner's save stamps a fresh one, worked out from its log (no purchase: none).
+  mocks.rpc.mockResolvedValueOnce({ data: [{ revision: 4 }], error: null });
+  await saveDatabase(latestDatabase());
+  expect(mocks.rpc.mock.lastCall![1].p_payload.config.unitCosts).toBe("{}");
 });

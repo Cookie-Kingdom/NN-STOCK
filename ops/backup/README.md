@@ -17,6 +17,21 @@ goes when the project goes.
 
 A failed scheduled run emails whoever last changed the cron line.
 
+## What the dump holds
+
+`db/data.sql` is every row of `public.*` (but `app_state_history`) and the auth users, so a migration
+that adds a table or a column to `public` is backed up with no change here. Ones that matter to a
+restore:
+
+| Migration                                  | What it adds to the backup                                                                |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `20261125000001_app_state_history`         | `app_state_history`, left out of the dump (it is prod's own undo)                         |
+| `20261212000001_attachments_count_receipt` | files under `stockAdjust/` and `transferReceive/`                                         |
+| `20261213000000_project_points`            | `locations.point_id` (a booth staff account's point, `pt-<n>`); files under `stockCount/` |
+
+`summary.mjs` lists notes by the titles of `titles` in `src/lib/store/model.ts` (copied; update both).
+After changing `backup.yml` or `summary.mjs`, copy them to the backup repo again.
+
 ## Restore into a new project
 
 1. Create the project and apply `supabase/migrations/*.sql` in order (SQL editor or `psql`).

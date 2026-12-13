@@ -104,23 +104,39 @@ if (typeof window !== "undefined")
     listeners.forEach((listener) => listener());
   });
 
+/** A branch or booth account's location: its point of sale (`point_id`, 20261213000000), else
+ *  the legacy branch by name (account_branches in the SQL). */
+export type AccountLocation = { name_th: string; point_id?: string | null };
+
 function accountForProfile(
   profile: Profile,
-  locationName?: string,
+  location?: AccountLocation | null,
 ): Account | null {
   if (!profile.is_active) return null;
   /* Any other role (the retired L1_MANAGER and L3/L4 partner profiles) has no account: generic
    * inactive message.
    * So has a branch admin with no user_locations row: the server gives it no branch and would
-   * refuse every save, so it must not open as ศาลาแดง. */
-  const id: AccountId | null =
+   * refuse every save, so it must not open as ศาลาแดง. So has one whose point is not a branch
+   * or a booth's `pt-<n>` (accountById knows no other), and one with no point_id whose name
+   * holds neither branch's name (account_branches gives it none). */
+  const name = location?.name_th ?? "";
+  const point =
+    location?.point_id ||
+    (name.includes("มีนบุรี")
+      ? "มีนบุรี"
+      : name.includes("ศาลาแดง")
+        ? "ศาลาแดง"
+        : null);
+  const id: string | null =
     profile.role === "L1_OWNER"
       ? "owner"
-      : profile.role !== "L2_BRANCH_ADMIN" || !locationName
+      : profile.role !== "L2_BRANCH_ADMIN" || !point
         ? null
-        : locationName?.includes("มีนบุรี")
+        : point === "มีนบุรี"
           ? "minburi"
-          : "saladaeng";
+          : point === "ศาลาแดง"
+            ? "saladaeng"
+            : point;
   const base = accountById(id);
   return base ? { ...base, name: profile.display_name || base.name } : null;
 }
@@ -175,23 +191,22 @@ async function refreshSession() {
       error: "บัญชีนี้ยังไม่ได้ตั้งสิทธิ์ใช้งาน กรุณาติดต่อ Owner",
     });
 
-  let locationName: string | undefined;
+  let location: AccountLocation | undefined;
   if (profile.role === "L2_BRANCH_ADMIN") {
-    /* ponytail: one branch per account. With two rows the server (account_branches) scopes
-     * to both, but the app opens one: the lowest location_id, so it is at least the same
-     * one every time. */
+    /* One point per account: with two rows the app and the server (account_branches) both
+     * take the one on the lowest location_id. */
     const { data, error: locationError } = await supabase
       .from("user_locations")
-      .select("locations(name_th)")
+      .select("locations(name_th, point_id)")
       .eq("profile_id", userData.user.id)
       .order("location_id")
       .limit(1)
       .maybeSingle();
     // A failed request is not "no branch": keep the open workspace, as for the profile.
     if (state.account && locationError) return;
-    locationName = data?.locations?.name_th;
+    location = data?.locations ?? undefined;
   }
-  const account = accountForProfile(profile, locationName);
+  const account = accountForProfile(profile, location);
   publish({
     ready: true,
     account,
@@ -225,7 +240,7 @@ export async function signIn(email: string, password: string) {
     const account = accountById(id);
     if (!account)
       return localAuthError(
-        "โหมด local: ใช้อีเมล owner@local.test, saladaeng@ หรือ minburi@local.test",
+        "โหมด local: ใช้อีเมล owner@local.test, saladaeng@, minburi@ หรือ pt-1@local.test (จุดขายบูธ)",
       );
     resetDatabase();
     setLocalAccount(account);

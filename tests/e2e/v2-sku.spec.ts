@@ -16,25 +16,44 @@ import {
   toast,
 } from "./helpers";
 
-/* Product owns catalogue creation. Accounting only selects a registered item. */
+/* The catalogue lists (Maintenance, the old Product page) own creation; Accounting only selects
+ * a registered item. Phase 2: 「รายการสินค้า (SKU)」 is gone (assets, ITM-, are Accounting's
+ * 「รายการสินทรัพย์」), materials are MAT- and the branch's daily sheet is gone. */
 const ledgerRows = (page: Page) =>
   page.getByRole("table", { name: "บัญชีรายรับรายจ่าย" }).locator("tbody tr");
 const closeList = (page: Page) =>
   popup(page).getByRole("button", { name: "ปิด", exact: true }).last().click();
+/** The skipped tests' old list: 「รายการสินค้า (SKU)」 is gone. */
 const openSkus = async (page: Page) => {
-  await openPage(page, "Product");
+  await openPage(page, "Maintenance");
   await region(page, "รายการสินค้า (SKU)")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
 };
+/** A row of a stock table, by the item it starts with (the skipped test's old Stock). */
+const stockRow = (card: Locator, item: string) =>
+  card
+    .getByRole("row", { name: new RegExp(`^((SKU|RM|ING)-\\d+ )?${item}`) })
+    .getByRole("cell");
+/** An expense of `name`, picked from the list of its ประเภท. */
 const selectItem = async (page: Page, name: string, type = "อื่นๆ") => {
-  await openPage(page, "Accounting");
-  await jot(page, "บันทึกค่าใช้จ่าย");
-  await fill(page, [/^ประเภทสินค้า/, type], [/^รายการ/, name]);
+  await openPage(page, "บัญชี");
+  await jot(page, "บันทึกรายจ่าย");
+  await fill(page, [/^ประเภท(?!บิล)/, type], [/^ยอดจ่าย/, "100"]);
+  // A row of the list reads its name, then its code.
+  await form(page)
+    .getByLabel(/^รายการ/)
+    .click();
+  await page
+    .getByRole("listbox")
+    .getByRole("option", { name: new RegExp(`^${name} `) })
+    .click();
+  // What was bought is counted.
+  await fill(page, [/^จำนวน/, "1"]);
 };
 const addIngredient = async (page: Page, name: string) => {
-  await openPage(page, "Product");
-  await region(page, "รายชื่อวัตถุดิบ")
+  await openPage(page, "Maintenance");
+  await region(page, "รายการวัตถุดิบ")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
   await popup(page).getByRole("button", { name: "เพิ่มวัตถุดิบ" }).click();
@@ -42,16 +61,14 @@ const addIngredient = async (page: Page, name: string) => {
     .getByRole("textbox", { name: "ชื่อวัตถุดิบ ใหม่" })
     .fill(name);
   await popup(page)
+    .getByLabel("หน่วยนับ วัตถุดิบใหม่", { exact: true })
+    .fill("กก.");
+  await popup(page)
     .getByRole("button", { name: `บันทึก ${name}`, exact: true })
     .click();
   await expect(toast(page, `บันทึกแล้ว: ${name}`)).toBeVisible();
   await closeList(page);
 };
-/** A row of a stock table, by the item it starts with. */
-const stockRow = (card: Locator, item: string) =>
-  card
-    .getByRole("row", { name: new RegExp(`^((SKU|RM|ING)-\\d+ )?${item}`) })
-    .getByRole("cell");
 const assertUnknownItemUnavailable = async (page: Page, name: string) => {
   const item = form(page).getByRole("combobox", { name: /^รายการ/ });
   await item.fill(name);
@@ -61,9 +78,15 @@ const assertUnknownItemUnavailable = async (page: Page, name: string) => {
 };
 
 for (const [kind, title, name, code, confirmTitle] of [
-  ["sku", "รายการสินค้า (SKU)", "หมึกพิมพ์", "SKU-0024", "ลบรายการ SKU"],
-  ["material", "รายชื่อวัสดุ", "กล่องบรรจุ", "SKU-0001", "ลบวัสดุ"],
-  ["ingredient", "รายชื่อวัตถุดิบ", "ข้าวเหนียวดิบ", "ING-0001", "ลบวัตถุดิบ"],
+  ["asset", "รายการสินทรัพย์", "หมึกพิมพ์", "AST-0001", "ลบรายการ"],
+  [
+    "material",
+    "รายการวัสดุบรรจุภัณฑ์",
+    "กล่องบรรจุ",
+    "MAT-0001",
+    "ลบวัสดุบรรจุภัณฑ์",
+  ],
+  ["ingredient", "รายการวัตถุดิบ", "ข้าวเหนียวดิบ", "ING-0001", "ลบวัตถุดิบ"],
 ] as const) {
   test(`${title}: cancelling deletion keeps the row; confirming hides it after reload without purging its code`, async ({
     page,
@@ -72,11 +95,12 @@ for (const [kind, title, name, code, confirmTitle] of [
     await signInAs(page, "owner");
     if (kind !== "material") {
       // Product creates the row; an expense names it, so its code is on a ledger row.
-      if (kind === "sku") await addSku(page, name);
+      if (kind === "asset") await addSku(page, name);
       else await addIngredient(page, name);
-      await selectItem(page, name, kind === "sku" ? "อื่นๆ" : "วัตถุดิบ");
+      await selectItem(page, name, kind === "asset" ? "สินทรัพย์" : "วัตถุดิบ");
       await save(page);
-      await expect(ledgerRows(page)).toContainText([`${name}${code}`]);
+      // The book names the item; its code is the catalogue's (Phase 2: no code on the row).
+      await expect(ledgerRows(page).filter({ hasText: name })).toHaveCount(1);
     }
 
     const list = page.getByRole("dialog", { name: title, exact: true });
@@ -84,7 +108,7 @@ for (const [kind, title, name, code, confirmTitle] of [
       .getByRole("row")
       .filter({ has: page.getByRole("cell", { name: code, exact: true }) });
     const openList = async () => {
-      await openPage(page, "Product");
+      await openPage(page, "Maintenance");
       await region(page, title)
         .getByRole("button", { name: "เปิดรายการ", exact: true })
         .click();
@@ -120,13 +144,14 @@ for (const [kind, title, name, code, confirmTitle] of [
         .getByRole("button", { name: "ปิด", exact: true })
         .last()
         .click();
-      await openPage(page, "Accounting");
-      await expect(ledgerRows(page)).toContainText([`${name}${code}`]);
+      await openPage(page, "บัญชี");
+      await expect(ledgerRows(page).filter({ hasText: name })).toHaveCount(1);
     }
   });
 }
 
-test("Product issues SKU; Accounting reuses it and cannot create a new item", async ({
+// Skipped (Phase 2): 「รายการสินค้า (SKU)」 is gone and the expense form types no new item.
+test.skip("Product issues SKU; Accounting reuses it and cannot create a new item", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -163,12 +188,13 @@ test("Product issues SKU; Accounting reuses it and cannot create a new item", as
   await expect(popup(page).getByText("SKU-0026").first()).toBeVisible();
 });
 
-test("Product rename keeps the SKU and names old Accounting rows without recreating the old name", async ({
+// Skipped (Phase 2): 「รายการสินค้า (SKU)」 is gone and the expense form types no new item.
+test.skip("Product rename keeps the SKU and names old Accounting rows without recreating the old name", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Product");
+  await openPage(page, "Maintenance");
   const skus = region(page, "รายการสินค้า (SKU)");
   const list = popup(page);
   // Before any item: the 23 materials, the popup's first ten rows and the rest behind ดูเพิ่มเติม.
@@ -214,42 +240,51 @@ test("Product rename keeps the SKU and names old Accounting rows without recreat
   await expect(popup(page)).not.toContainText("ใหม่: ");
 });
 
-test("Product adds materials with stable SKU, used by Inventory and Accounting", async ({
+test("Maintenance adds materials with a stable MAT- code, used by Inventory and Accounting", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Product");
-  const materials = region(page, "รายชื่อวัสดุ");
+  await openPage(page, "Maintenance");
+  const materials = region(page, "รายการวัสดุบรรจุภัณฑ์");
   await expect(materials).toContainText("ทั้งหมด 23 รายการ");
   await materials.getByRole("button", { name: "เปิดรายการ" }).click();
   const list = popup(page);
   await list.getByRole("button", { name: "เพิ่มวัสดุ" }).click();
   await list
-    .getByRole("textbox", { name: "ชื่อวัสดุ ใหม่" })
+    .getByRole("textbox", { name: "ชื่อวัสดุบรรจุภัณฑ์ ใหม่" })
     .fill("เทปปิดกล่อง");
+  await list
+    .getByLabel("หน่วยนับ วัสดุบรรจุภัณฑ์ใหม่", { exact: true })
+    .fill("ม้วน");
   await list
     .getByRole("button", { name: "บันทึก เทปปิดกล่อง", exact: true })
     .click();
   await expect(toast(page, "บันทึกแล้ว: เทปปิดกล่อง")).toBeVisible();
-  await list.getByRole("searchbox").fill("sku-0024");
-  await expect(list.getByRole("row", { name: /^SKU-0024/ })).toContainText(
+  await list.getByRole("searchbox").fill("mat-0024");
+  await expect(list.getByRole("row", { name: /^MAT-0024/ })).toContainText(
     "เทปปิดกล่อง",
   );
   await closeList(page);
-  await openPage(page, "Inventory");
-  await page.getByRole("main").getByRole("searchbox").fill("เทปปิดกล่อง");
+  await openPage(page, "คลังสินค้า");
+  await page.getByLabel("ค้นหา Inventory").fill("เทปปิดกล่อง");
   await expect(
-    region(page, "รายการทั้งหมด").getByRole("row", {
-      name: /^SKU-0024 เทปปิดกล่อง/,
+    region(page, "Inventory").getByRole("row", {
+      name: /^MAT-0024 เทปปิดกล่อง/,
     }),
   ).toBeVisible();
   await selectItem(page, "เทปปิดกล่อง", "วัสดุบรรจุภัณฑ์");
-  await expect(popup(page).getByText("SKU-0024").first()).toBeVisible();
-  await assertUnknownItemUnavailable(page, "วัสดุที่ไม่ได้สร้างใน Product");
+  // The form shows the code of the item picked.
+  await expect(
+    popup(page)
+      .getByText("MAT-0024", { exact: true })
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
 });
 
-test("Product creates ING ingredients; Accounting selects them and branch Stock uses their rows", async ({
+// Skipped (Phase 2): the branch's daily stock sheet it saves is gone.
+test.skip("Product creates ING ingredients; Accounting selects them and branch Stock uses their rows", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -266,7 +301,7 @@ test("Product creates ING ingredients; Accounting selects them and branch Stock 
     .getByRole("button", { name: "ยกเลิก", exact: true })
     .click();
   await signInAs(page, "minburi");
-  await openPage(page, "Stock");
+  await openPage(page, "สต๊อก");
   await saveSheet(page, "พี่เอ", ["รับเพิ่ม", "ข้าวเหนียวดิบ", "7.5"]);
   await expect(sheetCell(page, "คงเหลือ", "ข้าวเหนียวดิบ")).toHaveText(
     "7.5 ชิ้น",
@@ -275,11 +310,11 @@ test("Product creates ING ingredients; Accounting selects them and branch Stock 
     page.getByRole("button", { name: "เพิ่มสินค้า", exact: true }),
   ).toHaveCount(0);
   await signInAs(page, "owner");
-  await openPage(page, "Stock");
+  await openPage(page, "สต๊อก");
   const row = stockRow(region(page, "วัตถุดิบของสาขา"), "ข้าวเหนียวดิบ");
   await expect(row.nth(0)).toHaveText("ING-0001");
   await expect(row.nth(4)).toContainText("7.5 ชิ้น");
   // Its row is on Stock, not Inventory.
-  await openPage(page, "Inventory");
+  await openPage(page, "คลังสินค้า");
   await expect(page.getByRole("main")).not.toContainText("ข้าวเหนียวดิบ");
 });

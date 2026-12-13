@@ -72,6 +72,10 @@ const entryKinds = [
   "payable",
   "goodsReceipt",
   "quotation",
+  "stockCount",
+  "supplyOrder",
+  "supplyReceive",
+  "workDay",
 ] as const;
 export type EntryKind = (typeof entryKinds)[number];
 /** The kinds an account jots (v2), in the order the kind picker lists them. `central`,
@@ -107,6 +111,10 @@ export const noteKinds = [
   "expense",
   "income",
   "transfer",
+  "stockCount",
+  "supplyOrder",
+  "supplyReceive",
+  "workDay",
 ] as const;
 export type NoteKind = (typeof noteKinds)[number];
 export const isNoteKind = (kind: EntryKind): kind is NoteKind =>
@@ -162,6 +170,16 @@ export const kindInfo: Record<
   stockItem: { group: "branch" },
   expense: { group: "ledger" },
   transfer: { group: "ledger" },
+  // A point's count (its own account, or the Owner for it); the Owner's of the central
+  // warehouse too (kindsFor).
+  stockCount: { group: "branch" },
+  // A supply PO (ใบสั่งซื้อ, Inventory 2026-12-13) and its one receipt: the Owner's, saved from
+  // Inventory 「สั่งซื้อและรับของ」, on no picker.
+  supplyOrder: { group: "ledger" },
+  supplyReceive: { group: "ledger" },
+  // A daily staff member's work day (Staff 2026-12-13): the Owner's, and a point's for its own
+  // point (kindsFor); jotted from Staff, on no picker.
+  workDay: { group: "branch" },
 };
 /** The pages a note is jotted from (`Tab` in lib/nav.ts, minus the ones with no picker:
  *  Daily Log is for looking), each with its kinds in the order its buttons stand. */
@@ -183,10 +201,12 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
   ],
   // A branch's Stock and Inventory. It has no Finance, so `pay` stands on both. The Owner's
   // two pages have none. The daily sheet (`daily`) is saved on the page.
-  meatStock: ["receive", "pay"],
+  // A point also jots its staff work days here (Staff 2026-12-13): a branch has no Staff page.
+  meatStock: ["receive", "pay", "workDay"],
   stock: ["pay"],
-  // A branch's Sales (the Owner has no such page, and may jot neither).
-  sales: ["sale", "influencerBox"],
+  // A point's Sales. Gift boxes are a column of the sale (2026-12-13): `influencerBox` is on no
+  // picker, its old notes still read.
+  sales: ["sale"],
   // Income and expense are jotted only from Accounting's top bar (Paragon Finance has none).
   finance: ["pay"],
   // The ledger's hand-jotted rows (the PO rows are worked out, never jotted).
@@ -194,12 +214,13 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
 };
 /** The kinds an account may jot (V2-ACC): a branch its own kinds and its payments (never an
  *  `expense` or an `income`: the ledger is the Owner's), the Owner everything but a branch's kinds. `mutate`
- *  refuses the rest. */
+ *  refuses the rest. A count (`stockCount`) both: a point its own, the Owner the central
+ *  warehouse's (and a point's for it, as the point's note: mutate). */
 export const kindsFor = (by: Actor): NoteKind[] =>
   noteKinds.filter(
     (kind) =>
       kind !== "stockItem" &&
-      (by.role === "branch"
+      (kind === "stockCount" || kind === "workDay" || by.role === "branch"
         ? kindInfo[kind].group === "branch" || kind === "pay"
         : kindInfo[kind].group !== "branch"),
   );
@@ -282,6 +303,147 @@ export const placeLabel = (place: string) =>
 /** The project every PO belongs to: the sidebar section of the shop's pages (nav.ts). What an
  *  `expense` buys for it is its stock (stockMoves). */
 export const shopProject = "Nerdnuea x LINE MAN";
+/** The booth project of the seed. Its id, like `shopProject`'s, is what older notes' `project`
+ *  holds; the name shown is the project row's (`projectName`). */
+export const paragonProject = "Nerdnuea x Paragon";
+/** A project of the sidebar (`config.projects`, 2026-12-13): a group of points of sale. A
+ *  delivery project's points sell all the time; a booth's between their `from` and `to`. */
+export const projectTypes = { delivery: "Delivery", booth: "บูธ" } as const;
+export type ProjectType = keyof typeof projectTypes;
+/** A point of sale (จุดขาย): a place stock is kept at and sales are jotted for. `id` is what
+ *  notes name (`entry.branch`, a transfer's `to`, a warehouse): the two branches keep their
+ *  names (the sign-in accounts and the SQL map to them), one added later is `pt-<n>` (issued by
+ *  `mutate`). `from` / `to`: a booth's days ("" on a delivery point). `channels`: the sales
+ *  channels it sells on, by key. `rent`: a booth's rent, null when none is typed. */
+export type Point = {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+  channels: string[];
+  rent: number | null;
+};
+/** `id` is fixed at creation (an older note's `project` holds it); `slug` is its address
+ *  (`/owner/<slug>/…`). */
+export type Project = {
+  id: string;
+  name: string;
+  slug: string;
+  type: ProjectType;
+  points: Point[];
+} & Removed;
+/** Addresses a project's slug may not take: the shop-wide pages' and the old ones that still
+ *  redirect (nav.ts `movedTo`). */
+export const reservedSlugs = [
+  "overview",
+  "inventory",
+  "smoked-lots",
+  "menu-recipe",
+  "staff",
+  "history",
+  "accounting",
+  "cost-analysis",
+  "investment",
+  "break-even",
+  "settings",
+  "lots-document",
+  "daily-log",
+  "cost-breakdown",
+  "feasibility",
+  "nn-x-lm",
+  "nn-x-prg",
+  // Old route words `movedTo` still matches, and the company's budget key.
+  "lots",
+  "stock",
+  "sales",
+  "finance",
+  "product",
+  "log",
+  "company",
+];
+/** The projects in their saved order, a removed one included (its notes still name it). A
+ *  point's channel no longer in Settings is dropped. */
+export const projects = (config: Values): Project[] => {
+  const keys = salesChannels(config).map((c) => c.key);
+  return (list(config, "projects") as unknown as Record<string, unknown>[])
+    .filter((row) => row?.id)
+    .map((row) => ({
+      id: String(row.id),
+      name: String(row.name ?? "").trim() || String(row.id),
+      slug: String(row.slug ?? ""),
+      type: row.type === "booth" ? "booth" : "delivery",
+      points: (Array.isArray(row.points) ? row.points : [])
+        .filter((pt) => pt?.id)
+        .map((pt) => ({
+          id: String(pt.id),
+          name: String(pt.name ?? "").trim() || String(pt.id),
+          from: String(pt.from ?? ""),
+          to: String(pt.to ?? ""),
+          channels: (Array.isArray(pt.channels) ? pt.channels : []).filter(
+            (key: unknown): key is string => keys.includes(key as string),
+          ),
+          rent: (pt.rent ?? "") === "" ? null : Number(pt.rent) || 0,
+        })),
+      ...removedOf(row),
+    }));
+};
+/** Every point of every project, with its project's id. */
+export const points = (config: Values) =>
+  projects(config).flatMap((p) =>
+    p.points.map((pt) => ({ ...pt, project: p.id })),
+  );
+export const pointOf = (config: Values, id: string) =>
+  points(config).find((pt) => pt.id === id);
+export const projectOfPoint = (config: Values, pointId: string) =>
+  projects(config).find((p) => p.points.some((pt) => pt.id === pointId));
+/** A point sells on `date`: always with no dates, a booth from its `from` to its `to`. */
+export const pointOpen = (point: Pick<Point, "from" | "to">, date: string) =>
+  (!point.from || point.from <= date) && (!point.to || date <= point.to);
+/** จบแล้ว: a booth project whose every point ended before `today`. */
+export const projectEnded = (project: Project, today: string) =>
+  project.type === "booth" &&
+  project.points.length > 0 &&
+  project.points.every((pt) => !!pt.to && pt.to < today);
+/** Where stock may be kept: the central warehouse, then every point of every project. */
+export const placesOf = (config: Values) => [
+  centralPlace,
+  ...points(config).map((pt) => pt.id),
+];
+export const projectName = (config: Values, id: string) =>
+  projects(config).find((p) => p.id === id)?.name ?? id;
+/** A place as named on screen: a point by its name, else `placeLabel`. */
+export const placeName = (config: Values, place: string) =>
+  pointOf(config, place)?.name ?? placeLabel(place);
+/** Why a count (`stockCount`) differs from the system, one of these (2026-12-13, mockup):
+ *  asked for when the difference is not 0 or anything is damaged; the last needs a note. */
+export const countReasons = [
+  "เสียหาย/หมดอายุ",
+  "ลืมจดยอดขาย",
+  "ลืมจดกล่องแจก",
+  "นับผิดรอบก่อน",
+  "รับของไม่ครบแต่ไม่ได้แจ้ง",
+  "สูญหาย/ไม่ทราบสาเหตุ",
+  "อื่น ๆ",
+] as const;
+export const otherCountReason = "อื่น ๆ";
+/** A count's state (`countStatus`): no difference; waiting for the Owner; sent back by the
+ *  Owner (`recountNote`); adjusted by the Owner (a `stockAdjust` naming it); or a newer count
+ *  of the place's item took its place. */
+export const countStatuses = {
+  matched: "ตรงระบบ",
+  pending: "รอ Owner ยืนยัน",
+  recount: "ให้นับใหม่",
+  confirmed: "ยืนยันแล้ว",
+  superseded: "มีผลนับใหม่แทน",
+} as const;
+export type CountStatus = keyof typeof countStatuses;
+/** A move's state (`transferStatus`), as the Stock page badges it. */
+export const transferStatuses = {
+  wait: "ระหว่างทาง",
+  ok: "รับครบ",
+  bad: "รับไม่ครบ",
+} as const;
+export type TransferStatus = keyof typeof transferStatuses;
 /** Kinds jotted on a PO รมควัน. Sent with `lotId === ""` they open a new one. */
 export const batchKinds: EntryKind[] = noteKinds.filter(
   (kind) => kindInfo[kind].lot === "batch",
@@ -310,6 +472,10 @@ export const titles: Record<EntryKind, string> = {
   influencerBox: "กล่องแจก",
   transfer: "ย้ายของ",
   transferReceive: "ยืนยันรับสินค้า",
+  stockCount: "นับสต๊อก",
+  supplyOrder: "ใบสั่งซื้อ",
+  supplyReceive: "รับของตามใบสั่งซื้อ",
+  workDay: "ลงวันทำงาน",
   daily: "ใบสต๊อกรายวัน",
   stockItem: "รายการสินค้า",
   config: "บันทึกการตั้งค่า",
@@ -469,7 +635,18 @@ type Channel = {
   name: string;
   gp: number;
   payDays: number;
+  settle: ChannelSettle;
+  note: string;
 } & Removed;
+/** How a channel's money reaches the shop (2026-12-13): an app pays the sale less its GP
+ *  `payDays` later; booth cash is held until the Owner records it handed over; a QR goes
+ *  straight into the shop's account on the sale day. A row saved before reads as `app`. */
+export const channelSettles = {
+  app: "แอปโอนเข้าบัญชี",
+  handover: "พนักงานนำส่ง",
+  direct: "เข้าบัญชีร้านทันที",
+} as const;
+export type ChannelSettle = keyof typeof channelSettles;
 /** A channel's stored `gpFrom`: its GP % by date (T15), oldest first; undefined while it never
  *  changed (`gp` holds from the start). Not on `salesChannels`' rows, which Settings saves
  *  back as text. */
@@ -506,7 +683,64 @@ const listDefaults = {
   // รายการวัตถุดิบ: empty until Accounting buys one or the Owner adds one (ingredientList).
   ingredientList: "[]",
   salesChannels: JSON.stringify([
-    { key: "lineMan", name: "LINE MAN", gp: "10" },
+    {
+      key: "lineMan",
+      name: "LINE MAN",
+      gp: "10",
+      settle: "app",
+      note: "โอนเข้าบัญชีทุกวันอัตโนมัติ หัก GP แล้ว",
+    },
+    {
+      key: "sales.grab",
+      name: "Grab",
+      gp: "30",
+      settle: "app",
+      note: "โอนเข้าบัญชีทุกวันอัตโนมัติ หัก GP แล้ว",
+    },
+    {
+      key: "sales.cash",
+      name: "เงินสดหน้าบูธ",
+      gp: "0",
+      settle: "handover",
+      note: "พนักงานถือไว้ ต้องนำส่ง",
+    },
+    {
+      key: "sales.qr",
+      name: "QR เข้าบัญชีร้าน",
+      gp: "0",
+      settle: "direct",
+      note: "เข้าบัญชีร้านทันที",
+    },
+  ]),
+  /* The delivery project (the branches, LINE MAN and Grab) and the Paragon booth (dates per the
+   * mockup; Settings changes them). */
+  projects: JSON.stringify([
+    {
+      id: shopProject,
+      name: "เนิร์ดเนื้อ Delivery",
+      slug: "delivery",
+      type: "delivery",
+      points: branches.map((id) => ({
+        id,
+        name: `สาขา${id}`,
+        channels: ["lineMan", "sales.grab"],
+      })),
+    },
+    {
+      id: paragonProject,
+      name: "Nerdnuea x Paragon",
+      slug: "paragon",
+      type: "booth",
+      points: [
+        {
+          id: "pt-1",
+          name: "บูธ Paragon Food Hall",
+          from: "2026-12-01",
+          to: "2026-12-14",
+          channels: ["sales.cash", "sales.qr"],
+        },
+      ],
+    },
   ]),
   // The shop's daily stock sheet, in its order: name, unit.
   materialList: JSON.stringify(
@@ -557,6 +791,8 @@ const listDefaults = {
   boxRecipe: "[]",
   // ค่าใช้จ่ายคงที่ต่อเดือน: none until the Owner adds one (fixedCosts).
   fixedCosts: "[]",
+  // รายชื่อพนักงาน (Staff 2026-12-13): none until the Owner adds one (staffList).
+  staffList: "[]",
 };
 /** A list setting as stored; anything unreadable (or not there yet) is the default. */
 function list(config: Values, key: keyof typeof listDefaults): Values[] {
@@ -574,6 +810,10 @@ export const salesChannels = (config: Values, on?: string): Channel[] =>
     name: c.name,
     gp: versionOn(gpVersions(c), on)?.gp ?? (Number(c.gp) || 0),
     payDays: Number(c.payDays) || 0,
+    settle: Object.hasOwn(channelSettles, c.settle ?? "")
+      ? (c.settle as ChannelSettle)
+      : "app",
+    note: c.note ?? "",
     ...removedOf(c),
   }));
 /** The GP % versions of the sales channel `key` (T15), for Settings' list of them. */
@@ -608,6 +848,73 @@ export const incomeTypeOf = (v: Values): keyof typeof incomeTypes =>
     : "other";
 /** The `expense` ประเภท of capital the owner takes back out: cash, never a P&L expense. */
 export const capitalOutType = "ถอนทุน";
+/** What investment money was spent on (Investment, 2026-12-13): an `expense`'s
+ *  `investCategory` tags it as spent from the capital. The tag changes no figure of the P&L. */
+export const investCategories = {
+  equip: "อุปกรณ์และเครื่องครัว",
+  fitout: "ตกแต่งครัว / บูธ",
+  deposit: "มัดจำและค่าเช่าล่วงหน้า",
+  stock0: "สต๊อกตั้งต้น",
+  mkt: "การตลาดเปิดตัว",
+  admin: "จดทะเบียนและระบบ",
+} as const;
+export type InvestCategory = keyof typeof investCategories;
+/** The key of the company's own budget in `investBudgets`; the others are project ids. */
+export const companyBudget = "company";
+/** The capital allocated (baht) to the company and to each project (`config.investBudgets`, a
+ *  JSON object); anything unreadable is none. */
+export const investBudgets = (config: Values): Record<string, number> => {
+  try {
+    const parsed: unknown = JSON.parse(config.investBudgets ?? "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return Object.fromEntries(
+        Object.entries(parsed).map(([key, n]) => [key, Number(n) || 0]),
+      );
+  } catch {}
+  return {};
+};
+/** How a staff member is paid (Staff 2026-12-13): by the work day jotted (`workDay`) or by
+ *  the month. */
+export const staffTypes = { daily: "รายวัน", monthly: "รายเดือน" } as const;
+export type StaffType = keyof typeof staffTypes;
+/** A row of 「รายชื่อพนักงาน」 (`config.staffList`, Staff 2026-12-13): `id` (ST-NNNN, issued by
+ *  `mutate`) is what a `workDay` and a wage `expense` name in `staff`; `rate` baht a day or a
+ *  month and `ot` baht an OT hour, each the one in force on the day asked (dated versions
+ *  `rateFrom` / `otFrom`, as a GP's); `place` where they usually work; `since` the day the row
+ *  was added and `removedOn` the day it was deleted (a monthly wage accrues between). */
+export type StaffMember = {
+  id: string;
+  name: string;
+  role: string;
+  type: StaffType;
+  rate: number;
+  ot: number;
+  place: string;
+  since: string;
+  removedOn: string;
+} & Removed;
+/** 「รายชื่อพนักงาน」 with each rate in force on `on` (today when not given). */
+export const staffList = (config: Values, on?: string): StaffMember[] =>
+  list(config, "staffList").map((row) => {
+    const dated = (history: unknown) =>
+      versionOn(versionsOf(history) as Version<Values>[] | undefined, on);
+    const rate = dated(row.rateFrom)?.rate ?? row.rate;
+    const ot = dated(row.otFrom)?.ot ?? row.ot;
+    return {
+      id: String(row.id ?? ""),
+      name: row.name ?? "",
+      role: row.role ?? "",
+      type: row.type === "monthly" ? "monthly" : "daily",
+      rate: Number(rate) || 0,
+      ot: Number(ot) || 0,
+      place: row.place || centralPlace,
+      since: row.since ?? "",
+      removedOn: row.removedOn ?? "",
+      ...removedOf(row),
+    };
+  });
+/** A wage paid that names no staff member of the list (an older note, a typed name). */
+export const unassignedStaff = "ไม่ระบุพนักงาน";
 /** A sale the old books give no branch for is stored with `branch: ""` and reads as this. */
 export const noBranch = "ไม่ระบุสาขา";
 /** The material list as Settings last saved it. The list in use is `materialList(db)`
@@ -693,6 +1000,9 @@ export type Supplier = {
   name: string;
   contact: string;
   address: string;
+  /** เครดิต (Inventory 2026-12-13): the days after a supply PO's receipt its bill falls due;
+   *  null when none is typed (due on the receipt's day). */
+  creditDays: number | null;
 } & Removed;
 const firstSupplier = "foodiva";
 /** 「รายชื่อผู้ขาย」 in its saved order, `foodiva` always there (first when the list lacks it). A row saved before the list has no `contact` /
@@ -713,6 +1023,8 @@ export const suppliers = (config: Values): Supplier[] => {
         address: String(
           row.address ?? (legacy ? config.foodivaAddress : "") ?? "",
         ),
+        creditDays:
+          (row.creditDays ?? "") === "" ? null : Number(row.creditDays) || 0,
         ...removedOf(row),
       };
     });
@@ -724,6 +1036,7 @@ export const suppliers = (config: Values): Supplier[] => {
           name: "Foodiva",
           contact: config.foodivaContact ?? "",
           address: config.foodivaAddress ?? "",
+          creditDays: null,
         },
         ...rows,
       ];
@@ -772,6 +1085,11 @@ export type Product = {
   unit: string;
   off: boolean;
   removed: boolean;
+  /** Menu & Recipe's หมวด (2026-12-13, mockup); "" while none was typed. */
+  category: string;
+  /** The ids of the projects that sell it (ขายที่โปรเจกต์, 2026-12-13); null: a product saved
+   *  before, offered by every project. */
+  projects: string[] | null;
   items: Map<string, number>;
   /** The recipe by date (T15); `items` is the one in force on `on` (today by default). */
   itemsFrom?: Version<{ items: Map<string, number> }>[];
@@ -813,6 +1131,10 @@ export const products = (config: Values, on?: string): Product[] => {
             productUnit(String(row?.id ?? "")),
           off: row?.off === true,
           removed: row?.removed === true,
+          category: String(row?.category ?? "").trim(),
+          projects: Array.isArray(row?.projects)
+            ? row.projects.map(String)
+            : null,
           items: versionOn(itemsFrom, on)?.items ?? itemsOf(row?.items),
           ...(itemsFrom && { itemsFrom }),
         };
@@ -825,6 +1147,8 @@ export const products = (config: Values, on?: string): Product[] => {
           unit: productUnit(boxProduct),
           off: false,
           removed: false,
+          category: "",
+          projects: null,
           items: itemsOf(list(config, "boxRecipe")),
         },
       ];
@@ -835,8 +1159,27 @@ export const productKey = (id: string) =>
   id === boxProduct ? "boxes" : `product.${id}`;
 export const isProductKey = (key: string) =>
   key === "boxes" || key.startsWith("product.");
-export const productQty = (product: Product, values: Values) =>
-  Number(values[productKey(product.id)]) || 0;
+/** A sale's keys (2026-12-13, the mockup's sale form): pieces of a menu sold on a channel, pieces
+ *  of it given away (กล่องแจก), and its price on that channel as `mutate` stamped it at the save
+ *  (a later price change moves no history). `<channelKey>` is the money the channel reported
+ *  (ยอดตามรายงาน), `giftTo` who got the gifts, `closed: "1"` a day the point did not sell. */
+export const saleQtyKey = (productId: string, channel: string) =>
+  `qty.${productId}.${channel}`;
+export const giftKey = (productId: string) => `gift.${productId}`;
+export const salePriceKey = (productId: string, channel: string) =>
+  `price.${productId}.${channel}`;
+/** The pieces of a product a note sold: a sale's `qty.<id>.*` over its channels, or the count
+ *  an older sale or a gift note holds under `productKey`. Gifts are `giftQty`. */
+export const productQty = (product: Product, values: Values) => {
+  const prefix = `qty.${product.id}.`;
+  let qty = Number(values[productKey(product.id)]) || 0;
+  for (const key in values)
+    if (key.startsWith(prefix)) qty += Number(values[key]) || 0;
+  return qty;
+};
+/** The pieces of a product a sale gave away (`giftKey`). */
+export const giftQty = (product: Product, values: Values) =>
+  Number(values[giftKey(product.id)]) || 0;
 /** The pieces of a `sale` or an `influencerBox` note, over every product of `list` (a product
  *  deleted in Settings included: it is still in the list, `removed`). */
 export const pieces = (list: Product[], values: Values) =>
@@ -849,7 +1192,9 @@ export const pieceUnit = (list: Product[]) =>
  *  `packCost` until it has a row. `prices`: its price per sales channel, by the channel's
  *  key, as typed (`channelPrice` reads one). `channels`: the keys of the sales channels it
  *  is sold on (a key no longer in Settings dropped), null while never chosen. `costFrom`: the
- *  cost by date (T15); `cost` is the one in force on `on` (today when not given). */
+ *  cost by date (T15); `cost` is the one in force on `on` (today when not given). `otherMode`
+ *  (2026-12-13, mockup ฿ / %): "pct" reads `cost` as a % of the recipe's food cost
+ *  (`recipeCost`), dated as the cost is (`otherModeFrom`, saved with the same day). */
 export const productMoney = (config: Values, id: string, on?: string) => {
   let rows: unknown;
   try {
@@ -871,10 +1216,15 @@ export const productMoney = (config: Values, id: string, on?: string) => {
     (v) => ({ from: v.from, cost: figure(v.cost) }),
   );
   const version = versionOn(costFrom, on);
+  const modes = versionsOf(
+    (row as { otherModeFrom?: unknown })?.otherModeFrom,
+  )?.map((v) => ({ from: v.from, otherMode: v.otherMode }));
+  const mode = modes ? versionOn(modes, on)?.otherMode : row?.otherMode;
   return row || id !== boxProduct
     ? {
         price: figure(row?.price),
         cost: version ? version.cost : figure(row?.cost),
+        otherMode: mode === "pct" ? ("pct" as const) : ("baht" as const),
         prices,
         channels,
         ...(costFrom && { costFrom }),
@@ -882,6 +1232,7 @@ export const productMoney = (config: Values, id: string, on?: string) => {
     : {
         price: figure(config.boxPrice),
         cost: figure(config.packCost),
+        otherMode: "baht" as const,
         prices,
         channels,
       };
@@ -896,6 +1247,42 @@ export const productChannels = <C extends { key: string }>(
 export const channelPrice = (config: Values, id: string, key: string) => {
   const { price, prices } = productMoney(config, id);
   return (prices[key] ?? "") === "" ? price : Number(prices[key]) || 0;
+};
+/** The keys of the live sales channels the points of projects `ids` sell on, in Settings
+ *  order: the channels a menu sold by those projects is priced on (Menu & Recipe). */
+export const projectChannels = (config: Values, ids: string[]) => {
+  const sold = new Set(
+    projects(config)
+      .filter((p) => ids.includes(p.id))
+      .flatMap((p) => p.points.flatMap((pt) => pt.channels)),
+  );
+  return live(salesChannels(config))
+    .map((c) => c.key)
+    .filter((key) => sold.has(key));
+};
+/** The menus a point of sale offers, each with the point's channels it is sold on: a product
+ *  on sale (not หยุดขาย, not deleted) that names the point's project (one saved before
+ *  projects, `projects` null, is offered by every project) and whose channels meet the
+ *  point's. */
+export const pointMenus = (config: Values, pointId: string) => {
+  const point = pointOf(config, pointId);
+  if (!point) return [];
+  // A channel deleted in Settings is offered no more.
+  const offered = new Set(
+    salesChannels(config)
+      .filter((c) => !c.removed)
+      .map((c) => c.key),
+  );
+  return products(config).flatMap((product) => {
+    if (product.off || product.removed) return [];
+    if (product.projects && !product.projects.includes(point.project))
+      return [];
+    const { channels } = productMoney(config, product.id);
+    const sold = point.channels.filter(
+      (c) => offered.has(c) && (!channels || channels.includes(c)),
+    );
+    return sold.length ? [{ product, channels: sold }] : [];
+  });
 };
 /** The meat in one piece of a product, in kg: its meat components (every kind, or only
  *  `type`), typed in grams. The box with no meat at all falls back to the old `packKg`, which
@@ -1000,6 +1387,7 @@ export const seed: Database = {
     smokeRate1000: "200",
     smokeRate1500: "180",
     ...listDefaults,
+    investBudgets: "{}",
     meatTypes: JSON.stringify([
       { id: "meat", code: "RM-0001", name: "เนื้อ", unit: "กก.", stage: "raw" },
       {

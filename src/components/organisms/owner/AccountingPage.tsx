@@ -43,7 +43,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   return (
     <div className="flex flex-col gap-4">
       <SegmentedChoice
-        label="ส่วนของหน้า Accounting"
+        label="ส่วนของหน้าบัญชี"
         className="self-start"
         value={section}
         onChange={ws.setAccountingSection}

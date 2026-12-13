@@ -85,14 +85,14 @@ export function EffectiveFrom({
 }
 
 /** A recipe as `mutate` compares it: its components above 0, in id order. */
-const recipeKey = (items: ProductDraft["items"]) =>
+export const recipeKey = (items: ProductDraft["items"]) =>
   items
     .map((item) => [item.id, Number(item.qty.trim()) || 0] as const)
     .filter(([, qty]) => qty > 0)
     .sort(([a], [b]) => a.localeCompare(b))
     .join("|");
 /** Two costs as `mutate` compares them: empty only equals empty. */
-const sameCost = (a: string, b: string) =>
+export const sameCost = (a: string, b: string) =>
   a.trim() === "" || b.trim() === ""
     ? a.trim() === b.trim()
     : Number(a) === Number(b);
@@ -107,8 +107,13 @@ export type ProductDraft = {
   off: boolean;
   /** Deleted in Settings: kept in the list, so what was jotted of it still counts. */
   removed: boolean;
+  /** Menu & Recipe's หมวด and the projects that sell it (null: never chosen, every project). */
+  category: string;
+  projects: string[] | null;
   price: string;
   cost: string;
+  /** "pct": `cost` is a % of the food cost (Menu & Recipe ฿ / %). */
+  otherMode: "baht" | "pct";
   prices: Record<string, string>;
   /** The keys of the sales channels it is sold on; null: never chosen, every channel. */
   channels: string[] | null;
@@ -136,7 +141,7 @@ export const productItems = (db: Database) =>
 /** 「รายการสินค้า」 as it stands, a draft per product. */
 export const productDrafts = (db: Database): ProductDraft[] =>
   products(db.config).map((product) => {
-    const { price, cost, prices, channels } = productMoney(
+    const { price, cost, otherMode, prices, channels } = productMoney(
       db.config,
       product.id,
     );
@@ -147,8 +152,11 @@ export const productDrafts = (db: Database): ProductDraft[] =>
       unit: product.unit,
       off: product.off,
       removed: product.removed,
+      category: product.category,
+      projects: product.projects,
       price: String(price ?? ""),
       cost: String(cost ?? ""),
+      otherMode,
       prices: { ...prices },
       channels,
       items: [...product.items].map(([id, qty]) => ({ id, qty: String(qty) })),
@@ -165,8 +173,12 @@ export const newProduct = (): ProductDraft => ({
   unit: productUnit(""),
   off: false,
   removed: false,
+  category: "",
+  // Settings adds a product of no project; Menu & Recipe's editor picks them.
+  projects: null,
   price: "",
   cost: "",
+  otherMode: "baht",
   prices: {},
   channels: [],
   items: [],
@@ -177,22 +189,25 @@ export const newProduct = (): ProductDraft => ({
  *  empty; the code is not sent (`mutate` keeps or issues it). */
 const stored = (list: ProductDraft[]): Values => ({
   products: JSON.stringify(
-    list.map(({ id, name, unit, off, removed, items }) => ({
+    list.map(({ id, name, unit, off, removed, category, projects, items }) => ({
       id,
       name: name.trim(),
       unit: unit.trim(),
       ...(off && { off }),
       ...(removed && { removed }),
+      ...(category.trim() && { category: category.trim() }),
+      ...(projects && { projects }),
       items: items
         .map((item) => ({ id: item.id, qty: item.qty.trim() }))
         .filter((item) => item.qty),
     })),
   ),
   productMoney: JSON.stringify(
-    list.map(({ id, price, cost, prices, channels }) => ({
+    list.map(({ id, price, cost, otherMode, prices, channels }) => ({
       id,
       price: price.trim(),
       cost: cost.trim(),
+      ...(otherMode === "pct" && { otherMode }),
       prices: Object.fromEntries(
         Object.entries(prices)
           .map(([key, value]) => [key, String(value).trim()])
@@ -291,6 +306,7 @@ export function ProductDialog({
     ws.db,
     draft.items.map((item) => ({ id: item.id, qty: Number(item.qty) || 0 })),
     Number(draft.cost) || 0,
+    draft.otherMode,
   );
   // Only the channels it is sold on are priced and worked out.
   const channels = productChannels(offered, draft.channels);
@@ -389,7 +405,7 @@ export function ProductDialog({
             />
           </FormField>
           <FormField
-            label={`ต้นทุนอื่นต่อ${unit} (บาท)`}
+            label={`ต้นทุนอื่นต่อ${unit} (${draft.otherMode === "pct" ? "% ของต้นทุนวัตถุดิบ" : "บาท"})`}
             hint="ต้นทุนนอกจากเนื้อ เช่น แพ็กเกจ ส่วนต้นทุนเนื้อเว็บคิดให้จากส่วนประกอบ「เนื้อ」"
           >
             <Input
@@ -405,7 +421,7 @@ export function ProductDialog({
             {costFrom
               .map(
                 (v) =>
-                  `${v.cost === null ? "—" : baht(v.cost)} ${sinceLabel(v.from, today)}`,
+                  `${v.cost === null ? "—" : productMoney(ws.db.config, product.id, v.from || "0000").otherMode === "pct" ? `${v.cost}%` : baht(v.cost)} ${sinceLabel(v.from, today)}`,
               )
               .join(" · ")}
           </Caption>
@@ -642,8 +658,9 @@ export function ProductDialog({
             {newRecipe ? "สูตร" : "ต้นทุนอื่น"}ใหม่ของ「{draft.name.trim()}」
             มีผลตั้งแต่ {dateLabel(from)}
             {newRecipe &&
-              " · สต๊อกที่ตัดจากรายการขายและกล่องแจกตั้งแต่วันนั้นคิดตามสูตรใหม่ (หน้า Stock และ Inventory)"}{" "}
-            · หน้า Menu & Recipe และ Feasibility แสดงค่าที่มีผลในวันที่เปิดดู
+              " · สต๊อกที่ตัดจากรายการขายและกล่องแจกตั้งแต่วันนั้นคิดตามสูตรใหม่ (หน้าสต๊อกและคลังสินค้า)"}{" "}
+            · หน้าเมนูและสูตร และจุดคุ้มทุนและคืนทุน
+            แสดงค่าที่มีผลในวันที่เปิดดู
           </ConfirmDialog>
         )}
         <>

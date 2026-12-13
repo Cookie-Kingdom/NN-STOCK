@@ -28,6 +28,7 @@ import {
   ledgerPurposes,
   missingText,
   placeLabel,
+  type Values,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { balanceBaht, flowBaht, isNegative } from "./MoneySummary";
@@ -51,7 +52,7 @@ const versus = (left: number, carried: number) =>
   Math.round(carried)
     ? Math.round(((left - carried) / Math.abs(carried)) * 1000) / 10
     : null;
-const columns: Column<BookLine>[] = [
+const columnsFor = (config: Values): Column<BookLine>[] => [
   {
     name: "วันที่",
     filter: "pick",
@@ -85,7 +86,7 @@ const columns: Column<BookLine>[] = [
   {
     name: "โปรเจกต์",
     filter: "pick",
-    values: ({ row }) => [projectOf(row)],
+    values: ({ row }) => [projectOf(row, config)],
   },
   { name: "เงินเข้า", filter: "min", figure: (line) => line.amountIn },
   { name: "เงินออก", filter: "min", figure: (line) => line.amountOut },
@@ -95,7 +96,7 @@ const sourceColumn = "ที่มา / ประเภทบิล";
 const statusColumn = "สถานะ";
 /** The rows found as an Excel sheet: every detail of the ledger under a bold head, then the
  *  book's money in, out and balance; a date and a figure are cells Excel can sort and sum. */
-const sheet = (lines: BookLine[]) => [
+const sheet = (lines: BookLine[], config: Values) => [
   [
     "วันที่",
     directionColumn,
@@ -130,7 +131,7 @@ const sheet = (lines: BookLine[]) => [
     row.detail,
     row.vendor,
     row.purposeLabel ?? ledgerPurposes[row.purpose],
-    projectOf(row),
+    projectOf(row, config),
     row.location ? placeLabel(row.location) : "",
     row.qty,
     row.unit,
@@ -159,6 +160,7 @@ export function AccountingBook({
 }) {
   const { db, today } = ws;
   const { all, book } = ledger;
+  const columns = useMemo(() => columnsFor(db.config), [db.config]);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [downloadError, setDownloadError] = useState("");
@@ -242,7 +244,7 @@ export function AccountingBook({
     return (
       <>
         {summaryPanel}
-        <EmptyState text='ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots & Document จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกรายจ่าย" และ "บันทึกรายรับ"' />
+        <EmptyState text='ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้าล็อตรมควัน จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกรายจ่าย" และ "บันทึกรายรับ"' />
       </>
     );
 
@@ -282,7 +284,9 @@ export function AccountingBook({
         <td className={cn(td, "min-w-48")}>
           {row.item || row.reference || <MissingMark />}
         </td>
-        <td className={cn(td, "whitespace-nowrap")}>{projectOf(row)}</td>
+        <td className={cn(td, "whitespace-nowrap")}>
+          {projectOf(row, db.config)}
+        </td>
         {moneyIn ? money(line, line.amountIn) : <Num />}
         {moneyIn ? <Num /> : money(line, line.amountOut)}
         <Num
@@ -335,7 +339,9 @@ export function AccountingBook({
                   // Loaded on the click: the writer stays out of the page's bundle.
                   const { default: write } =
                     await import("write-excel-file/browser");
-                  await write(sheet(found)).toFile(`accounting-${today}.xlsx`);
+                  await write(sheet(found, db.config)).toFile(
+                    `accounting-${today}.xlsx`,
+                  );
                 } catch {
                   setDownloadError("ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง");
                 }

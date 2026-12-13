@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import type { Account } from "./accounts";
 import { LOCAL_DB } from "./local-db";
-import { paragonProject, shopProject } from "./store/ledger";
+import { reservedSlugs } from "./store/model";
 
 export type Tab =
   // The Owner's shop-wide pages, above the projects.
@@ -34,18 +34,12 @@ export type Tab =
   | "lots"
   | "log"
   | "settings"
-  // Nerdnuea x LINE MAN.
+  // The pages of every project (`config.projects`), at /<route>/<project slug>/<page slug>.
   | "projectOverview"
   | "sales"
   | "meatStock"
   | "projectLog"
   | "finance"
-  // Nerdnuea x Paragon.
-  | "paragonOverview"
-  | "paragonSales"
-  | "paragonStock"
-  | "paragonLog"
-  | "paragonFinance"
   // Developer only (`devTools`).
   | "maintenance";
 
@@ -53,179 +47,158 @@ export type Tab =
  *  production build (local or Vercel). Delete it with the page when development ends. */
 export const devTools = LOCAL_DB && process.env.NODE_ENV !== "production";
 
-/** The sidebar section that holds the shop project's pages. */
-export const shopGroup = shopProject;
-export { paragonProject };
-
-/** A project's part of a page's address: /owner/nn-x-lm/daily-log. */
-export const groupSlugs: Record<string, string> = {
-  [shopGroup]: "nn-x-lm",
-  [paragonProject]: "nn-x-prg",
-};
+/** The slug of the seeded delivery project (the branches'): where an address with no project
+ *  (the branch's home, an address from before projects) lands. The server cannot read
+ *  `config.projects`; the workspace resolves the slug. */
+export const defaultProject = "delivery";
 
 type Page = {
+  /** The menu name (Thai, 2026-12-13; the English names of 2026-12-12 are gone). */
   label: string;
   description: string;
   icon: LucideIcon;
-  /** The project section the page sits in; none: a shop-wide page above the projects. */
-  group?: string;
-  /** The heading a shop-wide page sits under in the Owner's menu (Thai, the client handoff P2). */
-  section?: "วันนี้" | "ของและการผลิต" | "เงิน" | "ตั้งค่า";
-  /** Not built yet: the page shows "Under Maintenance" (Phase 2 shell, round01/004). */
-  maintenance?: true;
+  /** The page's part of its address (ASCII): `/owner/<slug>`, or behind the project's. */
+  slug: string;
+  /** Last segments of addresses it had before, still sent to it (`movedTo`). */
+  was?: string[];
+  /** The heading a shop-wide page sits under in the Owner's menu; none: Overview, on top. */
+  section?: "งานประจำวัน" | "การเงิน" | "ระบบ";
+  /** One of each project's pages. */
+  project?: true;
 };
 
-/** Every page: its name (English, V2-ACC-09), the line under it, its icon, its project. */
+/** Every page: its name, the line under it, its icon and its address. */
 export const pages: Record<Tab, Page> = {
   overview: {
-    label: "Overview",
+    label: "ภาพรวม",
     description: "ภาพรวมร้าน",
     icon: LayoutDashboard,
-    section: "วันนี้",
-  },
-  feasibility: {
-    label: "Feasibility",
-    description: "ต้นทุน เงินลงทุน และจุดคืนทุน",
-    icon: Calculator,
-    section: "เงิน",
-  },
-  investment: {
-    label: "Investment",
-    description: "เงินลงทุนและถอนทุน",
-    icon: PiggyBank,
-    section: "เงิน",
-  },
-  // Shop-wide: every purchase, of a project or not.
-  accounting: {
-    label: "Accounting",
-    description: "เงินเข้าออกของร้าน",
-    icon: BookText,
-    section: "เงิน",
-  },
-  staff: {
-    label: "Staff",
-    description: "ค่าแรงและรายการจ่าย",
-    icon: Users,
-    section: "เงิน",
-  },
-  menu: {
-    label: "Menu & Recipe",
-    description: "สูตรต่อเมนู ต้นทุน และกำไรต่อช่องทาง",
-    icon: ChefHat,
-    section: "ของและการผลิต",
-  },
-  costBreakdown: {
-    label: "Cost Breakdown",
-    description: "ต้นทุนต่อกล่องและแยกสาขา",
-    icon: ChartPie,
-    section: "เงิน",
+    slug: "overview",
   },
   // The key `stock` is the Inventory page.
   stock: {
-    label: "Inventory",
+    label: "คลังสินค้า",
     description:
       "เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์ ยอดคงเหลือทุกที่ และประวัติของแต่ละรายการ",
     icon: Package,
-    section: "ของและการผลิต",
+    slug: "inventory",
+    section: "งานประจำวัน",
   },
   lots: {
-    label: "Lots & Document",
+    label: "ล็อตรมควัน",
     description: "PO เนื้อ และ PO รมควัน",
     icon: Factory,
-    section: "ของและการผลิต",
+    slug: "smoked-lots",
+    was: ["lots-document"],
+    section: "งานประจำวัน",
+  },
+  menu: {
+    label: "เมนูและสูตร",
+    description: "สูตรต่อเมนู ต้นทุน และกำไรต่อช่องทาง",
+    icon: ChefHat,
+    slug: "menu-recipe",
+    section: "งานประจำวัน",
+  },
+  staff: {
+    label: "พนักงาน",
+    description: "ค่าแรงและรายการจ่าย",
+    icon: Users,
+    slug: "staff",
+    section: "งานประจำวัน",
   },
   log: {
-    label: "Daily Log",
+    label: "ประวัติรายการ",
     description: "ประวัติการแก้ไขและบันทึก",
     icon: ClipboardList,
-    section: "วันนี้",
+    slug: "history",
+    was: ["daily-log"],
+    section: "งานประจำวัน",
+  },
+  // Shop-wide: every purchase, of a project or not.
+  accounting: {
+    label: "บัญชี",
+    description: "เงินเข้าออกของร้าน",
+    icon: BookText,
+    slug: "accounting",
+    section: "การเงิน",
+  },
+  costBreakdown: {
+    label: "วิเคราะห์ต้นทุน",
+    description: "ต้นทุนต่อกล่องและแยกสาขา",
+    icon: ChartPie,
+    slug: "cost-analysis",
+    was: ["cost-breakdown"],
+    section: "การเงิน",
+  },
+  investment: {
+    label: "เงินลงทุน",
+    description: "เงินลงทุนและถอนทุน",
+    icon: PiggyBank,
+    slug: "investment",
+    section: "การเงิน",
+  },
+  feasibility: {
+    label: "จุดคุ้มทุนและคืนทุน",
+    description: "ต้นทุน เงินลงทุน และจุดคืนทุน",
+    icon: Calculator,
+    slug: "break-even",
+    was: ["feasibility"],
+    section: "การเงิน",
   },
   settings: {
-    label: "Settings",
+    label: "ตั้งค่า",
     description:
       "ตัวเลขสำหรับคำนวณ ช่องทางขาย ค่าใช้จ่ายคงที่ ยอดเงินยกมา และข้อมูลเอกสาร",
     icon: Settings,
-    section: "ตั้งค่า",
-  },
-
-  projectOverview: {
-    label: "Overview",
-    description: `ภาพรวม ${shopProject}`,
-    icon: ChartColumn,
-    group: shopGroup,
-  },
-  // A branch jots its sale and its gift boxes here; the Owner reads every branch's sales.
-  sales: {
-    label: "Sales",
-    description: "ยอดขายและกล่องแจกของสาขา",
-    icon: Receipt,
-    group: shopGroup,
-  },
-  meatStock: {
-    label: "Stock",
-    description: "เนื้อและวัตถุดิบคงเหลือ",
-    icon: Beef,
-    group: shopGroup,
-  },
-  // The same Daily Log as the shop-wide one: every note today is the shop project's.
-  projectLog: {
-    label: "Daily Log",
-    description: "ประวัติการแก้ไขและบันทึก",
-    icon: ClipboardList,
-    group: shopGroup,
-  },
-  finance: {
-    label: "Finance",
-    description: "เงินเข้า–ออกจริงของโปรเจกต์ ยอดค้างรับ และยอดค้างจ่าย",
-    icon: Wallet,
-    group: shopGroup,
-  },
-
-  paragonOverview: {
-    label: "Overview",
-    description: `ภาพรวม ${paragonProject}`,
-    icon: ChartColumn,
-    group: paragonProject,
-    maintenance: true,
-  },
-  paragonSales: {
-    label: "Sales",
-    description: "ยอดขายและกล่องแจก",
-    icon: Receipt,
-    group: paragonProject,
-    maintenance: true,
-  },
-  paragonStock: {
-    label: "Stock",
-    description: "เนื้อ วัตถุดิบ และวัสดุบรรจุภัณฑ์",
-    icon: Beef,
-    group: paragonProject,
-    maintenance: true,
-  },
-  paragonLog: {
-    label: "Daily Log",
-    description: "ประวัติการแก้ไขและบันทึก",
-    icon: ClipboardList,
-    group: paragonProject,
-    maintenance: true,
-  },
-  paragonFinance: {
-    label: "Finance",
-    description: `เงินเข้า–ออกจริงจาก Accounting ของ ${paragonProject}`,
-    icon: Wallet,
-    group: paragonProject,
+    slug: "settings",
+    section: "ระบบ",
   },
   maintenance: {
     label: "Maintenance",
     description: "ข้อมูลสินค้าและผู้ขาย",
     icon: Wrench,
-    section: "ตั้งค่า",
+    slug: "maintenance",
+    section: "ระบบ",
+  },
+
+  projectOverview: {
+    label: "ภาพรวม",
+    description: "ยอดขาย กำไร และเงินเข้าของโปรเจกต์",
+    icon: ChartColumn,
+    slug: "overview",
+    project: true,
+  },
+  // A branch jots its sale and its gift boxes here; the Owner reads every point's sales.
+  sales: {
+    label: "ยอดขาย",
+    description: "ยอดขายและกล่องแจกของจุดขาย",
+    icon: Receipt,
+    slug: "sales",
+    project: true,
+  },
+  meatStock: {
+    label: "สต๊อก",
+    description: "เนื้อและวัตถุดิบคงเหลือ",
+    icon: Beef,
+    slug: "stock",
+    project: true,
+  },
+  projectLog: {
+    label: "ประวัติรายการ",
+    description: "ประวัติการแก้ไขและบันทึก",
+    icon: ClipboardList,
+    slug: "history",
+    was: ["daily-log"],
+    project: true,
+  },
+  finance: {
+    label: "การเงิน",
+    description: "เงินเข้า–ออกจริงของโปรเจกต์ ยอดค้างรับ และยอดค้างจ่าย",
+    icon: Wallet,
+    slug: "finance",
+    project: true,
   },
 };
-
-/** Whether `tab` shows "Under Maintenance" for this account. */
-export const underMaintenance = (_account: Pick<Account, "role">, tab: Tab) =>
-  !!pages[tab].maintenance;
 
 /** The line under a page's name. A branch's Stock holds its own branch only. */
 export const descriptionFor = (account: Pick<Account, "role">, tab: Tab) =>
@@ -233,66 +206,66 @@ export const descriptionFor = (account: Pick<Account, "role">, tab: Tab) =>
     ? "เนื้อและวัตถุดิบคงเหลือของสาขา"
     : pages[tab].description;
 
-/** What the top bar says the page covers: the whole shop, or a project (and a branch's own). */
-export const scopeFor = (account: Pick<Account, "role" | "name">, tab: Tab) => {
-  const group = pages[tab].group;
-  if (!group) return "ทุกโปรเจกต์";
-  // A branch's own name first: a phone's top bar cuts the line short.
-  return account.role === "branch" ? `${account.name} · ${group}` : group;
+/** What the top bar says the page covers: the whole shop, or the project open (a branch: its
+ *  own name first, as a phone's top bar cuts the line short). */
+export const scopeFor = (
+  account: Pick<Account, "role" | "name">,
+  tab: Tab,
+  project = "",
+) => {
+  if (!pages[tab].project) return "ทุกโปรเจกต์";
+  return account.role === "branch" ? `${account.name} · ${project}` : project;
 };
 
-/** The pages an account has, in menu order: the Owner's shop-wide pages by their `section`
- *  (วันนี้, ของและการผลิต, เงิน, ตั้งค่า; the client handoff P2), then each project's; a branch
- *  its project's three. */
-export const navFor = (account: Pick<Account, "role">): Tab[] =>
+/** The pages each project has for the account: the Owner five, a branch three. */
+export const projectTabs = (account: Pick<Account, "role">): Tab[] =>
   account.role === "branch"
     ? ["sales", "meatStock", "projectLog"]
+    : ["projectOverview", "sales", "meatStock", "projectLog", "finance"];
+
+/** The account's pages above the projects, in menu order: the Owner's ภาพรวม, then by
+ *  `section` (งานประจำวัน, การเงิน, ระบบ); a branch has none, so its list is its project's
+ *  pages. The projects themselves come from `config.projects` (the sidebar). */
+export const navFor = (account: Pick<Account, "role">): Tab[] =>
+  account.role === "branch"
+    ? projectTabs(account)
     : [
         "overview",
-        "log",
         "stock",
         "lots",
         "menu",
-        "accounting",
         "staff",
+        "log",
+        "accounting",
         "costBreakdown",
         "investment",
         "feasibility",
         "settings",
         ...(devTools ? (["maintenance"] as const) : []),
-        "projectOverview",
-        "sales",
-        "meatStock",
-        "projectLog",
-        "finance",
-        "paragonOverview",
-        "paragonSales",
-        "paragonStock",
-        "paragonLog",
-        "paragonFinance",
       ];
 
 /** The pages in a phone's bottom bar. An account with five pages or fewer: all of them, as
  *  tabs. With more: these four, beside a fifth button, "เมนู", that lists every page. */
 export const barFor = (account: Pick<Account, "role">): Tab[] => {
   const all = navFor(account);
-  return all.length <= 5 ? all : ["overview", "lots", "log", "finance"];
+  return all.length <= 5 ? all : ["overview", "stock", "lots", "log"];
 };
 
-const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-
-/** A page's address under an account's route: the menu name in lowercase with dashes, behind
- *  the project's slug when the page sits in one (`/owner/nn-x-lm/daily-log`, `/owner/settings`). */
-export const pagePath = (account: Pick<Account, "path">, tab: Tab) => {
-  const group = pages[tab].group;
-  return `${account.path}${group ? `/${groupSlugs[group]}` : ""}/${slug(pages[tab].label)}`;
-};
+/** A page's address under an account's route: its slug, behind the project's slug for a
+ *  project's page (`/owner/delivery/history`, `/owner/settings`). */
+export const pagePath = (
+  account: Pick<Account, "path">,
+  tab: Tab,
+  project = defaultProject,
+) =>
+  `${account.path}${pages[tab].project ? `/${project}` : ""}/${pages[tab].slug}`;
 
 /** A page's sections, each at its own address so Back walks them: the first at the page's
  *  own address, the others behind it (`/owner/accounting/pl`). */
 export const sections: Partial<Record<Tab, readonly string[]>> = {
   accounting: ["book", "payables", "pl", "assets"],
-  stock: ["overview", "history"],
+  stock: ["overview", "orders", "history"],
+  menu: ["list", "compare"],
 };
 
 export const sectionPath = (
@@ -304,17 +277,43 @@ export const sectionPath = (
     ? pagePath(account, tab)
     : `${pagePath(account, tab)}/${section}`;
 
-/** Every address of a page: its own, and its sections'. */
-export const pathsOf = (account: Pick<Account, "path">, tab: Tab) =>
+/** Every address of a page (of `project`, for a project's page): its own, and its sections'. */
+export const pathsOf = (
+  account: Pick<Account, "path">,
+  tab: Tab,
+  project?: string,
+) =>
   sections[tab]?.map((section) => sectionPath(account, tab, section)) ?? [
-    pagePath(account, tab),
+    pagePath(account, tab, project),
   ];
 
-/** The page of the account at `pathname`, if it is one of its pages. */
+/** The page of the account at `pathname`, if it is one of its pages: a shop-wide one (with
+ *  its section), or a project's behind any slug that is no other page's (`project`: the slug;
+ *  whether a project holds it is the workspace's to say, from `config.projects`). */
 export const tabAt = (
   account: Pick<Account, "path" | "role">,
   pathname: string,
-) => navFor(account).find((tab) => pathsOf(account, tab).includes(pathname));
+): { tab: Tab; project?: string; section?: string } | undefined => {
+  for (const tab of navFor(account)) {
+    if (pages[tab].project) continue;
+    const section = sections[tab]?.find(
+      (s) => sectionPath(account, tab, s) === pathname,
+    );
+    if (section) return { tab, section };
+    if (!sections[tab] && pagePath(account, tab) === pathname) return { tab };
+  }
+  if (!pathname.startsWith(`${account.path}/`)) return undefined;
+  const [project, sub, ...rest] = pathname
+    .slice(account.path.length + 1)
+    .split("/");
+  const tab = projectTabs(account).find((t) => pages[t].slug === sub);
+  return tab &&
+    !rest.length &&
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(project) &&
+    !reservedSlugs.includes(project)
+    ? { tab, project }
+    : undefined;
+};
 
 /** The section of `tab` at `pathname`, if any. */
 export const sectionAt = (
@@ -326,15 +325,31 @@ export const sectionAt = (
     (section) => sectionPath(account, tab, section) === pathname,
   );
 
-/** Where an address from before the Phase 2 menu now lives (`/owner/nn-x-lm/lots` →
- *  `/owner/lots-document`, `/branch/sales` → `/branch/nn-x-lm/sales`, `/owner/log` → `/owner/daily-log`):
- *  the account's first page whose key or last segment matches the old address's last one. */
+/** The project slugs before projects were data (`/owner/nn-x-lm/finance`). */
+const oldGroups: Record<string, string> = {
+  "nn-x-lm": defaultProject,
+  "nn-x-prg": "paragon",
+};
+
+/** Where an address from before (with or without the account's route) now lives:
+ *  `/owner/nn-x-lm/daily-log` → `/owner/delivery/history`, `/owner/nn-x-lm/lots` →
+ *  `/owner/smoked-lots`, `/owner/daily-log` → `/owner/history`, `/branch/sales` →
+ *  `/branch/delivery/sales`. An old project's page first, then the account's first page
+ *  whose key, slug or old slug (`was`) is the old address's last segment. */
 export const movedTo = (
   account: Pick<Account, "path" | "role">,
   path: string,
 ) => {
-  const last = path.split("/").at(-1);
-  return navFor(account).find(
-    (tab) => tab === last || pagePath(account, tab).endsWith(`/${last}`),
-  );
+  const segs = path.split("/").filter(Boolean);
+  if (`/${segs[0]}` === account.path) segs.shift();
+  const last = segs.at(-1) ?? "";
+  const matches = (tab: Tab) =>
+    tab === last ||
+    pages[tab].slug === last ||
+    !!pages[tab].was?.includes(last);
+  const group = oldGroups[segs[0]];
+  const sub = group && segs.length === 2 && projectTabs(account).find(matches);
+  if (sub) return pagePath(account, sub, group);
+  const tab = navFor(account).find(matches);
+  return tab && pagePath(account, tab);
 };

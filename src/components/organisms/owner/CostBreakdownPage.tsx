@@ -7,7 +7,6 @@ import { td, th } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { qty } from "@/lib/format";
 import {
-  branches,
   entries,
   isIngredientItem,
   isMeatItem,
@@ -16,8 +15,12 @@ import {
   noBranch,
   pieceUnit,
   productQty,
+  giftQty,
   products,
-  salesChannels,
+  placeName,
+  points,
+  saleLines,
+  saleTotal,
   type Database,
   unpricedSales,
 } from "@/lib/store";
@@ -27,10 +30,10 @@ import { FigureCard, FigureTable, Num } from "./PlTable";
 import { usePeriod } from "./overviewParts";
 
 /** Cost Breakdown over `key` (`YYYY-MM` or `YYYY`), from the notes alone, as `feasibility`
- *  reads them: the pieces of each product in the branches' `sale` notes (a note with
+ *  reads them: the pieces of each product in the points' `sale` notes (every point, booths too) (a note with
  *  「ยอดเดิม」 typed left out), each costed at its recipe now (`pieceCost`) split into meat,
- *  ingredients, materials and its other cost; and per branch its sales after the channels'
- *  GP (`netSalesByBranch`), of which `unpieced` is the money with no pieces (ยอดเดิม, ไม่ระบุ
+ *  ingredients, materials and its other cost; and per point its sales after the channels'
+ *  GP (`saleLines`; `netSalesByBranch` in all), of which `unpieced` is the money with no pieces (ยอดเดิม, ไม่ระบุ
  *  ช่องทาง), the cost of its pieces and `contribution` = `net` − `cost`; `pending` while it sold
  *  pieces with no money typed (`unpricedSales`). A product row's `incomplete` and `noRecipe`
  *  come from `recipeCost`. No fixed costs here:
@@ -39,27 +42,37 @@ export function costBreakdown(db: Database, key: string) {
   const to = `${key}~`;
   const list = products(db.config);
   const sold = list.map(() => 0);
+  const given = list.map(() => 0);
   const pieces: Record<string, number[]> = {};
+  const gifts: Record<string, number[]> = {};
   const net: Record<string, number> = {};
   for (const sale of entries(db, "sale")) {
     if (sale.date < key || sale.date > to) continue;
-    // What the channels hold after GP as of the sale's day (T15); the rest of the branch's
-    // sales has no pieces.
+    // The channels' lines after GP (saleLines, 2026-12-13); the old books' money and a
+    // total typed over the channels have no pieces.
     net[sale.branch] =
       (net[sale.branch] ?? 0) +
-      salesChannels(db.config, sale.date).reduce(
-        (a, c) => a + (Number(sale.values[c.key]) || 0) * (1 - c.gp / 100),
-        0,
-      );
+      saleLines(db.config, sale)
+        .filter(
+          (l) =>
+            !l.gift &&
+            l.channel !== legacySale.key &&
+            l.channel !== saleTotal.key,
+        )
+        .reduce((a, l) => a + l.gross - l.gp, 0);
     if (sale.values[legacySale.key]) continue;
     const by = (pieces[sale.branch] ??= list.map(() => 0));
+    // The gifts of a sale cost as its pieces do (the mockup's ต้นทุนขาย), never as pieces sold.
+    const free = (gifts[sale.branch] ??= list.map(() => 0));
     list.forEach((p, i) => {
       by[i] += productQty(p, sale.values);
       sold[i] += productQty(p, sale.values);
+      free[i] += giftQty(p, sale.values);
+      given[i] += giftQty(p, sale.values);
     });
   }
   const rows = list.flatMap((p, i) => {
-    if (!sold[i]) return [];
+    if (!sold[i] && !given[i]) return [];
     const recipe = pieceCost(db, p);
     const part = (test: (id: string) => boolean) =>
       recipe.rows.reduce((a, r) => a + (test(r.id) ? (r.rowCost ?? 0) : 0), 0);
@@ -71,12 +84,13 @@ export function costBreakdown(db: Database, key: string) {
         name: p.name,
         unit: p.unit,
         pieces: sold[i],
+        gifts: given[i],
         meat,
         ingredients,
         materials: recipe.food - meat - ingredients,
         other: recipe.other,
         perPiece: recipe.total,
-        cost: sold[i] * recipe.total,
+        cost: (sold[i] + given[i]) * recipe.total,
         missing: recipe.missing,
         incomplete: recipe.incomplete,
         noRecipe: !recipe.rows.length,
@@ -88,14 +102,23 @@ export function costBreakdown(db: Database, key: string) {
   );
   const all = netSalesByBranch(db, key, to);
   const short = unpricedSales(db, key, to).branches;
-  // A sale from the old books names no branch ("").
-  const branchRows = [...branches, ...("" in all ? [""] : [])].map((branch) => {
+  // Every point, booths too; a sale from the old books names no point ("").
+  const ids = points(db.config).map((pt) => pt.id);
+  const branchRows = [
+    ...ids,
+    ...Object.keys(all).filter((branch) => !ids.includes(branch)),
+  ].map((branch) => {
     const by = pieces[branch] ?? [];
-    const cost = by.reduce((a, n, i) => a + n * (perPiece.get(i) ?? 0), 0);
+    const free = gifts[branch] ?? [];
+    const cost = list.reduce(
+      (a, _, i) => a + ((by[i] ?? 0) + (free[i] ?? 0)) * (perPiece.get(i) ?? 0),
+      0,
+    );
     const pieced = net[branch] ?? 0;
     return {
       branch,
       pieces: by.reduce((a, b) => a + b, 0),
+      gifts: free.reduce((a, b) => a + b, 0),
       net: pieced,
       unpieced: (all[branch] ?? 0) - pieced,
       cost,
@@ -183,7 +206,7 @@ export function CostBreakdownPage({ ws }: { ws: Workspace }) {
           <details>
             <summary className="cursor-pointer">คิดอย่างไร</summary>
             ต้นทุนต่อชิ้น = สูตรของสินค้า ที่ต้นทุนเฉลี่ย (moving average) ณ
-            ตอนนี้ + ต้นทุนอื่นต่อชิ้น (หน้า Menu & Recipe) · ต้นทุนรวม =
+            ตอนนี้ + ต้นทุนอื่นต่อชิ้น (หน้าเมนูและสูตร) · ต้นทุนรวม =
             จำนวนที่ขาย × ต้นทุนต่อชิ้น · ไม่นับบันทึกที่มียอดเดิม
           </details>
           {missing.length > 0 && (
@@ -210,7 +233,9 @@ export function CostBreakdownPage({ ws }: { ws: Workspace }) {
           <tbody>
             {branchRows.map((b) => (
               <tr key={b.branch}>
-                <td className={td}>{b.branch || noBranch}</td>
+                <td className={td}>
+                  {b.branch ? placeName(db.config, b.branch) : noBranch}
+                </td>
                 <Num>{`${qty(b.pieces)} ${unit}`}</Num>
                 <Num>{b.pending && !b.net ? wait : flowBaht(b.net, "in")}</Num>
                 {unpieced && <Num>{flowBaht(b.unpieced, "in")}</Num>}
@@ -223,7 +248,7 @@ export function CostBreakdownPage({ ws }: { ws: Workspace }) {
         <Caption className="block px-5 py-3">
           กำไรส่วนเกิน = ยอดขายหลังหัก GP − ต้นทุนของที่ขาย ·
           ยังไม่หักค่าใช้จ่ายคงที่ ดูกำไรหลังหักค่าใช้จ่ายคงที่ของสาขาได้ที่
-          Accounting แท็บกำไรขาดทุน 「กำไรแยกสาขา」
+          หน้าบัญชี แท็บกำไรขาดทุน 「กำไรแยกสาขา」
           {unpieced && (
             <span className="block">
               ยอดเดิมและเงินที่ไม่ระบุช่องทางไม่มีจำนวนชิ้น ไม่นับในกำไรส่วนเกิน

@@ -33,7 +33,7 @@ const doneDb = (() => {
     sampleDb,
     branch,
     "sale",
-    { boxes: "20", lineMan: "6800" },
+    { boxes: "20", "qty.box.lineMan": "20", lineMan: "6800" },
     "",
     today(),
   );

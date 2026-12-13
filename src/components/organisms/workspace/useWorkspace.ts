@@ -7,7 +7,7 @@ import { today as bangkokToday } from "@/lib/format";
 import {
   navFor,
   pagePath,
-  paragonProject,
+  projectTabs,
   sectionAt,
   sectionPath,
   tabAt,
@@ -15,7 +15,9 @@ import {
 } from "@/lib/nav";
 import { useDatabase, useDatabaseLoaded } from "@/lib/persistence";
 import {
-  shopProject,
+  pointOf,
+  projectOfPoint,
+  projects,
   todos,
   type Entry,
   type NoteKind,
@@ -73,19 +75,55 @@ function useSection(
 
 /** State every page of the workspace shares: the signed-in account, the database, the page
  *  in view, the composer's draft and the toast. */
-export function useWorkspace(account: Account) {
+export function useWorkspace(signedIn: Account) {
   const db = useDatabase();
+  // A booth account is named by its point id until its profile is read (accountById): name it
+  // by its point instead, as the project list says.
+  const boothName =
+    signedIn.name === `จุดขาย ${signedIn.branch}`
+      ? pointOf(db.config, signedIn.branch ?? "")?.name
+      : undefined;
+  const account = useMemo(
+    () => (boothName ? { ...signedIn, name: boothName } : signedIn),
+    [signedIn, boothName],
+  );
   const loaded = useDatabaseLoaded();
   const router = useRouter();
   const today = bangkokToday();
-  // The page is the one at the URL: /owner/nn-x-lm/finance → "finance". One the account does not
-  // have (a branch on Overview) is its home page instead.
+  // The page is the one at the URL: /owner/delivery/finance → "finance" of the project whose
+  // slug is "delivery". One the account does not have (a branch on Overview) is its home page
+  // instead.
   const pathname = usePathname();
-  const page = tabAt(account, pathname) ?? account.homeTab;
+  const at = tabAt(account, pathname);
   /* The URL stays the source of truth, but the menu and the page switch on the click's own
    * frame instead of waiting for the route payload. The optimistic value reverts when the
    * transition settles, by which time the segment matches. */
-  const [tab, showTab] = useOptimistic(page);
+  const [{ tab, slug }, showTab] = useOptimistic({
+    tab: at?.tab ?? account.homeTab,
+    slug: at?.project ?? "",
+  });
+  const all = projects(db.config);
+  /** A branch's own project: the one its point is in. */
+  const home = account.branch
+    ? projectOfPoint(db.config, account.branch)
+    : undefined;
+  // A project's page: the project at its slug (a branch: only its own). None: a shop-wide
+  // page, or an address no project holds (the workspace says so).
+  const project = !slug
+    ? undefined
+    : account.role === "branch"
+      ? home?.slug === slug
+        ? home
+        : undefined
+      : all.find((p) => p.slug === slug);
+  // The point the top bar picked, kept per project; "" is every point of the project.
+  const [picked, pick] = useState({ project: "", point: "" });
+  const point =
+    account.role === "branch"
+      ? (account.branch ?? "")
+      : project && picked.project === project.id
+        ? picked.point
+        : "";
   const [draft, setDraft] = useState<(Draft & { seq: number }) | null>(null);
   const [toast, show] = useState<ToastState>({ id: 0, message: "" });
   const [deleting, setDeleting] = useState<Entry | null>(null);
@@ -103,6 +141,12 @@ export function useWorkspace(account: Account) {
     "stock",
     "overview",
   );
+  const [menuSection, setMenuSection] = useSection(
+    account,
+    pathname,
+    "menu",
+    "list",
+  );
   const say = (next: Omit<ToastState, "id">) =>
     show((last) => ({ ...next, id: last.id + 1 }));
   /** Opens the composer on `preset.kind`'s form (or `preset.editId`'s edit). Each call
@@ -110,24 +154,28 @@ export function useWorkspace(account: Account) {
   const jot = (preset: Draft) =>
     setDraft((last) => ({
       ...preset,
-      // Paragon Finance is that project's money; Finance's income is the shop project's.
+      // A project's Finance: its income and expense are that project's money.
       values:
-        tab === "paragonFinance" &&
+        tab === "finance" &&
+        project &&
         (preset.kind === "expense" || preset.kind === "income")
-          ? { purpose: "project", project: paragonProject, ...preset.values }
-          : tab === "finance" && preset.kind === "income"
-            ? { purpose: "project", project: shopProject, ...preset.values }
-            : preset.values,
+          ? { purpose: "project", project: project.id, ...preset.values }
+          : preset.values,
       seq: (last?.seq ?? 0) + 1,
     }));
-  const setTab = (next: Tab) => {
+  /** Opens a page; a project's page of the project with slug `to` (default: the one open, a
+   *  branch's own, else the first). */
+  const setTab = (next: Tab, to?: string) => {
     // A form and a toast belong to the page they were opened on.
     setDraft(null);
     say({ message: "" });
     setFocusLot("");
+    const target = projectTabs(account).includes(next)
+      ? (to ?? project?.slug ?? home?.slug ?? all.find((p) => !p.removed)?.slug)
+      : "";
     startTransition(() => {
-      showTab(next);
-      router.push(pagePath(account, next));
+      showTab({ tab: next, slug: target ?? "" });
+      router.push(pagePath(account, next, target || undefined));
     });
   };
   // Not while the seed stands in for the server payload: it would list a week of days.
@@ -144,13 +192,29 @@ export function useWorkspace(account: Account) {
     today,
     tab,
     setTab,
+    /** The project whose page is open; undefined on a shop-wide page or an unknown slug. */
+    project,
+    /** The slug in the address of a project's page ("" on a shop-wide page). */
+    projectSlug: slug,
+    /** The point of sale the page is narrowed to: a branch's own; the Owner's pick in the top
+     *  bar ("" = every point of the project). */
+    point,
+    /** The Owner picks a point of the open project ("" = all). */
+    setPoint: (next: string) => {
+      if (project) pick({ project: project.id, point: next });
+    },
+    /** The point narrowed to, as stored (`pointOf`). */
+    pointRow: point ? pointOf(db.config, point) : undefined,
     focusLot,
     /** The section Accounting shows: book, payables, pl or assets. */
     accountingSection,
     setAccountingSection,
-    /** The section Inventory shows: overview or history. */
+    /** The section Inventory shows: overview, orders or history. */
     stockSection,
     setStockSection,
+    /** The section Menu & Recipe shows: list or compare. */
+    menuSection,
+    setMenuSection,
     /** Goes to the Lots page with the PO (or Lot) `lotId` picked. */
     showLot: (lotId: string) => {
       setTab("lots");
@@ -179,7 +243,8 @@ export function useWorkspace(account: Account) {
     openTodo: (todo: Todo) => {
       // A branch's Inventory left its menu in Phase 2: its sheet's line opens nothing.
       if (todo.page) {
-        if (navFor(account).includes(todo.page)) setTab(todo.page);
+        if ([...navFor(account), ...projectTabs(account)].includes(todo.page))
+          setTab(todo.page);
       } else if (todo.editId) jot({ editId: todo.editId });
       else
         jot({

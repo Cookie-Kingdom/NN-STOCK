@@ -1,14 +1,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { plStatement } from "@/components/organisms/owner/AccountingPl";
 import { pieceCost } from "@/components/organisms/owner/FeasibilityPage";
 import {
   OverviewPage,
   menuCost,
 } from "@/components/organisms/owner/OverviewPage";
+import { ProfitWaterfall } from "@/components/organisms/owner/ProfitWaterfall";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import {
-  branches,
   cashBalances,
   cashBetween,
   cashOpening,
@@ -18,7 +19,8 @@ import {
   poTerms,
   productSales,
   products,
-  saleDue,
+  profitWaterfall,
+  saleDays,
   salesDue,
   seed,
   stockValue,
@@ -26,7 +28,10 @@ import {
   type Database,
   type Product,
   type Values,
+  entries,
+  giftQty,
 } from "@/lib/store";
+import { baht } from "@/lib/format";
 import { sampleData } from "@/lib/store/demo";
 import { unpricedSales } from "@/lib/store/derived";
 
@@ -74,13 +79,18 @@ describe("Overview (005)", () => {
       withChannels,
       saladaeng,
       "sale",
-      { lineMan: "1000", "sales.grab": "500", salesTotal: "1700", boxes: "3" },
+      {
+        "qty.box.lineMan": "2",
+        "qty.box.sales.grab": "1",
+        lineMan: "1000",
+        "sales.grab": "500",
+      },
       "",
       day,
     ),
   );
 
-  it("channelSales: each channel after its GP, then the old books and what has no channel", () => {
+  it("channelSales: each channel after its GP, then the old books", () => {
     expect(channelSales(sold, "2026-09", "2026-09~")).toEqual([
       {
         key: "lineMan",
@@ -90,6 +100,7 @@ describe("Overview (005)", () => {
         sales: 1000,
         gpAmount: 100,
         net: 900,
+        pieces: 2,
       },
       {
         key: "sales.grab",
@@ -99,6 +110,7 @@ describe("Overview (005)", () => {
         sales: 500,
         gpAmount: 150,
         net: 350,
+        pieces: 1,
       },
       {
         key: "sales.legacy",
@@ -108,23 +120,14 @@ describe("Overview (005)", () => {
         sales: 300,
         gpAmount: 0,
         net: 300,
-      },
-      // 1,700 typed over 1,500 of channels: 200 on no channel, no GP.
-      {
-        key: "salesTotal",
-        name: "ไม่ระบุช่องทาง",
-        gp: 0,
-        slot: null,
-        sales: 200,
-        gpAmount: 0,
-        net: 200,
+        pieces: 0,
       },
     ]);
     expect(channelSales(sold, "2026-10", "2026-10~")).toEqual([]);
   });
 
   it("productSales: pieces × price, the span's GP share, and no cost while the meat has none", () => {
-    // GP 250 of 2,000 sold: 12.5% of the box's 1,500.
+    // 2026-12-13: each line's own GP: 100 on LINE MAN, 150 on Grab.
     const of = (db: Database) => (p: Product) => menuCost(db, p);
     expect(productSales(sold, "2026-09", "2026-09~", of(sold))).toEqual([
       {
@@ -134,9 +137,9 @@ describe("Overview (005)", () => {
         qty: 3,
         price: 500,
         sales: 1500,
-        gp: 187.5,
+        gp: 250,
         cost: null,
-        profit: 1312.5,
+        profit: 1250,
       },
     ]);
     // T04: the cost of Menu & Recipe and Cost Breakdown (`pieceCost`); none while the recipe
@@ -161,15 +164,32 @@ describe("Overview (005)", () => {
     expect(menuCost(whole, made)).toBe(each);
     const made26 = productSales(whole, "2026", "2026~", of(whole));
     expect(made26.length).toBeGreaterThan(0);
-    for (const row of made26) expect(row.cost).toBeCloseTo(row.qty * each);
+    // The gifts cost as the pieces sold do (plStatement).
+    const sales26 = entries(whole, "sale").filter((e) =>
+      e.date.startsWith("2026"),
+    );
+    for (const row of made26) {
+      const product = products(whole.config).find((p) => p.id === row.id)!;
+      const given = sales26.reduce((a, e) => a + giftQty(product, e.values), 0);
+      expect(row.cost).toBeCloseTo((row.qty + given) * each);
+    }
   });
 
-  it("unpricedSales: pieces with no money typed wait; a typed 0 is money (T01)", () => {
+  it("unpricedSales: pieces with no price wait; a price of 0 is money (T01)", () => {
+    const free = (price: string) =>
+      mutate(
+        withChannels,
+        owner,
+        "config",
+        { productMoney: JSON.stringify([{ id: "box", price, cost: "" }]) },
+        "",
+        "2026-08-01",
+      );
     const ten = mutate(
-      withChannels,
+      free(""),
       saladaeng,
       "sale",
-      { boxes: "10" },
+      { "qty.box.lineMan": "10" },
       "",
       day,
     );
@@ -181,18 +201,21 @@ describe("Overview (005)", () => {
     expect(unpricedSales(ten, "2026-10", "2026-10~").notes).toEqual([]);
     // No money yet: the chart and the table say so, never ฿0 nor "no sales".
     expect(channelSales(ten, "2026-09", "2026-09~")).toEqual([]);
-    for (const values of <Values[]>[
-      { boxes: "10", lineMan: "0" },
-      { boxes: "10", salesTotal: "0" },
-      { lineMan: "100" },
+    for (const [db, values] of <[Database, Values][]>[
+      [free("0"), { "qty.box.lineMan": "10" }],
+      [withChannels, { "qty.box.lineMan": "10" }],
     ])
       expect(
         unpricedSales(
-          mutate(withChannels, saladaeng, "sale", values, "", day),
+          mutate(db, saladaeng, "sale", values, "", day),
           "2026-09",
           "2026-09~",
         ).notes,
       ).toEqual([]);
+    // Saved before the lines: boxes with no money typed wait too.
+    const old = legacy(withChannels);
+    old.entries.at(-1)!.values = { boxes: "10" };
+    expect(unpricedSales(old, "2026-09", "2026-09~").pieces).toBe(10);
   });
 
   it("unpricedSales: money from the old books is money", () => {
@@ -202,15 +225,35 @@ describe("Overview (005)", () => {
     expect(unpricedSales(old, "2026-09", "2026-09~").notes).toEqual([]);
   });
 
-  it("salesDue counts the branch-days saleDue flags", () => {
-    for (const month of ["2026-08", "2026-09"]) {
-      let due = 0;
-      for (let d = 1; d <= 31; d++)
-        for (const branch of branches)
-          if (saleDue(sample, branch, `${month}-${String(d).padStart(2, "0")}`))
-            due++;
-      expect(salesDue(sample, month, `${month}~`)).toBe(due);
-    }
+  it("salesDue counts the open point-days before today with no sale and not closed", () => {
+    // The sample jots every day of each point, a closed day too: nothing is missing.
+    expect(salesDue(sample, "2026-08", "2026-08~", day)).toBe(0);
+    const grid = saleDays(sample, "2026-09-07", "2026-09-09", day);
+    const at = (point: string, date: string) =>
+      grid.cells.find((c) => c.point === point && c.date === date)?.status;
+    expect(at("มีนบุรี", "2026-09-07")).toBe("closed");
+    expect(at("ศาลาแดง", "2026-09-08")).toBe("ok");
+    expect(at("ศาลาแดง", day)).toBe("today");
+    // A booth outside its dates sells nothing; a point with no dates from its first note.
+    expect(at("pt-1", day)).toBe("off");
+    expect(saleDays(sample, "2026-07-01", "2026-07-01", day).missing).toBe(0);
+    // A sale deleted makes its day missing.
+    const sale = sample.entries.find(
+      (e) =>
+        e.kind === "sale" && e.branch === "ศาลาแดง" && e.date === "2026-09-08",
+    )!;
+    const gone = mutate(
+      sample,
+      owner,
+      "void",
+      { targetId: sale.id, reason: "ลบ" },
+      "",
+      day,
+    );
+    expect(salesDue(gone, "2026-09", "2026-09~", day)).toBe(1);
+    expect(
+      salesDue(gone, "2026-09", "2026-09~", day, { point: "มีนบุรี" }),
+    ).toBe(0);
   });
 
   it("cashBalances: Accounting's เงินคงเหลือ at the end of each day", () => {
@@ -235,28 +278,71 @@ describe("Overview (005)", () => {
     expect(stockValue(seed)).toEqual({ value: 0, complete: true });
   });
 
-  it("the page renders its six figures and sections", () => {
+  it("the page renders its six figures and sections (mockup 2026-12-13)", () => {
     const html = renderToStaticMarkup(
       createElement(OverviewPage, {
-        ws: { db: sold, today: day, todos: [] } as unknown as Workspace,
+        ws: { db: sold, today: day } as unknown as Workspace,
       }),
     ).replace(/<[^>]*>/g, " ");
     for (const text of [
       "ยอดขาย",
       "กำไรขั้นต้น",
-      "กำไรสุทธิ",
-      "ค้างรับจากช่องทาง",
+      "กำไรสุทธิเดือนนี้",
+      "เงินเข้าจาก LINE MAN / Grab",
       "เงินในบัญชีบริษัท",
       "มูลค่าสต๊อก",
+      "ยอดขายรายวัน",
+      "ยอดขายเหลือเป็นกำไรเท่าไร",
       "เมนูขายดี",
       "ยอดขายตามจุดขาย",
       "รายการที่ต้องตาม",
-      "ไม่มีรายการค้าง",
+      "จุดขายที่ยังไม่จดยอดขายเมื่อวาน",
       "รายได้ตามช่องทาง",
+      "วิธีที่เงินเข้า",
+      "เงินเข้าร้าน",
     ])
       expect(html).toContain(text);
-    // After GP: 900 + 350 + 300 + 200.
-    expect(html).toContain("฿1,750");
-    expect(html).not.toContain("จากรายได้ถึงกำไร");
+    // Before GP: 1,000 + 500 + 300; the apps pay in after GP: 900 + 350.
+    expect(html).toContain("฿1,800");
+    expect(html).toContain("฿1,250");
+    expect(html).not.toContain("ค้างรับจากช่องทาง");
+    expect(html).not.toContain("รายได้อื่นแยกรายการ");
+  });
+
+  it("the waterfall ends on the statement net when the month has other income", () => {
+    const month = day.slice(0, 7);
+    // Without the old books' sale: plStatement counts only the channels of Settings.
+    const db = mutate(
+      mutate(
+        withChannels,
+        saladaeng,
+        "sale",
+        { "qty.box.lineMan": "2", lineMan: "1000" },
+        "",
+        day,
+      ),
+      owner,
+      "income",
+      {
+        incomeType: "other",
+        item: "อื่นๆ",
+        amount: "400",
+        purpose: "company",
+      },
+      "",
+      day,
+    );
+    const pl = plStatement(db, month, day);
+    expect(pl.otherIncome).toBe(400);
+    const flow = profitWaterfall(db, {}, month, pl.expenses);
+    expect(flow.net! + pl.otherIncome).toBeCloseTo(pl.net);
+    const html = renderToStaticMarkup(
+      createElement(ProfitWaterfall, {
+        data: flow,
+        otherIncome: pl.otherIncome,
+      }),
+    ).replace(/<[^>]*>/g, " ");
+    expect(html).toContain("รายได้อื่น");
+    expect(html).toContain(baht(pl.net));
   });
 });

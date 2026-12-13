@@ -10,7 +10,7 @@ import {
  * from, and the stock lines of what the Owner bought for it (V2-ACC-06, V2-ACC-07). Nothing of another branch, no cost, no central stock.
  *
  * `branchScope` is the rule. The same JSON sits in app_state_scope_rules(), as migration
- * 20261129000001_owner_manages_all.sql last defined it, and tests/unit/server.test.ts checks the two are equal, so
+ * 20261213000000_project_points.sql last defined it, and tests/unit/server.test.ts checks the two are equal, so
  * change both.
  * `scopeDatabase` is the JS port of scope_app_state() there (GET /api/local-db uses it).
  *
@@ -21,12 +21,15 @@ import {
  *  - configKeys  the settings kept, in `config` and in every lot's config. normalize() fills the
  *                rest from the seed, which no branch screen reads. Of `rawRiceBranches` a branch
  *                gets its own name or an empty list, never the other branch's (V2-BR-08).
+ *                `unitCosts` is each item's unit cost as the Owner's last save stamped it
+ *                (persistence.ts): the one cost a branch gets, never a purchase price.
  *  - stockKinds  kinds of the Owner stamped with the branch that reach it for stock only (a
- *                payment, an expense into its warehouse, an adjustment of a balance there):
- *                visibleEntries() never lists them.
+ *                payment, an expense into its warehouse, an adjustment of a balance there, a
+ *                supply PO delivered to it and its receipt): visibleEntries() never lists them.
  *  - stockKeys   the only value keys those keep: what was bought, how many, into which
- *                warehouse, and what an edit or a delete of the line needs to apply. Never an
- *                amount, a vendor or a document.
+ *                warehouse, and what an edit or a delete of the line needs to apply; a confirmed
+ *                count's `countId` / `delta`; a supply PO's number, place, lines (with
+ *                their prices: a point sees cost, 2026-12-13) and state. Never an amount or a document.
  *  - wholeKinds  kinds of the Owner sent whole (they hold no money) when
  *                `from` or `to` names the branch, as saved or as an edit put it (`to.from`,
  *                `to.to`): a transfer out of or into its stock.
@@ -56,6 +59,8 @@ export const branchScope: {
     "transferReceive",
     "daily",
     "opening",
+    "stockCount",
+    "workDay",
   ],
   hiddenKeys: [
     "price",
@@ -81,8 +86,12 @@ export const branchScope: {
     "products",
     "meatTypes",
     "ingredientList",
+    "projects",
+    "staffList",
+    "productMoney",
+    "unitCosts",
   ],
-  stockKinds: ["pay", "expense", "stockAdjust"],
+  stockKinds: ["pay", "expense", "stockAdjust", "supplyOrder", "supplyReceive"],
   stockKeys: [
     "category",
     "item",
@@ -105,6 +114,15 @@ export const branchScope: {
     "to.status",
     "fromDate",
     "toDate",
+    "countId",
+    "delta",
+    "orderNumber",
+    "to",
+    "lines",
+    "cancelled",
+    "orderId",
+    "to.lines",
+    "to.cancelled",
   ],
   wholeKinds: ["transfer"],
   sharedKinds: ["stockItem"],
@@ -122,9 +140,48 @@ const hide = (values: Values, hidden: string[]): Values =>
         (key) => !hidden.includes(key.replace(/^(to|from)\./, "")),
       )
     : values;
-/** scope_config(): only the named keys. */
-const pick = (values: Values, keys: string[]): Values =>
-  isObject(values) ? filterKeys(values, (key) => keys.includes(key)) : {};
+/** A JSON list setting rewritten row by row; an unreadable one is none. */
+function mapList(raw: string, row: (item: unknown) => unknown) {
+  let list: unknown;
+  try {
+    list = JSON.parse(raw);
+  } catch {}
+  return JSON.stringify(Array.isArray(list) ? list.map(row) : []);
+}
+const plain = (item: unknown): item is Values =>
+  isObject(item) && !Array.isArray(item);
+const staffKeys = [
+  "id",
+  "name",
+  "role",
+  "type",
+  "place",
+  "since",
+  "removedOn",
+  "removed",
+];
+/** scope_config() (20261213000000_project_points.sql): only the named keys, and no one's pay
+ *  (a `staffList` row keeps `staffKeys`) and no point's `rent` (`projects`). */
+function pick(values: Values, keys: string[]): Values {
+  if (!isObject(values)) return {};
+  const picked = filterKeys(values, (key) => keys.includes(key));
+  if ("staffList" in picked)
+    picked.staffList = mapList(picked.staffList, (row) =>
+      plain(row) ? filterKeys(row, (key) => staffKeys.includes(key)) : row,
+    );
+  if ("projects" in picked)
+    picked.projects = mapList(picked.projects, (project) =>
+      plain(project) && Array.isArray(project.points)
+        ? {
+            ...project,
+            points: (project.points as unknown[]).map((pt) =>
+              plain(pt) ? filterKeys(pt, (key) => key !== "rent") : pt,
+            ),
+          }
+        : project,
+    );
+  return picked;
+}
 /** `config` with, of the branches that count raw rice, only `branches`. An unreadable list is
  *  dropped, so the app reads the seed's, as the Owner's copy does. */
 function ownRice(config: Values, branches: string[]): Values {

@@ -12,6 +12,7 @@ import {
 } from "@/lib/store";
 import { sampleData } from "@/lib/store/demo";
 import { filled } from "../fixtures/ledger";
+import { firstMaterial, receivedPo, withSeller } from "../fixtures/supply";
 
 const row = (r: Partial<LedgerRow>) =>
   ({
@@ -205,6 +206,46 @@ describe("expenseTypeOf", () => {
       "custom-1": "อื่นๆ",
       ค่าใช้จ่ายรายเดือน: "ค่าใช้จ่ายรายเดือน",
       ค่าแรง: "ค่าแรง",
+    });
+  });
+});
+
+describe("supply POs in ค้างชำระ (Inventory 2026-12-13)", () => {
+  it("a received PO is the seller's bill, due after its credit; a pay fills the oldest first", () => {
+    let db = withSeller(sampleData("2026-12-07"), "ร้านทดสอบ", "10");
+    const item = firstMaterial(db).id;
+    const a = receivedPo(
+      db,
+      "ร้านทดสอบ",
+      [{ item, qty: "10", price: "10" }],
+      "2026-12-01",
+      "2026-12-02",
+    );
+    const b = receivedPo(
+      a.db,
+      "ร้านทดสอบ",
+      [{ item, qty: "20", price: "10" }],
+      "2026-12-03",
+      "2026-12-04",
+    );
+    db = mutate(
+      b.db,
+      { role: "owner" },
+      "pay",
+      {
+        supplier: "ร้านทดสอบ",
+        amount: "150",
+        category: "packaging",
+        source: "transfer",
+      },
+      "",
+      "2026-12-05",
+    );
+    const owed = ledgerPayables(ledgerRows(db));
+    expect(owed.find((p) => p.id === a.id)).toBeUndefined();
+    expect(owed.find((p) => p.id === b.id)).toMatchObject({
+      amount: 150,
+      due: "2026-12-14",
     });
   });
 });

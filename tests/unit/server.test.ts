@@ -37,6 +37,11 @@ const stored = (payload: Database) => {
 const tagged = (file: string, tag: string) =>
   JSON.parse(readFileSync(file, "utf8").split(`$${tag}$`)[1]);
 const sqlTest = "supabase/tests/v2_app_state_test.sql";
+/** A copy without `config.projects`, which names every point of sale. */
+const withoutProjects = (db: Database) => ({
+  ...db,
+  config: { ...db.config, projects: "" },
+});
 
 test("branch projection keeps cooked output, aggregates SO receipts and preserves legacy balances", () => {
   const state: Database = tagged(
@@ -68,7 +73,7 @@ test("branch projection keeps cooked output, aggregates SO receipts and preserve
 test("branchScope equals the rule JSON in the migration", () => {
   expect(branchScope).toEqual(
     // The file that last defined app_state_scope_rules().
-    tagged("supabase/migrations/20261129000001_owner_manages_all.sql", "rules"),
+    tagged("supabase/migrations/20261213000000_project_points.sql", "rules"),
   );
 });
 
@@ -173,17 +178,18 @@ test("a branch's copy holds its own entries and the cut-down stock lines, nothin
     "shipment",
     "shipment",
   ]);
-  // Every key of the scope but `products`: the sample saved none (the seed holds none, so
-  // the old box recipe stands until one is saved).
+  // Every key of the scope the sample saved (not `unitCosts`: only the Owner's save stamps it).
   expect(Object.keys(payload.config).sort()).toEqual(
-    branchScope.configKeys.filter((key) => key !== "products").sort(),
+    branchScope.configKeys.filter((key) => key in sample.config).sort(),
   );
+  expect(sample.config.unitCosts).toBeUndefined();
   // Of the branches that count raw rice it is told its own alone (the sample: ศาลาแดง only).
   expect(payload.config.rawRiceBranches).toBe("[]");
   expect(loadState(stored(sample), saladaeng).payload.config).toMatchObject({
     rawRiceBranches: '["ศาลาแดง"]',
   });
-  expect(JSON.stringify(payload)).not.toContain("ศาลาแดง");
+  // The project list names every point (the sidebar reads it); nothing else names the other.
+  expect(JSON.stringify(withoutProjects(payload))).not.toContain("ศาลาแดง");
 });
 
 test("a branch pays only in its four categories, and saves only by appending", () => {
@@ -234,6 +240,7 @@ test("the JS ports give what the SQL test expects on the same state and cases", 
     rawRiceBranches: '["มีนบุรี"]',
     boxRecipe: "[]",
     products: '[{"id":"box","name":"กล่องมาตรฐาน","items":[]}]',
+    productMoney: '[{"id":"box","price":"350","cost":"25"}]',
     meatTypes: '[{"id":"meat","name":"เนื้อ"}]',
     ingredientList:
       '[{"id":"ing-1","code":"ING-0001","name":"ข้าวเหนียว","unit":"กก."}]',
@@ -463,9 +470,9 @@ test("a branch appends only its own branch's kinds, the centre jots its notes on
       { category: "packaging", item: "m1", qty: "50", branch: "มีนบุรี" },
     ],
   ]);
-  expect(JSON.stringify(loadState(db, saladaeng).payload)).not.toContain(
-    "มีนบุรี",
-  );
+  expect(
+    JSON.stringify(withoutProjects(loadState(db, saladaeng).payload)),
+  ).not.toContain("มีนบุรี");
 });
 
 test("the Owner saves an archive of a PO and its Unarchive; no branch receives either", () => {
@@ -545,4 +552,98 @@ test("the Owner's changes of a branch's notes and its adjustment at the branch r
     warehouse: "มีนบุรี",
     qty: "-1",
   });
+});
+
+test("points of sale: the JS ports give what project_points_test.sql expects (a booth account, counts, work days, sales)", () => {
+  const file = "supabase/tests/project_points_test.sql";
+  const state: Database = tagged(file, "pp_state");
+  const booth = accountById("pt-1")!;
+  expect(booth).toMatchObject({
+    role: "branch",
+    branch: "pt-1",
+    homeTab: "sales",
+  });
+
+  const sees: [string, Values][] = tagged(file, "pp_sees");
+  const scoped = scopeDatabase(state, ["pt-1"]);
+  expect(scoped.entries).toEqual(
+    sees.map(([id, values]) => ({
+      ...state.entries.find((e) => e.id === id)!,
+      values,
+    })),
+  );
+  // Every setting but the company's name: the projects (no rent), the staff list (no pay), the prices.
+  const { staffList, projects } = tagged(file, "pp_config");
+  expect({
+    ...scoped.config,
+    staffList: JSON.parse(scoped.config.staffList),
+    projects: JSON.parse(scoped.config.projects),
+  }).toEqual({ ...state.config, companyName: undefined, staffList, projects });
+  expect(
+    scopeDatabase({ ...state, config: { staffList: "x", projects: "y" } }, [
+      "pt-1",
+    ]).config,
+  ).toEqual({ staffList: "[]", projects: "[]" });
+
+  const db = stored(state);
+  expect(loadState(db, booth).payload).toEqual(scoped);
+  const errorOf = (save: () => unknown) => {
+    try {
+      save();
+      return "";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  const appends: [string, EntryKind, string, Values, string, string?][] =
+    tagged(file, "pp_appends");
+  for (const [id, kind, lotId, values, error, date] of appends) {
+    const entry = {
+      id,
+      kind,
+      role: "branch",
+      lotId,
+      branch: "pt-1",
+      date: date ?? "2026-12-05",
+      values,
+    };
+    expect(
+      errorOf(() =>
+        appendState(db, booth, [entry], [], readState(db).revision),
+      ),
+      JSON.stringify([id, kind, values]),
+    ).toBe(error);
+  }
+  const log = readState(db).payload.entries;
+  expect(
+    log
+      .slice(state.entries.length)
+      .map((e) => e.id)
+      .join(),
+  ).toBe("k1,k2,k3,k4,k5,k6,k7");
+
+  // The Owner records a note for a point of its config.projects, not another.
+  const full = readState(db).payload;
+  const recorded = (branch: string): Entry => ({
+    id: "o1",
+    kind: "stockCount",
+    role: "branch",
+    actor: "owner",
+    lotId: "",
+    branch,
+    date: "2026-12-05",
+    at: "",
+    values: { place: branch },
+  });
+  const save = (branch: string) =>
+    errorOf(() =>
+      saveState(
+        db,
+        owner,
+        { ...full, entries: [...full.entries, recorded(branch)] },
+        readState(db).revision,
+      ),
+    );
+  expect(save("pt-9")).toBe("Entry branch is not a branch");
+  expect(save("pt-1")).toBe("");
 });

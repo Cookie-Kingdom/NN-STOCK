@@ -10,6 +10,8 @@ import { periodName, shiftKey } from "@/lib/period";
 import { Caption } from "@/components/atoms/Text";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import {
+  legacySale,
+  saleTotal,
   assetDepreciation,
   capexCategory,
   capitalOutType,
@@ -23,7 +25,10 @@ import {
   outflows,
   payCategories,
   payrollCategory,
+  placeName,
   salesChannels,
+  saleLines,
+  scopePoints,
   shopProject,
   wasteValue,
   type Database,
@@ -93,10 +98,10 @@ const stockCategories = new Set([
 const wageCategories = new Set([payrollCategory, labourType]);
 
 /** 「งบกำไรขาดทุน」 (Accounting 2026-12-12, the mockup's statement) over `key` (`YYYY-MM` or
- *  `YYYY`), of the whole company or one `project`. Revenue on the day sold: the branches'
- *  `sale` notes per channel before GP (the shop project's only), and a sales `income` jotted
- *  for another project (already after its GP); less the channels' GP and the recipe cost of
- *  the pieces sold (`costBreakdown`) = `grossProfit`. Other income (no capital) adds. The
+ *  `YYYY`), of the whole company or one `project`. Revenue on the day sold: the points'
+ *  `sale` notes per channel before GP (`saleLines`; of the project's points when given; a
+ *  sales `income` is the money for them, never revenue again, 2026-12-13); less the channels'
+ *  GP and the recipe cost of the pieces sold (`costBreakdown`) = `grossProfit`. Other income (no capital) adds. The
  *  expenses on the day jotted or paid: each pay category of the money out (`outflows`, the
  *  shop project's) and of the `expense` notes, but stock bought (`stockCategories`) and wages
  *  apart (`wages`); the assets' depreciation and the book value of those sold or written off
@@ -114,20 +119,25 @@ export function plStatement(
   const to = `${key}~`;
   const within = (date: string) => date >= key && date <= to;
   const shops = project === undefined || project === shopProject;
+  // The points' sales (saleLines, 2026-12-13): every project's, or the one given.
+  const ids = scopePoints(db.config, project === undefined ? {} : { project });
+  // Money of no channel counts as revenue too, as saleMoney counts it: the old books' (already
+  // after GP) and a total jotted beyond the channels.
+  const channelName = new Map([
+    ...salesChannels(db.config).map((c): [string, string] => [c.key, c.name]),
+    [legacySale.key, legacySale.name],
+    [saleTotal.key, saleTotal.name],
+  ]);
   const channels: Record<string, number> = {};
   let gp = 0;
-  if (shops)
-    for (const sale of entries(db, "sale"))
-      if (within(sale.date))
-        for (const c of salesChannels(db.config, sale.date)) {
-          const x = Number(sale.values[c.key]) || 0;
-          if (!x) continue;
-          channels[c.name] = (channels[c.name] ?? 0) + x;
-          gp += (x * c.gp) / 100;
-        }
-  const channelName = new Map(
-    salesChannels(db.config).map((c) => [c.key, c.name]),
-  );
+  for (const sale of entries(db, "sale"))
+    if (within(sale.date) && (!ids || ids.includes(sale.branch)))
+      for (const l of saleLines(db.config, sale)) {
+        const name = channelName.get(l.channel);
+        if (!name || !l.gross) continue;
+        channels[name] = (channels[name] ?? 0) + l.gross;
+        gp += l.gp;
+      }
   let otherIncome = 0;
   for (const i of inflows(db))
     if (
@@ -136,15 +146,13 @@ export function plStatement(
       (project === undefined ||
         (i.purpose === "project" && i.project === project))
     ) {
+      // A sales receipt is money for sales the points already jotted.
       if (i.type !== "sales") otherIncome += i.amount;
-      // The shop's sales receipts are money for sales its branches already jotted.
-      else if (i.purpose === "project" && i.project !== shopProject) {
-        const name = channelName.get(i.channel) ?? (i.channel || "อื่นๆ");
-        channels[name] = (channels[name] ?? 0) + i.amount;
-      }
     }
   const sales = Object.values(channels).reduce((a, x) => a + x, 0);
-  const sold = shops ? costBreakdown(db, key).branches : [];
+  const sold = costBreakdown(db, key).branches.filter(
+    (b) => !ids || ids.includes(b.branch),
+  );
   const cogs = sold.reduce((a, b) => a + b.cost, 0);
   const grossProfit = sales - gp - cogs;
   const names = new Map(payCategories(db.config).map((c) => [c.id, c.name]));
@@ -431,7 +439,9 @@ function BranchPl({
           </tr>
         </thead>
         <tbody>
-          {pl.rows.map((r) => line(r.branch || noBranch, r))}
+          {pl.rows.map((r) =>
+            line(r.branch ? placeName(db.config, r.branch) : noBranch, r),
+          )}
           {line("รวมทุกสาขา", pl.totals, true)}
           <tr>
             <td className={td}>ค่าใช้จ่ายคงที่ส่วนกลาง</td>
@@ -452,7 +462,7 @@ function BranchPl({
       </FigureTable>
       <Caption className="block px-5 py-3">
         คิดจากต้นทุนตามสูตร (moving average ณ ตอนนี้) และค่าใช้จ่ายคงที่ในหน้า
-        Settings ไม่ใช่ค่าใช้จ่ายที่จดแบบงบกำไรขาดทุนด้านบน · กำไรส่วนเกินสาขา =
+        ตั้งค่า ไม่ใช่ค่าใช้จ่ายที่จดแบบงบกำไรขาดทุนด้านบน · กำไรส่วนเกินสาขา =
         ยอดขายหลังหัก GP − ต้นทุนของที่ขาย − ค่าใช้จ่ายคงที่ของสาขา · กำไรสุทธิ
         = รวมทุกสาขา − ส่วนกลาง − ค่าเสื่อมราคา (ไม่แบ่งให้สาขา) ·
         ค่าเสื่อมราคาตามอายุการใช้งานที่ตั้งในแท็บสินทรัพย์ · ค่าใช้จ่ายคงที่ =

@@ -30,36 +30,34 @@ import { td, tf } from "@/components/organisms/shared/tableCell";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { saveAttachment } from "@/lib/attachment-store";
-import { qty } from "@/lib/format";
+import { baht, qty } from "@/lib/format";
 import { attachmentFolder } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   adjustStock,
   centralPlace,
   isMeatItem,
-  placeLabel,
-  places,
+  placeName,
+  placesOf,
   shopProject,
   stockStatuses,
+  supplyOrders,
   titles,
   type InventoryRow,
   type Material,
   type PlaceStock,
-  type Sheet,
   type StockStatus,
   type Values,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { AddItemDialog } from "./AddItemDialog";
+import { waitingOrders } from "./InventoryOrders";
 import { balanceBaht } from "./MoneySummary";
-import { SheetStatus } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
 import { codeOf, groupLabels } from "./inventoryParts";
 
-const heads = places.map(placeLabel);
 const anyOption = { value: "", label: "ทั้งหมด" };
 const none = <Muted as="span">—</Muted>;
-const columns = ["รหัส", "รายการ", ...heads, "รวม", "มูลค่า"];
 const wideOnly = ["รหัส", "มูลค่า"];
 const wide = (column: string) => wideOnly.includes(column) && "max-md:hidden";
 const statuses: StockStatus[] = ["out", "ok"];
@@ -219,6 +217,7 @@ export function InventoryOverview({
 }) {
   const [adding, setAdding] = useState(false);
   const edit = useTableEdit(ws);
+  const waiting = useMemo(() => waitingOrders(supplyOrders(ws.db)), [ws.db]);
   // Worked out per rows, not on every keystroke of a filter or a balance field.
   // The costed rows only, as the two tables' footers add them; the rest are named (T07).
   const [value, noCost] = useMemo(
@@ -234,7 +233,6 @@ export function InventoryOverview({
     <ItemTable
       ws={ws}
       title={title}
-      sheet={stock ? "meat" : "materials"}
       groups={stock ? stockGroups : []}
       rows={rows.filter((row) => inStock(row) === stock)}
       edit={edit}
@@ -259,6 +257,23 @@ export function InventoryOverview({
                 {noCost.join(", ")}
               </details>
             ))
+          }
+        />
+        <Stat
+          label="PO รอรับของ"
+          value={`${waiting.count} ใบ`}
+          note={
+            <>
+              มูลค่า <span className="text-accent">{baht(waiting.value)}</span>
+              {" · "}
+              <Button
+                variant="link"
+                className="text-caption"
+                onClick={() => ws.setStockSection("orders")}
+              >
+                ดูใบสั่งซื้อ
+              </Button>
+            </>
           }
         />
         {/* The page's buttons: 「ย้ายของ」 (the shell draws no jot button here) and 「สร้างสินค้าใหม่」. */}
@@ -311,7 +326,7 @@ export function InventoryOverview({
       {table("Stock", true)}
       {table("Inventory", false)}
       {adding && <AddItemDialog ws={ws} onClose={() => setAdding(false)} />}
-      {edit.asking && <CountDialog edit={edit} />}
+      {edit.asking && <CountDialog edit={edit} config={ws.db.config} />}
     </div>
   );
 }
@@ -322,21 +337,23 @@ export function InventoryOverview({
 function ItemTable({
   ws,
   title,
-  sheet,
   groups,
   rows: all,
   edit,
 }: {
   ws: Workspace;
   title: string;
-  sheet: Sheet;
   /** The groups the table holds; none, no 「ประเภท」 filter and no group headings. */
   groups: Option[];
   /** The table's rows, before its search and filters. */
   rows: InventoryRow[];
   edit: TableEdit;
 }) {
-  const { db, today } = ws;
+  const { db } = ws;
+  // The places the rows hold (`inventoryOverview`): the central warehouse, then every point.
+  const placeIds = placesOf(db.config);
+  const heads = placeIds.map((p) => placeName(db.config, p));
+  const columns = ["รหัส", "รายการ", ...heads, "รวม", "มูลค่า"];
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState("");
@@ -431,7 +448,10 @@ function ItemTable({
               onChange={setPlace}
               options={[
                 anyOption,
-                ...places.map((value) => ({ value, label: placeLabel(value) })),
+                ...placeIds.map((value) => ({
+                  value,
+                  label: placeName(db.config, value),
+                })),
               ]}
             />
           </TableFilter>
@@ -445,7 +465,6 @@ function ItemTable({
         onKeyDown={onKeyDown}
         aside={
           <>
-            <SheetStatus db={db} sheet={sheet} today={today} />
             <Caption aria-live="polite">
               {rows.length} จาก {total} รายการ
             </Caption>
@@ -583,7 +602,7 @@ function ItemTable({
                           <EditCell
                             editing
                             type="number"
-                            label={`ยอดคงเหลือ${placeLabel(p.place)} ${item.name}`}
+                            label={`ยอดคงเหลือ${placeName(db.config, p.place)} ${item.name}`}
                             value={
                               edit.draft[cellKey(item.code, p.place)] ??
                               String(p.balance)
@@ -660,7 +679,7 @@ function PlaceCell({ stock }: { stock: PlaceStock }) {
 
 /** 「ยืนยันตั้งยอด」 (T11): each balance the table edit changes, before → after, then the
  *  reason (required), who counted and the evidence; 「ยืนยัน」 saves them all. */
-function CountDialog({ edit }: { edit: TableEdit }) {
+function CountDialog({ edit, config }: { edit: TableEdit; config: Values }) {
   const [count, setCount] = useState<Count>({
     note: "",
     countedBy: "",
@@ -687,7 +706,7 @@ function CountDialog({ edit }: { edit: TableEdit }) {
                 className="flex flex-wrap justify-between gap-x-3"
               >
                 <span>
-                  {c.name} · {placeLabel(c.place)}
+                  {c.name} · {placeName(config, c.place)}
                 </span>
                 <span className="whitespace-nowrap tabular-nums">
                   {qty(c.before)} → {qty(Number(c.qty))}

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { addItemInput } from "@/components/organisms/owner/AddItemDialog";
 import { sampleData } from "@/lib/store/demo";
+import { firstMaterial, receivedPo, withSeller } from "../fixtures/supply";
 import { stockTypes } from "@/lib/store/derived";
 import { inventoryItems, itemBalances, unitCost } from "@/lib/store/ledger";
 import {
@@ -16,6 +17,7 @@ import {
   stockCard,
   stockSummary,
   adjustStock,
+  confirmCount,
   meatTypes,
   meatTypeOf,
   ingredientList,
@@ -98,34 +100,45 @@ describe("stock card", () => {
     expect(itemBalances(counted, "m4", today).at[centralPlace]).toBe(700);
   });
 
-  it("walks a branch's sheet to its balance today, waste on a line of its own", () => {
+  it("a confirmed count at the centre adds its difference on its day, a set balance after it holds (2026-12-13)", () => {
+    let d = mutate(
+      db,
+      owner,
+      "stockCount",
+      {
+        place: centralPlace,
+        item: "m4",
+        qty: "1400",
+        reason: "อื่น ๆ",
+        note: "ตก",
+      },
+      "",
+      ago(10),
+    );
+    expect(d.entries.at(-1)!.values.before).toBe("2000");
+    d = confirmCount(d, owner, d.entries.at(-1)!.id);
+    const card = stockCard(d, "m4", centralPlace, today);
+    expect(card.rows.map((r) => [r.type, r.qty, r.balance])).toEqual([
+      [stockTypes.buy, 2000, 2000],
+      [stockTypes.waste, -600, 1400],
+      [stockTypes.out, -500, 900],
+    ]);
+    expect(
+      inventoryOverview(d, today).find((r) => r.item.id === "m4")!.places[0]
+        .balance,
+    ).toBe(900);
+  });
+
+  it("walks a branch's moves to its balance today; a daily sheet adds no line (2026-12-13)", () => {
     const card = stockCard(db, "m4", saladaeng, today);
     expect(card.opening).toBe(0);
     expect(card.balance).toBe(branchItem(db, saladaeng, "m4", today).remaining);
     expect(card.rows.at(-1)!.balance).toBe(card.balance);
-    expect(card.rows).toContainEqual(
-      expect.objectContaining({
-        date: ago(8),
-        type: stockTypes.in,
-        qty: 500,
-        internal: true,
-      }),
-    );
-    expect(card.rows).toContainEqual(
-      expect.objectContaining({
-        date: ago(4),
-        type: stockTypes.waste,
-        qty: -4,
-        ref: "ถุงเปียกน้ำ",
-      }),
-    );
-    expect(card.rows).toContainEqual(
-      expect.objectContaining({
-        date: ago(4),
-        type: stockTypes.used,
-        qty: -10,
-      }),
-    );
+    expect(
+      card.rows.some(
+        (r) => r.type === stockTypes.waste || r.type === stockTypes.used,
+      ),
+    ).toBe(false);
   });
 
   it("the shop as a whole leaves out the moves between its places", () => {
@@ -453,6 +466,9 @@ describe("unit cost", () => {
       [centralPlace, 700, "ok"],
       [saladaeng, 300, "ok"],
       [minburi, 0, "out"],
+      // The seed's Paragon booth and the sample's Central World booth.
+      ["pt-1", 0, "out"],
+      ["pt-2", 0, "out"],
     ]);
   });
 
@@ -513,5 +529,34 @@ describe("unit cost", () => {
     );
     const taken = inventoryItems(db).find((i) => i.group === "material")!;
     expect(() => add("material", taken.name)).toThrow("มีรายการนี้อยู่แล้ว");
+  });
+});
+
+describe("supply PO receipt (2026-12-13)", () => {
+  it("brings the stock in at the PO's price and moves the average cost; voiding the receipt takes both back", () => {
+    const base = withSeller(sampleData(today), "ร้านทดสอบ");
+    const item = firstMaterial(base).id;
+    const held = itemBalances(base, item, today).at[centralPlace];
+    const cost = unitCost(base, item);
+    const { db } = receivedPo(
+      base,
+      "ร้านทดสอบ",
+      [{ item, qty: "1000", price: "99" }],
+      "2026-12-01",
+      "2026-12-02",
+    );
+    expect(itemBalances(db, item, today).at[centralPlace]).toBe(held + 1000);
+    expect(unitCost(db, item)).not.toBe(cost);
+    expect(unitCost(db, item)!).toBeGreaterThan(cost ?? 0);
+    const undone = mutate(
+      db,
+      owner,
+      "void",
+      { targetId: db.entries.at(-1)!.id },
+      "",
+      today,
+    );
+    expect(itemBalances(undone, item, today).at[centralPlace]).toBe(held);
+    expect(unitCost(undone, item)).toBe(cost);
   });
 });

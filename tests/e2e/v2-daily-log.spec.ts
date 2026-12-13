@@ -4,6 +4,8 @@ import {
   bangkokDate,
   fill,
   jot,
+  jotSale,
+  lineManSale,
   jotButtons,
   logRows,
   openBell,
@@ -17,7 +19,6 @@ import {
   savePo,
   signInAs,
   start,
-  theDate,
   toast,
 } from "./helpers";
 
@@ -41,50 +42,44 @@ const kindsShown = (page: Page) =>
 /** A date of the filter above the table, by its label. */
 const savedFilter = (page: Page, label: RegExp) =>
   page.getByRole("main").getByLabel(label);
-const giftBox = async (page: Page) => {
-  await openPage(page, "Sales");
-  await jot(page, "กล่องแจก");
-  await fill(
-    page,
-    [/^ชื่ออินฟลูเอนเซอร์/, "@kinkubnong"],
-    [/^กล่องมาตรฐาน/, "2"],
-  );
+/** A payment the branch signed in jots on its สต๊อก: a note of the day that is no sale. */
+const payment = async (page: Page) => {
+  await openPage(page, "สต๊อก");
+  await jot(page, "ชำระยอดค้าง");
+  await fill(page, [/^ประเภท(?!บิล)/, "ขนส่ง"], [/^ยอดจ่าย/, "80"]);
   await save(page);
 };
-/** A sale of the branch signed in, for the day `offset` days from today. */
-const sale = async (page: Page, amount: string, offset = 0) => {
-  await openPage(page, "Sales");
-  await jot(page, "ยอดขาย");
-  if (offset) await fill(page, [theDate, bangkokDate(offset)]);
-  await fill(page, [/^กล่องมาตรฐาน/, "10"], [/^ยอดขาย LINE MAN/, amount]);
-  await save(page);
-};
+/** A sale of the branch signed in (10 boxes on LINE MAN), for the day `offset` days from today. */
+const sale = (page: Page, amount: string, offset = 0) =>
+  jotSale(page, {
+    date: offset ? bangkokDate(offset) : undefined,
+    cells: lineManSale("10", amount),
+  });
 
 test("Daily Log: a note jotted today for an earlier day is the top row, the filter by day of saving empties and refills the table, and nothing on the page reminds", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "saladaeng");
-  // Today's gift box first, then a sale for two days ago: the sale was saved last.
-  await giftBox(page);
+  // Today's payment first, then a sale for two days ago: the sale was saved last.
+  await payment(page);
   await sale(page, "3500", -2);
-  await openPage(page, "Daily Log");
+  await openPage(page, "ประวัติรายการ");
   await expect(entryRows(page)).toHaveCount(2);
   const top = entryRows(page).first();
   await expect(top).toHaveAttribute("data-kind", "sale");
   await expect(top).toHaveAttribute("data-action", "jot");
-  // A branch's table has no สาขา column: วันที่เกิดรายการ is the fourth.
+  // The Phase 2 columns: วันที่เกิดจริง is the second.
   await expect(page.getByRole("columnheader")).toHaveText([
     "เวลาที่บันทึก",
-    "การกระทำ",
+    "วันที่เกิดจริง",
+    "ผู้บันทึก",
+    "สาขา / จุดเก็บ",
     "รายการ",
-    "วันที่เกิดรายการ",
-    "PO / Lot",
     "รายละเอียด",
-    "จำนวนเงิน",
   ]);
-  await expect(top.getByRole("cell").nth(3)).toHaveText(noteDate(-2));
-  await expect(entryRows(page).nth(1).getByRole("cell").nth(3)).toHaveText(
+  await expect(top.getByRole("cell").nth(1)).toHaveText(noteDate(-2));
+  await expect(entryRows(page).nth(1).getByRole("cell").nth(1)).toHaveText(
     noteDate(0),
   );
 
@@ -123,12 +118,12 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await sale(page, "3500");
 
   await signInAs(page, "owner");
-  await openPage(page, "Finance");
+  await openPage(page, "การเงิน");
   await jot(page, "ชำระยอดค้าง");
   await fill(page, [/^ประเภท(?!บิล)/, "ขนส่ง"], [/^ยอดจ่าย/, "400"]);
   await save(page);
   // Accounting's 「บันทึกรายจ่าย」 opens the form titled 「รายจ่าย」.
-  await openPage(page, "Accounting");
+  await openPage(page, "บัญชี");
   await jotButtons(page)
     .filter({ hasText: /^บันทึกรายจ่าย$/ })
     .click();
@@ -145,7 +140,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await save(page);
   // A move of stock from the central warehouse to a branch, of what it holds (set first:
   // a move may not take more than the source has).
-  await openPage(page, "Inventory");
+  await openPage(page, "คลังสินค้า");
   await page.getByLabel("ค้นหา Inventory").fill("กล่องบรรจุ");
   const inventory = region(page, "Inventory");
   await inventory
@@ -170,7 +165,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
     [/^จำนวน/, "5"],
   );
   await confirmMove(page);
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
   await expect(popupTitle(page)).toHaveText("PO เนื้อ");
   await fill(
@@ -180,7 +175,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   );
   await savePo(page);
 
-  await openPage(page, "Daily Log");
+  await openPage(page, "ประวัติรายการ");
   const group = (name: string) =>
     page
       .getByRole("radiogroup", { name: "กรองบันทึก" })
@@ -235,8 +230,8 @@ test.describe("phone, 390px wide", () => {
             document.documentElement.clientWidth,
         ),
       ).toBeLessThanOrEqual(0);
-    await sale(page, "6100", -1);
-    await openPage(page, "Daily Log");
+    await sale(page, "3500", -1);
+    await openPage(page, "ประวัติรายการ");
     const row = rows(page, "sale");
     await expect(row).toHaveCount(1);
     // No head and no columns: the one cell holds the whole row.
@@ -244,7 +239,8 @@ test.describe("phone, 390px wide", () => {
     const cell = row.getByRole("cell");
     await expect(cell).toHaveCount(1);
     const title = cell.locator("strong");
-    const amount = cell.getByText("+฿6,100.00", { exact: true });
+    // What was sold, pieces × price.
+    const amount = cell.getByText(/^฿3,500\.00/);
     const second = cell.getByText(/^วันที่เกิดรายการ/);
     await expect(title).toHaveText("ยอดขาย");
     await expect(amount).toBeVisible();
@@ -259,8 +255,8 @@ test.describe("phone, 390px wide", () => {
 
     // A press opens every value of the note, and what the branch may do with it.
     const opened = await openRow(row);
-    await expect(opened).toContainText("ยอดขาย LINE MAN");
-    await expect(opened).toContainText("6,100");
+    await expect(opened).toContainText("ยอดตามรายงาน LINE MAN");
+    await expect(opened).toContainText("3,500");
     await expect(
       opened.getByRole("button", { name: "แก้ไข", exact: true }),
     ).toBeVisible();

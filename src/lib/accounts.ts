@@ -2,12 +2,15 @@ import { Beef, Building2, Store } from "lucide-react";
 import type { ActingRole } from "@/lib/store";
 import type { Tab } from "@/lib/nav";
 
-export type AccountId = "owner" | "saladaeng" | "minburi";
+/** A booth's point of sale (`pt-<n>` of config.projects) signs in as itself (2026-12-13). */
+export type BoothId = `pt-${number}`;
+export type AccountId = "owner" | "saladaeng" | "minburi" | BoothId;
 
 export type Account = {
   id: AccountId;
   role: ActingRole;
-  /** Set only for branch accounts — the branch whose data this account may touch. */
+  /** Set only for branch accounts — the point of sale (a branch, or a booth's `pt-<n>`) whose
+   *  data this account may touch. */
   branch?: string;
   name: string;
   title: string;
@@ -34,9 +37,9 @@ const accounts: Account[] = [
     branch: "ศาลาแดง",
     name: "สาขาศาลาแดง",
     title: "ผู้ดูแลสาขา",
-    summary: "จดยอดขาย รับเนื้อ และใบสต๊อกรายวันของสาขา",
+    summary: "จดยอดขาย รับของ และนับสต๊อกของสาขา",
     path: "/branch",
-    homeTab: "meatStock",
+    homeTab: "sales",
     icon: Store,
   },
   {
@@ -45,13 +48,30 @@ const accounts: Account[] = [
     branch: "มีนบุรี",
     name: "สาขามีนบุรี",
     title: "ผู้ดูแลสาขา",
-    summary: "จดยอดขาย รับเนื้อ และใบสต๊อกรายวันของสาขา",
+    summary: "จดยอดขาย รับของ และนับสต๊อกของสาขา",
     path: "/branch",
-    homeTab: "meatStock",
+    homeTab: "sales",
     icon: Store,
   },
 ];
 
+const isBoothId = (id: string): id is BoothId => /^pt-\d+$/.test(id);
+
+/** A branch, the Owner, or a booth point's account (`pt-<n>`: any point added in Settings; the
+ *  server scopes it by its location's point_id). Its name until the profile's is read is the id:
+ *  this file has no project list to look the point's name up in. */
 export function accountById(id: string | null | undefined): Account | null {
-  return accounts.find((account) => account.id === id) ?? null;
+  const fixed = accounts.find((account) => account.id === id);
+  if (fixed || !id || !isBoothId(id)) return fixed ?? null;
+  return {
+    id,
+    role: "branch",
+    branch: id,
+    name: `จุดขาย ${id}`,
+    title: "พนักงานจุดขาย",
+    summary: "จดยอดขาย รับของ และนับสต๊อกของจุดขาย",
+    path: "/branch",
+    homeTab: "sales",
+    icon: Store,
+  };
 }

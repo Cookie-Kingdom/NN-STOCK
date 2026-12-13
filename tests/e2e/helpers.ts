@@ -51,9 +51,11 @@ export async function signInAs(page: Page, account: AccountKey) {
 export const nav = (page: Page) =>
   page.getByRole("navigation", { name: "หน้า", exact: true });
 
-/** The pages of the menu, without the button that folds their section. */
+/** The pages of the menu, without the buttons that fold a project and add one. */
 export const pageButtons = (page: Page) =>
-  nav(page).locator("button:not([aria-expanded])").filter({ visible: true });
+  nav(page)
+    .locator('button:not([aria-expanded], [aria-label="เพิ่มโปรเจกต์"])')
+    .filter({ visible: true });
 
 /** A project folds its pages until opened: unfolds every folded one. */
 export async function unfold(page: Page) {
@@ -63,14 +65,14 @@ export async function unfold(page: Page) {
   while (await folded.count()) await folded.first().click();
 }
 
-/** Opens a page by its (English) name and waits for its heading. */
+/** Opens a page by its (Thai) menu name and waits for its heading. */
 export async function openPage(page: Page, name: string, project = false) {
-  // The Owner's menu holds a name more than once: the shop's page first (Overview, Daily Log),
-  // then Nerdnuea x LINE MAN's, then Nerdnuea x Paragon's. `project`: LINE MAN's, past a
-  // shop page of the same name; otherwise the first.
+  // The Owner's menu holds a name more than once: the shop's page first (ภาพรวม,
+  // ประวัติรายการ), then Delivery's, then Paragon booth's. `project`: Delivery's, past a shop
+  // page of the same name; otherwise the first.
   await unfold(page);
   const buttons = nav(page).getByRole("button", { name, exact: true });
-  const shopToo = name === "Overview" || name === "Daily Log";
+  const shopToo = name === "ภาพรวม" || name === "ประวัติรายการ";
   await buttons.nth(project && shopToo ? 1 : 0).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
 }
@@ -85,9 +87,9 @@ export const popup = (page: Page) => page.locator("dialog[open]");
 /** Registers an asset in Accounting's 「สินทรัพย์และค่าเสื่อม」 (「รายการสินทรัพย์」) before a test chooses
  *  it on an expense. */
 export async function createSku(page: Page, name: string) {
-  await openPage(page, "Accounting");
+  await openPage(page, "บัญชี");
   await page
-    .getByRole("radiogroup", { name: "ส่วนของหน้า Accounting" })
+    .getByRole("radiogroup", { name: "ส่วนของหน้าบัญชี" })
     .getByRole("radio", { name: "สินทรัพย์และค่าเสื่อม", exact: true })
     .click();
   await page
@@ -142,12 +144,13 @@ export const form = (page: Page) => popup(page).locator("form");
 export const jotButtons = (page: Page) =>
   page.getByRole("group", { name: "จดบันทึก" }).getByRole("button");
 
-/** Presses the page's button of a kind, by its title: its form opens as a popup. */
+/** Presses the page's button of a kind, by its title: its form opens as a popup. The ledger's
+ *  「บันทึกรายจ่าย」 / 「บันทึกรายรับ」 open a form titled by the noun alone. */
 export async function jot(page: Page, kind: string) {
   await jotButtons(page)
     .filter({ hasText: new RegExp(`^${kind}$`) })
     .click();
-  await expect(popupTitle(page)).toHaveText(kind);
+  await expect(popupTitle(page)).toHaveText(kind.replace(/^บันทึก(?=ราย)/, ""));
 }
 
 /** 「ลบ」 on a note asks first: confirms it. */
@@ -238,12 +241,12 @@ export async function confirmMove(page: Page) {
   await expect(form(page)).toHaveCount(0);
 }
 
-/** A branch receives (T10): 「รับของ」 on the first move of its Stock page's 「รอรับของ」, all
- *  that was sent (the form starts there), received by `receiver`. */
+/** A branch receives (T10): 「ยืนยันรับ」 on the first move of its สต๊อก page's 「ของที่ส่งมา」,
+ *  all that was sent (the form starts there), received by `receiver`. */
 export async function receiveMove(page: Page, receiver = "สมชาย") {
-  await openPage(page, "Stock");
-  await region(page, "รอรับของ")
-    .getByRole("button", { name: "รับของ", exact: true })
+  await openPage(page, "สต๊อก");
+  await region(page, "ของที่ส่งมา")
+    .getByRole("button", { name: "ยืนยันรับ", exact: true })
     .first()
     .click();
   await fill(page, [/^ผู้รับ/, receiver]);
@@ -352,3 +355,45 @@ export async function saveSheet(
     .click();
   await expect(toast(page, /^จดแล้ว: ใบสต๊อกรายวัน/)).toBeVisible();
 }
+
+/** What a point's sale sheet takes: the day (`YYYY-MM-DD`, today when left out), and `[label,
+ *  value]` pairs of its cells by their names: pieces 「<menu> · <channel>」, gift boxes
+ *  「กล่องแจก <menu>」, 「กล่องแจกให้ใคร (Influencer / ลูกค้า) (ถ้ามี)」 and the money a channel
+ *  reported, 「ยอดตามรายงาน <channel>」. */
+type SaleFigures = { date?: string; cells: [string, string][] };
+
+/** Jots the sale of the point signed in on its ยอดขาย page (`SaleSheet`, Phase 2: menu ×
+ *  channel), and saves it: a sheet with a warning (a report not jotted, short stock, a gift to
+ *  nobody) asks once more and is confirmed. */
+export async function jotSale(page: Page, { date, cells }: SaleFigures) {
+  await openPage(page, "ยอดขาย");
+  const sheet = region(page, "จดยอดขาย");
+  if (date)
+    await pickDay(
+      sheet.getByRole("button", { name: "วันที่ขายจริง", exact: true }),
+      date,
+    );
+  for (const [label, value] of cells)
+    await sheet.getByLabel(label, { exact: true }).fill(value);
+  await sheet
+    .getByRole("button", { name: "บันทึกยอดขาย", exact: true })
+    .click();
+  const done = toast(page, "บันทึกยอดขายแล้ว · ตัดสต๊อกตามสูตร");
+  const ask = page.getByRole("dialog", {
+    name: "บันทึกยอดขายทั้งที่มีข้อเตือน?",
+  });
+  await expect(done.or(ask)).toBeVisible();
+  if (await ask.count())
+    await ask.getByRole("button", { name: "ยืนยัน", exact: true }).click();
+  await expect(done).toBeVisible();
+}
+
+/** The cells of a sale of `boxes` standard boxes on LINE MAN (฿350 each in the seed) and the
+ *  money LINE MAN reported for them. */
+export const lineManSale = (
+  boxes: string,
+  reported: string,
+): [string, string][] => [
+  ["กล่องมาตรฐาน · LINE MAN", boxes],
+  ["ยอดตามรายงาน LINE MAN", reported],
+];

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
   return {
     storage,
     user: null as string | null,
+    location: { name_th: "มีนบุรี" } as { name_th: string; point_id?: string },
     setSession: vi.fn(),
     signOut: vi.fn(),
     authEvent: (() => {}) as (event: string, session: unknown) => void,
@@ -57,7 +58,7 @@ vi.mock("@/lib/supabase/browser", () => ({
         error: null,
       }),
       maybeSingle: async () => ({
-        data: { locations: { name_th: "มีนบุรี" } },
+        data: { locations: mocks.location },
         error: null,
       }),
     };
@@ -89,6 +90,7 @@ const saved = (): SavedAccount[] =>
   JSON.parse(mocks.storage.get("saved-accounts") ?? "[]");
 
 beforeEach(async () => {
+  mocks.location = { name_th: "มีนบุรี" };
   mocks.storage.clear();
   mocks.setSession.mockReset();
   mocks.signOut.mockReset();
@@ -151,4 +153,24 @@ test("explicit sign out revokes only the current session and keeps other saved a
   await signOut();
   expect(mocks.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
   expect(saved().map((account) => account.id)).toEqual(["owner"]);
+});
+
+test("a location's point_id opens its point: a booth's pt-<n> as its own account, a branch's by id", async () => {
+  mocks.location = { name_th: "บูธ Paragon", point_id: "pt-1" };
+  await signIn("booth", "");
+  expect(saved().at(-1)).toMatchObject({ id: "pt-1", userId: "booth" });
+  mocks.location = { name_th: "ร้านใหม่", point_id: "ศาลาแดง" };
+  await signIn("salad", "");
+  expect(saved().at(-1)).toMatchObject({ id: "saladaeng", userId: "salad" });
+  // A point no account maps to (not a branch, not pt-<n>) opens nothing.
+  mocks.location = { name_th: "คลัง", point_id: "central" };
+  await signIn("other", "");
+  expect(saved().map((a) => a.userId)).not.toContain("other");
+  // No point_id: a branch only by its name, as account_branches maps it.
+  mocks.location = { name_th: "สาขาศาลาแดง" };
+  await signIn("legacy", "");
+  expect(saved().at(-1)).toMatchObject({ id: "saladaeng", userId: "legacy" });
+  mocks.location = { name_th: "คลังกลาง" };
+  await signIn("store", "");
+  expect(saved().map((a) => a.userId)).not.toContain("store");
 });

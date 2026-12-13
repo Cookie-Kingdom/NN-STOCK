@@ -183,7 +183,7 @@ export function MeatStockDialog({
             />
           </FormField>
           <Caption>
-            เก็บประวัติใน Daily Log แก้ไขหรือลบบันทึกย้อนหลังได้
+            เก็บประวัติในหน้าประวัติรายการ แก้ไขหรือลบบันทึกย้อนหลังได้
           </Caption>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-6.5 py-3 max-md:px-4">

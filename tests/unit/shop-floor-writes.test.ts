@@ -179,8 +179,13 @@ describe("T10: sent 10, received 9", () => {
     expect(last(whole).values.receivedQty).toBe("10");
     // Nothing arrived is a receipt too.
     expect(
-      last(receive(d, saladaeng, { transferId, receivedQty: "0" })).values
-        .receivedQty,
+      last(
+        receive(d, saladaeng, {
+          transferId,
+          receivedQty: "0",
+          note: "ของหาย",
+        }),
+      ).values.receivedQty,
     ).toBe("0");
   });
 
@@ -224,7 +229,11 @@ describe("T10: sent 10, received 9", () => {
   it("a received move keeps what its receipt counts on; one not yet received follows its destination", () => {
     const d = send(stocked());
     const id = last(d).id;
-    const got = receive(d, saladaeng, { transferId: id, receivedQty: "9" });
+    const got = receive(d, saladaeng, {
+      transferId: id,
+      receivedQty: "9",
+      note: "กล่องบุบ 1",
+    });
     for (const values of <Values[]>[
       { qty: "8" },
       { to: "มีนบุรี" },
@@ -325,6 +334,7 @@ describe("T10: sent 10, received 9", () => {
       transferId: last(d).id,
       receivedQty: "9",
       receiver: "สมชาย",
+      note: "กล่องบุบ 1",
     });
     const id = last(got).id;
     const checked = edit(got, owner, id, { checkNote: "ขาด 1 ตามจริง" });
@@ -502,13 +512,14 @@ describe("T12: the Owner jots for a branch", () => {
   });
 
   it("edited by the branch form, by the branch or the Owner; a receipt for a branch too", () => {
-    const d = mutate(seed, forSaladaeng, "sale", { boxes: "2" }, "", day);
+    const qty = "qty.box.lineMan";
+    const d = mutate(seed, forSaladaeng, "sale", { [qty]: "2" }, "", day);
     const id = last(d).id;
     for (const by of [saladaeng, owner])
       expect(
-        entries(edit(d, by, id, { boxes: "3" }), "sale").find(
+        entries(edit(d, by, id, { [qty]: "3" }), "sale").find(
           (e) => e.id === id,
-        )?.values.boxes,
+        )?.values[qty],
       ).toBe("3");
     const sent = send(stocked());
     const got = receive(sent, forSaladaeng, {

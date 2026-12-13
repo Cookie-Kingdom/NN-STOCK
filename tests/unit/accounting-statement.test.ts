@@ -10,10 +10,13 @@ import {
   ledgerAssets,
   ledgerRows,
   mutate,
+  legacySale,
+  profitWaterfall,
   salesChannels,
   wasteValue,
   type Database,
   type LedgerRow,
+  channelSales,
 } from "@/lib/store";
 import { filled } from "../fixtures/ledger";
 
@@ -133,9 +136,9 @@ describe("Accounting: the P&L statement", () => {
     expect(s.sales).toBeCloseTo(
       Object.values(s.channels).reduce((a, x) => a + x, 0),
     );
-    // After GP it is what the branch P&L counts.
+    // After GP it is the points' sale lines (2026-12-13), as the Overview counts them.
     expect(s.sales - s.gp).toBeCloseTo(
-      c.branches.reduce((a, b) => a + b.net, 0),
+      channelSales(db, key, `${key}~`).reduce((a, r) => a + r.net, 0),
     );
     expect(s.cogs).toBeCloseTo(c.branches.reduce((a, b) => a + b.cost, 0));
     expect(s.grossProfit).toBeCloseTo(s.sales - s.gp - s.cogs);
@@ -238,5 +241,33 @@ describe("Accounting: the P&L statement", () => {
     expect(s.waste).toBe(0);
     expect(s.depreciation).toBe(0);
     expect(ledgerAssets(ledgerRows(db)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("old-books sale money (review 2026-12-13)", () => {
+  it("is revenue in the statement as in the waterfall: waterfall net + other income = statement net", () => {
+    const sample = sampleData(today);
+    const db: Database = {
+      ...sample,
+      entries: [
+        ...sample.entries,
+        {
+          id: "legacy-sale",
+          at: `${today}T15:00:00.000Z`,
+          kind: "sale",
+          role: "branch",
+          lotId: "",
+          branch: "ศาลาแดง",
+          date: today,
+          values: { [legacySale.key]: "18000" },
+        },
+      ],
+    };
+    const key = today.slice(0, 7);
+    const s = plStatement(db, key, today);
+    expect(s.channels[legacySale.name]).toBe(18000);
+    const wf = profitWaterfall(db, {}, key, s.expenses);
+    expect(wf.gross).toBeCloseTo(s.sales);
+    expect(wf.net! + s.otherIncome).toBeCloseTo(s.net);
   });
 });

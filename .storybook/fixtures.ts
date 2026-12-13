@@ -5,8 +5,11 @@ import {
   legacySale,
   materialList,
   meatTypes,
+  confirmCount,
+  entries,
   mutate,
   payCategories,
+  products,
   salesChannels,
   skuCatalogue,
   seed,
@@ -17,6 +20,7 @@ import {
   type Values,
 } from "@/lib/store";
 import { sampleData } from "@/lib/store/demo";
+import { shiftDays } from "@/lib/pickers";
 
 /** The day the stories stand on: "today" for every figure that takes one. */
 export const day = "2026-09-09";
@@ -584,10 +588,406 @@ export function transferDb(on = day): Database {
     db,
     accountById("saladaeng")!,
     "transferReceive",
-    { transferId: received, receivedQty: "8", receiver: "น้องฝน" },
+    {
+      transferId: received,
+      receivedQty: "8",
+      receiver: "น้องฝน",
+      note: "ถุงรั่ว 2 กก.",
+    },
     "",
     before,
   );
   db = move({ qty: "20", to: "ศาลาแดง" })(db);
   return move({ draft: "1", to: "มีนบุรี" })(db);
+}
+
+/** Projects and investment budgets (2026-12-13): the sample with capital put in, a budget for
+ *  the company and each project of the seed, and spends tagged by category; the Paragon booth
+ *  spends past its budget (a warning, never refused). */
+export function investmentDb(on = day): Database {
+  const owner: Actor = { role: "owner" };
+  let db = mutate(
+    sampleData(on),
+    owner,
+    "income",
+    { incomeType: "capital", amount: "800000", detail: "ผู้ถือหุ้น" },
+    "",
+    on,
+  );
+  db = mutate(
+    db,
+    owner,
+    "config",
+    {
+      investBudgets: JSON.stringify({
+        company: 120000,
+        "Nerdnuea x LINE MAN": 500000,
+        "Nerdnuea x Paragon": 40000,
+      }),
+    },
+    "",
+    on,
+  );
+  const spends: [string, string, string, string][] = [
+    ["company", "admin", "จดทะเบียนบริษัท", "15000"],
+    ["Nerdnuea x LINE MAN", "equip", "ตู้แช่", "85000"],
+    ["Nerdnuea x LINE MAN", "fitout", "ตกแต่งครัว", "120000"],
+    ["Nerdnuea x Paragon", "fitout", "โครงบูธ Paragon + ป้าย", "48000"],
+  ];
+  for (const [project, investCategory, item, amount] of spends)
+    db = mutate(
+      db,
+      owner,
+      "expense",
+      {
+        source: "transfer",
+        itemType: "อื่นๆ",
+        item,
+        amount,
+        investCategory,
+        purpose: project === "company" ? "company" : project,
+        warehouse: "central",
+      },
+      "",
+      on,
+    );
+  return db;
+}
+
+/** The sample on `on` (in the Paragon booth's dates) plus the booth's days from the 1st:
+ *  cash and QR pieces with their reports, a box given away on the 2nd, and the 3rd jotted
+ *  as not open (2026-12-13). The branches' sales, gifts and closed day are the sample's. */
+export function projectSalesDb(on = "2026-12-05"): Database {
+  const booth: Actor = { role: "branch", branch: "pt-1", actor: "owner" };
+  let db = sampleData(on);
+  const dayOf = (d: number) => `2026-12-${String(d).padStart(2, "0")}`;
+  for (let d = 1; dayOf(d) < on; d++)
+    db = mutate(
+      db,
+      booth,
+      "sale",
+      d === 3
+        ? { closed: "1" }
+        : {
+            "qty.box.sales.cash": String(10 + d),
+            "sales.cash": String((10 + d) * 350),
+            "qty.box.sales.qr": String(4 + d),
+            "sales.qr": String((4 + d) * 350),
+            ...(d === 2 && { "gift.box": "1", giftTo: "ลูกค้าประจำ" }),
+          },
+      "",
+      dayOf(d),
+    );
+  return db;
+}
+
+/** Counts (2026-12-13): the sample on `on` with มีนบุรี's count of a material short and damaged
+ *  (waiting for the Owner), ศาลาแดง's matching the system, a count at ศาลาแดง the Owner sent
+ *  back (ให้นับใหม่), and one at the central warehouse the Owner confirmed. */
+export function stockCountDb(on = day): Database {
+  const owner: Actor = { role: "owner" };
+  const count = (by: Actor, values: Values) => (db: Database) =>
+    mutate(db, by, "stockCount", values, "", on);
+  let db = sampleData(on);
+  db = count(
+    { role: "branch", branch: "มีนบุรี" },
+    {
+      item: "m2",
+      qty: "100",
+      damaged: "1",
+      reason: "เสียหาย/หมดอายุ",
+      note: "กล่องเปียก 1 · หาไม่เจอ",
+    },
+  )(db);
+  // What the system holds of ศาลาแดง's m1 (the figure a count stamps).
+  const held = count(owner, {
+    place: "ศาลาแดง",
+    item: "m1",
+    qty: "0",
+    reason: "อื่น ๆ",
+    note: "-",
+  })(db).entries.at(-1)!.values.before;
+  db = count(
+    { role: "branch", branch: "ศาลาแดง" },
+    { item: "m1", qty: held },
+  )(db);
+  db = count(owner, {
+    place: "ศาลาแดง",
+    item: "m2",
+    qty: "1",
+    reason: "สูญหาย/ไม่ทราบสาเหตุ",
+  })(db);
+  db = mutate(
+    db,
+    owner,
+    "entryEdit",
+    {
+      targetId: db.entries.at(-1)!.id,
+      values: JSON.stringify({ recountNote: "ตัวเลขห่างจากเมื่อวานมาก" }),
+    },
+    "",
+    on,
+  );
+  db = count(owner, {
+    place: "central",
+    item: "m1",
+    qty: "5",
+    reason: "นับผิดรอบก่อน",
+  })(db);
+  return confirmCount(db, owner, entries(db, "stockCount").at(-1)!.id);
+}
+
+/** The sample plus three supply POs of แพ็คดี (credit 30 days, Inventory 2026-12-13): one to
+ *  the central warehouse received short (รับไม่ครบ, an expiry on a line, owed in Accounting),
+ *  one to ศาลาแดง still waiting (รอรับของ) and one cancelled. */
+export function supplyOrdersDb(on = day): Database {
+  const owner: Actor = { role: "owner" };
+  const before = (days: number) =>
+    new Date(Date.parse(on) - days * 86400000).toISOString().slice(0, 10);
+  let db = sampleData(on);
+  db = mutate(
+    db,
+    owner,
+    "config",
+    {
+      suppliers: JSON.stringify(
+        suppliers(db.config).map(({ creditDays, ...row }) => ({
+          ...row,
+          creditDays: row.name === "แพ็คดี" ? "30" : (creditDays ?? ""),
+        })),
+      ),
+    },
+    "",
+    before(10),
+  );
+  const material = materialList(db)[0];
+  const ingredient = JSON.parse(db.config.ingredientList)[0] as Values;
+  const order = (to: string, date: string, lines: Values[]) => {
+    db = mutate(
+      db,
+      owner,
+      "supplyOrder",
+      { supplier: "แพ็คดี", to, lines: JSON.stringify(lines) },
+      "",
+      date,
+    );
+    return db.entries.at(-1)!.id;
+  };
+  const first = order("central", before(5), [
+    { item: material.id, qty: "200", price: "3.5" },
+    { item: ingredient.id, qty: "20", price: "45" },
+  ]);
+  db = mutate(
+    db,
+    owner,
+    "supplyReceive",
+    {
+      orderId: first,
+      lines: JSON.stringify([
+        { item: material.id, qty: "180" },
+        { item: ingredient.id, qty: "20", expiry: before(-60) },
+      ]),
+      invoiceNumber: "PK-6612",
+    },
+    "",
+    before(3),
+  );
+  order("ศาลาแดง", before(1), [
+    { item: material.id, qty: "100", price: "3.5" },
+  ]);
+  const third = order("central", before(2), [
+    { item: ingredient.id, qty: "5", price: "45" },
+  ]);
+  return mutate(
+    db,
+    owner,
+    "entryEdit",
+    { targetId: third, values: JSON.stringify({ cancelled: "1" }) },
+    "",
+    on,
+  );
+}
+
+/** Menu & Recipe (2026-12-13, mockup): the sample with four menus beside the box, each with its
+ *  หมวด, its projects, a recipe of meat and a paper bag, and a price on every channel of its
+ *  projects (the brisket's other cost a %; the salad's box has no cost yet), plus five days of
+ *  their sales at both branches; the jerky, Paragon's alone, has none. */
+export function menuDb(on = day): Database {
+  const owner: Actor = { role: "owner" };
+  const base = sampleData(on);
+  const delivery = "Nerdnuea x LINE MAN";
+  const paragon = "Nerdnuea x Paragon";
+  const box = products(base.config)[0];
+  const menu = (
+    id: string,
+    name: string,
+    category: string,
+    projects: string[],
+    meat: number,
+    more: string[] = [],
+  ) => ({
+    id,
+    name,
+    category,
+    projects,
+    items: [
+      { id: "meat", qty: String(meat) },
+      ...["m4", ...more].map((item) => ({ id: item, qty: "1" })),
+    ],
+  });
+  let db = mutate(
+    base,
+    owner,
+    "config",
+    {
+      products: JSON.stringify([
+        {
+          id: box.id,
+          name: box.name,
+          items: [...box.items].map(([id, qty]) => ({ id, qty: String(qty) })),
+        },
+        menu(
+          "p-rib",
+          "ข้าวซี่โครงรมควัน",
+          "ข้าวกล่อง",
+          [delivery, paragon],
+          100,
+        ),
+        menu("p-brisket", "ข้าวบริสเก็ต", "ข้าวกล่อง", [delivery], 120),
+        menu("p-salad", "สลัดเนื้อรมควัน", "สลัด", [delivery], 50, ["m6"]),
+        menu("p-jerky", "เนื้อแดดเดียว", "ของทานเล่น", [paragon], 60),
+      ]),
+      productMoney: JSON.stringify([
+        {
+          id: "p-rib",
+          cost: "8",
+          prices: {
+            lineMan: "259",
+            "sales.grab": "289",
+            "sales.cash": "239",
+            "sales.qr": "239",
+          },
+          channels: ["lineMan", "sales.grab", "sales.cash", "sales.qr"],
+        },
+        {
+          id: "p-brisket",
+          cost: "10",
+          otherMode: "pct",
+          prices: { lineMan: "329", "sales.grab": "359" },
+          channels: ["lineMan", "sales.grab"],
+        },
+        {
+          id: "p-salad",
+          cost: "5",
+          prices: { lineMan: "159", "sales.grab": "179" },
+          channels: ["lineMan", "sales.grab"],
+        },
+        {
+          id: "p-jerky",
+          cost: "5",
+          prices: { "sales.cash": "199", "sales.qr": "199" },
+          channels: ["sales.cash", "sales.qr"],
+        },
+      ]),
+      effectiveFrom: "2020-01-01",
+    },
+    "",
+    on,
+  );
+  for (let d = 5; d >= 1; d--)
+    for (const [i, branch] of ["ศาลาแดง", "มีนบุรี"].entries()) {
+      // The sample has มีนบุรี closed two days ago.
+      if (i && d === 2) continue;
+      db = mutate(
+        db,
+        { role: "branch", branch },
+        "sale",
+        {
+          "qty.p-rib.lineMan": String(14 + ((d + i) % 4)),
+          "qty.p-rib.sales.grab": String(4 + (d % 3)),
+          "qty.p-brisket.lineMan": String(9 + i),
+          "qty.p-salad.sales.grab": String(2 + (d % 2)),
+        },
+        "",
+        shiftDays(on, -d),
+      );
+    }
+  return db;
+}
+
+/** Staff (2026-12-13): the sample with 「รายชื่อพนักงาน」 (two daily members at the branches, one
+ *  monthly at the central warehouse, added on the 1st of `on`'s month), their work days from the
+ *  1st up to `on` (OT on some), and a wage paid to the first by name. */
+export function staffDb(on = day): Database {
+  const owner: Actor = { role: "owner" };
+  const first = `${on.slice(0, 7)}-01`;
+  let db = mutate(
+    sampleData(on),
+    owner,
+    "config",
+    {
+      staffList: JSON.stringify([
+        {
+          name: "แพร",
+          role: "หน้าร้าน",
+          type: "daily",
+          rate: "500",
+          ot: "80",
+          place: "ศาลาแดง",
+        },
+        {
+          name: "บอส",
+          role: "ครัว",
+          type: "daily",
+          rate: "450",
+          ot: "70",
+          place: "มีนบุรี",
+        },
+        {
+          name: "ต้น",
+          role: "คลังกลาง",
+          type: "monthly",
+          rate: "15500",
+          place: "central",
+        },
+      ]),
+    },
+    "",
+    first,
+  );
+  const last = Math.min(5, Number(on.slice(8, 10)));
+  for (let d = 1; d <= last; d++) {
+    const date = `${on.slice(0, 8)}${String(d).padStart(2, "0")}`;
+    db = mutate(
+      db,
+      owner,
+      "workDay",
+      { staff: "ST-0001", place: "ศาลาแดง", days: "1", ot: d % 2 ? "2" : "" },
+      "",
+      date,
+    );
+    db = mutate(
+      db,
+      owner,
+      "workDay",
+      { staff: "ST-0002", place: "มีนบุรี", days: d === 2 ? "0.5" : "1" },
+      "",
+      date,
+    );
+  }
+  return mutate(
+    db,
+    owner,
+    "expense",
+    {
+      source: "transfer",
+      itemType: "ค่าแรง",
+      staff: "ST-0001",
+      amount: "1000",
+      purpose: "Nerdnuea x LINE MAN",
+      warehouse: "ศาลาแดง",
+    },
+    "",
+    on,
+  );
 }

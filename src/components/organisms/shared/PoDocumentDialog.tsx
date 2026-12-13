@@ -291,7 +291,7 @@ export function PoDocumentDialog({
                 ],
                 note:
                   kind === "smokeOrder" && !values.serviceRate && rate
-                    ? "ค่ารมต่อ กก. คิดตามขั้นน้ำหนักใน Settings"
+                    ? "ค่ารมต่อ กก. คิดตามขั้นน้ำหนักในหน้าตั้งค่า"
                     : "",
               }}
             />

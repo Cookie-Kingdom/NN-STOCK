@@ -209,7 +209,7 @@ export function InventoryHistory({
   if (!rows.length)
     return (
       <Panel className="py-8 text-center text-text-secondary">
-        ยังไม่มีรายการ เพิ่มเนื้อ วัตถุดิบ หรือวัสดุบรรจุภัณฑ์ที่หน้า Product
+        ยังไม่มีรายการ เพิ่มเนื้อ วัตถุดิบ หรือวัสดุบรรจุภัณฑ์ที่หน้าคลังสินค้า
       </Panel>
     );
 

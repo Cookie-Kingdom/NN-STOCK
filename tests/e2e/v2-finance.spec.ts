@@ -90,12 +90,14 @@ const pay = async (
   await save(page);
 };
 
-test("15 · V2-CAL-02 the P&L counts a payment in the month it is dated, and อุปกรณ์/ลงทุน is on its own line", async ({
+// Skipped (Phase 2): the monthly cash P&L tables of the project ภาพรวม and การเงิน are gone (both follow
+// the mockup); the P&L is Accounting's accrual 「งบกำไรขาดทุน」.
+test.skip("15 · V2-CAL-02 the P&L counts a payment in the month it is dated, and อุปกรณ์/ลงทุน is on its own line", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Finance");
+  await openPage(page, "การเงิน");
   // Jotted today, dated last month: it belongs to last month.
   await pay(page, "อื่น ๆ", "1000", lastMonth.lastDay);
   await pay(page, "ขนส่ง", "500");
@@ -109,7 +111,7 @@ test("15 · V2-CAL-02 the P&L counts a payment in the month it is dated, and อ
     "−฿500.00",
     "−฿1,000.00",
   ]);
-  await openPage(page, "Overview", true);
+  await openPage(page, "ภาพรวม", true);
   const pl = region(page, "กำไรขาดทุนตามเงินรับจ่าย รายเดือน");
   await expect(pl).toContainText(
     "ยอดตามเดือนที่จ่ายเงิน เป็นตัวเลขประมาณสำหรับบริหาร ไม่ใช่งบสำหรับยื่นภาษี",
@@ -164,7 +166,9 @@ test("15 · V2-CAL-02 the P&L counts a payment in the month it is dated, and อ
   await expect(figure(page, "กำไรจากการดำเนินงาน")).toHaveText("−฿1,000.00");
 });
 
-test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the P&L profit", async ({
+// Skipped (Phase 2): the shop ภาพรวม's 「ตัวเลขหลัก」 and the project's monthly cash P&L it reads
+// follow the mockup now; gift boxes are a column of the sale sheet.
+test.skip("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the P&L profit", async ({
   page,
 }) => {
   await start(page, "sample");
@@ -177,8 +181,8 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   // The project's own Overview leaves out the company's own money: the sample's ฿412.35 of
   // interest (five days ago) and its office paper (฿650.00 twenty days ago, ฿260.00 four days ago),
   // and its payroll (฿59,500.00 two days ago), each while it is this month's.
-  await openPage(page, "Overview", true);
-  await expect(page).toHaveURL(/\/owner\/nn-x-lm\/overview$/);
+  await openPage(page, "ภาพรวม", true);
+  await expect(page).toHaveURL(/\/owner\/delivery\/overview$/);
   const gifts = figure(page, "กล่องแจกเดือนนี้");
   const profit = figure(page, "กำไรจากการดำเนินงาน");
   await expect(gifts).toContainText("ไม่นับในกำไร–ขาดทุน");
@@ -204,10 +208,10 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   );
 
   // A gift box is the branch's to jot: the Owner's Inventory has no button for it.
-  await openPage(page, "Inventory");
+  await openPage(page, "คลังสินค้า");
   await expect(jotButtons(page)).toHaveText(["ย้ายของ"]);
   await signInAs(page, "minburi");
-  await openPage(page, "Sales");
+  await openPage(page, "ยอดขาย");
   await jot(page, "กล่องแจก");
   await fill(
     page,
@@ -221,7 +225,7 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   // The shop's Overview: the same profit, and no word of the gift boxes.
   await expect(shopProfit).toHaveText(profitBefore);
   await expect(page.getByRole("main")).not.toContainText("กล่องแจก");
-  await openPage(page, "Overview", true);
+  await openPage(page, "ภาพรวม", true);
   // The sample's complete PO รมควัน: (140,000 + 24,000 + 6,000 of its round trip) ÷ 104 กก.
   // × 0.12 + ฿25.00 a box.
   const value = (before + 4) * ((170000 / 104) * 0.12 + 25);
@@ -236,7 +240,8 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   ).not.toContainText("กล่องแจก");
 });
 
-test("17 · V2-PAY-04 a month with no ค่าเช่า/น้ำไฟ jotted is yellow until it is", async ({
+// Skipped (Phase 2): the monthly cash P&L table whose ค่าเช่า/น้ำไฟ line went yellow is gone.
+test.skip("17 · V2-PAY-04 a month with no ค่าเช่า/น้ำไฟ jotted is yellow until it is", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -253,15 +258,15 @@ test("17 · V2-PAY-04 a month with no ค่าเช่า/น้ำไฟ jott
   await expect(region(page, "กำไรขาดทุนตามเงินรับจ่าย รายเดือน")).toHaveCount(
     0,
   );
-  await openPage(page, "Overview", true);
+  await openPage(page, "ภาพรวม", true);
   const rent = line(page, /^ค่าใช้จ่ายรายเดือน/);
   await expect(rent).toHaveText(["ยังไม่ได้จด", "—", "—"]);
   await expect(rent.first()).toHaveAttribute("data-tone", "warning");
 
   // Nothing is filled in from the month before: last month's rent leaves this month yellow.
-  await openPage(page, "Finance");
+  await openPage(page, "การเงิน");
   await pay(page, "ค่าเช่า/น้ำไฟ", "18000", lastMonth.lastDay);
-  await openPage(page, "Overview", true);
+  await openPage(page, "ภาพรวม", true);
   await expect(rent).toHaveText(["ยังไม่ได้จด", "—", "−฿18,000.00"]);
   await expect(rent.first()).toHaveAttribute("data-tone", "warning");
 
@@ -277,18 +282,20 @@ test("17 · V2-PAY-04 a month with no ค่าเช่า/น้ำไฟ jott
   await expect(reminder).toHaveCount(0);
   await expect(rent).toHaveText(["−฿20,500.00", "—", "−฿18,000.00"]);
   await expect(rent.first()).not.toHaveAttribute("data-tone", "warning");
-  await openPage(page, "Finance");
+  await openPage(page, "การเงิน");
   await expect(
     line(page, /^ค่าใช้จ่ายรายเดือน/, "ยอดจ่ายแยกประเภท"),
   ).toHaveText(["−฿20,500.00", "−฿18,000.00"]);
 });
 
-test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of the sale form, with its own GP, and Finance sets its receipts against what it sold", async ({
+// Skipped (Phase 2): the sale form's money fields, Finance's 「ยอดค้างรับแยกช่องทางขาย」 and its
+// 「รับเงิน」 are gone (the sale sheet is menu × channel; project การเงิน follows the mockup).
+test.skip("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of the sale form, with its own GP, and Finance sets its receipts against what it sold", async ({
   page,
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Settings");
+  await openPage(page, "ตั้งค่า");
   await region(page, "ช่องทางขาย")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
@@ -312,7 +319,7 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   // A note of the branch today with no sale: its sale is due. It is the branch's to jot: to
   // the Owner its line in the bell is a status, not a button.
   await signInAs(page, "saladaeng");
-  await openPage(page, "Sales");
+  await openPage(page, "ยอดขาย");
   await jot(page, "กล่องแจก");
   await fill(
     page,
@@ -333,7 +340,7 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
 
   // The branch jots its sale with both channels: its form has the new field.
   await signInAs(page, "saladaeng");
-  await openPage(page, "Sales");
+  await openPage(page, "ยอดขาย");
   await jot(page, "ยอดขาย");
   await expect(form(page).getByLabel(/^ยอดขาย Grab/)).toBeVisible();
   await fill(
@@ -343,15 +350,15 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
     [/^ยอดขาย Grab/, "700"],
   );
   await save(page);
-  await openPage(page, "Daily Log");
+  await openPage(page, "ประวัติรายการ");
   await expect(rows(page, "sale")).toContainText("+฿4,200.00");
 
   // Finance (V2-CAL-25): what each channel sold after its GP, against its receipts. No receipt
   // jotted for a channel yet: what it paid is not known.
   await signInAs(page, "owner");
-  await openPage(page, "Daily Log");
+  await openPage(page, "ประวัติรายการ");
   await expect(rows(page, "sale")).toContainText("+฿4,200.00");
-  await openPage(page, "Finance");
+  await openPage(page, "การเงิน");
   const owes = region(page, "ยอดค้างรับแยกช่องทางขาย");
   const channel = (name: string) =>
     owes.getByRole("row", { name: new RegExp(`^${name}`) }).getByRole("cell");
@@ -405,7 +412,7 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   await expect(money(page, "เงินเข้า")).toHaveText("฿3,000.00");
 
   // The project's Overview: the receipt in hand is the revenue, by channel; no GP line.
-  await openPage(page, "Overview", true);
+  await openPage(page, "ภาพรวม", true);
   await expect(line(page, /^ยอดขาย/)).toHaveText(["฿3,000.00", "100%", "—"]);
   await expect(
     region(page, "กำไรขาดทุนตามเงินรับจ่าย รายเดือน").getByRole("row", {
@@ -418,10 +425,10 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   await expect(byChannel).toContainText("หัก GP 30% แล้ว");
 });
 
-/** Opens a project's Finance from the menu: Nerdnuea x LINE MAN's is the first 「Finance」,
+/** Opens a project's Finance from the menu: เนิร์ดเนื้อ Delivery's is the first 「Finance」,
  *  Nerdnuea x Paragon's the second. */
 async function openFinance(page: Page, paragon: boolean) {
-  if (!paragon) return openPage(page, "Finance");
+  if (!paragon) return openPage(page, "การเงิน");
   await unfold(page);
   await nav(page)
     .getByRole("button", { name: "Finance", exact: true })
@@ -431,17 +438,19 @@ async function openFinance(page: Page, paragon: boolean) {
 }
 
 for (const { project, paragon, kind } of [
-  { project: "Nerdnuea x LINE MAN", paragon: false, kind: "income" },
+  { project: "เนิร์ดเนื้อ Delivery", paragon: false, kind: "income" },
   { project: "Nerdnuea x Paragon", paragon: true, kind: "income" },
   { project: "Nerdnuea x Paragon", paragon: true, kind: "expense" },
 ] as const) {
-  test(`Finance: ${project} ${kind} jotted in Accounting for an earlier month is in that project's saved totals`, async ({
+  // Skipped (Phase 2): a project's การเงิน no longer lists its income and expense rows or
+  // 「เงินของเดือน」 (mockup: ค้างจ่าย, เงินสดหน้าบูธ).
+  test.skip(`Finance: ${project} ${kind} jotted in Accounting for an earlier month is in that project's saved totals`, async ({
     page,
   }) => {
     await start(page, "seed");
     await signInAs(page, "owner");
     // Income and expense are jotted only from Accounting's 「บัญชี」, each naming its project.
-    await openPage(page, "Accounting");
+    await openPage(page, "บัญชี");
     const title = kind === "income" ? "รายรับ" : "รายจ่าย";
     const amount = kind === "income" ? /^ยอดรับ/ : /^ยอดจ่าย/;
     for (const value of ["125.25", "74.75"]) {
@@ -475,7 +484,7 @@ for (const { project, paragon, kind } of [
     await page.reload();
     await openFinance(page, paragon);
     await expect(page).toHaveURL(
-      paragon ? /\/owner\/nn-x-prg\/finance$/ : /\/owner\/nn-x-lm\/finance$/,
+      paragon ? /\/owner\/paragon\/finance$/ : /\/owner\/delivery\/finance$/,
     );
     await expect(rows(page, kind)).toHaveCount(2);
     await expect(money(page, "เงินเข้า")).toHaveText("฿0.00");

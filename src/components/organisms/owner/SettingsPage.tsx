@@ -44,6 +44,7 @@ import {
 } from "./MaterialsDialog";
 import { isNegative } from "./MoneySummary";
 import { assetsTitle, SkuDialog } from "./SkuDialog";
+import { SettingsPoints } from "./SettingsPoints";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -54,6 +55,7 @@ import { unitOptions } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   channelGpVersions,
+  channelSettles,
   fixedCosts,
   ingredientList,
   live,
@@ -137,6 +139,8 @@ const lists: Record<
       /** A figure in baht, read as money. */
       money?: boolean;
       lines?: boolean;
+      /** A pick of these (value → label). */
+      options?: Record<string, string>;
     }[];
     /** The column of the code the web issues a row on the save (read-only). */
     code?: string;
@@ -152,6 +156,8 @@ const lists: Record<
     extras: [
       { key: "gp", label: "GP %", figure: true },
       { key: "payDays", label: "เงินเข้ากี่วัน", figure: true },
+      { key: "settle", label: "เงินเข้าอย่างไร", options: channelSettles },
+      { key: "note", label: "หมายเหตุ" },
     ],
     add: "เพิ่มช่องทาง",
     // An added channel keeps its money under this prefix (checkConfig).
@@ -183,6 +189,7 @@ const lists: Record<
     extras: [
       { key: "contact", label: "ผู้รับออเดอร์" },
       { key: "address", label: "ที่อยู่", lines: true },
+      { key: "creditDays", label: "เครดิต (วัน)", figure: true },
     ],
     add: "เพิ่มผู้ขาย",
     prefix: "sup-",
@@ -209,13 +216,13 @@ const titles: Record<Section, string> = {
 };
 const listNotes: Record<OrderedList, string> = {
   channels:
-    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย เงินเข้ากี่วัน = จำนวนวันหลังวันขายที่ช่องทางโอนเงิน (ว่าง = วันเดียวกัน) ใช้คิดเงินค้างรับในหน้า Finance แก้ GP แล้วเลือกวันที่มีผล รายการขายก่อนวันนั้นคิด GP เดิม ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
+    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย เงินเข้ากี่วัน = จำนวนวันหลังวันขายที่ช่องทางโอนเงิน (ว่าง = วันเดียวกัน) ใช้คิดเงินค้างรับในหน้าการเงิน เงินเข้าอย่างไร = แอปโอนเข้าบัญชี พนักงานนำส่ง (เงินสดหน้าบูธ) หรือเข้าบัญชีร้านทันที (QR) แก้ GP แล้วเลือกวันที่มีผล รายการขายก่อนวันนั้นคิด GP เดิม ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
   categories:
     "หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
   meats:
     "เนื้อดิบใช้รหัส RM และเนื้อปรุงสุกใช้รหัส CM เลือกประเภทตอนเพิ่มรายการ รหัสและประเภทเดิมเปลี่ยนไม่ได้ PO รมควันเลือกเนื้อดิบที่ใช้และเนื้อปรุงสุกที่ได้รับกลับ สต๊อกรวมตามรหัสและเก็บรายละเอียด Lot ชนิดที่ลบแล้วยังเก็บประวัติและกู้คืนได้",
   suppliers:
-    "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้ แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
+    "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อและใบสั่งซื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO เครดิต = จำนวนวันหลังรับของที่ต้องจ่าย (ว่าง = จ่ายวันที่รับ) ใช้ตั้งวันครบกำหนดในหน้าบัญชี ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้ แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
   fixedCosts:
     "ค่าใช้จ่ายที่เท่ากันทุกเดือน เช่น ค่าเช่า เงินเดือน แต่ละรายการเป็นของสาขาเดียว หรือของส่วนกลางที่ไม่แบ่งให้สาขา รายการที่ลบแล้วกู้คืนได้",
   products:
@@ -232,7 +239,10 @@ const rowsOf = (db: Database, section: ListSection): Values[] =>
     : section === "meats"
       ? meatTypes(db.config)
       : section === "suppliers"
-        ? suppliers(db.config)
+        ? suppliers(db.config).map((s) => ({
+            ...s,
+            creditDays: s.creditDays === null ? "" : String(s.creditDays),
+          }))
         : section === "fixedCosts"
           ? fixedCosts(db.config).map((c) => ({
               ...c,
@@ -916,12 +926,25 @@ export function SettingsPage({
             >
               <EditCell
                 editing={open}
-                type={extra.figure ? "number" : extra.lines ? "lines" : "text"}
+                type={
+                  extra.options
+                    ? "select"
+                    : extra.figure
+                      ? "number"
+                      : extra.lines
+                        ? "lines"
+                        : "text"
+                }
+                options={Object.entries(extra.options ?? {}).map(
+                  ([value, label]) => ({ value, label }),
+                )}
                 label={`${extra.label} ${row.name || "ใหม่"}`}
                 value={values[extra.key] ?? ""}
                 onChange={(value) => rowEdit.set(extra.key, value)}
               >
-                {extra.money ? (
+                {extra.options ? (
+                  extra.options[row[extra.key]] || "—"
+                ) : extra.money ? (
                   <ReadOnlyValue>
                     {row[extra.key] ? (
                       <span className="text-accent">
@@ -1194,7 +1217,7 @@ export function SettingsPage({
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
                 รายการที่ประเภท สินทรัพย์ ในฟอร์มบันทึกรายจ่ายเลือกได้
-                แต่ละรายการมีรหัสของตัวเอง หน้า Inventory ใช้รหัส
+                แต่ละรายการมีรหัสของตัวเอง หน้าคลังสินค้าใช้รหัส
                 นี้ย้ายสินทรัพย์ไปสาขา
               </p>
               {preview(assets)}
@@ -1235,9 +1258,9 @@ export function SettingsPage({
               }
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา ต่อจากเนื้อ
+                รายการวัตถุดิบในใบสต๊อกหน้าสต๊อกของสาขา ต่อจากเนื้อ
                 เพิ่มวัตถุดิบใหม่ได้ที่หน้า Maintenance การ์ด「รายการวัตถุดิบ」
-                หน้า Accounting เลือกจากรายการที่มีอยู่ รหัส (ING)
+                หน้าบัญชีเลือกจากรายการที่มีอยู่ รหัส (ING)
                 ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
               {preview(ingredientList(db.config))}
@@ -1256,8 +1279,8 @@ export function SettingsPage({
               }
             >
               <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                รายการวัสดุบรรจุภัณฑ์ที่หน้า Inventory นับ
-                รายการใหม่เพิ่มได้จากหน้า Inventory &quot;หน่วยนับ&quot;
+                รายการวัสดุบรรจุภัณฑ์ที่หน้าคลังสินค้านับ
+                รายการใหม่เพิ่มได้จากหน้าคลังสินค้า &quot;หน่วยนับ&quot;
                 คือหน่วยของตัวเลขในใบสต๊อก เว้นว่างจะเป็น &quot;ชิ้น&quot; รหัส
                 ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
               </p>
@@ -1268,6 +1291,7 @@ export function SettingsPage({
       ) : (
         <>
           <div className="flex min-w-0 flex-col gap-4">
+            <SettingsPoints ws={ws} />
             {card(
               "numbers",
               "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
@@ -1281,7 +1305,7 @@ export function SettingsPage({
           <div className="flex min-w-0 flex-col gap-4">
             {card(
               "opening",
-              `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${shopProject} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
+              `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้าบัญชี ยอดของ ${shopProject} อยู่ทั้งในหน้าบัญชีและหน้าการเงินของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
               opening(),
             )}
             {card(
@@ -1482,9 +1506,8 @@ export function SettingsPage({
         >
           GP {gpChange.name} {gpChange.gp}% → {rowEdit.draft.gp.trim()}%
           มีผลตั้งแต่ {dateLabel(gpFrom || today)} ·
-          รายการขายตั้งแต่วันนั้นคิดยอดหลัง GP และเงินค้างรับใหม่ ในหน้า
-          Overview, Finance และ Accounting · หน้า Menu & Recipe แสดง GP
-          ที่มีผลในวันที่เปิดดู
+          รายการขายตั้งแต่วันนั้นคิดยอดหลัง GP และเงินค้างรับใหม่ ในหน้า ภาพรวม
+          การเงิน และบัญชี · หน้าเมนูและสูตรแสดง GP ที่มีผลในวันที่เปิดดู
         </ConfirmDialog>
       )}
       {skusOpen && <SkuDialog ws={ws} onClose={() => setSkusOpen(false)} />}

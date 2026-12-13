@@ -98,7 +98,7 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   await expect(page.getByText(/ยังไม่มีใบสั่งซื้อ/)).toBeVisible();
 
   // No PO เนื้อ exists yet: the PO รมควัน is its own document, with the number it will get.
@@ -130,10 +130,9 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
   // The PO รมควัน is as it was: the PO เนื้อ did not join it by itself.
   await show(page, "PO รมควัน");
   await expect(lacks(page, SO)).toHaveText("5");
-  await openPage(page, "Finance");
-  await expect(region(page, "รายการเงินเข้า–ออกล่าสุด")).toContainText(
-    "ยังไม่มีรายการเงินเข้า–ออก",
-  );
+  // No money moved: the book is still empty.
+  await openPage(page, "บัญชี");
+  await expect(page.getByText(/^ยังไม่มีรายการ PO เนื้อ/)).toBeVisible();
 });
 
 test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO รมควัน whose PO เนื้อ is gone is yellow with no cost per box; linked, the yellow goes and the cost shows", async ({
@@ -141,7 +140,7 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   await purchase(page, "100", "500");
   await savePo(page);
   await smokeOrder(page, "60");
@@ -229,7 +228,7 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   await purchase(page, "200", "700");
   await savePo(page);
 
@@ -303,13 +302,26 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Finance");
-  const balances = region(page, "ยอดค้างจ่ายแยกผู้ขาย");
-  await expect(balances).toContainText("ยังไม่มีใบจากผู้ขาย");
-  const foodiva = balances.getByRole("row", { name: /^Foodiva/ });
+  // What a seller is owed is Accounting's 「ค้างชำระ」, a row per PO (Phase 2: a project's
+  // การเงิน no longer lists balances by seller).
+  const owedSection = async () => {
+    await openPage(page, "บัญชี");
+    await page
+      .getByRole("radiogroup", { name: "ส่วนของหน้าบัญชี" })
+      .getByRole("radio", { name: "ค้างชำระ", exact: true })
+      .click();
+  };
+  await owedSection();
+  await expect(page.getByRole("main")).toContainText("ไม่มีบิลที่ร้านค้างจ่าย");
+  /** จ่ายให้, รายการ / เอกสาร, ประเภท, วันที่, ครบกำหนด, ยอดค้าง, คงเหลือ. */
+  const foodiva = page
+    .getByRole("table", { name: "รายการค้างชำระ" })
+    .locator("tbody tr")
+    .filter({ hasText: PO })
+    .getByRole("cell");
 
   // The bill is the PO เนื้อ's Invoice Foodiva, a note of its own on the PO.
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   await purchase(page, "100", "500");
   await savePo(page);
   await region(page, PO)
@@ -317,73 +329,54 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
     .click();
   await fill(page, [/^เลข Invoice/, "INV-F-0912"], [/^ยอด Invoice/, "50000"]);
   await save(page);
-  await openPage(page, "Finance");
-  await expect(foodiva.getByRole("cell")).toHaveText([
-    "Foodiva",
-    "฿50,000.00",
-    "฿0.00",
-    "฿50,000.00",
-  ]);
-  await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
-    "data-tone",
-    "warning",
-  );
+  await owedSection();
+  await expect(foodiva.nth(0)).toHaveText("Foodiva");
+  await expect(foodiva.nth(6)).toHaveText("฿50,000.00");
 
   // V2-PAY-02: a payment names the seller and the amount, never an Invoice.
   const pay = async (amount: string) => {
+    await openPage(page, "การเงิน");
     await jot(page, "ชำระยอดค้าง");
-    // 「ประเภท」 is a searched list: type, then take the row.
-    const category = form(page).getByRole("combobox", { name: /^ประเภท( |$)/ });
-    await category.fill("เนื้อ");
-    await category.press("ArrowDown");
-    await category.press("Enter");
     await fill(
       page,
-      [/^ยอดจ่าย \(บาท\)/, amount],
-      [/^ผู้ขาย \/ ร้านค้า/, "Foodiva"],
+      [/^ประเภท(?!บิล)/, "เนื้อ"],
+      [/^ยอดจ่าย/, amount],
+      [/^ผู้ขาย/, "Foodiva"],
     );
     await expect(form(page).getByLabel(/Invoice/)).toHaveCount(0);
     await save(page);
   };
   await pay("20000");
-  await expect(foodiva.getByRole("cell")).toHaveText([
-    "Foodiva",
-    "฿50,000.00",
-    "฿20,000.00",
-    "฿30,000.00",
-  ]);
-  await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
-    "data-tone",
-    "warning",
-  );
+  await owedSection();
+  await expect(foodiva.nth(5)).toHaveText("฿50,000.00");
+  await expect(foodiva.nth(6)).toHaveText("฿30,000.00");
   // The rest from the PO itself: its 「ชำระยอดค้าง」 opens the same form with the seller and what
   // is left, and its badge follows what was paid.
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   const po = region(page, PO);
   await expect(po).toContainText("จ่ายแล้ว ฿20,000.00 ค้างจ่าย ฿30,000.00");
   await po.getByRole("button", { name: "ชำระยอดค้าง", exact: true }).click();
   await expect(popupTitle(page)).toHaveText("ชำระยอดค้าง");
-  await expect(form(page).getByLabel(/^ประเภท( |$)/)).toHaveValue("เนื้อ");
-  await expect(form(page).getByLabel(/^ยอดจ่าย \(บาท\)/)).toHaveValue("30,000");
-  await expect(form(page).getByLabel(/^ผู้ขาย \/ ร้านค้า/)).toHaveValue(
-    "Foodiva",
-  );
+  await expect(form(page).getByLabel(/^ประเภท(?!บิล)/)).toHaveValue("เนื้อ");
+  await expect(form(page).getByLabel(/^ยอดจ่าย/)).toHaveValue("30,000");
+  await expect(form(page).getByLabel(/^ผู้ขาย/)).toHaveValue("Foodiva");
   await save(page);
   await expect(po).toContainText("จ่ายเงินแล้ว");
   await expect(
     po.getByRole("button", { name: "ชำระยอดค้าง", exact: true }),
   ).toHaveCount(0);
-  await openPage(page, "Finance");
-  await expect(foodiva.getByRole("cell")).toHaveText([
-    "Foodiva",
-    "฿50,000.00",
-    "฿50,000.00",
-    "จ่ายครบแล้ว",
-  ]);
-  await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
-    "data-tone",
-    "ok",
-  );
+  // Paid in full: the PO is closed, and nothing is owed.
+  await owedSection();
+  await expect(page.getByRole("main")).toContainText("ไม่มีบิลที่ร้านค้างจ่าย");
+  await expect(
+    page
+      .getByRole("table", { name: "รายการปิดยอด" })
+      .locator("tbody tr")
+      .filter({ hasText: PO })
+      .getByRole("cell")
+      .nth(4),
+  ).toHaveText("฿50,000.00");
+  await openPage(page, "ประวัติรายการ");
   await expect(rows(page, "pay")).toHaveCount(2);
 });
 
@@ -392,7 +385,7 @@ test("PO เนื้อ: เนื้อสไลด์ is what there is to smo
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   // 1100 bought, 900 sliced, 100 waiting for the Owner → 100 lost to the saw.
   await purchase(page, "1100", "500");
   await fill(
@@ -434,7 +427,7 @@ test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; ยกเ�
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   await purchase(page, "100", "1500");
   const submit = form(page).getByRole("button", {
     name: "บันทึก",

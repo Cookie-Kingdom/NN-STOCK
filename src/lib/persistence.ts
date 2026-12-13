@@ -1,6 +1,12 @@
 "use client";
 import { useSyncExternalStore } from "react";
-import { rawMeatTypes, seed, type Database, type Entry } from "./store";
+import {
+  rawMeatTypes,
+  seed,
+  unitCosts,
+  type Database,
+  type Entry,
+} from "./store";
 import { LOCAL_DB, localAccountId } from "./local-db";
 import { createClient } from "./supabase/browser";
 import { appendDelta, type AppendDelta } from "./app-state-delta";
@@ -88,6 +94,19 @@ let stored: {
   lastId?: string;
   config: Database["config"];
 } | null = null;
+/* `config.unitCosts` as loaded: each item's unit cost, which the Owner's save stamps for the
+ * branches (their scoped copy holds no purchase price, 2026-12-13). Only a branch's cache
+ * keeps it, so the Owner's pages always work the cost out (`unitCost` reads it first). Kept
+ * apart because the role may be set after the load lands (setSaveAppendOnly). */
+let loadedCosts: string | undefined;
+function withCosts(db: Database): Database {
+  const costs = appendOnly ? loadedCosts : undefined;
+  if (db.config.unitCosts === costs) return db;
+  const config = { ...db.config };
+  if (costs === undefined) delete config.unitCosts;
+  else config.unitCosts = costs;
+  return { ...db, config };
+}
 function adopt(payload: StoredDatabase, rev: number) {
   // Client and server out of step (a deploy ahead of its migration): say so instead of
   // quietly showing an empty system that refuses every save.
@@ -96,6 +115,8 @@ function adopt(payload: StoredDatabase, rev: number) {
       "ข้อมูลบนเซิร์ฟเวอร์เป็นเวอร์ชันที่แอปนี้ไม่รองรับ ตอนนี้จึงเห็นข้อมูลว่างและบันทึกไม่ได้ กรุณาแจ้งผู้ดูแลระบบ",
     );
   cached = normalize(payload, seed);
+  loadedCosts = cached.config.unitCosts;
+  cached = withCosts(cached);
   /* A pre-v9 payload reads as empty but is not history to build on: with nothing stored, the
    * next save sends the whole database and the server refuses it until the reset migration runs. */
   stored =
@@ -258,6 +279,7 @@ export function resetDatabase() {
   pendingWrites = 0;
   cached = seed;
   stored = null;
+  loadedCosts = undefined;
   revision = null;
   loaded = false;
   notify();
@@ -341,6 +363,11 @@ let appendOnly = false;
 /** session.ts sets this from the signed-in account's role: true for a branch account. */
 export function setSaveAppendOnly(next: boolean) {
   appendOnly = next;
+  const costed = withCosts(cached);
+  if (costed.config.unitCosts !== cached.config.unitCosts) {
+    cached = costed;
+    notify();
+  }
 }
 /* save_app_state raises the stale revision as PT409 (HTTP 409), never 40001: PostgREST retries
  * 40001 forever. The local API sends only the message. A save built on a
@@ -379,7 +406,7 @@ function writeDatabase(
     ),
   });
   cached = { ...db, entries: db.entries.map(strip) };
-  const portable: Database =
+  const built: Database =
     !continues || !stored
       ? cached
       : {
@@ -393,6 +420,14 @@ function writeDatabase(
               ? (stored.payload.config ?? db.config)
               : db.config,
         };
+  /* The Owner's save stamps each item's unit cost for the branches (`loadedCosts`): the one
+   * figure derived from the log that is stored, as a branch's copy cannot work it out. */
+  const portable: Database = appendOnly
+    ? built
+    : {
+        ...built,
+        config: { ...built.config, unitCosts: JSON.stringify(unitCosts(db)) },
+      };
   const delta = appendOnly
     ? appendDelta(stored?.payload ?? {}, portable)
     : null;

@@ -13,6 +13,7 @@ import { Caption } from "@/components/atoms/Text";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import { revenuePeriod, shiftKey } from "@/lib/period";
 import { liveEntries, type Database } from "@/lib/store";
+import { cn } from "@/lib/utils";
 import { flowBaht } from "./MoneySummary";
 import { percent, share } from "./PlTable";
 
@@ -44,33 +45,46 @@ export function Delta({
   );
 }
 
-/** Rows of a name, a figure (money in: green) and a bar as long as its share of the longest.
- *  A row's `pending` (a `MissingMark`) stands in for a figure that is not there yet. */
+/** Rows of a name, a figure (money in: green; `way` "out": red) and a bar as long as its share
+ *  of the longest. A row's `pending` (a `MissingMark`) stands in for a figure that is not there
+ *  yet; a `muted` row's bar is the light one (the others beside the one in view). */
 export function Bars({
   total,
   rows,
+  way = "in",
 }: {
   total: number;
-  rows: { name: string; value: number; note?: string; pending?: ReactNode }[];
+  rows: {
+    name: string;
+    value: number;
+    note?: ReactNode;
+    pending?: ReactNode;
+    muted?: boolean;
+  }[];
+  way?: "in" | "out";
 }) {
+  // Keyed by place: two rows may share a name (two bills to one seller in ค้างจ่าย).
   const max = Math.max(1, ...rows.map((row) => row.value));
   return (
     <div className="grid gap-3.5 px-5 py-4 max-md:px-4">
-      {rows.map((row) => (
-        <div key={row.name}>
+      {rows.map((row, i) => (
+        <div key={i}>
           <div className="flex items-baseline justify-between gap-3 text-body-sm">
             <span>{row.name}</span>
             {row.pending ?? (
               <span className="font-semibold whitespace-nowrap">
-                {flowBaht(row.value, "in")}{" "}
+                {flowBaht(row.value, way)}{" "}
                 <Caption as="span">{share(row.value, total)}</Caption>
               </span>
             )}
           </div>
           <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-surface-sunken">
             <div
-              className="h-full rounded-full bg-text-secondary transition-[width] duration-(--motion-slow) ease-(--ease-enter)"
-              style={{ width: `${(row.value / max) * 100}%` }}
+              className={cn(
+                "h-full rounded-full transition-[width] duration-(--motion-slow) ease-(--ease-enter)",
+                row.muted ? "bg-border-strong" : "bg-text-secondary",
+              )}
+              style={{ width: `${(Math.max(0, row.value) / max) * 100}%` }}
             />
           </div>
           {row.note && <Caption className="mt-1 block">{row.note}</Caption>}

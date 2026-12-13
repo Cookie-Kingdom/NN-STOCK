@@ -51,6 +51,8 @@ export type Database = {
           kind: LocationKind;
           rice_model: RiceModel | null;
           is_active: boolean;
+          /** The config.projects point this location is (20261213000000); null: by name_th. */
+          point_id: string | null;
         };
         Insert: {
           id?: string;
@@ -59,6 +61,7 @@ export type Database = {
           kind: LocationKind;
           rice_model?: RiceModel | null;
           is_active?: boolean;
+          point_id?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["locations"]["Insert"]>;
         Relationships: [];

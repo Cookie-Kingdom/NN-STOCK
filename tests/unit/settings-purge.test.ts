@@ -1,7 +1,11 @@
 import { filled } from "../fixtures/ledger";
 import { describe, expect, it } from "vitest";
 import { withSku } from "../fixtures/catalogue";
+import { firstMaterial, receivedPo, withSeller } from "../fixtures/supply";
+import { sampleData } from "@/lib/store/demo";
 import {
+  deleteMenu,
+  menuDeleteBlock,
   materialList,
   meatTypes,
   mutate,
@@ -115,7 +119,14 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       ]),
     });
     d = mutate(d, owner, "purchase", { supplier: "สยามมีท" }, "", day);
-    d = mutate(d, saladaeng, "sale", { "sales.grab": "100" }, "", day);
+    d = mutate(
+      d,
+      saladaeng,
+      "sale",
+      { "qty.box.sales.grab": "1", "sales.grab": "100" },
+      "",
+      day,
+    );
     d = mutate(
       d,
       owner,
@@ -311,5 +322,172 @@ describe("a name a list already holds", () => {
     expect(() =>
       restoreConfigRow(old, owner, "salesChannels", "sales.b", day),
     ).toThrow("ช่องทางขาย: 「Grab」มีรายการนี้อยู่แล้ว");
+  });
+});
+
+describe("ลบถาวร: sellers and channels in use (2026-12-13)", () => {
+  const base = withSeller(sampleData("2026-12-07"), "ร้านทดสอบ");
+  const removed = (
+    db: Database,
+    key: "suppliers" | "salesChannels",
+    match: (row: Values) => boolean,
+  ) =>
+    save(db, {
+      [key]: JSON.stringify(
+        JSON.parse(db.config[key]).map((row: Values) =>
+          match(row) ? { ...row, removed: "1" } : row,
+        ),
+      ),
+    });
+
+  it("a seller a supply PO names stays", () => {
+    const { db } = receivedPo(
+      base,
+      "ร้านทดสอบ",
+      [{ item: firstMaterial(base).id, qty: "1", price: "1" }],
+      "2026-12-01",
+      "2026-12-02",
+    );
+    const gone = removed(db, "suppliers", (row) => row.name === "ร้านทดสอบ");
+    expect(purgeBlock(gone, "suppliers", "sup-ร้านทดสอบ")).toMatch(
+      /^ลบถาวรไม่ได้: มีบันทึก 1 รายการ/,
+    );
+  });
+
+  it("a channel a point sells on stays", () => {
+    let db = save(base, {
+      salesChannels: JSON.stringify([
+        ...JSON.parse(base.config.salesChannels),
+        { key: "sales.test", name: "ช่องทดสอบ", gp: "0" },
+      ]),
+    });
+    const listed = JSON.parse(db.config.projects);
+    listed[0].points[0].channels.push("sales.test");
+    db = save(db, { projects: JSON.stringify(listed) });
+    db = removed(db, "salesChannels", (row) => row.key === "sales.test");
+    expect(purgeBlock(db, "salesChannels", "sales.test")).toBe(
+      "ลบถาวรไม่ได้: มีจุดขาย 1 จุดที่ใช้ช่องทางนี้อยู่",
+    );
+  });
+});
+
+// Menu & Recipe 2026-12-13 (mockup): a menu with no sales is deleted for good from its ✕; one a
+// sale names (pieces on a channel, or gifts) cannot be deleted.
+describe("deleting a menu", () => {
+  const box = { id: "box", name: "กล่องมาตรฐาน", items: [] };
+  const listed = save(seed, {
+    products: JSON.stringify([
+      box,
+      { id: "p1", name: "หลอด", items: [] },
+      { id: "p2", name: "ถ้วย", items: [] },
+    ]),
+    productMoney: JSON.stringify([{ id: "p1", price: "100" }]),
+  });
+
+  it("deletes an unsold menu for good, its money row too, and frees its code", () => {
+    expect(menuDeleteBlock(listed, "p1")).toBeUndefined();
+    const d = deleteMenu(listed, owner, "p1", day);
+    expect(products(d.config).map((p) => p.id)).toEqual(["box", "p2"]);
+    expect(d.config.productMoney).not.toContain('"p1"');
+    expect(menuDeleteBlock(d, "box")).toBe("เมนูตั้งต้น ลบไม่ได้");
+    expect(menuDeleteBlock(d, "p1")).toBe("ไม่พบเมนูนี้ในรายการ");
+  });
+
+  it("keeps a menu any sale names, a deleted one too, by its pieces on a channel or its gifts", () => {
+    for (const key of ["qty.p1.lineMan", "gift.p1"]) {
+      const sold = mutate(listed, saladaeng, "sale", { [key]: "1" }, "", day);
+      expect(menuDeleteBlock(sold, "p1")).toMatch(/มียอดขายแล้ว ลบไม่ได้/);
+      expect(() => deleteMenu(sold, owner, "p1", day)).toThrow(/มียอดขายแล้ว/);
+      // A deleted sale still holds it: an undo would bring the sale back.
+      expect(menuDeleteBlock(voided(sold, lastId(sold)), "p1")).toMatch(
+        /มียอดขายแล้ว/,
+      );
+    }
+  });
+});
+
+// A project a menu sells at is not deleted for good; a menu's stale project id never blocks
+// saving another menu.
+describe("a project a menu names", () => {
+  const delivery = "Nerdnuea x LINE MAN";
+  const box = { id: "box", name: "กล่องมาตรฐาน", items: [] };
+  const menu = (id: string, name: string, projects: string[]) => ({
+    id,
+    name,
+    category: "ข้าวกล่อง",
+    projects,
+    items: [{ id: "meat", qty: "100" }],
+  });
+  const money = (id: string) => ({
+    id,
+    prices: { lineMan: "200", "sales.grab": "250" },
+  });
+  const withProject = save(seed, {
+    projects: JSON.stringify([
+      ...JSON.parse(seed.config.projects),
+      {
+        id: "pop-up",
+        name: "Pop-up",
+        slug: "pop-up",
+        type: "delivery",
+        points: [],
+      },
+    ]),
+  });
+
+  it("refuses to purge a project while a menu sells there", () => {
+    const sold = save(withProject, {
+      products: JSON.stringify([box, menu("p1", "ซี่โครง", ["pop-up"])]),
+    });
+    const removed = save(sold, {
+      projects: JSON.stringify(
+        JSON.parse(sold.config.projects).map((p: Values) =>
+          p.id === "pop-up" ? { ...p, removed: "1" } : p,
+        ),
+      ),
+    });
+    expect(purgeBlock(removed, "projects", "pop-up")).toBe(
+      "ลบถาวรไม่ได้: เมนู「ซี่โครง」ขายที่โปรเจกต์นี้อยู่",
+    );
+    expect(() =>
+      save(removed, {
+        projects: JSON.stringify(
+          JSON.parse(removed.config.projects).filter(
+            (p: Values) => p.id !== "pop-up",
+          ),
+        ),
+      }),
+    ).toThrow(/ขายที่โปรเจกต์นี้อยู่/);
+  });
+
+  it("saves another menu beside one whose project is gone", () => {
+    // The stale id, as an old payload might hold it: laid in by hand.
+    const stale: Database = {
+      ...seed,
+      config: {
+        ...seed.config,
+        products: JSON.stringify([box, menu("p1", "ซี่โครง", ["gone"])]),
+      },
+    };
+    expect(() =>
+      save(stale, {
+        products: JSON.stringify([
+          box,
+          menu("p1", "ซี่โครง", ["gone"]),
+          menu("p2", "บริสเก็ต", [delivery]),
+        ]),
+        productMoney: JSON.stringify([money("p2")]),
+      }),
+    ).not.toThrow();
+    // A new menu naming it is refused.
+    expect(() =>
+      save(stale, {
+        products: JSON.stringify([
+          box,
+          menu("p1", "ซี่โครง", ["gone"]),
+          menu("p2", "บริสเก็ต", ["gone"]),
+        ]),
+      }),
+    ).toThrow(/ไม่พบโปรเจกต์/);
   });
 });

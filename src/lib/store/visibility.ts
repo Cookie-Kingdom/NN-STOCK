@@ -2,14 +2,16 @@
 import {
   branches,
   canChange,
+  centralPlace,
   changeKinds,
+  entryBy,
   editableKinds,
   isEditOverlay,
   isNoteKind,
   kindInfo,
   missingKeys,
   payCategories,
-  placeLabel,
+  placeName,
   rentCategory,
   titles,
   unpack,
@@ -24,7 +26,11 @@ import {
 } from "./model";
 import {
   byDateAt,
+  countStatus,
   entries,
+  supplyReceiptOf,
+  scopePoints,
+  type SaleScope,
   pendingTransfers,
   saleDue,
   uncheckedTransfers,
@@ -85,7 +91,21 @@ export type LogRow = {
   day: string;
   /** What came after: the note was deleted or edited, the change undone. */
   later: "" | "deleted" | "edited" | "undone";
+  /** สาขา / จุดเก็บ (2026-12-13): the place the note is of: a move's `to`, an adjustment's
+   *  `warehouse`, a count's `place`, else its branch ("" for none). */
+  place: string;
+  /** ผู้บันทึก: who saved `entry`; the Owner jotting for a point "Owner · แทน <point>". */
+  who: string;
 };
+/** Every place a note is of: a move both its ends. */
+const notePlaces = (note: Entry) =>
+  note.kind === "transfer"
+    ? [note.values.to ?? "", note.values.from ?? ""]
+    : note.kind === "stockAdjust"
+      ? [note.values.warehouse || note.branch]
+      : note.kind === "stockCount" || note.kind === "workDay"
+        ? [note.values.place || note.branch]
+        : [note.branch];
 const undoLabels: Partial<Record<EntryKind, string>> = {
   void: "กู้คืนรายการ",
   entryEdit: "ย้อนกลับการแก้ไข",
@@ -112,6 +132,8 @@ const ledgerGroups: Partial<Record<EntryKind, LogGroup>> = {
   reimburse: "money",
   // Retired 2026-12-07: an old payable still reads under money.
   payable: "money",
+  // A work day is a wage owed (Staff 2026-12-13).
+  workDay: "money",
   transfer: "branch",
   meatStock: "branch",
   stockAdjust: "branch",
@@ -120,13 +142,17 @@ const ledgerGroups: Partial<Record<EntryKind, LogGroup>> = {
 };
 /** The Daily Log of an account: one row per entry it may see (`visibleEntries`; settings are
  *  not notes), newest first by when it was saved (`at`), never by the day a note is about.
- *  `group` keeps the notes of one group, and a change with the note it is about. */
+ *  `group` keeps the notes of one group, and a change with the note it is about. `scope`
+ *  (2026-12-13, a project's log): only the notes of its points (`scopePoints`), a move to or
+ *  from one of them included. */
 export function logRows(
   db: Database,
   by: Actor,
   group: LogGroup = "all",
+  scope?: SaleScope,
 ): LogRow[] {
   const seen = new Set(visibleEntries(db, by).map((e) => e.id));
+  const inScope = scope && scopePoints(db.config, scope);
   const byId = new Map(db.entries.map((e) => [e.id, e]));
   const edited = new Set(
     db.entries
@@ -185,6 +211,7 @@ export function logRows(
       (isNoteKind(note.kind) ? kindInfo[note.kind].group : "");
     if (
       !seen.has(e.id) ||
+      (inScope && !notePlaces(note).some((place) => inScope.includes(place))) ||
       // The retired notes of a Lot (Packing List, Foodiva's freezer) are Lot notes too.
       (group !== "all" &&
         noteGroup !== group &&
@@ -199,6 +226,13 @@ export function logRows(
       action,
       label,
       note,
+      place: notePlaces(note)[0] ?? "",
+      who:
+        e.role === "branch"
+          ? e.actor === "owner"
+            ? `Owner · แทน ${placeName(db.config, e.branch)}`
+            : `ผู้ดูแล${placeName(db.config, e.branch)}`
+          : entryBy(e),
       day: new Date(e.at).toLocaleDateString("en-CA", {
         timeZone: "Asia/Bangkok",
       }),
@@ -232,6 +266,14 @@ export function editBlock(db: Database, target: Entry, by: Actor) {
   if (!canChange(by, target)) return "แก้ไขได้เฉพาะรายการของบัญชีนี้";
   if (target.kind === "transferReceive" && by.role !== "owner")
     return "รายการชนิดนี้แก้ไขย้อนหลังไม่ได้";
+  // 2026-12-13: a confirmed count stays as it was adjusted; the adjustment is undone by a delete.
+  if (target.kind === "stockCount" && countStatus(db, target) === "confirmed")
+    return "ผลนับนี้ยืนยันปรับแล้ว ลบการปรับยอดก่อน";
+  if (target.kind === "stockAdjust" && target.values.countId)
+    return "การปรับยอดจากผลนับแก้ไขไม่ได้ ให้ลบเพื่อยกเลิกการยืนยัน";
+  // Inventory 2026-12-13: a supply PO stays as it was received; its receipt goes first.
+  if (target.kind === "supplyOrder" && supplyReceiptOf(db, target.id))
+    return "ใบสั่งซื้อนี้รับของแล้ว ลบการรับของก่อน";
   return "";
 }
 /** Edits applied to one entry, oldest first; a voided one no longer applies, so it is left out. */
@@ -268,6 +310,25 @@ export function voidBlock(db: Database, target: Entry, by: Actor) {
     )
   )
     return "ลบการรับก่อน";
+  if (target.kind === "supplyOrder" && supplyReceiptOf(db, target.id))
+    return "ใบสั่งซื้อนี้รับของแล้ว ลบการรับของก่อน";
+  // Restoring a deleted receipt: its PO / transfer may have been received again since.
+  if (
+    target.kind === "void" &&
+    about?.kind === "supplyReceive" &&
+    supplyReceiptOf(db, about.values.orderId)
+  )
+    return "ใบสั่งซื้อนี้รับของแล้ว ลบการรับของใหม่ก่อน";
+  if (
+    target.kind === "void" &&
+    about?.kind === "transferReceive" &&
+    entries(db, "transferReceive").some(
+      (e) => e.values.transferId === about.values.transferId,
+    )
+  )
+    return "รายการนี้ยืนยันรับแล้ว ลบการรับใหม่ก่อน";
+  if (target.kind === "stockCount" && countStatus(db, target) === "confirmed")
+    return "ผลนับนี้ยืนยันปรับแล้ว ลบการปรับยอดก่อน";
   if (
     target.kind === "entryEdit" &&
     entryEdits(db, target.values.targetId).at(-1)?.id !== target.id
@@ -358,11 +419,27 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
   if (own)
     for (const e of pendingTransfers(db, by.branch ?? ""))
       list.push({
-        text: `รอรับของ ${moved(e)} ${n(e.values.qty)} จาก${placeLabel(e.values.from ?? "")} (${shortDate(e.date)})`,
+        text: `รอรับของ ${moved(e)} ${n(e.values.qty)} จาก${placeName(db.config, e.values.from ?? "")} (${shortDate(e.date)})`,
         kind: "transferReceive",
         transferId: e.id,
         date: today,
       });
+  // 2026-12-13: a count with a difference waits for the Owner (ยืนยันปรับ or ให้นับใหม่); one
+  // sent back waits for its point to count again. Both open the Stock page's counts.
+  for (const e of entries(db, "stockCount")) {
+    const status = countStatus(db, e);
+    const v = e.values;
+    if (!own && status === "pending")
+      list.push({
+        text: `ผลนับ${placeName(db.config, v.place || centralPlace)}: ${v.itemName} ต่าง ${n(String(Number(v.qty) - Number(v.before)))} รอยืนยัน`,
+        page: "stock",
+      });
+    if (own && status === "recount" && v.place === by.branch)
+      list.push({
+        text: `ให้นับใหม่ ${v.itemName}: ${v.recountNote}`,
+        page: "stock",
+      });
+  }
   if (!own) {
     // T09: each draft transfer waits for the Owner to confirm it (an edit of the draft).
     for (const e of entries(db, "transfer"))
@@ -374,7 +451,7 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
     // T10: a receipt short of what was sent is ค้างตรวจ until the Owner notes the check.
     for (const t of uncheckedTransfers(db))
       list.push({
-        text: `ค้างตรวจ ${t.transfer.values.to}: ${moved(t.transfer)} ขาด ${n(String(t.toCheck))}`,
+        text: `ค้างตรวจ ${placeName(db.config, t.transfer.values.to ?? "")}: ${moved(t.transfer)} ขาด ${n(String(t.toCheck))}`,
         editId: t.receipt?.id,
       });
     // A PO รมควัน: no round yet, each round's missing steps, no invoice (V2-LOT-01).

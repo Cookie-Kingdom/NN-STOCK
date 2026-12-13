@@ -9,6 +9,8 @@ import {
   type LedgerRow,
   type LedgerStatus,
   type ledgerBook,
+  type Values,
+  projectName,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -35,8 +37,8 @@ export const none = <Muted as="span">—</Muted>;
 export const isWebLink = (value = "") => /^https?:\/\/\S+$/i.test(value);
 export const central = "ส่วนกลาง";
 /** A row's project as the tables and the โปรเจกต์ filter name it. */
-export const projectOf = (row: LedgerRow) =>
-  row.purpose === "project" ? row.project : central;
+export const projectOf = (row: LedgerRow, config: Values) =>
+  row.purpose === "project" ? projectName(config, row.project) : central;
 export const hasFile = (row: LedgerRow) =>
   !!(row.entry ?? row.payNote)?.values.attachment ||
   isWebLink(row.entry?.values.link);

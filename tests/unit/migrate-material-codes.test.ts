@@ -219,6 +219,13 @@ describe("renameMaterialCodesInPlace (--local)", () => {
     for (const key of Object.keys(e.values))
       if (key === "sku" || key.endsWith(".sku"))
         e.values[key] = e.values[key].replace(/^MAT-/, "SKU-");
+  // Before material codes moved, products held no SKU- code of their own.
+  old.config.products = JSON.stringify(
+    JSON.parse(old.config.products).map((row: Values) => ({
+      ...row,
+      code: "",
+    })),
+  );
   const all = { ...store, ...model, ...ledger };
   const {
     payload: next,

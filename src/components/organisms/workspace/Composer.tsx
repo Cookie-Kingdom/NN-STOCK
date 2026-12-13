@@ -77,7 +77,7 @@ import {
   editBlock,
   entries,
   isProductKey,
-  placeLabel,
+  placeName,
   isRoundKind,
   productQty,
   products,
@@ -282,7 +282,8 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
           ))}
         </dl>
         <p id={textId} className="m-0 text-body-sm text-text-secondary">
-          ตัวเลขที่คิดจากบันทึกนี้จะเปลี่ยนตาม บันทึกที่ลบยังดูได้ใน Daily Log
+          ตัวเลขที่คิดจากบันทึกนี้จะเปลี่ยนตาม
+          บันทึกที่ลบยังดูได้ในหน้าประวัติรายการ
         </p>
         {ask && (
           <ReasonField
@@ -910,7 +911,7 @@ function NoteForm({
                 />
                 <ReadRow
                   label="จาก → ไป"
-                  value={`${values.from ? placeLabel(values.from) : "—"} → ${values.to ? placeLabel(values.to) : "—"}`}
+                  value={`${values.from ? placeName(db.config, values.from) : "—"} → ${values.to ? placeName(db.config, values.to) : "—"}`}
                 />
               </div>
             )}
@@ -1411,7 +1412,7 @@ function SaleRowsControl({
                 <span className="[overflow-wrap:anywhere]">{line.name}</span>
                 {line.weigh ? (
                   <span className="col-span-2 text-right text-text-secondary">
-                    ไม่ตัดอัตโนมัติ · ชั่งแล้วกรอกน้ำหนักที่ใช้ไปเองในหน้า Stock
+                    ไม่ตัดอัตโนมัติ · ชั่งแล้วกรอกน้ำหนักที่ใช้ไปเองในหน้าสต๊อก
                   </span>
                 ) : (
                   <>
@@ -1647,11 +1648,13 @@ function noteFigures(
         { label: "รหัส", value: sku || "—" },
         {
           label: "รายการนี้",
-          value: !sku ? "—" : "จาก Product",
+          value: !sku ? "—" : "จากคลังสินค้า",
         },
       ],
       note:
-        sku || !skuTyped(v.itemType) ? "" : "เลือกรายการที่สร้างไว้ใน Product",
+        sku || !skuTyped(v.itemType)
+          ? ""
+          : "เลือกรายการที่สร้างไว้ในหน้าคลังสินค้า",
     };
   }
   if (kind === "pay") {

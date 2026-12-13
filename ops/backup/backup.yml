@@ -8,6 +8,8 @@
 #   SUPABASE_SERVICE_KEY   secret / service_role key, to download the attachment files
 #
 # Copy summary.mjs to the repo root as well. Restore notes: ops/backup/README.md in NN-STOCK.
+# Checked against migration 20261213000000_project_points (locations.point_id, stockCount files):
+# the dump and the file download need no change; summary.mjs gained titles, so copy it again.
 name: Daily backup
 
 on:

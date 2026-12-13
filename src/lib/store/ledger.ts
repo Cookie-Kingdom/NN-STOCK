@@ -4,7 +4,6 @@
  *  stored. */
 import { importedAccounting } from "./imported-accounting";
 import {
-  branches,
   centralPlace,
   codeNumber,
   codeText,
@@ -12,6 +11,8 @@ import {
   incomeTypeOf,
   incomeTypes,
   ingredientList,
+  ingredientType,
+  isIngredientItem,
   isGramItem,
   isMeatItem,
   lastCode,
@@ -20,12 +21,31 @@ import {
   meatTypes,
   payCategories,
   placeLabel,
-  places,
+  placesOf,
+  points,
+  projects,
+  live,
+  investBudgets,
+  investCategories,
+  companyBudget,
+  type InvestCategory,
+  staffList,
+  type StaffMember,
   productQty,
+  giftQty,
+  productMoney,
+  productChannels,
+  channelPrice,
+  fixedCosts,
+  placeName,
+  projectOfPoint,
+  type CountStatus,
+  type Product,
   products,
   salesChannels,
   seed,
   shopProject,
+  paragonProject,
   stampedCodes,
   type Database,
   type Entry,
@@ -39,9 +59,12 @@ import {
   byDateAt,
   arrival,
   centralMeatStock,
+  countAdjusts,
+  countStatus,
   dispatchLines,
   entries,
   invoiceOf,
+  inflows,
   liveEntries,
   lotInfo,
   materialList,
@@ -57,7 +80,16 @@ import {
   transfers,
   type StockEvent,
   type StockMove,
+  noteTakes,
+  saleDays,
+  saleLines,
+  saleMoney,
+  salesIn,
+  scopePoints,
+  supplyOrders,
+  type SaleScope,
 } from "./derived";
+import { shiftDays } from "../pickers";
 
 /** The sources a note is jotted with: the `expense` and the `pay` forms offer the same ones
  *  (สำรองจ่าย only to an older note that holds it: the shop pays every bill). */
@@ -143,15 +175,24 @@ export const defaultLedgerTypes = [
     .filter((c) => !categoryTypes[c.id])
     .map((c) => c.name),
 ];
-export { shopProject };
-export const paragonProject = "Nerdnuea x Paragon";
-/** The projects money is jotted for: the two of the sidebar, then any an older note names. */
-export const projectChoices = (db: Database) => [
-  ...new Set([
-    ...ledgerChoices(db, "project", [shopProject, paragonProject]),
-    ...ledgerChoices(db, "project", [], "income"),
-  ]),
-];
+export { shopProject, paragonProject };
+/** The projects money is jotted for, by id: the live ones of the sidebar (`config.projects`),
+ *  then any other an older note names; a removed project is not offered. `projectName` names
+ *  one. */
+export const projectChoices = (db: Database) => {
+  const all = projects(db.config);
+  const removed = new Set(all.filter((p) => p.removed).map((p) => p.id));
+  return [
+    ...new Set([
+      ...ledgerChoices(
+        db,
+        "project",
+        live(all).map((p) => p.id),
+      ),
+      ...ledgerChoices(db, "project", [], "income"),
+    ]),
+  ].filter((id) => !removed.has(id));
+};
 
 export type LedgerRow = {
   /** The PO's lot id, else the id of the entry the row is of (an `expense`, a Finance line). */
@@ -200,6 +241,8 @@ export type LedgerRow = {
   status: LedgerStatus;
   /** The status as the table names it: `ledgerStatuses` out, `incomeStatuses` in. */
   statusLabel: string;
+  /** A supply PO's row: when its bill falls due (`supplyOrders`: received + credit days). */
+  due?: string;
 };
 
 const numberOr = (v: Values, key: string) =>
@@ -524,6 +567,37 @@ export function ledgerRows(db: Database): LedgerRow[] {
       ),
     );
   }
+  /* A supply PO (Inventory 2026-12-13) is owed once received, on its receipt's day: what came
+   * in at the PO's prices, to its seller, due after the seller's credit days. Paid as a PO is
+   * (by seller, oldest first, or by naming it in `poLotId`); its goods' cost is the receipt's
+   * (`buysOf`), so the row holds no SKU or qty. */
+  for (const o of supplyOrders(db)) {
+    if (!o.receipt || o.status === "cancelled" || !(o.receivedValue > 0))
+      continue;
+    const got = o.lines.filter((l) => l.received);
+    rows.push({
+      ...po(
+        o.entry.id,
+        o.receipt,
+        o.number,
+        got.map((l) => l.name).join(", "),
+        o.receipt.values.invoiceNumber
+          ? `Invoice ${o.receipt.values.invoiceNumber}`
+          : "",
+        o.supplier,
+        null,
+        o.receivedValue,
+        "ใบสั่งซื้อ",
+      ),
+      lotId: undefined,
+      itemType: isIngredientItem(got[0]?.item ?? "")
+        ? ingredientType
+        : packagingType,
+      location: o.to,
+      unit: "",
+      due: o.due ?? undefined,
+    });
+  }
   // A `payable` is filled as a PO is, by the `pay` notes naming it (`payableId`).
   for (const e of entries(db, "payable"))
     rows.push({
@@ -597,6 +671,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
           location: v.branch || e.branch || "",
           qty: null,
           poAmount: null,
+          due: undefined,
           paid: part,
           status: "paid",
         });
@@ -734,6 +809,36 @@ export function ledgerRows(db: Database): LedgerRow[] {
       status: incomeStatus(v),
     });
   }
+  // A direct channel (QR) is received with its sale (`inflows`): a row per sale and channel.
+  const sales = new Map(entries(db, "sale").map((e) => [e.id, e]));
+  for (const i of inflows(db)) {
+    const sale = sales.get(i.entryId);
+    if (!sale) continue;
+    rows.push({
+      id: `${sale.id}.${i.channel}`,
+      date: i.date,
+      at: sale.at,
+      origin: "manual",
+      direction: "in",
+      source: "",
+      sourceLabel: "",
+      entry: sale,
+      reference: "",
+      itemType: incomeTypes.sales,
+      item: channels.get(i.channel) ?? i.channel,
+      sku: "",
+      detail: i.item,
+      vendor: "",
+      purpose: "project",
+      project: i.project,
+      location: i.point,
+      qty: null,
+      unit: "",
+      poAmount: null,
+      paid: i.amount,
+      status: "paid",
+    });
+  }
   return rows
     .sort(byDateAt)
     .reverse()
@@ -819,9 +924,11 @@ export type StockLine = {
   name: string;
   /** The Settings material's or ingredient's id when the SKU is one, else "". */
   materialId: string;
-  /** Balance per place: "central" and every branch name. */
+  /** Balance per place: "central" and every point of sale (`placesOf`). */
   at: Record<string, number>;
 };
+/** The ids of every point of sale: the places beside the central warehouse. */
+const pointIds = (db: Database) => points(db.config).map((pt) => pt.id);
 /** The stock of every SKU that an expense of the shop project or a transfer ever moved, plus
  *  every Settings material and ingredient with a SKU: what came in less what went out, per
  *  place (`stockMoves`); a material's or an ingredient's figure at a branch is what its daily
@@ -837,6 +944,8 @@ export function stockLines(db: Database, today: string): StockLine[] {
     ),
     ...skuCatalogue(db).map((item): [string, string] => [item.sku, item.name]),
   ]);
+  const places = placesOf(db.config);
+  const pointList = pointIds(db);
   const lines = new Map<string, StockLine>();
   const line = (sku: string, materialId = "") => {
     const made = lines.get(sku) ?? {
@@ -859,7 +968,7 @@ export function stockLines(db: Database, today: string): StockLine[] {
   }
   for (const made of lines.values())
     if (made.materialId)
-      for (const branch of branches)
+      for (const branch of pointList)
         made.at[branch] = branchItem(
           db,
           branch,
@@ -970,6 +1079,8 @@ export type Payable = {
   amount: number;
   row: LedgerRow;
   lotId?: string;
+  /** A supply PO's: the day its bill falls due (`LedgerRow.due`). */
+  due?: string;
 };
 /** The money still to pay (Accounting 「ค้างชำระ」): the pending POs' remainder. An old
  *  `payable` note (retired 2026-12-07: what is owed comes from the POs only) is listed no more. */
@@ -987,6 +1098,7 @@ export function ledgerPayables(rows: LedgerRow[]): Payable[] {
         row,
         amount: left,
         lotId: row.lotId,
+        ...(row.due && { due: row.due }),
       });
   }
   return items;
@@ -1226,9 +1338,9 @@ export function itemBalances(
   at[centralPlace] = isMeatItem(itemId)
     ? centralMeatStock(db, itemId)
     : centralBalance(moves, item?.code, today);
-  for (const branch of branches)
+  for (const branch of pointIds(db))
     at[branch] = branchItem(db, branch, itemId, today, moves).remaining;
-  for (const place of places) incoming[place] = toCheck[place] = 0;
+  for (const place of placesOf(db.config)) incoming[place] = toCheck[place] = 0;
   for (const e of itemTransfers(db, itemId, pre)) {
     if (e.date > today || !(e.values.to in incoming)) continue;
     const got = arrival(db, e);
@@ -1311,6 +1423,19 @@ function buysOf(db: Database, itemId: string, pre: InventoryLog): Buy[] {
             row.purpose === "project" &&
             row.project.trim() === shopProject,
         });
+    // A supply PO's receipt: what came in at the PO's price, owed or paid (Inventory 2026-12-13).
+    if (sku)
+      for (const o of supplyOrders(db))
+        if (o.receipt && o.status !== "cancelled")
+          for (const line of o.lines)
+            if (line.sku === sku && line.received)
+              buys.push({
+                date: o.receipt.date,
+                at: o.receipt.at,
+                qty: line.received,
+                money: line.received * line.price,
+                stocked: true,
+              });
   }
   return buys.sort(byDateAt);
 }
@@ -1332,11 +1457,45 @@ function sellerHeld(db: Database, poLotId: string, date: string) {
  *  still held then of the earlier POs เนื้อ (`sellerHeld`), and the same day's earlier
  *  purchases that enter the stock. The first purchase, or one when nothing was held, starts it
  *  at its own price. A sale, a use or a transfer leaves it as is. Null with no purchase: the
- *  page shows "ยังไม่มีต้นทุน". */
+ *  page shows "ยังไม่มีต้นทุน".
+ *
+ *  A branch's copy holds no central purchase price, so there the Owner's figure comes first:
+ *  `config.unitCosts`, which the Owner's save stamps (`unitCosts`, persistence.ts) and the
+ *  scope passes on (2026-12-13). Only a branch's cache holds that key, so the Owner's pages
+ *  always work the cost out. */
 export function unitCost(
   db: Database,
   itemId: string,
   pre: InventoryLog = {},
+): number | null {
+  return (
+    sharedCost(db.config.unitCosts, itemId) ?? averageCost(db, itemId, pre)
+  );
+}
+function sharedCost(stamped: string | undefined, itemId: string) {
+  try {
+    const cost: unknown = JSON.parse(stamped ?? "{}")[itemId];
+    return typeof cost === "number" && Number.isFinite(cost) ? cost : null;
+  } catch {
+    return null;
+  }
+}
+/** `config.unitCosts`: each item's (`inventoryItems`) moving average cost worked out from the
+ *  whole log, the snapshot the Owner's save stamps for the branches. Items with none are left out. */
+export function unitCosts(db: Database): Record<string, number> {
+  const items = inventoryItems(db);
+  const pre = { moves: stockMoves(db).moves, ledger: ledgerRows(db), items };
+  return Object.fromEntries(
+    items.flatMap((item) => {
+      const cost = averageCost(db, item.id, pre);
+      return cost === null ? [] : [[item.id, cost]];
+    }),
+  );
+}
+function averageCost(
+  db: Database,
+  itemId: string,
+  pre: InventoryLog,
 ): number | null {
   const buys = buysOf(db, itemId, pre);
   // One purchase is its own price: the card is read only for two or more.
@@ -1382,6 +1541,7 @@ export type InventoryRow = {
  *  SKU moves, the ledger rows and the items are worked out once (`InventoryLog`). */
 export function inventoryOverview(db: Database, today: string): InventoryRow[] {
   const items = inventoryItems(db);
+  const places = placesOf(db.config);
   const pre = {
     moves: stockMoves(db).moves,
     ledger: ledgerRows(db),
@@ -1523,6 +1683,15 @@ function placeCard(
   for (const e of entries(db, "meatStock"))
     if (e.values.meatType === itemId)
       row(e, stockTypes.meatAdjust, kg(e, "qty"), e.values.note ?? "");
+  // A count's confirmed difference here (2026-12-13), as `stockMoves` types it.
+  for (const e of countAdjusts(db))
+    if (e.values.item === itemId && e.values.warehouse === centralPlace)
+      row(
+        e,
+        kg(e, "qty") < 0 ? stockTypes.waste : stockTypes.count,
+        kg(e, "qty"),
+        e.values.note ?? "",
+      );
   // A meat moved with no PO: out when it left the central warehouse, in when it came back.
   for (const e of transfers(db))
     if (!e.lotId && e.values.meatType === itemId) {
@@ -1555,7 +1724,7 @@ export function stockCard(
   pre: InventoryLog = {},
 ): { opening: number; rows: StockCardRow[]; balance: number } {
   const shared = { ...pre, moves: pre.moves ?? stockMoves(db).moves };
-  const cards = (place === "all" ? places : [place]).map((p) => ({
+  const cards = (place === "all" ? placesOf(db.config) : [place]).map((p) => ({
     place: p,
     ...placeCard(db, itemId, p, today, shared),
   }));
@@ -1725,6 +1894,189 @@ export function capitalSummary(db: Database, key: string) {
   };
 }
 
+/** Investment (2026-12-13): the capital up to the end of `key` (`YYYY-MM`, `YYYY`; "" = all
+ *  of it) and what of it was spent, from the `expense` rows in the book tagged with an
+ *  `investCategory`. `capitalIn` / `withdrawn` / `capital` are `capitalSummary`'s
+ *  `investedAll` / `withdrawnAll` / `balance`; `allocated` adds `investBudgets`, `unallocated`
+ *  and `left` are `capital` less it and less `spent`. `byProject`: the company, then every
+ *  live project, then any other a budget or a spend names; `over` when spent passes a budget set
+ *  (a warning only), `unbudgeted` when spent with none set, `topCats` its two biggest categories. `byCategory`: the six in order.
+ *  `rows`: the spends, newest first. The P&L is the same with or without the tag. */
+export function investmentSummary(db: Database, key: string) {
+  const to = `${key}~`;
+  const capital = capitalSummary(db, key);
+  const budgets = investBudgets(db.config);
+  const rows = ledgerRows(db).filter(
+    (r) =>
+      r.origin === "manual" &&
+      r.direction === "out" &&
+      inBook(r) &&
+      r.date <= to &&
+      Object.hasOwn(investCategories, r.entry?.values.investCategory ?? ""),
+  );
+  const keyOf = (r: LedgerRow) =>
+    r.purpose === "project" && r.project ? r.project : companyBudget;
+  const categoryOf = (r: LedgerRow) =>
+    r.entry!.values.investCategory as InvestCategory;
+  const spentBy = (match: (r: LedgerRow) => boolean) =>
+    rows.filter(match).reduce((a, r) => a + (r.paid ?? 0), 0);
+  const spent = spentBy(() => true);
+  const allocated = Object.values(budgets).reduce((a, n) => a + n, 0);
+  const all = projects(db.config);
+  const keys = [
+    ...new Set([
+      companyBudget,
+      ...live(all).map((p) => p.id),
+      ...Object.keys(budgets),
+      ...rows.map(keyOf),
+    ]),
+  ];
+  const cats = Object.keys(investCategories) as InvestCategory[];
+  return {
+    capitalIn: capital.investedAll,
+    withdrawn: capital.withdrawnAll,
+    capital: capital.balance,
+    allocated,
+    unallocated: capital.balance - allocated,
+    spent,
+    left: capital.balance - spent,
+    byProject: keys.map((k) => {
+      const budget = budgets[k] ?? 0;
+      const used = spentBy((r) => keyOf(r) === k);
+      return {
+        key: k,
+        name:
+          k === companyBudget
+            ? ledgerPurposes.company
+            : (all.find((p) => p.id === k)?.name ?? k),
+        budget,
+        spent: used,
+        left: budget - used,
+        // No budget set is not over it: the page says so (ยังไม่ตั้งงบ).
+        over: budget > 0 && used > budget,
+        unbudgeted: budget <= 0 && used > 0,
+        topCats: cats
+          .map((category) => ({
+            category,
+            label: investCategories[category],
+            amount: spentBy(
+              (r) => keyOf(r) === k && categoryOf(r) === category,
+            ),
+          }))
+          .filter((c) => c.amount)
+          .sort((a, b) => b.amount - a.amount)
+          .slice(0, 2),
+      };
+    }),
+    byCategory: cats.map((category) => {
+      const amount = spentBy((r) => categoryOf(r) === category);
+      return {
+        category,
+        label: investCategories[category],
+        amount,
+        share: spent ? amount / spent : 0,
+      };
+    }),
+    rows,
+  };
+}
+
+/** Staff (2026-12-13, the mockup's wages) over `key` (`YYYY-MM` or `YYYY`) up to `today`. Each
+ *  staff member of 「รายชื่อพนักงาน」 (a deleted one only with a figure): `days` and `otHours` of
+ *  their `workDay` notes (a monthly one: the days its salary accrued); `accrued` = a daily member's days × rate + OT hours × OT rate, a
+ *  monthly one's rate ÷ the month's days for each day passed between `since` and `removedOn`,
+ *  each at the rate in force that day; `paid` the wage expenses naming them (the lines the P&L
+ *  and `staffWages` count: not cancelled); `owed` = accrued − paid (below 0: paid ahead, no
+ *  advance is kept). `unassigned`: wages naming nobody of the list (`unassignedStaff`).
+ *  Totals: `paid` every wage line, `owed` only what is still owed. `shifts`: the work days,
+ *  newest first, each with its pay. */
+export function staffLedger(db: Database, key: string, today: string) {
+  const days: string[] = [];
+  for (
+    const d = new Date(`${key.length === 4 ? `${key}-01` : key}-01T00:00:00Z`);
+    ;
+    d.setUTCDate(d.getUTCDate() + 1)
+  ) {
+    const day = d.toISOString().slice(0, 10);
+    if (!day.startsWith(key) || day > today) break;
+    days.push(day);
+  }
+  const rosters = new Map<string, Map<string, StaffMember>>();
+  const memberOn = (id: string, day: string) => {
+    if (!rosters.has(day))
+      rosters.set(
+        day,
+        new Map(staffList(db.config, day).map((s) => [s.id, s])),
+      );
+    return rosters.get(day)!.get(id);
+  };
+  const monthDays = (day: string) =>
+    new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).getUTCDate();
+  const shifts = entries(db, "workDay")
+    .filter((e) => e.date.startsWith(key) && e.date <= today)
+    .sort((a, b) => byDateAt(b, a))
+    .map((entry) => {
+      const m = memberOn(entry.values.staff, entry.date);
+      const v = entry.values;
+      return {
+        entry,
+        pay: m ? Number(v.days) * m.rate + (Number(v.ot) || 0) * m.ot : 0,
+      };
+    });
+  const wages = ledgerRows(db).filter(
+    (r) =>
+      (r.origin === "finance" || r.origin === "manual") &&
+      r.direction === "out" &&
+      expenseTypeOf(r.itemType) === labourType &&
+      r.status !== "cancelled" &&
+      r.date.startsWith(key),
+  );
+  const roster = staffList(db.config);
+  const paidTo = (id: string) =>
+    wages
+      .filter((r) => (r.entry?.values.staff ?? "") === id)
+      .reduce((a, r) => a + (r.paid ?? 0), 0);
+  const rows = roster
+    .map((member) => {
+      const own = shifts.filter((s) => s.entry.values.staff === member.id);
+      const monthly = member.type === "monthly";
+      const counted = days.filter(
+        (day) =>
+          monthly &&
+          (!member.since || member.since <= day) &&
+          (!member.removedOn || day < member.removedOn),
+      );
+      const accrued = monthly
+        ? counted.reduce(
+            (a, day) =>
+              a + (memberOn(member.id, day)?.rate ?? 0) / monthDays(day),
+            0,
+          )
+        : own.reduce((a, s) => a + s.pay, 0);
+      const paid = paidTo(member.id);
+      return {
+        member,
+        days: monthly
+          ? counted.length
+          : own.reduce((a, s) => a + Number(s.entry.values.days), 0),
+        otHours: own.reduce((a, s) => a + (Number(s.entry.values.ot) || 0), 0),
+        accrued,
+        paid,
+        owed: accrued - paid,
+      };
+    })
+    .filter((r) => !r.member.removed || r.accrued || r.paid);
+  const paid = wages.reduce((a, r) => a + (r.paid ?? 0), 0);
+  return {
+    rows,
+    unassigned: paid - rows.reduce((a, r) => a + r.paid, 0),
+    accrued: rows.reduce((a, r) => a + r.accrued, 0),
+    paid,
+    owed: rows.reduce((a, r) => a + Math.max(0, r.owed), 0),
+    shifts,
+  };
+}
+
 /** `unitCost` of each item, once per database (a save makes a new one). */
 const costCache = new WeakMap<Database, Map<string, number | null>>();
 const cachedCost = (db: Database, id: string) => {
@@ -1735,13 +2087,16 @@ const cachedCost = (db: Database, id: string) => {
 };
 /** Menu & Recipe: the cost of one piece built from `items` (`qty` as typed: grams of meat, else
  *  the item's own unit) at each item's moving average cost now (`unitCost`, meat per kg), plus
- *  `other` baht. `food` adds the rows with a cost; `missing` names those with a quantity and
- *  none, so `total` is short of the real cost while it has any. `incomplete`: no items at all
- *  or some `missing` (handoff UX-09, T03). */
+ *  `other` baht, or `other` % of the food cost when `otherMode` is "pct" (mockup ฿ / %): the
+ *  `other` returned is always baht. `food` adds the rows with a cost (each row's `group`: meat,
+ *  ingredient or material); `missing` names those with a quantity and none, so `total` is
+ *  short of the real cost while it has any. `incomplete`: no items at all or some `missing`
+ *  (handoff UX-09, T03). */
 export function recipeCost(
   db: Database,
   items: { id: string; qty: number }[],
   other: number,
+  otherMode: "baht" | "pct" = "baht",
 ) {
   const named = [
     ...meatTypes(db.config),
@@ -1753,6 +2108,11 @@ export function recipeCost(
     return {
       id,
       name: named.find((item) => item.id === id)?.name ?? id,
+      group: isMeatItem(id)
+        ? ("meat" as const)
+        : isIngredientItem(id)
+          ? ("ingredient" as const)
+          : ("material" as const),
       unitCost: cost,
       rowCost:
         cost === null ? null : (isGramItem(id) ? qty / 1000 : qty) * cost,
@@ -1762,11 +2122,12 @@ export function recipeCost(
   const missing = rows
     .filter((row, i) => items[i].qty > 0 && row.unitCost === null)
     .map((row) => row.name);
+  const otherBaht = otherMode === "pct" ? (food * other) / 100 : other;
   return {
     rows,
     food,
-    other,
-    total: food + other,
+    other: otherBaht,
+    total: food + otherBaht,
     missing,
     // No recipe yet, or an item with no cost: `total` is short, so no profit or food cost % from it.
     incomplete: !items.length || missing.length > 0,
@@ -1792,4 +2153,543 @@ export function soldPieces(db: Database) {
         (sold.get(product.id) ?? 0) + productQty(product, sale.values),
       );
   return sold;
+}
+
+/** One piece of `product` as Menu & Recipe costs it: its recipe at each item's moving average
+ *  cost now plus its other cost (`recipeCost`); `incomplete` while a cost is missing. */
+export const recipePieceCost = (db: Database, product: Product) => {
+  const { cost, otherMode } = productMoney(db.config, product.id);
+  return recipeCost(
+    db,
+    [...product.items].map(([id, qty]) => ({ id, qty })),
+    cost ?? 0,
+    otherMode,
+  );
+};
+
+/** The four groups of the menu matrix (mockup เมทริกซ์เมนู): sold more or fewer pieces than
+ *  the average menu sold, × a profit a piece above or below the average. */
+export const menuQuadrants = {
+  star: {
+    name: "ดาวเด่น",
+    advice: "ขายดีและกำไรดี · รักษาไว้ ให้เป็นเมนูหลัก",
+    tone: "success",
+  },
+  horse: {
+    name: "ขายดีแต่กำไรบาง",
+    advice: "ลองขึ้นราคาเล็กน้อย หรือลดต้นทุน/ปริมาณ",
+    tone: "warning",
+  },
+  puzzle: {
+    name: "กำไรดีแต่ขายน้อย",
+    advice: "โปรโมทเพิ่ม ขึ้นรูปสวย หรือทำเป็นชุดคู่เมนูขายดี",
+    tone: "warning",
+  },
+  dog: {
+    name: "ควรทบทวน",
+    advice: "ขายน้อยและกำไรน้อย · ปรับสูตร/ราคา หรือพักเมนู",
+    tone: "danger",
+  },
+} as const;
+export type MenuQuadrant = keyof typeof menuQuadrants;
+/** Menu & Recipe 「เปรียบเทียบเมนู」 over the live `sale` notes dated `from`..`to` (`saleLines`,
+ *  gifts left out): each menu not deleted with its pieces sold, a day's average (`days` the
+ *  span's days), the gross, the channels' GP, its pieces per channel, the profit (each line's
+ *  gross − GP − pieces × the piece's cost now, `recipePieceCost`), the profit a piece and the
+ *  average price (with no sales: its first channel's price now and the margin there), its food
+ *  cost % and its `quadrant` (null with no sales). `avgQty` / `avgProfit` are the averages over
+ *  the menus sold, the matrix's dashed lines. A sale saved before the lines names no menu, so
+ *  it is not in here. */
+export function menuStats(db: Database, from: string, to: string) {
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+  const list = products(db.config).filter((p) => !p.removed);
+  const channels = salesChannels(db.config);
+  const sums = new Map(
+    list.map((p) => [
+      p.id,
+      { qty: 0, gross: 0, gp: 0, byChannel: {} as Record<string, number> },
+    ]),
+  );
+  for (const sale of salesIn(db, from, to))
+    for (const l of saleLines(db.config, sale)) {
+      const sum = sums.get(l.product);
+      if (!sum || l.gift) continue;
+      sum.qty += l.qty;
+      sum.gross += l.gross;
+      sum.gp += l.gp;
+      sum.byChannel[l.channel] = (sum.byChannel[l.channel] ?? 0) + l.qty;
+    }
+  const rows = list.map((product) => {
+    const sum = sums.get(product.id)!;
+    const cost = recipePieceCost(db, product);
+    const profit = sum.gross - sum.gp - sum.qty * cost.total;
+    const money = productMoney(db.config, product.id);
+    const first = productChannels(live(channels), money.channels)[0];
+    const price = first ? channelPrice(db.config, product.id, first.key) : null;
+    const margin =
+      price === null ? null : channelMargin(price, first!.gp, cost.total);
+    const avgPrice = sum.qty ? sum.gross / sum.qty : price;
+    return {
+      product,
+      cost,
+      ...sum,
+      profit,
+      perDay: days > 0 ? sum.qty / days : 0,
+      perUnit: sum.qty ? profit / sum.qty : (margin?.margin ?? 0),
+      gpPerUnit: sum.qty ? sum.gp / sum.qty : (margin?.gp ?? 0),
+      avgPrice,
+      foodCost: avgPrice ? (cost.total / avgPrice) * 100 : null,
+      quadrant: null as MenuQuadrant | null,
+    };
+  });
+  const sold = rows.filter((r) => r.qty > 0);
+  const avgQty = sold.length
+    ? sold.reduce((a, r) => a + r.qty, 0) / sold.length
+    : 0;
+  const avgProfit = sold.length
+    ? sold.reduce((a, r) => a + r.profit, 0) /
+      sold.reduce((a, r) => a + r.qty, 0)
+    : 0;
+  for (const r of sold)
+    r.quadrant =
+      r.qty >= avgQty
+        ? r.perUnit >= avgProfit
+          ? "star"
+          : "horse"
+        : r.perUnit >= avgProfit
+          ? "puzzle"
+          : "dog";
+  return { rows, days, avgQty, avgProfit };
+}
+/** What a sale's pieces sold and given away cost at their recipes now (`recipePieceCost`, the
+ *  mockup's ต้นทุนขายตามสูตร); `complete` false while a product's recipe is incomplete. */
+export function saleCost(db: Database, sale: Entry) {
+  let cost = 0,
+    complete = true;
+  for (const product of products(db.config)) {
+    const qty =
+      productQty(product, sale.values) + giftQty(product, sale.values);
+    if (!qty) continue;
+    const piece = recipePieceCost(db, product);
+    if (piece.incomplete) complete = false;
+    cost += qty * piece.total;
+  }
+  return { cost, complete };
+}
+/** The sale form's stock table (mockup ของที่จะตัดจากสต๊อกตามสูตร): each item the typed pieces
+ *  and gifts of `values` cut by their recipes on `date` at `point` (`noteTakes`, meat in kg),
+ *  `held` what the point holds that day before this sale (`branchItem`; `saved`, the note
+ *  being edited, is given back when the stock already counts it), `cost` roughly what is cut
+ *  (`unitCost` now; null with no cost) and `short` when it needs more than is held. A warning,
+ *  never refused: `mutate` saves a sale that runs the stock below zero. */
+export function saleShortage(
+  db: Database,
+  draft: { point: string; date: string; values: Values; saved?: Entry },
+) {
+  const { point, date, values, saved } = draft;
+  const list = products(db.config, date);
+  const savedList = saved && products(db.config, saved.date);
+  const ids = new Set<string>();
+  for (const p of list)
+    if (productQty(p, values) + giftQty(p, values))
+      for (const id of p.items.keys()) ids.add(id);
+  const named = [
+    ...meatTypes(db.config).map((t) => ({ ...t, unit: "กก." })),
+    ...ingredientList(db.config),
+    ...materialList(db),
+  ];
+  const rows = [...ids].flatMap((id) => {
+    const need = noteTakes(list, id, values);
+    if (!need) return [];
+    const own =
+      saved && savedList && saved.date <= date
+        ? noteTakes(savedList, id, saved.values)
+        : 0;
+    const held = branchItem(db, point, id, date).remaining + own;
+    const unit = cachedCost(db, id);
+    const item = named.find((m) => m.id === id);
+    return [
+      {
+        id,
+        name: item?.name ?? id,
+        unit: item?.unit ?? "",
+        need,
+        held,
+        cost: unit === null ? null : need * unit,
+        short: need > held + 1e-9,
+      },
+    ];
+  });
+  return {
+    rows,
+    short: rows.some((r) => r.short),
+    cost: rows.reduce((a, r) => a + (r.cost ?? 0), 0),
+    complete: rows.every((r) => r.cost !== null),
+  };
+}
+/** Overview (mockup ยอดขายตามจุดขาย): each point of `scope` with its sales dated `from`..`to`
+ *  (text bounds): pieces sold and given, gross, the channels' GP, the recipe cost of what left
+ *  (`saleCost`) and the gross profit after both; most sales first. */
+export function salesByPoint(
+  db: Database,
+  from: string,
+  to: string,
+  scope: SaleScope = {},
+) {
+  const ids = scopePoints(db.config, scope);
+  return points(db.config)
+    .filter((pt) => !ids || ids.includes(pt.id))
+    .map((pt) => {
+      const row = {
+        point: pt.id,
+        name: pt.name,
+        qty: 0,
+        gifts: 0,
+        gross: 0,
+        gp: 0,
+        cost: 0,
+        complete: true,
+        profit: 0,
+      };
+      for (const sale of salesIn(db, from, to, { point: pt.id })) {
+        for (const l of saleLines(db.config, sale)) {
+          if (l.gift) row.gifts += l.qty;
+          else row.qty += l.qty;
+          row.gross += l.gross;
+          row.gp += l.gp;
+        }
+        const { cost, complete } = saleCost(db, sale);
+        row.cost += cost;
+        row.complete &&= complete;
+      }
+      row.profit = row.gross - row.gp - row.cost;
+      return row;
+    })
+    .sort((a, b) => b.gross - a.gross);
+}
+/** Overview (mockup ยอดขายเหลือเป็นกำไรเท่าไร) over `month` (`YYYY-MM`, or any text bound as
+ *  `plBetween`) for `scope`: the gross, less the channels' GP and the recipe cost of what was
+ *  sold and given (`saleCost`) = `grossProfit`. `opex`: the period's expenses as Accounting
+ *  counts them (`plStatement(...).expenses`, given by the caller for a whole project or the
+ *  company; leave it out for one point): then `net` = grossProfit − opex. */
+export function profitWaterfall(
+  db: Database,
+  scope: SaleScope,
+  month: string,
+  opex?: number,
+) {
+  let gross = 0,
+    gp = 0,
+    cogs = 0,
+    complete = true;
+  for (const sale of salesIn(db, month, `${month}~`, scope)) {
+    const money = saleMoney(db.config, sale);
+    gross += money.sales;
+    gp += money.gp;
+    const cost = saleCost(db, sale);
+    cogs += cost.cost;
+    complete &&= cost.complete;
+  }
+  const grossProfit = gross - gp - cogs;
+  const steps: {
+    key: "gross" | "gp" | "cogs" | "grossProfit" | "opex" | "net";
+    label: string;
+    value: number;
+    type: "total" | "neg";
+  }[] = [
+    { key: "gross", label: "ยอดขาย", value: gross, type: "total" },
+    { key: "gp", label: "GP", value: gp, type: "neg" },
+    { key: "cogs", label: "ต้นทุนขาย", value: cogs, type: "neg" },
+    {
+      key: "grossProfit",
+      label: "กำไรขั้นต้น",
+      value: grossProfit,
+      type: "total",
+    },
+    ...(opex === undefined
+      ? []
+      : [
+          {
+            key: "opex" as const,
+            label: "ค่าใช้จ่าย",
+            value: opex,
+            type: "neg" as const,
+          },
+          {
+            key: "net" as const,
+            label: "กำไรสุทธิ",
+            value: grossProfit - opex,
+            type: "total" as const,
+          },
+        ]),
+  ];
+  return {
+    gross,
+    gp,
+    cogs,
+    cogsComplete: complete,
+    grossProfit,
+    opex: opex ?? null,
+    net: opex === undefined ? null : grossProfit - opex,
+    steps,
+  };
+}
+/** Overview (mockup คืนทุนโปรเจกต์นี้): a project's profit from its first sale to `today`: gross
+ *  less GP and the recipe cost (`saleCost`), less its fixed costs: each monthly one of its
+ *  points (`fixedCosts`) for the days since the first sale (÷ 30) and each booth's whole rent
+ *  once it opened. Against the investment spent on it (`investmentSummary`): `paidBack` (%),
+ *  `left` to earn back, `perDay` and `etaDays` at that pace (null when it makes no profit or
+ *  is paid back). All estimates. */
+export function projectProfitToDate(
+  db: Database,
+  project: string,
+  today: string,
+) {
+  const scope = { project };
+  const sales = salesIn(db, "", today, scope).filter((e) => !e.values.closed);
+  const first = sales.map((e) => e.date).sort()[0] ?? null;
+  const days = first
+    ? Math.round((Date.parse(today) - Date.parse(first)) / 86400000) + 1
+    : 0;
+  let gross = 0,
+    gp = 0,
+    cogs = 0,
+    complete = true;
+  for (const sale of sales) {
+    const money = saleMoney(db.config, sale);
+    gross += money.sales;
+    gp += money.gp;
+    const cost = saleCost(db, sale);
+    cogs += cost.cost;
+    complete &&= cost.complete;
+  }
+  const own = projects(db.config).find((p) => p.id === project)?.points ?? [];
+  const ids = own.map((pt) => pt.id);
+  const fixed =
+    (live(fixedCosts(db.config))
+      .filter((c) => ids.includes(c.branch))
+      .reduce((a, c) => a + c.amount, 0) *
+      days) /
+      30 +
+    own
+      .filter((pt) => pt.rent !== null && (!pt.from || pt.from <= today))
+      .reduce((a, pt) => a + (pt.rent ?? 0), 0);
+  const profit = gross - gp - cogs - fixed;
+  const spent =
+    investmentSummary(db, today).byProject.find((r) => r.key === project)
+      ?.spent ?? 0;
+  const perDay = days ? profit / days : 0;
+  const left = Math.max(0, spent - profit);
+  return {
+    first,
+    days,
+    gross,
+    gp,
+    cogs,
+    cogsComplete: complete,
+    fixed,
+    profit,
+    spent,
+    paidBack: spent ? Math.max(0, (profit / spent) * 100) : 0,
+    left,
+    perDay,
+    etaDays: spent && perDay > 0 && left > 0 ? Math.ceil(left / perDay) : null,
+  };
+}
+/** Overview (mockup รายการที่ต้องตาม) for `scope` on `today`: the points open yesterday with no
+ *  sale and not closed (`unsold`, by name); transfers to its points still waiting for their
+ *  receipt (`unreceived`) and those received short (`shortReceived`); sales this month whose
+ *  recipe cut ran a point's stock below zero (`shortSales`); booths that ended with stock left
+ *  (`leftovers`, by name); company-wide only (no scope), the POs รมควัน with no Chef House
+ *  invoice (`noInvoice`, by number). Stock counts waiting for the Owner come with chunk 4. */
+export function followUps(db: Database, scope: SaleScope, today: string) {
+  const ids = scopePoints(db.config, scope);
+  const list = points(db.config).filter((pt) => !ids || ids.includes(pt.id));
+  const yesterday = shiftDays(today, -1);
+  const unsold = saleDays(db, yesterday, yesterday, today, scope)
+    .cells.filter((c) => c.status === "missing")
+    .map((c) => placeName(db.config, c.point));
+  const sent = transfers(db).filter((e) =>
+    list.some((pt) => pt.id === e.values.to),
+  );
+  const got = sent.map((e) => ({ e, a: arrival(db, e) }));
+  const month = today.slice(0, 7);
+  const items = inventoryItems(db);
+  const moves = stockMoves(db).moves;
+  let shortSales = 0;
+  for (const pt of list) {
+    const below = new Set<string>();
+    for (const item of items)
+      for (const day of branchDays(db, pt.id, item.id, moves).days)
+        if (day.date.startsWith(month) && day.remaining < -1e-9)
+          below.add(`${item.id} ${day.date}`);
+    if (!below.size) continue;
+    for (const sale of salesIn(db, month, `${month}~`, { point: pt.id })) {
+      const listOn = products(db.config, sale.date);
+      if (
+        items.some(
+          (item) =>
+            below.has(`${item.id} ${sale.date}`) &&
+            noteTakes(listOn, item.id, sale.values) > 0,
+        )
+      )
+        shortSales++;
+    }
+  }
+  const leftovers = endedLeftovers(db, today, scope, { moves, items }).map(
+    (left) => left.point.name,
+  );
+  const places = countPlaces(db.config, scope);
+  const noInvoice = ids
+    ? []
+    : shipments(db)
+        .filter((lot) => !lot.old && !invoiceOf(db, lot.id))
+        .map((lot) => lot.poId);
+  return {
+    unsold,
+    unreceived: got.filter(({ a }) => a.date === null).length,
+    shortReceived: got.filter(
+      ({ e, a }) => a.receipt && a.qty < (Number(e.values.qty) || 0),
+    ).length,
+    shortSales,
+    leftovers,
+    noInvoice,
+    /** Counts with a difference waiting for the Owner (2026-12-13). */
+    pendingCounts: entries(db, "stockCount").filter(
+      (e) =>
+        (!places || places.includes(e.values.place)) &&
+        countStatus(db, e) === "pending",
+    ).length,
+  };
+}
+/** 2026-12-13: the booths of `scope` whose last day is before `today` and that still hold
+ *  stock (บูธจบแล้ว), each with the items it holds (`branchItem` > 0). Derived, never stored. */
+export function endedLeftovers(
+  db: Database,
+  today: string,
+  scope: SaleScope = {},
+  pre: InventoryLog = {},
+) {
+  const ids = scopePoints(db.config, scope);
+  const moves = pre.moves ?? stockMoves(db).moves;
+  const items = pre.items ?? inventoryItems(db);
+  return points(db.config)
+    .filter(
+      (pt) =>
+        (!ids || ids.includes(pt.id)) &&
+        projectOfPoint(db.config, pt.id)?.type === "booth" &&
+        !!pt.to &&
+        pt.to < today,
+    )
+    .map((point) => ({
+      point,
+      items: items
+        .map((item) => ({
+          item,
+          qty: branchItem(db, point.id, item.id, today, moves).remaining,
+        }))
+        .filter((line) => line.qty > 1e-9),
+    }))
+    .filter((left) => left.items.length > 0);
+}
+/** Where the counts of `scope` are taken (2026-12-13, the mockup's): one point; a project's
+ *  points and the central warehouse; or everywhere (null). */
+const countPlaces = (config: Values, scope: SaleScope = {}) =>
+  scope.point
+    ? [scope.point]
+    : scope.project
+      ? [centralPlace, ...(scopePoints(config, scope) ?? [])]
+      : null;
+/** A count of the Stock page's (2026-12-13), as its tables read it. `diff` = counted −
+ *  the system's figure when it was saved (`before`); `unitCost` the item's moving average
+ *  cost now (branches see cost too), `value` = diff × it (null with no cost). `adjust`: the
+ *  Owner's confirmation, once in. `who`: "Owner · แทน <point>" for the Owner's count of a
+ *  point. */
+export type CountLine = {
+  entry: Entry;
+  place: string;
+  item: string;
+  itemName: string;
+  before: number;
+  qty: number;
+  damaged: number;
+  diff: number;
+  reason: string;
+  note: string;
+  recountNote: string;
+  status: CountStatus;
+  who: string;
+  unitCost: number | null;
+  value: number | null;
+  adjust?: Entry;
+};
+const countWho = (config: Values, e: Entry) =>
+  e.role !== "branch"
+    ? "Owner"
+    : e.actor === "owner"
+      ? `Owner · แทน ${placeName(config, e.branch)}`
+      : `ผู้ดูแล${placeName(config, e.branch)}`;
+/** Every live count of `scope` (`countPlaces`), newest first. ส่วนต่างที่รอตรวจ is the
+ *  `pending` and `recount` ones. */
+export function countLines(db: Database, scope: SaleScope = {}): CountLine[] {
+  const places = countPlaces(db.config, scope);
+  const adjusts = countAdjusts(db);
+  return entries(db, "stockCount")
+    .filter((e) => !places || places.includes(e.values.place))
+    .sort(byDateAt)
+    .reverse()
+    .map((e) => {
+      const v = e.values;
+      const num = (key: string) => Number(v[key]) || 0;
+      const diff = Math.round((num("qty") - num("before")) * 1e9) / 1e9 + 0;
+      const cost = cachedCost(db, v.item);
+      return {
+        entry: e,
+        place: v.place,
+        item: v.item,
+        itemName: v.itemName ?? "",
+        before: num("before"),
+        qty: num("qty"),
+        damaged: num("damaged"),
+        diff,
+        reason: v.reason ?? "",
+        note: v.note ?? "",
+        recountNote: v.recountNote ?? "",
+        status: countStatus(db, e),
+        who: countWho(db.config, e),
+        unitCost: cost,
+        value: cost === null ? null : diff * cost,
+        adjust: adjusts.find((a) => a.values.countId === e.id),
+      };
+    });
+}
+/** รายการปรับยอดที่ยืนยันแล้ว (2026-12-13): each live confirmation of a count of `scope`,
+ *  newest first: the change (`qty`), its value at the item's cost now, the count's reason and
+ *  who counted, and the Owner's confirmation (`entry.at`, confirmedAt). */
+export function confirmedAdjusts(db: Database, scope: SaleScope = {}) {
+  const places = countPlaces(db.config, scope);
+  const counts = new Map(entries(db, "stockCount").map((e) => [e.id, e]));
+  return countAdjusts(db)
+    .filter((e) => !places || places.includes(e.values.warehouse))
+    .sort(byDateAt)
+    .reverse()
+    .map((e) => {
+      const count = counts.get(e.values.countId);
+      const item = count?.values.item ?? e.values.item;
+      const qty = Number(e.values.qty) || 0;
+      const cost = cachedCost(db, item);
+      return {
+        entry: e,
+        count,
+        place: e.values.warehouse,
+        item,
+        itemName: e.values.itemName ?? "",
+        qty,
+        unitCost: cost,
+        value: cost === null ? null : qty * cost,
+        reason: e.values.note ?? "",
+        countedBy: count ? countWho(db.config, count) : "",
+        confirmedAt: e.at,
+      };
+    });
 }

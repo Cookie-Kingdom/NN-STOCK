@@ -7,7 +7,7 @@ import { addressParts, addressValue } from "../address";
 import { fields, mustFill, type Field } from "../forms";
 import { retainedAccounting } from "./imported-accounting";
 import { cashOpeningBalances } from "./cash-opening";
-import { today } from "../format";
+import { dateLabel, today } from "../format";
 import { newId } from "../id";
 import {
   batchKinds,
@@ -21,11 +21,18 @@ import {
   ingredientType,
   isIngredientItem,
   products,
+  productMoney,
+  projectChannels,
   salesChannels,
+  channelPrice,
+  pointOf,
+  salePriceKey,
   listNameError,
   branches,
   centralPlace,
   changeKinds,
+  countReasons,
+  otherCountReason,
   editLockedKeys,
   isNoteKind,
   isProductKey,
@@ -43,7 +50,15 @@ import {
   titles,
   lotMovableKinds,
   pack,
-  places,
+  placesOf,
+  projects,
+  reservedSlugs,
+  companyBudget,
+  investBudgets,
+  staffList,
+  staffTypes,
+  channelSettles,
+  shopProject,
   payCategories,
   payrollCategory,
   seed,
@@ -53,12 +68,14 @@ import {
   type EntryKind,
   type Lot,
   type NoteKind,
+  type Product,
   type Values,
   foodivaPlace,
 } from "./model";
 import {
   archivedLots,
   centralMeatStock,
+  countStatus,
   directMeatStock,
   decimal,
   defaultRound,
@@ -75,10 +92,15 @@ import {
   receiptOf,
   shipments,
   smokeServiceRate,
+  supplyLines,
+  supplyOrders,
 } from "./derived";
 import {
   assetKinds,
   assetType,
+  inventoryItems,
+  itemBalances,
+  stockCard,
   nextSku,
   packagingType,
   skuAfter,
@@ -134,6 +156,14 @@ function linesValue(f: Field, raw: string, kept: string[]): string {
     return { poLotId, kg: kg ? String(Number(kg)) : "" };
   });
   return lines.length ? JSON.stringify(lines) : "";
+}
+/** What `place` held of `itemId` at the end of `date`: the central meat as its card reads on
+ *  that day (`centralMeatStock` is undated), anything else as `itemBalances` gives it. */
+function heldOn(db: Database, itemId: string, place: string, date: string) {
+  if (place !== centralPlace || !isMeatItem(itemId))
+    return itemBalances(db, itemId, date).at[place] ?? 0;
+  const card = stockCard(db, itemId, centralPlace, "9999-12-31");
+  return card.rows.findLast((r) => r.date <= date)?.balance ?? card.opening;
 }
 /** A `receiptLines` field as saved: JSON `[{ name, unit, qty, price }]`, "" for no line. A
  *  line left wholly empty is dropped; a qty or a price is a number or left "". A quotation's
@@ -208,6 +238,273 @@ export const reasonKinds: EntryKind[] = [
   "transferReceive",
   "meatStock",
 ];
+/** The checks and stamps of a sale's values `v` (2026-12-13), after the pass over its fields
+ *  (whole pieces, nothing negative): a count typed for a menu or a channel the point does not
+ *  offer is refused, not dropped; a closed day holds no piece; each line sold is stamped with
+ *  its channel price now (an edit keeps the one it had: history does not move); a channel
+ *  that sold with no reported money is listed in `missing` (ยังไม่ได้จด). */
+function saleValues(
+  db: Database,
+  by: Actor,
+  input: Values,
+  v: Values,
+  kept: Values,
+  missing: string[],
+) {
+  const point = pointOf(db.config, by.branch ?? "");
+  assert(point, "ไม่พบจุดขายของบัญชีนี้");
+  const channels = salesChannels(db.config);
+  const channelOf = (key: string) =>
+    channels.find((c) => key.endsWith(`.${c.key}`));
+  const counts = Object.keys(v).filter((key) => /^(qty|gift)\./.test(key));
+  for (const [key, value] of Object.entries(input))
+    if (
+      (/^(qty|gift)\./.test(key) || channels.some((c) => c.key === key)) &&
+      Number(value) &&
+      v[key] === undefined
+    )
+      assert(
+        false,
+        key.startsWith("gift.") ||
+          (key.startsWith("qty.") &&
+            point.channels.includes(channelOf(key)?.key ?? ""))
+          ? "เมนูนี้ไม่ได้ขายที่จุดขายนี้"
+          : "ช่องทางนี้ไม่ได้ขายที่จุดขายนี้",
+      );
+  for (const key of counts)
+    assert(
+      !v[key] || Number.isInteger(Number(v[key])),
+      "จำนวนชิ้นต้องเป็นจำนวนเต็ม",
+    );
+  if (v.closed) {
+    v.closed = "1";
+    assert(
+      counts.every((key) => !Number(v[key])),
+      "วันที่ไม่มีขายต้องไม่มีจำนวนขายหรือกล่องแจก",
+    );
+    assert(
+      channels.every((c) => !Number(v[c.key])),
+      "วันที่ไม่มีขายต้องไม่มียอดตามรายงาน",
+    );
+  }
+  const sold = new Set<string>();
+  for (const key of counts) {
+    const channel = channelOf(key);
+    if (!key.startsWith("qty.") || !channel || !Number(v[key])) continue;
+    sold.add(channel.key);
+    const product = key.slice(4, -channel.key.length - 1);
+    const price = salePriceKey(product, channel.key);
+    v[price] =
+      kept[price] ??
+      String(channelPrice(db.config, product, channel.key) ?? "");
+  }
+  for (const key of sold)
+    if (!v[key] && !missing.includes(key)) missing.push(key);
+  // Money with no piece is revenue of nothing: refused, but on a note saved before the lines
+  // (its kept values hold no piece, gift or price key), whose money is as jotted.
+  const old =
+    Object.keys(kept).length > 0 &&
+    !kept.closed &&
+    !Object.keys(kept).some((k) => /^(qty|gift|price)\./.test(k));
+  if (!old)
+    for (const c of channels)
+      assert(
+        !Number(v[c.key]) || sold.has(c.key),
+        `ใส่จำนวนที่ขายของ ${c.name} ที่มียอดตามรายงาน`,
+      );
+}
+/** Why a point's sale of `date` cannot be saved ("" when it can): a day is closed (`closed`)
+ *  only while it holds no sale of the point, and holds none while closed. `exceptId`: the sale
+ *  being edited. */
+function saleDayBlock(
+  db: Database,
+  point: string,
+  date: string,
+  closed: boolean,
+  exceptId?: string,
+) {
+  const day = entries(db, "sale", undefined, point, date).filter(
+    (e) => e.id !== exceptId,
+  );
+  if (closed && day.length) return "วันนี้มียอดขายจดไว้แล้ว";
+  if (!closed && day.some((e) => e.values.closed))
+    return "วันนี้บันทึกว่าไม่มีขายไว้แล้ว ให้ลบรายการนั้นก่อน";
+  return "";
+}
+/** Why a work day of staff member `staff` on `date` cannot be saved ("" when it can): one is
+ *  jotted for that day already. `exceptId`: the work day being edited. */
+function workDayBlock(
+  db: Database,
+  staff: string,
+  date: string,
+  exceptId?: string,
+) {
+  const twice = entries(db, "workDay", undefined, undefined, date).some(
+    (e) => e.id !== exceptId && e.values.staff === staff,
+  );
+  const name = staffList(db.config).find((s) => s.id === staff)?.name;
+  return twice ? `${name} ลงวันที่ ${dateLabel(date)} ไว้แล้ว` : "";
+}
+/** 「รายชื่อพนักงาน」 being saved: a row the list does not hold gets the next `ST-NNNN` (one past
+ *  the highest held), `since` the day; a row deleted gets `removedOn`, kept while deleted. */
+function withStaffIds(db: Database, json: string, date: string) {
+  let rows: unknown;
+  try {
+    rows = JSON.parse(json);
+  } catch {}
+  if (!Array.isArray(rows)) return json;
+  const was = new Map(listRows(db, "staffList").map((row) => [row.id, row]));
+  let high = Math.max(0, ...[...was.keys()].map((id) => codeNumber("ST", id)));
+  return JSON.stringify(
+    (rows as Values[]).map((row) => {
+      const old = was.get(row?.id);
+      const out: Values = {
+        ...row,
+        id: old ? row.id : codeText("ST", ++high),
+        since: old ? (old.since ?? "") : date,
+      };
+      delete out.removedOn;
+      if (row.removed) out.removedOn = (old?.removed && old.removedOn) || date;
+      return out;
+    }),
+  );
+}
+/** The rows of a JSON list typed by a form ("" is none). */
+function jsonRows(raw = "", label: string): Values[] {
+  let rows: unknown = [];
+  try {
+    rows = JSON.parse(raw.trim() || "[]");
+  } catch {
+    rows = null;
+  }
+  assert(Array.isArray(rows), `${label}: อ่านรายการไม่ได้`);
+  return rows;
+}
+/** A typed figure: "" when empty, else a number not below zero (refused otherwise). */
+function figureOf(value: unknown, label: string) {
+  const text = String(value ?? "").trim();
+  assert(
+    !text || (Number.isFinite(decimal(text)) && Number.isFinite(Number(text))),
+    `${label}: ${badNumber}`,
+  );
+  return text;
+}
+/** A supply PO's values (Inventory 2026-12-13, the mockup's `savePO`), after the pass over its
+ *  fields: a seller and a place to deliver to (the central warehouse or a point that has not
+ *  ended; fixed once saved, the entry is stamped with it); its `lines` an ingredient or a
+ *  material of the catalogue each, once, with a qty and a price a unit not below zero, a line
+ *  of qty 0 dropped and one at least left; each stamped with its code, name and unit (an
+ *  edit keeps a line's item no longer in the catalogue). Numbered `PS-YYYY-NNNN` on the first
+ *  save; `cancelled` "1" (an edit) is 「ยกเลิก」. */
+function supplyOrderValues(
+  db: Database,
+  v: Values,
+  kept: Values,
+  date: string,
+) {
+  assert(v.supplier, "เลือกผู้ขาย");
+  assert(v.to, "เลือกที่ส่งของ");
+  assert(
+    !kept.to || v.to === kept.to,
+    "แก้ที่ส่งของไม่ได้ ให้ยกเลิกแล้วสร้างใบใหม่",
+  );
+  const point = pointOf(db.config, v.to);
+  assert(
+    !point?.to || point.to >= date || v.to === kept.to,
+    `${point?.name}: จุดขายนี้จบแล้ว ส่งของไปไม่ได้`,
+  );
+  const items = inventoryItems(db).filter(
+    (i) => i.group === "ingredient" || i.group === "material",
+  );
+  const was = supplyLines(kept.lines);
+  const lines = jsonRows(v.lines, "รายการ")
+    .map((row) => ({
+      item: String(row?.item ?? ""),
+      qty: figureOf(row?.qty, "จำนวน"),
+      price: figureOf(row?.price, "ราคาต่อหน่วย"),
+    }))
+    .filter((line) => line.item || line.qty || line.price)
+    .map((line) => {
+      assert(line.item, "เลือกรายการ");
+      const item = items.find((i) => i.id === line.item && !i.removed);
+      const old = was.find((l) => l.item === line.item);
+      assert(item || old, "ไม่พบรายการนี้ ให้เลือกจากรายการที่มีอยู่");
+      assert(line.price || !Number(line.qty), "ใส่ราคาต่อหน่วย");
+      return {
+        item: line.item,
+        sku: item?.code ?? old!.sku,
+        name: item?.name ?? old!.name,
+        unit: item?.unit ?? old!.unit,
+        qty: Number(line.qty || 0),
+        price: Number(line.price || 0),
+      };
+    })
+    .filter((line) => line.qty > 0);
+  assert(lines.length, "ใส่จำนวนอย่างน้อย 1 รายการ");
+  assert(
+    new Set(lines.map((l) => l.item)).size === lines.length,
+    "มีรายการซ้ำกัน",
+  );
+  v.lines = JSON.stringify(lines);
+  if (v.cancelled) v.cancelled = "1";
+  v.orderNumber =
+    kept.orderNumber || nextNumberPreview(db, "supplyOrder", date)!;
+}
+/** The one receipt of a supply PO (the mockup's `receivePO`): of a PO not cancelled and not
+ *  received yet, on its day or after; a qty for every line it ordered, none below zero or
+ *  above what was ordered, not all zero (cancel the PO instead); an expiry, when typed for a
+ *  line that came in, a day after the receipt's. Its `lines` are saved in the PO's order. */
+function supplyReceiveValues(
+  db: Database,
+  v: Values,
+  kept: Values,
+  date: string,
+) {
+  const order = supplyOrders(db).find((o) => o.entry.id === v.orderId);
+  assert(order, "ไม่พบใบสั่งซื้อนี้");
+  assert(
+    !kept.orderId || kept.orderId === v.orderId,
+    "แก้ใบสั่งซื้อที่รับไม่ได้ ให้ลบแล้วรับใหม่",
+  );
+  assert(order.status !== "cancelled", "ใบสั่งซื้อนี้ยกเลิกแล้ว");
+  assert(!order.receipt || kept.orderId, "ใบสั่งซื้อนี้รับของแล้ว");
+  assert(date >= order.entry.date, "วันที่รับต้องไม่ก่อนวันที่สั่ง");
+  const point = pointOf(db.config, order.to);
+  assert(
+    !point?.to || point.to >= date,
+    `${point?.name}: จุดขายนี้จบแล้ว รับของไม่ได้`,
+  );
+  const typed = jsonRows(v.lines, "รายการ");
+  assert(
+    typed.every((row) => order.lines.some((l) => l.item === row?.item)),
+    "รายการนี้ไม่อยู่ในใบสั่งซื้อ",
+  );
+  const lines = order.lines.map((line) => {
+    const row = typed.find((r) => r?.item === line.item);
+    const qty = figureOf(row?.qty, "จำนวนที่รับ");
+    assert(qty, "ใส่จำนวนที่รับจริงทุกรายการ");
+    assert(Number(qty) <= line.qty, "จำนวนรับต้องไม่เกินที่สั่ง");
+    const expiry = String(row?.expiry ?? "").trim();
+    assert(
+      !expiry || !Number(qty) || (isDay(expiry) && expiry > date),
+      "ใส่วันหมดอายุที่ยังไม่ถึง",
+    );
+    // Named as the PO names it: a branch's copy and the log read it with no catalogue.
+    return {
+      item: line.item,
+      sku: line.sku,
+      name: line.name,
+      unit: line.unit,
+      qty: Number(qty),
+      ...(expiry && Number(qty) ? { expiry } : {}),
+    };
+  });
+  assert(
+    lines.some((l) => l.qty > 0),
+    "ยังไม่ได้รับของเลย ใช้ปุ่มยกเลิกแทน",
+  );
+  v.lines = JSON.stringify(lines);
+}
 /** A note's values as saved: one pass over the kind's fields for `by` (on `lotId`). A field
  *  whose `when` is false is dropped; a typed number, date, time or choice must be one; an
  *  empty core field is listed in `missing`. Then the numbers the web issues itself, kept when
@@ -236,6 +533,12 @@ function noteValues(
   // shape (purpose "project" and its project) given by a caller is read as that name.
   if ((kind === "expense" || kind === "income") && input.purpose === "project")
     input = { ...input, purpose: input.project ?? "" };
+  // A wage paid to a staff member of the list goes by their name when none is typed.
+  if (kind === "expense" && input.staff && !input.item?.trim())
+    input = {
+      ...input,
+      item: staffList(db.config).find((s) => s.id === input.staff)?.name ?? "",
+    };
   // A round step left with no round goes on the newest one still missing it (defaultRound).
   if (isRoundKind(kind) && !input.dispatchId && lotId)
     input = { ...input, dispatchId: defaultRound(db, lotId, kind)?.id ?? "" };
@@ -411,6 +714,15 @@ function noteValues(
         Object.keys(kept).length ? meatTypeOf(lot) : "",
       );
   }
+  if (kind === "sale") saleValues(db, by, input, v, kept, missing);
+  // Booth cash handed over names the point that held it (boothCash).
+  if (
+    kind === "income" &&
+    v.incomeType === "sales" &&
+    salesChannels(db.config).find((c) => c.key === v.channel)?.settle ===
+      "handover"
+  )
+    assert(v.point, "เลือกจุดขายที่นำส่งเงินสด");
   // A sales receipt goes by its channel (ledgerRows): its item may stay empty.
   if (kind === "income" && v.channel && missing.includes("item"))
     missing.splice(missing.indexOf("item"), 1);
@@ -466,7 +778,7 @@ function noteValues(
       );
     assert(
       !v.item || !list || unchanged || selected,
-      "เลือกรายการที่มีอยู่ หรือเพิ่มรายการใหม่ที่เมนู Product",
+      "เลือกรายการที่มีอยู่ หรือเพิ่มรายการใหม่ที่หน้าตั้งค่า",
     );
     // A typed item's old code (none of the catalogue's) is not kept.
     v.sku = unchanged
@@ -551,8 +863,15 @@ function noteValues(
     const confirming = !draft && (!Object.keys(kept).length || !!kept.draft);
     if (!draft && (confirming || kept.transferNumber)) {
       v.transferNumber = kept.transferNumber || nextTransferNumber(db, date);
-      if (branches.includes(v.to)) v.receipt = "1";
+      // 2026-12-13: any point of sale receives, a booth's too.
+      if (pointOf(db.config, v.to ?? "")) v.receipt = "1";
     }
+    // A point that ended before the move takes nothing new (an open or a future one does).
+    const to = pointOf(db.config, v.to ?? "");
+    assert(
+      !to?.to || to.to >= date || v.to === kept.to,
+      `${to?.name}: จุดขายนี้จบแล้ว ส่งของไปไม่ได้`,
+    );
   }
   if (kind === "transferReceive" && !Object.keys(kept).length) {
     // T10: one receipt of a confirmed move sent to this branch with a receipt, not yet received.
@@ -582,9 +901,92 @@ function noteValues(
     );
     assert(!v.checkNote, "ผลตรวจส่วนต่างให้ Owner ใส่โดยแก้ไขรายการรับ");
   }
-  if (kind === "stockAdjust") {
+  if (kind === "transferReceive") {
+    // 2026-12-13: a receipt short of what was sent says why (its note).
+    const sent = entries(db, "transfer").find((e) => e.id === v.transferId);
+    // An edit is checked only when it changes what was received or the reason.
+    const touched =
+      !Object.keys(kept).length ||
+      v.receivedQty !== kept.receivedQty ||
+      (v.note ?? "") !== (kept.note ?? "");
+    assert(
+      !touched ||
+        !sent ||
+        !v.receivedQty ||
+        Number(v.receivedQty) >= (Number(sent.values.qty) || 0) ||
+        v.note,
+      "รับไม่ครบ ต้องใส่เหตุผลในหมายเหตุ",
+    );
+  }
+  if (kind === "stockCount") {
+    // One item at one place: a point its own (by.branch), the Owner the central warehouse
+    // (mutate makes the Owner's count of a point that point's note).
+    if (by.role === "branch") v.place ||= by.branch ?? "";
+    assert(placesOf(db.config).includes(v.place), "เลือกจุดเก็บที่นับ");
+    assert(
+      by.role === "branch"
+        ? v.place === by.branch
+        : !pointOf(db.config, v.place),
+      forbidden,
+    );
+    const item = inventoryItems(db).find((i) => i.id === v.item);
+    assert(item, "เลือกรายการ");
+    assert(
+      !Object.keys(kept).length ||
+        (v.place === kept.place && v.item === kept.item),
+      "แก้จุดเก็บหรือรายการไม่ได้ ให้ลบแล้วนับใหม่",
+    );
+    assert(v.qty, "ใส่จำนวนที่นับได้");
+    v.sku = item.code || types.find((type) => type.id === item.id)?.code || "";
+    v.itemName = item.name;
+    // The system's figure when first saved; an edit keeps it (the difference is against it).
+    v.before =
+      kept.before ??
+      String(Math.round(heldOn(db, item.id, v.place, date) * 1e9) / 1e9 + 0);
+    const differs = Number(v.qty) !== Number(v.before) || Number(v.damaged) > 0;
+    assert(!differs || v.reason, "ใส่เหตุผลของส่วนต่าง");
+    assert(
+      v.reason !== otherCountReason || v.note,
+      `เหตุผล "${otherCountReason}" ต้องใส่รายละเอียด`,
+    );
+    assert(
+      !v.reason || (countReasons as readonly string[]).includes(v.reason),
+      "เลือกเหตุผล",
+    );
+    // Only the Owner sends a count back, by editing it (mutate's edit path checks who).
+    assert(
+      !v.recountNote || Object.keys(kept).length,
+      "ให้นับใหม่ได้เฉพาะ Owner โดยแก้ไขผลนับ",
+    );
+  }
+  if (kind === "stockAdjust" && input.countId) {
+    /* 2026-12-13: the Owner confirms a count: its difference (counted − the system's figure
+     * when it was saved) is added at its place on its date (`delta`), never written over.
+     * Every value comes from the count. */
+    const count = entries(db, "stockCount").find((e) => e.id === input.countId);
+    assert(count, "ไม่พบผลนับนี้");
+    assert(
+      kept.countId === count.id || countStatus(db, count) === "pending",
+      "ผลนับนี้ไม่ได้รอยืนยันแล้ว",
+    );
+    const c = count.values;
+    const meat = types.find((type) => type.id === c.item);
+    Object.assign(v, {
+      countId: count.id,
+      delta: "1",
+      warehouse: c.place,
+      item: meat ? meat.id : c.itemName,
+      itemName: c.itemName,
+      sku: c.sku,
+      qty: String(
+        Math.round((Number(c.qty) - Number(c.before)) * 1e9) / 1e9 + 0,
+      ),
+      note: c.reason || c.note || "",
+    });
+    delete v.missing;
+  } else if (kind === "stockAdjust") {
     // One item of the catalogue, at one place, set to a balance, with a reason.
-    assert(places.includes(v.warehouse), "เลือกคลัง");
+    assert(placesOf(db.config).includes(v.warehouse), "เลือกคลัง");
     // The item picked now; the kept code only when the item did not change (a renamed meat).
     const meat =
       types.find((type) => type.id === v.item) ??
@@ -606,6 +1008,36 @@ function noteValues(
     v.itemName = item.name;
     v.sku = item.sku;
   }
+  if (kind === "workDay") {
+    // A daily staff member of the list, at one place (a point its own), a full or half day.
+    if (by.role === "branch") v.place ||= by.branch ?? "";
+    assert(
+      !kept.place || v.place === kept.place,
+      "แก้ที่ทำงานไม่ได้ ให้ลบแล้วจดใหม่",
+    );
+    assert(placesOf(db.config).includes(v.place), "เลือกที่ทำงาน");
+    assert(
+      by.role === "branch"
+        ? v.place === by.branch
+        : !pointOf(db.config, v.place),
+      forbidden,
+    );
+    const member = staffList(db.config).find((s) => s.id === v.staff);
+    assert(member, "เลือกพนักงาน");
+    assert(!member.removed || v.staff === kept.staff, "พนักงานคนนี้ถูกลบแล้ว");
+    assert(member.type === "daily", "ลงวันทำงานได้เฉพาะพนักงานรายวัน");
+    assert(v.days === "1" || v.days === "0.5", "เลือกเต็มวันหรือครึ่งวัน");
+    delete v.missing;
+  }
+  if (kind === "expense" && v.staff) {
+    const member = staffList(db.config).find((s) => s.id === v.staff);
+    assert(
+      member && (!member.removed || v.staff === kept.staff),
+      "เลือกพนักงาน",
+    );
+  }
+  if (kind === "supplyOrder") supplyOrderValues(db, v, kept, date);
+  if (kind === "supplyReceive") supplyReceiveValues(db, v, kept, date);
   // Issued by the web on the first save, never changed by an edit (it keeps the one it has).
   if (kind === "goodsReceipt")
     v.receiptNumber = kept.receiptNumber || nextNumberPreview(db, kind, date)!;
@@ -729,6 +1161,8 @@ const settingLists: Record<string, { label: string; id: string }> = {
   ingredientList: { label: "รายการวัตถุดิบ", id: "id" },
   suppliers: { label: "รายชื่อผู้ขาย", id: "id" },
   fixedCosts: { label: "ค่าใช้จ่ายคงที่ต่อเดือน", id: "id" },
+  projects: { label: "โปรเจกต์", id: "id" },
+  staffList: { label: "รายชื่อพนักงาน", id: "id" },
 };
 /** The rows of list `key` of `config`, as stored (the seed's when none is). */
 function storedList(config: Values, key: string): Values[] {
@@ -829,8 +1263,81 @@ function checkConfig(v: Values, before: Values, stored: Values = before) {
             once(channels) &&
             channels.every((key) => keys.includes(key)),
       ),
-      `${label}: ช่องทางขายของสินค้าไม่มีในหน้า Settings`,
+      `${label}: ช่องทางขายของสินค้าไม่มีในหน้าตั้งค่า`,
     );
+    assert(
+      rows.every((row) =>
+        [undefined, "", "baht", "pct"].includes(row.otherMode),
+      ),
+      `${label}: อ่านรายการไม่ได้`,
+    );
+  }
+  if (v.products !== undefined || v.productMoney !== undefined) {
+    const after = { ...before, ...v };
+    const known = projects(after).map((p) => p.id);
+    for (const row of rowsOf(v.products ?? "[]") ?? []) {
+      const chosen: unknown = (row as { projects?: unknown }).projects;
+      assert(
+        chosen === undefined || (Array.isArray(chosen) && once(chosen)),
+        `${label}: อ่านรายการไม่ได้`,
+      );
+      assert(
+        row.category === undefined || typeof row.category === "string",
+        `${label}: อ่านรายการไม่ได้`,
+      );
+    }
+    // Menu & Recipe (2026-12-13, mockup): a menu that names its projects, added or changed by
+    // this save, has a หมวด, a recipe and a price on every channel it is sold on there. A
+    // loss-making price is the page's to ask about, never refused.
+    const sig = (config: Values, p: Product) => {
+      const { price, cost, otherMode, prices, channels } = productMoney(
+        config,
+        p.id,
+      );
+      return JSON.stringify([
+        p.name,
+        p.unit,
+        p.category,
+        p.projects,
+        [...p.items].sort(),
+        [price, cost, otherMode, prices, channels],
+      ]);
+    };
+    const was = new Map(products(before).map((p) => [p.id, p]));
+    for (const p of products(after)) {
+      const old = was.get(p.id);
+      // Only the projects a save adds or changes must exist: an untouched menu never blocks
+      // another's save.
+      assert(
+        !p.projects ||
+          JSON.stringify(p.projects) === JSON.stringify(old?.projects) ||
+          p.projects.every((id) => known.includes(id)),
+        `${label}: ไม่พบโปรเจกต์ที่เลือกในหน้าตั้งค่า`,
+      );
+      // หยุดขาย or deleted alone is not a change of the menu (`sig` leaves them out).
+      if (!p.projects || p.removed) continue;
+      if (old && sig(before, old) === sig(after, p)) continue;
+      const menu = `เมนู「${p.name}」`;
+      assert(p.category, `${menu}: ใส่หมวด`);
+      assert(p.items.size, `${menu}: ใส่ปริมาณวัตถุดิบอย่างน้อย 1 รายการ`);
+      assert(
+        p.projects.length,
+        `${menu}: เลือกโปรเจกต์ที่ขายเมนูนี้อย่างน้อย 1 โปรเจกต์`,
+      );
+      const { channels } = productMoney(after, p.id);
+      const names = salesChannels(after);
+      const noPrice = projectChannels(after, p.projects).filter(
+        (key) =>
+          (!channels || channels.includes(key)) &&
+          !((channelPrice(after, p.id, key) ?? 0) > 0),
+      );
+      assert(
+        !noPrice.length,
+        `${menu}: ยังไม่ได้ตั้งราคา ${noPrice
+          .map((key) => names.find((c) => c.key === key)?.name ?? key)
+          .join(", ")}`,
+      );
+    }
   }
   if (v.skuNames !== undefined) {
     let rows: unknown;
@@ -850,6 +1357,26 @@ function checkConfig(v: Values, before: Values, stored: Values = before) {
       !bad,
       `รายการสินทรัพย์: อายุการใช้งานของ「${bad?.name}」ใส่เป็นตัวเลขอย่างน้อย 1 เดือน (0.05 ปี)`,
     );
+  }
+  if (v.investBudgets !== undefined) {
+    let budgets: unknown;
+    try {
+      budgets = JSON.parse(v.investBudgets);
+    } catch {}
+    assert(
+      budgets && typeof budgets === "object" && !Array.isArray(budgets),
+      "งบเงินลงทุน: อ่านรายการไม่ได้",
+    );
+    // The company, a project, or a key already saved (a project deleted for good since).
+    const known = new Set([
+      companyBudget,
+      ...projects({ ...before, ...v }).map((p) => p.id),
+      ...Object.keys(investBudgets(before)),
+    ]);
+    for (const [key, n] of Object.entries(budgets)) {
+      assert(known.has(key), `งบเงินลงทุน: ไม่พบโปรเจกต์「${key}」`);
+      assert(amount(n), `งบเงินลงทุน: ${figure}`);
+    }
   }
   for (const [key, { label, id }] of Object.entries(settingLists)) {
     if (v[key] === undefined) continue;
@@ -915,7 +1442,22 @@ function checkConfig(v: Values, before: Values, stored: Values = before) {
       }
     }
     if (key === "ingredientList") assert(ids.every(isIngredientItem), broken);
-    if (key === "suppliers") assert(ids.includes("foodiva"), broken);
+    if (key === "suppliers") {
+      assert(ids.includes("foodiva"), broken);
+      // เครดิต (Inventory 2026-12-13): whole days, empty = due on the receipt's day.
+      const days = rows.find(
+        (row) =>
+          !empty(row, "creditDays") &&
+          !(
+            /^\d+$/.test(String(row.creditDays)) &&
+            Number(row.creditDays) <= 365
+          ),
+      );
+      assert(
+        !days,
+        `${label}: เครดิตของ「${days?.name}」ต้องเป็นจำนวนวันเต็ม 0–365`,
+      );
+    }
     if (key === "salesChannels") {
       // A channel added in Settings keeps its money under a `sales.` key.
       assert(
@@ -937,6 +1479,148 @@ function checkConfig(v: Values, before: Values, stored: Values = before) {
         !days,
         `${label}: เงินเข้ากี่วันของ「${days?.name}」ต้องเป็นจำนวนวันเต็ม 0–365`,
       );
+      // How its money comes in; a row saved before has none (an app).
+      const settle = rows.find(
+        (row) =>
+          !empty(row, "settle") && !Object.hasOwn(channelSettles, row.settle),
+      );
+      assert(!settle, `${label}: เลือกวิธีที่เงินเข้าของ「${settle?.name}」`);
+    }
+    if (key === "staffList") {
+      const type = rows.find(
+        (row) => !Object.hasOwn(staffTypes, row.type ?? ""),
+      );
+      assert(!type, `${label}: เลือกประเภทของ「${type?.name}」`);
+      const rate = rows.find(
+        (row) => !(amount(row.rate) && Number(row.rate) > 0),
+      );
+      assert(
+        !rate,
+        `${label}: ค่าแรงของ「${rate?.name}」ใส่เป็นตัวเลขมากกว่า 0`,
+      );
+      numbers("ot", "ค่า OT ");
+      // Where they work: the central warehouse or a point (one deleted since stays on its row).
+      const at = placesOf({ ...before, ...v });
+      const stored = storedList(before, key);
+      const was = new Map(stored.map((row) => [row?.id, row?.place]));
+      // A day or a month is how past wages were worked out: fixed once saved.
+      const retyped = rows.find((row) =>
+        stored.some((old) => old?.id === row.id && old.type !== row.type),
+      );
+      assert(
+        !retyped,
+        `${label}: เปลี่ยนประเภทของ「${retyped?.name}」ไม่ได้ ให้เพิ่มเป็นพนักงานใหม่`,
+      );
+      const place = rows.find(
+        (row) => !at.includes(row.place) && was.get(row.id) !== row.place,
+      );
+      assert(!place, `${label}: เลือกที่ประจำของ「${place?.name}」`);
+    }
+    if (key === "projects") {
+      type Row = Record<string, unknown>;
+      const slugs = rows.map((row) => String(row.slug ?? ""));
+      const bad = rows.find(
+        (_, at) => !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slugs[at]),
+      );
+      assert(
+        !bad,
+        `${label}: ชื่อในลิงก์ของ「${bad?.name}」ใช้ a-z 0-9 และ - เท่านั้น`,
+      );
+      const reserved = slugs.find((slug) => reservedSlugs.includes(slug));
+      assert(!reserved, `${label}: ชื่อในลิงก์「${reserved}」เป็นของหน้าอื่น`);
+      assert(once(slugs), `${label}: ชื่อในลิงก์ซ้ำกัน`);
+      const type = rows.find(
+        (row) => row.type !== "delivery" && row.type !== "booth",
+      );
+      assert(!type, `${label}: เลือกประเภทของ「${type?.name}」`);
+      const channels = salesChannels({ ...before, ...v }).map((c) => c.key);
+      const pointRows = rows.map((row) =>
+        (row as Row).points === undefined ? [] : (row as Row).points,
+      );
+      assert(pointRows.every(Array.isArray), broken);
+      const all = (pointRows as Row[][]).flat();
+      const pointIds = all.map((pt) => String(pt?.id ?? ""));
+      assert(
+        pointIds.every(Boolean) && once(pointIds),
+        `${label}: จุดขายอ่านรายการไม่ได้`,
+      );
+      assert(
+        !pointIds.includes(centralPlace) && !pointIds.includes(foodivaPlace),
+        `${label}: จุดขายอ่านรายการไม่ได้`,
+      );
+      // The branches' accounts and the SQL map to these two.
+      assert(
+        branches.every((id) => pointIds.includes(id)),
+        `${label}: สาขา${branches.join(" และ ")}ต้องอยู่ในรายการ`,
+      );
+      const shop = rows.find((row) => row.id === shopProject);
+      assert(
+        shop && !shop.removed,
+        `${label}: โปรเจกต์ของสาขาต้องอยู่ในรายการ (ซ่อนไม่ได้)`,
+      );
+      // An id is fixed once saved: a new project goes by its slug, a new point by `pt-<n>`
+      // (mutate issues both), so no id can take a word another key uses ("company", "all").
+      const held = projects(before);
+      const newProject = rows.find(
+        (row) =>
+          !held.some((p) => p.id === row.id) &&
+          (row.id !== row.slug || row.id === companyBudget),
+      );
+      assert(!newProject, `${label}: รหัสของ「${newProject?.name}」ไม่ถูกต้อง`);
+      const heldPoints = held.flatMap((p) => p.points);
+      const newPoint = all.find(
+        (pt) =>
+          !heldPoints.some((h) => h.id === pt.id) &&
+          !branches.includes(String(pt.id)) &&
+          !/^pt-\d+$/.test(String(pt.id)),
+      );
+      assert(!newPoint, `${label}: รหัสจุดขาย「${newPoint?.name}」ไม่ถูกต้อง`);
+      // A point's name is one of a kind over every project.
+      const pointName = listNameError(
+        all.map((pt) => ({ id: String(pt.id), name: String(pt.name ?? "") })),
+        heldPoints.map((pt) => ({ id: pt.id, name: pt.name })),
+      );
+      assert(!pointName, `จุดขาย: ${pointName}`);
+      rows.forEach((row, at) => {
+        for (const pt of pointRows[at] as Row[]) {
+          const name = String(pt.name ?? "").trim();
+          assert(
+            name,
+            `${label}: มีจุดขายของ「${row.name}」ที่ยังไม่ได้ใส่ชื่อ`,
+          );
+          const keys = pt.channels;
+          assert(
+            Array.isArray(keys) &&
+              keys.length > 0 &&
+              once(keys) &&
+              keys.every((k) => channels.includes(k)),
+            `${label}: เลือกช่องทางขายของ「${name}」อย่างน้อย 1 ช่องทาง`,
+          );
+          const day = (value: unknown) =>
+            typeof value === "string" && isDay(value);
+          const typed = (value: unknown) => (value ?? "") !== "";
+          if (row.type === "booth")
+            assert(
+              typed(pt.from) && typed(pt.to),
+              `${label}: บูธ「${name}」ต้องมีวันเริ่มและวันจบ (วันจบไม่ก่อนวันเริ่ม)`,
+            );
+          // Any point's days, when typed: real days, the end not before the start.
+          assert(
+            (!typed(pt.from) || day(pt.from)) &&
+              (!typed(pt.to) || day(pt.to)) &&
+              !(
+                typed(pt.from) &&
+                typed(pt.to) &&
+                String(pt.to) < String(pt.from)
+              ),
+            `${label}: วันเริ่ม–วันจบของ「${name}」ไม่ถูกต้อง (วันจบไม่ก่อนวันเริ่ม)`,
+          );
+          assert(
+            (pt.rent ?? "") === "" || amount(pt.rent),
+            `${label}: ค่าเช่าของ「${name}」${figure}`,
+          );
+        }
+      });
     }
     if (key === "fixedCosts") {
       const none = rows.find((row) => empty(row, "amount"));
@@ -996,6 +1680,56 @@ function freeCount(
     count++;
   return count;
 }
+/** `config.projects` being saved (`json`) with its ids: a new project's is its slug, fixed from
+ *  then on; a new point's the next `pt-<n>` past every one held now or sent. Anything
+ *  unreadable is left for `checkConfig` to refuse. */
+function withProjectIds(db: Database, json: string): string {
+  type Row = Record<string, unknown>;
+  let rows: unknown;
+  try {
+    rows = JSON.parse(json);
+  } catch {}
+  if (!Array.isArray(rows)) return json;
+  const ptNumber = (id: unknown) =>
+    Number(/^pt-(\d+)$/.exec(String(id ?? ""))?.[1] ?? 0);
+  const pointsOf = (row: Row) =>
+    Array.isArray(row?.points) ? (row.points as Row[]) : [];
+  let high = Math.max(
+    0,
+    ...projects(db.config).flatMap((p) =>
+      p.points.map((pt) => ptNumber(pt.id)),
+    ),
+    ...(rows as Row[]).flatMap((row) =>
+      pointsOf(row).map((pt) => ptNumber(pt?.id)),
+    ),
+  );
+  return JSON.stringify(
+    (rows as Row[]).map((row) => ({
+      ...row,
+      id: row?.id || row?.slug || "",
+      ...(Array.isArray(row?.points) && {
+        points: pointsOf(row).map((pt) => ({
+          ...pt,
+          id: pt?.id || `pt-${++high}`,
+        })),
+      }),
+    })),
+  );
+}
+/** The live notes that name one of the projects `ids` (a ledger row's `project`) or one of the
+ *  points `pointIds` (the branch a note is of, a place it names). */
+const projectNotes = (db: Database, ids: string[], pointIds: string[]) =>
+  liveEntries(db).filter(
+    (e) =>
+      e.kind !== "config" &&
+      (pointIds.includes(e.branch) ||
+        Object.entries(e.values).some(
+          ([key, value]) =>
+            key !== "missing" &&
+            value !== "" &&
+            (key === "project" ? ids : pointIds).includes(value),
+        )),
+  ).length;
 /** The settings a `config` note is saved over: the material list as it stands (the branches'
  *  rows laid over it). */
 const settingsNow = (db: Database): Values => ({
@@ -1102,13 +1836,29 @@ export function mutate(
   date: string,
 ): Database {
   checkDay(date);
-  assert(kind !== "stockItem", "เพิ่มหรือแก้ไขรายการที่เมนู Product เท่านั้น");
+  assert(kind !== "stockItem", "เพิ่มหรือแก้ไขรายการที่หน้าตั้งค่า เท่านั้น");
+  // The Owner's count of a point is the point's note, jotted for it (T12: Owner · แทน); so is
+  // a work day at a point (Staff 2026-12-13), so the point sees it.
+  if (
+    (kind === "stockCount" || kind === "workDay") &&
+    by.role === "owner" &&
+    pointOf(db.config, input.place ?? "")
+  )
+    return mutate(
+      db,
+      { role: "branch", branch: input.place, actor: "owner" },
+      kind,
+      input,
+      lotId,
+      date,
+    );
   const next: Database = structuredClone(db);
   // A branch account's branch is its own, never taken from the input (V2-ACC-08).
   const own = by.role === "branch" ? (by.branch ?? "") : "";
+  // Any point of sale: a branch's account, or the Owner jotting for a booth (T12).
   if (by.role === "branch")
     assert(
-      branches.includes(own),
+      !!pointOf(db.config, own),
       "บัญชีนี้ยังไม่ได้ผูกกับสาขา กรุณาติดต่อ Owner",
     );
   const reason: Values = input.reason?.trim()
@@ -1216,10 +1966,24 @@ export function mutate(
     // So is the branch an expense (or an adjustment) is of: from there it moves by a `transfer`.
     assert(
       (note !== "expense" && note !== "stockAdjust") ||
-        !branches.includes(values.warehouse) ||
+        !pointOf(db.config, values.warehouse ?? "") ||
         values.warehouse === target.branch,
       'แก้เป็นคลังของสาขาอื่นไม่ได้ ให้ใช้ "ย้ายของ" หรือลบแล้วจดใหม่',
     );
+    if (note === "sale") {
+      const block = saleDayBlock(
+        db,
+        target.branch,
+        toDate,
+        !!values.closed,
+        target.id,
+      );
+      assert(!block, block);
+    }
+    if (note === "workDay") {
+      const block = workDayBlock(db, values.staff, toDate, target.id);
+      assert(!block, block);
+    }
     // A payroll payment keeps its receipt in its own folder (Composer): it stays one.
     assert(
       (values.category === payrollCategory) ===
@@ -1235,6 +1999,20 @@ export function mutate(
       Object.entries(values).filter(
         ([key, value]) => value !== (target.values[key] ?? ""),
       ),
+    );
+    // A set balance is not turned into a count's confirmation, nor one into another's.
+    assert(
+      note !== "stockAdjust" ||
+        (values.countId ?? "") === (target.values.countId ?? ""),
+      "แก้ผลนับที่การปรับยอดอ้างไม่ได้",
+    );
+    // 2026-12-13: only the Owner sends a count back for a recount.
+    assert(
+      note !== "stockCount" ||
+        !("recountNote" in changed) ||
+        by.role === "owner" ||
+        by.actor === "owner",
+      "ให้นับใหม่ได้เฉพาะ Owner",
     );
     // T09: a confirmed move is not kept as a draft again.
     assert(
@@ -1263,6 +2041,9 @@ export function mutate(
         note === "transferReceive" ? toDate >= sentOn : toDate <= sentOn,
         "วันที่รับต้องไม่ก่อนวันที่ส่ง",
       );
+    // A supply PO's receipt is never dated before its PO (its expiry checks hold at its day).
+    if (note === "supplyReceive")
+      supplyReceiveValues(db, { ...values }, target.values, toDate);
     // T10: of a receipt only its note and the Owner's check change (and its date).
     assert(
       note !== "transferReceive" ||
@@ -1337,7 +2118,53 @@ export function mutate(
     // An unchanged legacy logo (a data URL, up to ~1.4 MB) would be copied into every
     // config entry of the append-only log. Left out, the merge below keeps it.
     if (v.logoData === db.config.logoData) delete v.logoData;
+    if (v.projects !== undefined) v.projects = withProjectIds(db, v.projects);
+    if (v.staffList !== undefined)
+      v.staffList = withStaffIds(db, v.staffList, date);
     checkConfig(v, settingsNow(db), db.config);
+    // A direct channel's money is its sales (inflows): a sales receipt on it would count twice.
+    if (v.salesChannels !== undefined) {
+      const was = salesChannels(db.config);
+      const direct = salesChannels({ ...db.config, ...v }).find(
+        (c) =>
+          c.settle === "direct" &&
+          was.find((w) => w.key === c.key)?.settle !== "direct" &&
+          entries(db, "income").some(
+            (e) =>
+              e.values.incomeType === "sales" && e.values.channel === c.key,
+          ),
+      );
+      assert(
+        !direct,
+        `「${direct?.name}」มีรายรับยอดขายจดไว้แล้ว เปลี่ยนเป็นเงินเข้าบัญชีทันทีไม่ได้`,
+      );
+    }
+    if (v.projects !== undefined) {
+      // A project or a point a live note names stays: delete the notes first.
+      const kept = projects({ ...db.config, projects: v.projects });
+      const gone = projects(db.config).filter(
+        (p) => !kept.some((k) => k.id === p.id),
+      );
+      const keptPoints = new Set(
+        kept.flatMap((p) => p.points.map((pt) => pt.id)),
+      );
+      const dropped = projects(db.config)
+        .flatMap((p) => p.points)
+        .filter((pt) => !keptPoints.has(pt.id));
+      const used = projectNotes(
+        db,
+        gone.map((p) => p.id),
+        dropped.map((pt) => pt.id),
+      );
+      assert(
+        !used,
+        `ลบไม่ได้: มีบันทึก ${used} รายการที่ใช้โปรเจกต์หรือจุดขายนี้อยู่`,
+      );
+      for (const p of gone) {
+        const menu = menuOfProject(db, p.id);
+        assert(!menu, menuSells(menu));
+      }
+    }
     if (v.skuNames !== undefined) {
       const existing = new Set(skuCatalogue(db).map((item) => item.sku));
       let sku = nextSku(db);
@@ -1351,7 +2178,7 @@ export function mutate(
           );
           assert(
             !row.sku || existing.has(row.sku),
-            "เพิ่มรายการใหม่โดยให้ระบบออกรหัสที่เมนู Product",
+            "เพิ่มรายการใหม่โดยให้ระบบออกรหัสที่หน้าตั้งค่า",
           );
           const issued = row.sku || sku;
           if (!row.sku) sku = skuAfter(sku);
@@ -1435,6 +2262,21 @@ export function mutate(
         from,
         (a, b) => Number(a) === Number(b),
       );
+    // A raise holds from `from`: the wages before it stay at the old rate.
+    for (const [field, history] of [
+      ["rate", "rateFrom"],
+      ["ot", "otFrom"],
+    ])
+      if (v.staffList !== undefined)
+        v.staffList = versioned(
+          listRows(db, "staffList"),
+          v.staffList,
+          "id",
+          field,
+          history,
+          from,
+          (a, b) => Number(a ?? 0) === Number(b ?? 0),
+        );
     if (v.products !== undefined)
       v.products = versioned(
         listRows(db, "products"),
@@ -1462,6 +2304,16 @@ export function mutate(
             ? String(a ?? "") === String(b ?? "")
             : Number(a) === Number(b),
       );
+      // ฿ or % of the other cost: dated as the cost is, from the same day.
+      v.productMoney = versioned(
+        rows,
+        v.productMoney,
+        "id",
+        "otherMode",
+        "otherModeFrom",
+        from,
+        (a, b) => (a === "pct") === (b === "pct"),
+      );
     }
     next.config = { ...db.config, ...without(v, ["effectiveFrom"]) };
     // One name, one code: over the materials and the assets, renames included.
@@ -1478,6 +2330,14 @@ export function mutate(
     if (kind !== "purchase" && kind !== "smokeOrder")
       lotId = lotOf(db, kind, lotId);
     const v = noteValues(db, by, kind, input, date, lotId);
+    if (kind === "sale") {
+      const block = saleDayBlock(db, own, date, !!v.closed);
+      assert(!block, block);
+    }
+    if (kind === "workDay") {
+      const block = workDayBlock(db, v.staff, date);
+      assert(!block, block);
+    }
     let branch = own;
     if (by.role === "owner" && kind === "pay") {
       // V2-PAY-05: a payment that buys stock is stamped with the branch the stock goes to.
@@ -1487,9 +2347,18 @@ export function mutate(
     // What is bought straight into a branch is stamped with it: its stock line reaches it.
     if (
       (kind === "expense" || kind === "stockAdjust") &&
-      branches.includes(v.warehouse)
+      !!pointOf(db.config, v.warehouse ?? "")
     )
       branch = v.warehouse;
+    // So is a supply PO delivered to a point, and its receipt (Inventory 2026-12-13).
+    const supplyTo =
+      kind === "supplyOrder"
+        ? v.to
+        : kind === "supplyReceive"
+          ? entries(db, "supplyOrder").find((e) => e.id === v.orderId)?.values
+              .to
+          : undefined;
+    if (supplyTo && pointOf(db.config, supplyTo)) branch = supplyTo;
     const day = date.slice(2).replaceAll("-", "");
     if (kind === "purchase") {
       // V2-PO-01: a PO opens its own lot, `F<yymmdd>-NNN` with the next `PO-YYYY-NNNN`.
@@ -1626,6 +2495,16 @@ export function editMeatStock(
       date,
     );
   return next;
+}
+
+/** 「ยืนยันปรับ」 (2026-12-13): the Owner confirms a pending count, a `stockAdjust` that adds its
+ *  difference at its place on the count's day (`countId`, `delta`; every value from the
+ *  count). Its `void` puts the count back to pending. 「ให้นับใหม่」 is an edit of the count
+ *  that fills `recountNote`. */
+export function confirmCount(db: Database, by: Actor, countId: string) {
+  const count = entries(db, "stockCount").find((e) => e.id === countId);
+  assert(count, "ไม่พบผลนับนี้");
+  return mutate(db, by, "stockAdjust", { countId }, "", count.date);
 }
 
 /** One save from an Inventory row: sets the balance of the item of `sku` at `place` (the
@@ -1826,6 +2705,7 @@ const fixedRows: Partial<Record<ConfigList, string[]>> = {
   meatTypes: [meatItem],
   suppliers: ["foodiva"],
   salesChannels: ["lineMan"],
+  projects: [shopProject],
   products: [boxProduct],
   payCategories: payCategories(seed.config).map((c) => c.id),
 };
@@ -1833,8 +2713,8 @@ const fixedRows: Partial<Record<ConfigList, string[]>> = {
  *  (`meatType`, `category`, `item`, `sku`, `channel`) or as the end of a key (`used.<id>`,
  *  `product.<id>`, a channel's `sales.` key). A Settings save and a branch's sheet row
  *  (`stockItem`) are list edits, not notes of it. */
-const notesNaming = (db: Database, tokens: string[]) =>
-  liveEntries(db).filter(
+const notesNaming = (db: Database, tokens: string[], all = false) =>
+  (all ? db.entries : liveEntries(db)).filter(
     (e) =>
       e.kind !== "config" &&
       e.kind !== "stockItem" &&
@@ -1842,9 +2722,21 @@ const notesNaming = (db: Database, tokens: string[]) =>
         ([key, value]) =>
           key !== "missing" &&
           value !== "" &&
-          tokens.some((t) => value === t || key === t || key.endsWith(`.${t}`)),
+          tokens.some(
+            (t) =>
+              value === t ||
+              key === t ||
+              key.endsWith(`.${t}`) ||
+              // A sale's `qty.<id>.<channel>` and `price.<id>.<channel>`.
+              key.split(".").slice(1).includes(t),
+          ),
       ),
   ).length;
+/** The first menu whose `projects` names project `id` (Menu & Recipe 2026-12-13). */
+const menuOfProject = (db: Database, id: string) =>
+  products(db.config).find((p) => p.projects?.includes(id))?.name;
+const menuSells = (menu?: string) =>
+  `ลบถาวรไม่ได้: เมนู「${menu}」ขายที่โปรเจกต์นี้อยู่`;
 const inUse = (n: number) =>
   `ลบถาวรไม่ได้: มีบันทึก ${n} รายการที่ใช้รายการนี้อยู่`;
 /** Why row `id` of Settings list `key` cannot be deleted for good, or undefined: it must be
@@ -1860,19 +2752,41 @@ export function purgeBlock(
   if (!row.removed) return "ลบรายการนี้ก่อน จึงลบถาวรได้";
   if (fixedRows[key]?.includes(id)) return "รายการตั้งต้น ลบถาวรไม่ได้";
   const used =
-    key === "suppliers"
-      ? liveEntries(db).filter(
-          (e) =>
-            e.kind !== "config" &&
-            (norm(e.values.supplier) === norm(row.name) ||
-              (e.kind === "expense" &&
-                norm(e.values.vendor) === norm(row.name))),
-        ).length
-      : notesNaming(
+    key === "projects"
+      ? projectNotes(
           db,
-          [id, key === "products" ? "" : row.sku || row.code].filter(Boolean),
-        );
+          [id],
+          (projects(db.config).find((p) => p.id === id)?.points ?? []).map(
+            (pt) => pt.id,
+          ),
+        )
+      : key === "suppliers"
+        ? liveEntries(db).filter(
+            (e) =>
+              e.kind !== "config" &&
+              (norm(e.values.supplier) === norm(row.name) ||
+                (e.kind === "expense" &&
+                  norm(e.values.vendor) === norm(row.name))),
+          ).length
+        : notesNaming(
+            db,
+            [id, key === "products" ? "" : row.sku || row.code].filter(Boolean),
+          );
   if (used) return inUse(used);
+  if (key === "projects") {
+    const menu = menuOfProject(db, id);
+    if (menu) return menuSells(menu);
+  }
+  // A channel a point sells on (read from the stored list: the reader drops unknown keys).
+  if (key === "salesChannels") {
+    const selling = (
+      listRows(db, "projects") as unknown as Record<string, unknown>[]
+    )
+      .flatMap((p) => (Array.isArray(p?.points) ? p.points : []))
+      .filter((pt) => Array.isArray(pt?.channels) && pt.channels.includes(id));
+    if (selling.length)
+      return `ลบถาวรไม่ได้: มีจุดขาย ${selling.length} จุดที่ใช้ช่องทางนี้อยู่`;
+  }
   const product = products(db.config).find((p) => p.items.has(id));
   if (key !== "products" && product)
     return `ลบถาวรไม่ได้: เป็นส่วนประกอบของสินค้า「${product.name}」`;
@@ -1889,6 +2803,43 @@ export function purgeConfigRow(
   const reason = purgeBlock(db, key, id);
   assert(!reason, reason ?? "");
   return saveList(db, by, key, id, (rows, at) => rows.toSpliced(at, 1), date);
+}
+/** Why menu `id` cannot be deleted from Menu & Recipe, or undefined (2026-12-13, mockup): the
+ *  standard box never; a menu any note names (a sale's pieces or gifts, a gift box), a deleted
+ *  one too since an undo brings it back, keeps its history; any other is deleted for good (`deleteMenu`), deleted in Settings or not. */
+export function menuDeleteBlock(db: Database, id: string): string | undefined {
+  const product = products(db.config).find((p) => p.id === id);
+  if (!product) return "ไม่พบเมนูนี้ในรายการ";
+  if (id === boxProduct) return "เมนูตั้งต้น ลบไม่ได้";
+  // Every note, a deleted one too: an undo must never bring back a sale of no menu.
+  if (notesNaming(db, [id], true))
+    return `${product.name} มียอดขายแล้ว ลบไม่ได้ เพื่อให้ประวัติต้นทุนยังตรวจได้`;
+}
+/** Menu `id` taken out of `products` and `productMoney` for good in one Settings save, when
+ *  `menuDeleteBlock` allows it. Its code is free again (`lastProductCode`). */
+export function deleteMenu(
+  db: Database,
+  by: Actor,
+  id: string,
+  date: string,
+): Database {
+  const reason = menuDeleteBlock(db, id);
+  assert(!reason, reason ?? "");
+  return mutate(
+    db,
+    by,
+    "config",
+    {
+      products: JSON.stringify(
+        listRows(db, "products").filter((row) => row.id !== id),
+      ),
+      productMoney: JSON.stringify(
+        storedList(db.config, "productMoney").filter((row) => row?.id !== id),
+      ),
+    },
+    "",
+    date,
+  );
 }
 /** A code of the catalogue, where it is kept: a material's or an ingredient's row of its own
  *  list (`id`), or an asset's row of `skuNames` (no `key`). */

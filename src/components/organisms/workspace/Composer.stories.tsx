@@ -11,7 +11,6 @@ import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
 import { latestDatabase, saveDatabase } from "@/lib/persistence";
-import { paragonProject } from "@/lib/nav";
 import {
   liveEntries,
   materialList,
@@ -19,6 +18,7 @@ import {
   purchaseLots,
   seed,
   shipments,
+  paragonProject,
   shopProject,
   type Database,
   type Entry,
@@ -153,7 +153,12 @@ const productsDb = (() => {
     db,
     branch,
     "sale",
-    { boxes: "24", "product.tube": "6", lineMan: "8200" },
+    {
+      boxes: "24",
+      "product.tube": "6",
+      "qty.box.lineMan": "24",
+      lineMan: "8200",
+    },
     "",
     date,
   );
@@ -211,7 +216,7 @@ export const LegacySmokeOrder: Story = (() => {
 export const ParagonExpense: Story = {
   args: { open: { kind: "expense" } },
   parameters: {
-    nextjs: { navigation: { pathname: "/owner/nn-x-prg/finance" } },
+    nextjs: { navigation: { pathname: "/owner/paragon/finance" } },
   },
 };
 
@@ -297,10 +302,10 @@ export const FinanceIncome: Story = {
     },
   },
   parameters: {
-    nextjs: { navigation: { pathname: "/owner/nn-x-lm/finance" } },
+    nextjs: { navigation: { pathname: "/owner/delivery/finance" } },
   },
   play: async ({ canvas, userEvent, parameters }) => {
-    const project = parameters.nextjs.navigation.pathname.includes("nn-x-prg")
+    const project = parameters.nextjs.navigation.pathname.includes("paragon")
       ? paragonProject
       : shopProject;
     const before = latestDatabase().entries.length;
@@ -324,7 +329,7 @@ export const FinanceIncomeDark: Story = {
 export const ParagonIncome: Story = {
   ...FinanceIncome,
   parameters: {
-    nextjs: { navigation: { pathname: "/owner/nn-x-prg/finance" } },
+    nextjs: { navigation: { pathname: "/owner/paragon/finance" } },
   },
 };
 export const ParagonIncomeDark: Story = {

@@ -13,12 +13,11 @@ import {
   legacySale,
   live,
   pieceUnit,
-  productMoney,
   productQty,
+  giftQty,
   products,
-  recipeCost,
+  recipePieceCost,
   type Database,
-  type Product,
   unpricedSales,
 } from "@/lib/store";
 import { balanceBaht, flowBaht } from "./MoneySummary";
@@ -49,16 +48,11 @@ export const fixedOver = (
   ) * months;
 
 /** One piece of `product`: its recipe at each item's moving average cost now plus its other
- *  cost (`recipeCost`), as Menu & Recipe works it out. */
-export const pieceCost = (db: Database, product: Product) =>
-  recipeCost(
-    db,
-    [...product.items].map(([id, qty]) => ({ id, qty })),
-    productMoney(db.config, product.id).cost ?? 0,
-  );
+ *  cost, in baht or as a % of the food cost (`recipePieceCost`), as Menu & Recipe works it out. */
+export const pieceCost = recipePieceCost;
 
 /** Break-even over `key` (`YYYY-MM` or `YYYY`), from the notes alone: the branches' `sale`
- *  notes after each channel's GP (`channelSales`), their pieces costed at each product's recipe
+ *  notes after each channel's GP (`channelSales`), their pieces and gifts costed at each product's recipe
  *  at moving average cost now plus its other cost (`recipeCost`), and the monthly fixed costs
  *  of Settings × the months of the period (`fixedOver`, `fixedMonths`), the branches' apart
  *  from ส่วนกลาง. `needed` = fixed ÷ margin per piece, null with the `reason` why: money or a
@@ -71,16 +65,21 @@ export function feasibility(db: Database, key: string, today = "9999-12-31") {
   const to = `${key}~`;
   const list = products(db.config);
   const sold = list.map(() => 0);
+  const given = list.map(() => 0);
   for (const sale of entries(db, "sale"))
     // An old-books sale (ยอดเดิม) is out of the margin, its pieces with its money.
     if (sale.date >= key && sale.date <= to && !sale.values[legacySale.key])
-      list.forEach((p, i) => (sold[i] += productQty(p, sale.values)));
+      list.forEach((p, i) => {
+        sold[i] += productQty(p, sale.values);
+        given[i] += giftQty(p, sale.values);
+      });
   let cost = 0;
   const missing: string[] = [];
   list.forEach((p, i) => {
-    if (!sold[i]) return;
+    if (!sold[i] && !given[i]) return;
     const recipe = pieceCost(db, p);
-    cost += sold[i] * recipe.total;
+    // The gifts are cost of sales (as Cost Breakdown and the P&L): the pieces sold carry them.
+    cost += (sold[i] + given[i]) * recipe.total;
     if (recipe.incomplete) missing.push(p.name);
   });
   const pieces = sold.reduce((a, b) => a + b, 0);
@@ -257,11 +256,11 @@ export function FeasibilityPage({ ws }: { ws: Workspace }) {
         <Caption className="block px-5 py-3">
           {f.fixedTotal === 0 && (
             <span className="block text-warning">
-              ยังไม่มีค่าใช้จ่ายคงที่: เพิ่มได้ที่หน้า Settings
+              ยังไม่มีค่าใช้จ่ายคงที่: เพิ่มได้ที่หน้าตั้งค่า
               「ค่าใช้จ่ายคงที่ต่อเดือน」
             </span>
           )}
-          ค่าใช้จ่ายคงที่ต่อเดือนจากหน้า Settings × {qty(f.months)} เดือน ·
+          ค่าใช้จ่ายคงที่ต่อเดือนจากหน้าตั้งค่า × {qty(f.months)} เดือน ·
           ทุกเดือนใช้รายการตามที่ตั้งไว้ตอนนี้ (รายการไม่มีวันเริ่ม)
           ไม่นับรายการที่ลบแล้ว
         </Caption>

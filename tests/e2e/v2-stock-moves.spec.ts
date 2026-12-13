@@ -20,7 +20,7 @@ const item = "ถุงหิ้วพลาสติกใส 12x20";
 /** The item's row in the Owner's 「Inventory」 table (packaging): รหัส, รายการ, คลังกลาง,
  *  สาขาศาลาแดง, สาขามีนบุรี, รวม, มูลค่า, แก้ไข. */
 const ownerRow = async (page: Page) => {
-  await openPage(page, "Inventory");
+  await openPage(page, "คลังสินค้า");
   await page.getByLabel("ค้นหา Inventory").fill(item);
   return region(page, "Inventory").getByRole("row").filter({ hasText: item });
 };
@@ -110,7 +110,7 @@ test("stock adjustments keep same-name material and ingredient balances separate
   ).toContainText("กล่องบรรจุ");
   await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
 
-  await openPage(page, "Inventory");
+  await openPage(page, "คลังสินค้า");
   await page.getByLabel("ค้นหา Inventory").fill("MAT-0001");
   const inventory = region(page, "Inventory");
   const material = inventory.getByRole("row", {
@@ -132,28 +132,27 @@ test("stock adjustments keep same-name material and ingredient balances separate
   await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
   await expect(material.getByRole("cell").nth(3)).toHaveText(/^11$/);
 
-  await openPage(page, "Stock");
-  const ingredient = region(page, "วัตถุดิบของสาขา").getByRole("row", {
-    name: /^ING-0001 กล่องบรรจุ/,
-  });
-  await expect(ingredient.getByRole("cell").nth(3)).toHaveText(/^0 กล่อง/);
-  await ingredient
-    .getByRole("button", { name: "แก้ไข กล่องบรรจุ", exact: true })
-    .click();
+  // The ingredient of the same name is a row of its own, in the 「Stock」 table above (Phase 2:
+  // the Owner's old Stock page and its 「วัตถุดิบของสาขา」 are gone).
+  const stock = region(page, "Stock");
+  const ingredient = stock.getByRole("row", { name: /^ING-0001 กล่องบรรจุ/ });
+  await expect(ingredient.getByRole("cell").nth(3)).toHaveText(/^0/);
+  await stock.getByRole("button", { name: "แก้ไข Stock", exact: true }).click();
   await ingredient
     .getByLabel("ยอดคงเหลือสาขาศาลาแดง กล่องบรรจุ", { exact: true })
     .fill("7");
-  await ingredient
-    .getByRole("button", { name: "บันทึก กล่องบรรจุ", exact: true })
+  await stock
+    .getByRole("button", { name: "บันทึก Stock", exact: true })
     .click();
-  await expect(toast(page, /^บันทึกแล้ว$/)).toBeVisible();
-  await expect(ingredient.getByRole("cell").nth(3)).toHaveText(/^7 กล่อง/);
+  await count.getByLabel("เหตุผล", { exact: true }).fill("นับจริง");
+  await count.getByRole("button", { name: "ยืนยัน", exact: true }).click();
+  await expect(ingredient.getByRole("cell").nth(3)).toHaveText(/^7(?!\d)/);
 
   await page.reload();
-  await expect(ingredient.getByRole("cell").nth(2)).toHaveText("0 กล่อง");
-  await expect(ingredient.getByRole("cell").nth(3)).toHaveText(/^7 กล่อง/);
-  await expect(ingredient.getByRole("cell").nth(4)).toHaveText(/^0 กล่อง/);
-  await openPage(page, "Inventory");
+  await openPage(page, "คลังสินค้า");
+  await expect(ingredient.getByRole("cell").nth(2)).toHaveText(/^0/);
+  await expect(ingredient.getByRole("cell").nth(3)).toHaveText(/^7(?!\d)/);
+  await expect(ingredient.getByRole("cell").nth(4)).toHaveText(/^0/);
   await page.getByLabel("ค้นหา Inventory").fill("MAT-0001");
   await expect(material.getByRole("cell").nth(2)).toHaveText(/^0/);
   await expect(material.getByRole("cell").nth(3)).toHaveText(/^11$/);

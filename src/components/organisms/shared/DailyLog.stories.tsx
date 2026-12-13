@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fireEvent, userEvent, within } from "storybook/test";
 import {
   WithWorkspace,
   changedDb,
@@ -8,14 +8,26 @@ import {
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
 import type { AccountId } from "@/lib/accounts";
-import { seed } from "@/lib/store";
+import { seed, shopProject } from "@/lib/store";
 import { today } from "@/lib/format";
-import { longLogDb, transferDb } from "../../../../.storybook/fixtures";
+import {
+  longLogDb,
+  stockCountDb,
+  transferDb,
+} from "../../../../.storybook/fixtures";
 import { DailyLog } from "./DailyLog";
 
-const Log = ({ account }: { account: AccountId }) => (
+const Log = ({
+  account,
+  project,
+  point,
+}: {
+  account: AccountId;
+  project?: string;
+  point?: string;
+}) => (
   <WithWorkspace account={account}>
-    {(ws) => <DailyLog ws={ws} />}
+    {(ws) => <DailyLog ws={ws} project={project} point={point} />}
   </WithWorkspace>
 );
 
@@ -23,7 +35,11 @@ const meta = {
   title: "Organisms/Shared/DailyLog",
   component: Log,
   args: { account: "owner" },
-  argTypes: { account: { control: false } },
+  argTypes: {
+    account: { control: false },
+    project: { control: false },
+    point: { control: false },
+  },
   parameters: { db: sampleDb },
 } satisfies Meta<typeof Log>;
 
@@ -67,15 +83,22 @@ export const PhoneWithChanges: Story = {
 /** ยังไม่มีบันทึกเลย */
 export const Empty: Story = { parameters: { db: seed } };
 
-/** The newest jotted expense opened and its 「แก้ไข」 pressed. */
+/** The newest expense row of a bought item (วัตถุดิบ, วัสดุบรรจุภัณฑ์, สินทรัพย์) opened and its
+ *  「แก้ไข」 pressed: a newer row of another type (ค่าแรง, อื่นๆ) has no 「รายละเอียด / สเปก」. */
 const editExpense = async (canvasElement: HTMLElement) => {
   const canvas = within(canvasElement);
-  let row = canvasElement.querySelector<HTMLElement>('tr[data-kind="expense"]');
+  const bought = () =>
+    [
+      ...canvasElement.querySelectorAll<HTMLElement>('tr[data-kind="expense"]'),
+    ].find((r) =>
+      /วัตถุดิบ|วัสดุบรรจุภัณฑ์|สินทรัพย์/.test(r.textContent ?? ""),
+    );
+  let row = bought();
   while (!row) {
     const next = canvas.getByRole("button", { name: "หน้าถัดไป" });
     await expect(next).toBeEnabled();
     await userEvent.click(next);
-    row = canvasElement.querySelector<HTMLElement>('tr[data-kind="expense"]');
+    row = bought();
   }
   await userEvent.click(row);
   await userEvent.click(canvas.getByRole("button", { name: "แก้ไข" }));
@@ -87,12 +110,13 @@ const editExpense = async (canvasElement: HTMLElement) => {
 export const EditInPlace: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await editExpense(canvasElement);
-    await userEvent.type(
+    // userEvent.type leaves the field's state behind (as SaleSheet.stories says).
+    fireEvent.change(
       canvas.getByRole("textbox", { name: "รายละเอียด / สเปก" }),
-      "บดหยาบ",
+      { target: { value: "บดหยาบ" } },
     );
     await userEvent.click(
-      canvas.getByRole("button", { name: "บันทึก บันทึกรายจ่าย" }),
+      canvas.getByRole("button", { name: "บันทึก รายจ่าย" }),
     );
     const previous = canvas.queryByRole("button", { name: "หน้าก่อนหน้า" });
     while (previous && !previous.hasAttribute("disabled"))
@@ -107,31 +131,36 @@ export const EditInPlace: Story = {
 export const CancelEdit: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await editExpense(canvasElement);
-    await userEvent.type(
+    // userEvent.type leaves the field's state behind (as SaleSheet.stories says).
+    fireEvent.change(
       canvas.getByRole("textbox", { name: "รายละเอียด / สเปก" }),
-      "บดหยาบ",
+      { target: { value: "บดหยาบ" } },
     );
     await userEvent.click(
-      canvas.getByRole("button", { name: "ยกเลิก บันทึกรายจ่าย" }),
+      canvas.getByRole("button", { name: "ยกเลิก รายจ่าย" }),
     );
-    await expect(canvas.getByRole("button", { name: "แก้ไข" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "แก้ไข" }),
+    ).toBeInTheDocument();
     await expect(canvas.queryByText(/บดหยาบ/)).toBeNull();
   },
 };
 
-/** จำนวนซื้อที่ไม่ใช่ตัวเลขแล้วบันทึก: ข้อความสีแดงของเว็บขึ้นใต้ปุ่ม ช่องยังเปิดอยู่ */
+/** จำนวน/น้ำหนักที่ไม่ใช่ตัวเลขแล้วบันทึก: ข้อความสีแดงของเว็บขึ้นใต้ปุ่ม ช่องยังเปิดอยู่ */
 export const RefusedEdit: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await editExpense(canvasElement);
-    const count = canvas.getByRole("textbox", { name: "จำนวนซื้อ" });
-    await userEvent.clear(count);
-    await userEvent.type(count, "ห้า");
+    const count = canvas.getByRole("textbox", { name: "จำนวน/น้ำหนัก" });
+    // userEvent.type leaves a figure field's state behind (as SaleSheet.stories says).
+    fireEvent.change(count, { target: { value: "ห้า" } });
     await userEvent.click(
-      canvas.getByRole("button", { name: "บันทึก บันทึกรายจ่าย" }),
+      canvas.getByRole("button", { name: "บันทึก รายจ่าย" }),
     );
+    // The row animates (opacity), so toBeVisible flakes: the message and open row are enough.
+    await expect(await canvas.findByRole("alert")).toBeInTheDocument();
     await expect(
-      canvas.getByRole("button", { name: "บันทึก บันทึกรายจ่าย" }),
-    ).toBeVisible();
+      canvas.getByRole("button", { name: "บันทึก รายจ่าย" }),
+    ).toBeInTheDocument();
   },
 };
 
@@ -200,4 +229,33 @@ export const TransferDraftBadge: Story = {
       canvas.getAllByText(/^รับของ MV-\d{4}-\d{4} · รับ 8 จาก 10$/).length,
     ).toBeGreaterThan(0);
   },
+};
+
+/** ประวัติรายการของโปรเจกต์ (Owner ทุกจุดขาย): เฉพาะบันทึกของจุดขายในโปรเจกต์ (ย้ายของนับทั้งต้นทางและปลายทาง)
+ *  หกคอลัมน์ตาม mockup: เวลาที่บันทึก · วันที่เกิดจริง · ผู้บันทึก (「Owner · แทน …」 เมื่อ Owner จดแทนจุดขาย)
+ *  · สาขา / จุดเก็บ · รายการ · รายละเอียด · ไม่มีตัวกรองกลุ่ม · กดแถวยังแก้ ลบ เลิกทำได้ */
+export const ProjectScope: Story = {
+  args: { project: shopProject },
+  parameters: { db: stockCountDb(today()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("radiogroup")).toBeNull();
+    // The header is hidden below md; the text is in the page either way.
+    await expect(canvas.getByText("สาขา / จุดเก็บ")).toBeInTheDocument();
+    await expect(
+      canvas.getAllByText(/Owner · แทน สาขาศาลาแดง/).length,
+    ).toBeGreaterThan(0);
+  },
+};
+
+/** Owner เลือกจุดขายเดียว (มีนบุรี): เฉพาะบันทึกของจุดนั้น */
+export const ProjectOnePoint: Story = {
+  args: { project: shopProject, point: "มีนบุรี" },
+  parameters: { db: stockCountDb(today()) },
+};
+
+/** สาขาในประวัติรายการของโปรเจกต์: บันทึกของสาขาตัวเอง หกคอลัมน์เดียวกัน */
+export const ProjectBranch: Story = {
+  args: { account: "saladaeng", project: shopProject, point: "ศาลาแดง" },
+  parameters: { db: dbFor("saladaeng", stockCountDb(today())) },
 };

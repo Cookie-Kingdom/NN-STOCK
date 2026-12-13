@@ -7,6 +7,7 @@ import {
   rawMeatTypes,
   configMaterials,
   ingredientList,
+  paragonProject,
   seed,
   type Actor,
   type Database,
@@ -21,7 +22,8 @@ const owner: Actor = { role: "owner" };
  *  and no sale yet, and a sale with no money typed: both show the yellow. Each branch took the
  *  rest of its first stock in ten days ago (รับเพิ่ม on that day's sheets) and saved its daily
  *  sheets since (some with waste, one waste with no reason); มีนบุรี was closed two days ago (no sheet, no sale: nothing is asked of
- *  that day); today's sheets are not saved yet. */
+ *  that day, jotted as not selling); today's sheets are not saved yet. The daily sheets and the
+ *  gift notes are kept as old notes (2026-12-13): they move no stock but the gifts. */
 export function sampleData(endDate: string): Database {
   let db = structuredClone(seed);
   const add = (
@@ -54,6 +56,8 @@ export function sampleData(endDate: string): Database {
     return entry.lotId;
   };
   const [saladaeng, minburi] = branches;
+  const ago = (days: number) =>
+    new Date(Date.parse(endDate) - days * 86400000).toISOString().slice(0, 10);
   // 「รายการวัตถุดิบ」: the two ingredients of the branches' Stock sheets (ING-0001, ING-0002).
   const [rice, chili] = ["ing-rice", "ing-chili"];
   db = mutate(
@@ -63,6 +67,26 @@ export function sampleData(endDate: string): Database {
     {
       // This sample predates cooked types and their product recipe.
       meatTypes: JSON.stringify(rawMeatTypes(seed.config)),
+      // A booth that ended before the sample's last month: sample data only (2026-12-13).
+      projects: JSON.stringify([
+        ...JSON.parse(seed.config.projects),
+        {
+          id: "central-world",
+          name: "Nerdnuea x Central World",
+          slug: "central-world",
+          type: "booth",
+          points: [
+            {
+              id: "pt-2",
+              name: "บูธ Central World",
+              from: ago(34),
+              to: ago(28),
+              channels: ["sales.cash", "sales.qr"],
+              rent: "15000",
+            },
+          ],
+        },
+      ]),
       boxRecipe: "[]",
       ingredientList: JSON.stringify([
         { id: rice, name: "ข้าวเหนียวดิบ", unit: "กก." },
@@ -102,6 +126,49 @@ export function sampleData(endDate: string): Database {
         ...configMaterials(db.config),
         { id: "demo-vacuum-bag", name: "ถุงสูญญากาศ", unit: "ชิ้น" },
       ]),
+    },
+    "",
+    new Date(Date.parse(endDate) - 35 * 86400000).toISOString().slice(0, 10),
+  );
+  // Two menus of the booths only, priced on their cash and QR channels (Menu & Recipe), so a
+  // booth's sale sheet has more than the box to count.
+  const booths = [paragonProject, "central-world"];
+  const boothMenus = [
+    [
+      "menu-jerky",
+      "เนื้อแดดเดียว ถุงเล็ก",
+      "ถุง",
+      "159",
+      [
+        ["meat", "80"],
+        ["m2", "1"],
+      ],
+    ],
+    ["menu-chili", "น้ำพริกเนื้อ", "กระปุก", "89", [[chili, "1"]]],
+  ] as const;
+  db = mutate(
+    db,
+    owner,
+    "config",
+    {
+      products: JSON.stringify([
+        { id: "box", name: "กล่องมาตรฐาน", items: [] },
+        ...boothMenus.map(([id, name, unit, , items]) => ({
+          id,
+          name,
+          unit,
+          category: "ขายหน้าบูธ",
+          projects: booths,
+          items: items.map(([item, qty]) => ({ id: item, qty })),
+        })),
+      ]),
+      productMoney: JSON.stringify(
+        boothMenus.map(([id, , , price]) => ({
+          id,
+          price,
+          channels: ["sales.cash", "sales.qr"],
+        })),
+      ),
     },
     "",
     new Date(Date.parse(endDate) - 35 * 86400000).toISOString().slice(0, 10),
@@ -433,12 +500,14 @@ export function sampleData(endDate: string): Database {
     daysAgo: number,
     time: string,
     receivedQty: number,
+    note = "",
   ) => {
     const transferId = db.entries.at(-1)!.id;
     add(by, "transferReceive", daysAgo, time, {
       transferId,
       receivedQty,
       receiver: "พนักงานสาขา",
+      ...(note && { note }),
     });
   };
   add(owner, "transfer", 8, "09:20", {
@@ -464,7 +533,7 @@ export function sampleData(endDate: string): Database {
     to: minburi,
     qty: 3,
   });
-  receive(minburi, 3, "15:00", 2);
+  receive(minburi, 3, "15:00", 2, "ถุงขาด 1");
   add(owner, "transfer", 0, "11:00", {
     item: "พริกป่น",
     to: saladaeng,
@@ -551,18 +620,44 @@ export function sampleData(endDate: string): Database {
   }
   for (let d = 35; d >= 1; d--)
     for (const [bi, branch] of branches.entries()) {
-      // Closed that day: no note at all, so no sale is due.
-      if (branch === minburi && d === 2) continue;
+      // Closed that day: jotted as not selling (2026-12-13).
+      if (branch === minburi && d === 2) {
+        add(branch, "sale", d, "21:25", { closed: 1 });
+        continue;
+      }
       const boxes = 20 + ((d * 37 + bi * 11) % 16);
+      // The pieces per channel and what LINE MAN reported (saleLines).
       const values: Record<string, string | number> = {
-        boxes,
+        "qty.box.lineMan": boxes,
         lineMan: Math.round(boxes * 350 * 0.97 + ((d * 3 + bi) % 6) * 30),
       };
-      // A core field left empty.
+      // The report left empty: listed as missing.
       if (branch === saladaeng && d === 3) delete values.lineMan;
+      // Two boxes given away with the day's sales.
       if (branch === saladaeng && d === 1)
-        Object.assign(values, { expense: 150 });
+        Object.assign(values, { "gift.box": 2, giftTo: "@foodreview" });
       add(branch, "sale", d, bi ? "21:25" : "21:10", values);
+      // One saved before the lines, boxes with no money typed: its money waits (unpricedSales).
+      if (branch === saladaeng && d === 4)
+        db.entries.at(-1)!.values = { boxes: String(boxes) };
     }
+  // The Central World booth's week (34..28 days ago): cash and QR, a box given away, and a
+  // day it did not open.
+  for (let d = 34; d >= 28; d--)
+    add(
+      "pt-2",
+      "sale",
+      d,
+      "20:30",
+      d === 31
+        ? { closed: 1 }
+        : {
+            "qty.box.sales.cash": 12 + (d % 5),
+            "sales.cash": (12 + (d % 5)) * 350,
+            "qty.box.sales.qr": 6 + (d % 3),
+            "sales.qr": (6 + (d % 3)) * 350,
+            ...(d === 30 && { "gift.box": 1, giftTo: "ลูกค้าประจำ" }),
+          },
+    );
   return db;
 }

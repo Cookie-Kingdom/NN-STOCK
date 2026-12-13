@@ -58,7 +58,7 @@ export function WorkspaceShell({
                       variant="primary"
                       // Not while the seed stands in for the server payload: a form would read it.
                       disabled={!ws.loaded}
-                      // `jot` presets the project of Finance's and Paragon Finance's forms.
+                      // `jot` presets the project of a project Finance's forms.
                       onClick={() => ws.jot({ kind })}
                     >
                       {/* A button is an action: the ledger forms' titles are only nouns. */}

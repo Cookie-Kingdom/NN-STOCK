@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 import {
   branchCategories,
-  branches,
   capitalOutType,
   companyPayer,
   incomeTypes,
@@ -18,12 +17,22 @@ import {
   suppliers,
   payCategories,
   payrollCategory,
-  placeLabel,
-  places,
+  centralPlace,
+  countReasons,
+  projects,
+  projectName,
+  placeName,
+  placesOf,
+  investCategories,
+  staffList,
   productKey,
   products,
   salesChannels,
+  pointMenus,
+  pointOf,
+  saleQtyKey,
   saleTotal,
+  giftKey,
   sheets,
   stockCategories,
   type Actor,
@@ -47,6 +56,7 @@ import {
   assetType,
   expenseBought,
   expenseTypes,
+  inventoryItems,
   labourType,
   packagingType,
   knownSku,
@@ -76,6 +86,9 @@ export type Field = {
     /* A ใบรับสินค้า's item lines: a JSON list `[{ name, unit, qty, price }]` (`receiptLines()`
      * reads it); qty and price a number or "". Its dialog (GoodsReceiptDialog) edits it. */
     | "receiptLines"
+    /* A supply PO's lines or its receipt's: a JSON list (`supplyLines()` reads it), edited on
+     * the Inventory tab 「สั่งซื้อและรับของ」 only. */
+    | "supplyLines"
     /* A Thai address in parts: JSON `{ house, moo, … }` (`lib/address.ts`), or the one line of
      * text saved before them. Its dialog edits it (AddressFields). */
     | "address";
@@ -291,8 +304,9 @@ const known = (db: Database, first: string[], ...keys: [NoteKind, string][]) =>
     ]),
   ].map((value) => ({ value, label: value }));
 const isStock = (values: Values) => stockCategories.includes(values.category);
-/** A place to keep stock in: the central warehouse or a branch. */
+/** A place to keep stock in: the central warehouse or a point of sale of a live project. */
 const placeField = (
+  db: Database,
   key: string,
   label: string,
   extra?: Partial<Field>,
@@ -300,17 +314,40 @@ const placeField = (
   key,
   label,
   type: "select",
-  options: places.map((value) => ({ value, label: placeLabel(value) })),
+  options: [
+    centralPlace,
+    ...live(projects(db.config)).flatMap((p) => p.points.map((pt) => pt.id)),
+  ].map((value) => ({ value, label: placeName(db.config, value) })),
   ...extra,
 });
+/** The staff members of 「รายชื่อพนักงาน」 `pick` keeps, live or the one the note names. */
+const staffOptions = (
+  db: Database,
+  kept: Values,
+  pick: (s: ReturnType<typeof staffList>[number]) => boolean,
+) =>
+  staffList(db.config)
+    .filter((s) => pick(s) && (!s.removed || s.id === kept.staff))
+    .map((s) => ({
+      value: s.id,
+      label: s.role ? `${s.name} · ${s.role}` : s.name,
+    }));
 /** Whose money a ledger row is: บริษัท or a project by its name, in one pick (`mutate` splits it
- *  into purpose and project). */
-const purposeField = (db: Database, label: string): Field =>
+ *  into purpose and project). The note being edited keeps its project, a removed one too. */
+const purposeField = (db: Database, label: string, kept: Values): Field =>
   text("purpose", label, {
     type: "select",
     options: [
       { value: "company", label: ledgerPurposes.company },
-      ...choices(projectChoices(db)),
+      ...[
+        ...new Set([
+          ...projectChoices(db),
+          ...(kept.purpose === "project" && kept.project ? [kept.project] : []),
+        ]),
+      ].map((value) => ({
+        value,
+        label: projectName(db.config, value),
+      })),
     ],
   });
 /** Which sheet a `daily` note is of: the Stock page's or the Inventory page's. */
@@ -418,10 +455,17 @@ const poLotField = (db: Database): Field => ({
   label: "PO",
   type: "select",
   when: (values) => !!values.poLotId,
-  options: [...purchaseLots(db), ...shipments(db)].map((lot) => ({
-    value: lot.id,
-    label: lot.poId,
-  })),
+  options: [
+    ...[...purchaseLots(db), ...shipments(db)].map((lot) => ({
+      value: lot.id,
+      label: lot.poId,
+    })),
+    // A supply PO's row is the PO's own (`ledgerRows`).
+    ...entries(db, "supplyOrder").map((e) => ({
+      value: e.id,
+      label: e.values.orderNumber ?? "",
+    })),
+  ],
 });
 /** A round step's `dispatchId`: the dispatch rounds of `lotId` (every live one when no lot is
  *  given, as a row reading a saved value needs), newest first. */
@@ -498,7 +542,7 @@ export function fields(
             ],
           }),
         ),
-        core(placeField("warehouse", "คลัง")),
+        core(placeField(db, "warehouse", "คลัง")),
         core(number("qty", "ยอดคงเหลือ", undefined, { signed: true })),
         core(text("note", "เหตุผล", { type: "textarea" })),
         // The balance when the count was saved (T11): shown beside the count, never typed.
@@ -759,7 +803,10 @@ export function fields(
           label: "สาขา",
           type: "select",
           when: (values) => isStock(values) && by.role !== "branch",
-          options: branches.map((value) => ({ value, label: value })),
+          // Any point of a live project: its stock is where the payment's quantity goes.
+          options: live(projects(db.config))
+            .flatMap((p) => p.points)
+            .map((pt) => ({ value: pt.id, label: pt.name })),
         },
         text("supplier", "ผู้ขาย / ร้านค้า", {
           type: "select",
@@ -791,30 +838,62 @@ export function fields(
         ),
       ];
     }
-    case "sale":
-      return [
-        ...productFields(db, kept),
-        number(saleTotal.key, saleTotal.name, "บาท", {
-          hint: "ยอดของวันจากเครื่องรับ order ของสาขา",
-        }),
-        // One money field per sales channel in Settings, a breakdown of the total.
-        ...salesChannels(db.config)
-          .filter((channel) => !channel.removed || kept[channel.key])
-          .map((channel, index) =>
-            number(
-              channel.key,
-              `ยอดขาย ${channel.name}`,
-              "บาท",
-              index ? undefined : { hint: "ยอดจริงตามที่ LINE MAN แจ้ง" },
-            ),
+    /* A point's sale of a day (2026-12-13, the mockup's table): pieces per menu × channel of the
+     * point (`pointMenus`), gift pieces per menu, who got them, the money each channel of the
+     * point reported, a proof. A day it did not sell is the same note with `closed` (`mutate`
+     * checks the day). A field the point no longer offers stands on a note that holds it. */
+    case "sale": {
+      const channels = salesChannels(db.config);
+      const name = (key: string) =>
+        channels.find((c) => c.key === key)?.name ?? key;
+      const list = products(db.config);
+      const menus = pointMenus(db.config, by.branch ?? "");
+      const grid = menus.flatMap(({ product, channels: sold }) => [
+        ...sold.map((key) =>
+          count(
+            saleQtyKey(product.id, key),
+            `${product.name} · ${name(key)}`,
+            product.unit,
           ),
-        number("expense", "ค่าใช้จ่ายสาขา", "บาท", { hint: once }),
-        text("payer", "ผู้จ่าย / ผู้สำรองจ่าย", {
-          // The shop pays every bill: asked no more; an older note's payer stands.
-          when: (values) => !!(values.payer || kept.payer),
-        }),
+        ),
+        count(giftKey(product.id), `กล่องแจก ${product.name}`, product.unit),
+      ]);
+      const extra = Object.keys(kept)
+        .filter(
+          (key) =>
+            /^(qty|gift)\./.test(key) &&
+            kept[key] &&
+            !grid.some((f) => f.key === key),
+        )
+        .map((key) =>
+          count(key, list.find((p) => key.split(".")[1] === p.id)?.name ?? key),
+        );
+      const reported = [
+        ...(pointOf(db.config, by.branch ?? "")?.channels ?? []).filter((key) =>
+          channels.some((c) => c.key === key && !c.removed),
+        ),
+        ...channels.map((c) => c.key).filter((key) => kept[key]),
+      ];
+      // A note saved before the lines (2026-12-13) keeps its own fields, read and edited.
+      const old = [
+        ...productFields(db, kept),
+        number(saleTotal.key, saleTotal.name, "บาท"),
+        number("expense", "ค่าใช้จ่ายสาขา", "บาท"),
+      ]
+        .filter((f) => kept[f.key])
+        .map((f) => ({ ...f, core: false }));
+      return [
+        ...grid,
+        ...extra,
+        ...old,
+        text("giftTo", "กล่องแจกให้ใคร"),
+        ...[...new Set(reported)].map((key) =>
+          number(key, `ยอดตามรายงาน ${name(key)}`, "บาท"),
+        ),
+        { key: "closed", label: "ไม่มีขาย", hidden: true },
         ...more(file("หลักฐานยอดขาย"), note),
       ];
+    }
     case "receive":
       return [
         // On a Lot รมควัน the meat is the Lot's kind.
@@ -889,7 +968,7 @@ export function fields(
               type === packagingType ||
               type === ingredientType ||
               type === assetType
-                ? "เพิ่มรายการใหม่ที่เมนู Product"
+                ? "เพิ่มรายการใหม่ที่หน้าตั้งค่า"
                 : "ยังไม่มีรายการให้เลือก",
           }),
         ),
@@ -900,13 +979,25 @@ export function fields(
             !listed.includes(values.itemType) &&
             !capital(values),
         }),
+        // ค่าแรง (Staff 2026-12-13): who of 「รายชื่อพนักงาน」 was paid; their name fills รายการ.
+        text("staff", "พนักงาน", {
+          type: "select",
+          group: "extra",
+          options: staffOptions(db, kept, () => true),
+          when: (v) => v.itemType === labourType,
+        }),
         number("amount", "ยอดจ่าย", "บาท", { group: "detail" }),
         number("qty", "จำนวน/น้ำหนัก", undefined, { when: bought }),
         // No สถานะ: an expense is paid; money owed comes from the POs.
         // บริษัท or a project by its name, in one pick: `mutate` saves it as purpose and project.
-        { ...purposeField(db, "รายจ่ายของ"), when: (v) => !capital(v) },
+        { ...purposeField(db, "รายจ่ายของ", kept), when: (v) => !capital(v) },
+        // Investment (2026-12-13): spent from the capital, by category; ถอนทุน never is.
+        select("investCategory", "ใช้เงินลงทุน (หมวด)", investCategories, {
+          when: (v) => !capital(v),
+          group: "extra",
+        }),
         // Where what was bought is kept or stands; none typed (an old row) is the central warehouse.
-        placeField("warehouse", "สถานที่", { when: (v) => !capital(v) }),
+        placeField(db, "warehouse", "สถานที่", { when: (v) => !capital(v) }),
         // An asset (Accounting 2026-12-12, the mockup's register): its kind, when it went into
         // use, its own life and salvage value, and its sale or write-off (`assetTerms`).
         select(
@@ -963,11 +1054,30 @@ export function fields(
           "ช่องทางขาย",
           Object.fromEntries(
             salesChannels(db.config)
-              .filter((c) => !c.removed || c.key === kept.channel)
+              // A direct channel (QR) is received with its sale: no income note for it.
+              .filter(
+                (c) =>
+                  (!c.removed && c.settle !== "direct") ||
+                  c.key === kept.channel,
+              )
               .map((c) => [c.key, c.name]),
           ),
           { when: (values) => values.incomeType === "sales" },
         ),
+        // Booth cash handed over (a `handover` channel): the point that held it (`boothCash`).
+        text("point", "จุดขายที่นำส่ง", {
+          type: "select",
+          group: "extra",
+          when: (values) => values.incomeType === "sales",
+          options: [
+            ...new Set([
+              ...live(projects(db.config)).flatMap((p) =>
+                p.points.map((pt) => pt.id),
+              ),
+              ...(kept.point ? [kept.point] : []),
+            ]),
+          ].map((value) => ({ value, label: placeName(db.config, value) })),
+        }),
         text("reference", "เลขที่อ้างอิง", { group: "extra" }),
         // Core and must-fill on every income (Accounting 2026-12-07); `mutate` still lets an
         // older sales receipt naming its channel keep it empty.
@@ -978,7 +1088,9 @@ export function fields(
             options: choices(
               [
                 ...new Set([
-                  ...branches.map(placeLabel),
+                  ...live(projects(db.config)).flatMap((p) =>
+                    p.points.map((pt) => pt.name),
+                  ),
                   "อื่นๆ",
                   kept.item || "",
                 ]),
@@ -990,7 +1102,7 @@ export function fields(
         // No สถานะ: money in is jotted once it is in hand (nothing is awaited, nothing cancelled).
         core(number("amount", "ยอดรับ", "บาท", { group: "detail" })),
         // As the expense form's รายจ่ายของ: บริษัท or a project by its name, split by `mutate`.
-        { ...purposeField(db, "รายรับของ"), when: trade },
+        { ...purposeField(db, "รายรับของ", kept), when: trade },
         // Saved as the channel's name, as the ledger reads it (an older typed one stands).
         text("customer", "รับจาก", {
           group: "extra",
@@ -1008,14 +1120,18 @@ export function fields(
       ];
     }
     case "transfer":
-      // Smoked meat (jotted on its PO รมควัน): from where it is kept at Foodiva to a branch.
+      // Smoked meat (jotted on its PO รมควัน): from where it is kept at Foodiva to a point.
       if (lotId)
         return [
           core(
             select(
               "to",
               "สาขาปลายทาง",
-              Object.fromEntries(branches.map((b) => [b, placeLabel(b)])),
+              Object.fromEntries(
+                live(projects(db.config)).flatMap((p) =>
+                  p.points.map((pt) => [pt.id, pt.name]),
+                ),
+              ),
             ),
           ),
           core(number("qty", "น้ำหนัก", "กก.")),
@@ -1037,8 +1153,8 @@ export function fields(
             ],
           }),
         ),
-        core(placeField("from", "ต้นทาง")),
-        core(placeField("to", "ปลายทาง")),
+        core(placeField(db, "from", "ต้นทาง")),
+        core(placeField(db, "to", "ปลายทาง")),
         core(number("qty", "จำนวน")),
         note,
       ];
@@ -1063,10 +1179,130 @@ export function fields(
         // T10: what arrived (0 up to the quantity sent; empty is all of it) and who took it.
         core(number("receivedQty", "จำนวนที่รับ")),
         core(text("receiver", "ผู้รับ")),
-        note,
+        // 2026-12-13: a receipt short of what was sent says why here (mutate).
+        { ...note, label: "หมายเหตุ / เหตุผลถ้ารับไม่ครบ" },
         file("หลักฐานการรับ"),
         // Filled only by the Owner, by editing the receipt: it closes ค้างตรวจ (mutate).
         text("checkNote", "ผลตรวจส่วนต่าง", { type: "textarea", more: true }),
+      ];
+    /* 2026-12-13: what one item counted at one place. A point counts its own (its account,
+     * or the Owner for it); the Owner the central warehouse too. `mutate` stamps the system's
+     * figure then (`before`), the code and the name; a difference or a damaged unit needs a
+     * reason, 「อื่น ๆ」 a note. The Owner sends it back by editing in `recountNote`. */
+    case "stockCount":
+      return [
+        {
+          key: "place",
+          label: "จุดเก็บที่นับ",
+          type: "select",
+          options: (by.role === "branch"
+            ? [by.branch ?? ""]
+            : placesOf(db.config)
+          ).map((value) => ({ value, label: placeName(db.config, value) })),
+        },
+        {
+          key: "item",
+          label: "รายการ",
+          type: "select",
+          search: true,
+          options: inventoryItems(db)
+            .filter((item) => !item.removed || item.id === kept.item)
+            .map((item) => ({ value: item.id, label: item.name })),
+        },
+        number("qty", "นับได้ (ของดี)"),
+        number("damaged", "เสียหาย"),
+        select(
+          "reason",
+          "เหตุผล",
+          Object.fromEntries(countReasons.map((r) => [r, r])),
+        ),
+        text("note", "รายละเอียด / หลักฐาน"),
+        file("หลักฐานการนับ"),
+        number("before", "ยอดตามระบบ", undefined, {
+          signed: true,
+          hidden: true,
+        }),
+        // Filled only by the Owner, by editing the count: it asks for a recount (mutate).
+        text("recountNote", "เหตุผลให้นับใหม่", {
+          type: "textarea",
+          more: true,
+        }),
+      ];
+    /* Staff 2026-12-13: a daily staff member's day at one place (a point its own; the Owner
+     * any), full or half, and OT hours. `mutate` refuses a monthly or deleted member and a
+     * second day of one member on one date. */
+    case "workDay":
+      return [
+        // Not core: none may be left for later (mutate refuses an empty one).
+        {
+          key: "staff",
+          label: "พนักงาน",
+          type: "select",
+          options: staffOptions(db, kept, (s) => s.type === "daily"),
+        },
+        {
+          key: "place",
+          label: "ทำงานที่",
+          type: "select",
+          options: (by.role === "branch"
+            ? [by.branch ?? ""]
+            : placesOf(db.config)
+          ).map((value) => ({ value, label: placeName(db.config, value) })),
+        },
+        select("days", "วัน", { "1": "เต็มวัน", "0.5": "ครึ่งวัน" }),
+        number("ot", "OT", "ชม."),
+        note,
+      ];
+    /* A supply PO (Inventory 2026-12-13): the seller, where it is delivered (the central
+     * warehouse or a point that has not ended) and its lines, edited on the Inventory tab
+     * 「สั่งซื้อและรับของ」 only (`hidden` here). `cancelled` "1" is its 「ยกเลิก」. mutate checks
+     * the lines and issues `orderNumber` (PS-YYYY-NNNN). */
+    case "supplyOrder":
+      return [
+        text("supplier", "ผู้ขาย", {
+          type: "select",
+          search: true,
+          options: choices(
+            [
+              ...new Set([...liveSuppliers(db.config), kept.supplier ?? ""]),
+            ].filter(Boolean),
+          ),
+        }),
+        {
+          key: "to",
+          label: "ส่งของที่",
+          type: "select",
+          // A point that ended is refused by mutate, on the PO's date.
+          options: [
+            ...new Set([...placesOf(db.config), ...(kept.to ? [kept.to] : [])]),
+          ].map((value) => ({ value, label: placeName(db.config, value) })),
+        },
+        { key: "lines", label: "รายการ", type: "supplyLines", hidden: true },
+        note,
+        { key: "cancelled", label: "ยกเลิก", hidden: true },
+      ];
+    /* Its one receipt: the PO, the qty of each line that came in and its expiry (the dialog
+     * of the Inventory tab, `hidden` here), the seller's invoice number. */
+    case "supplyReceive":
+      return [
+        {
+          key: "orderId",
+          label: "ใบสั่งซื้อ",
+          type: "select",
+          hidden: true,
+          options: entries(db, "supplyOrder").map((e) => ({
+            value: e.id,
+            label: e.values.orderNumber ?? "",
+          })),
+        },
+        {
+          key: "lines",
+          label: "รายการที่รับ",
+          type: "supplyLines",
+          hidden: true,
+        },
+        text("invoiceNumber", "เลขที่ Invoice ผู้ขาย"),
+        note,
       ];
   }
 }

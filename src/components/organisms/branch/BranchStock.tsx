@@ -1,18 +1,12 @@
 "use client";
 
-import { useState, type ComponentProps, type ReactNode } from "react";
-import { Button } from "@/components/atoms/Button";
-import { Input } from "@/components/atoms/Input";
+import type { ComponentProps, ReactNode } from "react";
 import { PaginatedTable } from "@/components/molecules/PaginatedTable";
-import { Caption, Muted } from "@/components/atoms/Text";
-import { DayCard } from "@/components/molecules/DayCard";
+import { Muted } from "@/components/atoms/Text";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
-import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { qty as fmt, thaiDay } from "@/lib/format";
-import { meatTypeOf, pendingTransfers, stockLines } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { DailySheet } from "./DailySheet";
 
 const tones = {
   warning: "bg-warning-subtle font-medium text-warning",
@@ -175,138 +169,5 @@ export function StatusCells({
         className={className}
       />
     </>
-  );
-}
-
-/** 「รอรับของ」 (T10): what was sent to the branch and waits for its receipt, oldest first, each
- *  with 「รับของ」, which opens the receipt on it. Nothing while none waits. */
-function PendingTransfers({ ws }: { ws: Workspace }) {
-  const list = pendingTransfers(ws.db, ws.account.branch ?? "");
-  if (!list.length) return null;
-  return (
-    <DayCard
-      aria-label="รอรับของ"
-      title="รอรับของ"
-      tone="warning"
-      className="[&_:is(td,th)+:is(td,th)]:border-l"
-      aside={<Caption>{list.length} รายการ</Caption>}
-    >
-      <StockTable
-        paginate={false}
-        columns={["เลขที่", "รายการ", "จำนวน", "วันที่ส่ง", ""]}
-        right={["จำนวน"]}
-      >
-        {list.map((e) => (
-          <tr key={e.id}>
-            <Cell className="font-mono whitespace-nowrap text-accent">
-              {e.values.transferNumber || <Muted as="span">—</Muted>}
-            </Cell>
-            <Cell className="font-semibold">
-              {e.values.itemName || e.values.item || <Muted as="span">—</Muted>}
-            </Cell>
-            <Cell right>
-              {fmt(Number(e.values.qty) || 0)}
-              {/* Meat (by kind, or on a PO รมควัน) is in kg. */}
-              {(e.values.meatType ||
-                (e.lotId &&
-                  meatTypeOf(ws.db.lots.find((lot) => lot.id === e.lotId)))) &&
-                " กก."}
-            </Cell>
-            <Cell className="whitespace-nowrap">{thaiDay(e.date)}</Cell>
-            <Cell className="w-px">
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() =>
-                  ws.jot({
-                    kind: "transferReceive",
-                    values: { transferId: e.id },
-                  })
-                }
-              >
-                รับของ
-              </Button>
-            </Cell>
-          </tr>
-        ))}
-      </StockTable>
-    </DayCard>
-  );
-}
-
-/** A branch's Stock: what waits for its receipt (`PendingTransfers`), then the daily sheet of
- *  its meat, its raw rice (a branch that steams its own, V2-BR-08) and its chili. */
-export function BranchMeatStock({ ws }: { ws: Workspace }) {
-  return (
-    <div className="flex flex-col gap-4">
-      <PendingTransfers ws={ws} />
-      <DailySheet ws={ws} sheet="meat" />
-    </div>
-  );
-}
-
-/** A branch's Inventory: the daily sheet of its materials and, read-only, whatever else it
- *  holds: every SKU that is not a material of the list and whose balance at the branch is not
- *  zero. One search over the sheet's rows and that table. */
-export function BranchStock({ ws }: { ws: Workspace }) {
-  const { db, today } = ws;
-  const branch = ws.account.branch ?? "";
-  const [search, setSearch] = useState("");
-  const word = search.trim().toLowerCase();
-  const others = stockLines(db, today).filter(
-    (line) =>
-      !line.materialId &&
-      (line.at[branch] ?? 0) !== 0 &&
-      (!word ||
-        line.name.toLowerCase().includes(word) ||
-        line.sku.toLowerCase().includes(word)),
-  );
-  return (
-    <div className="flex flex-col gap-4">
-      <Input
-        type="search"
-        variant="filter"
-        aria-label="ค้นหา"
-        placeholder="ค้นหารายการ หรือรหัส"
-        className="min-h-11"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-      />
-      <DailySheet ws={ws} sheet="materials" word={word} />
-      {others.length > 0 && (
-        <DayCard
-          aria-label="สินทรัพย์อื่นของสาขา"
-          title="สินทรัพย์อื่นของสาขา"
-          className="[&_:is(td,th)+:is(td,th)]:border-l"
-          aside={<Caption>{others.length} รายการ</Caption>}
-        >
-          <StockTable
-            columns={["รหัส", "รายการ", "คงเหลือ"]}
-            right={["คงเหลือ"]}
-          >
-            {others.map((line) => (
-              <tr key={line.sku}>
-                <Cell className="font-mono whitespace-nowrap text-accent">
-                  {line.sku}
-                </Cell>
-                <Cell className="font-semibold">
-                  {line.name || <Muted as="span">—</Muted>}
-                </Cell>
-                <Left n={line.at[branch]} />
-              </tr>
-            ))}
-          </StockTable>
-        </DayCard>
-      )}
-      {/* A line per subject, close together: one note, not four. */}
-      <div className="flex flex-col gap-1">
-        <Caption>
-          {
-            '"สินทรัพย์อื่นของสาขา" คือของที่ซื้อเข้าหรือย้ายมาให้สาขา ไม่อยู่ในใบสต๊อกรายวัน ตัวเลขสีแดงคือยอดติดลบ'
-          }
-        </Caption>
-        <Caption>เนื้อและวัตถุดิบอยู่ที่หน้า Stock</Caption>
-      </div>
-    </div>
   );
 }

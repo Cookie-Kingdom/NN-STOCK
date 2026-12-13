@@ -64,20 +64,21 @@ describe("payout days per sales channel", () => {
       channels("3"),
       saladaeng,
       "sale",
-      { lineMan: "1000" },
+      { "qty.box.lineMan": "2", lineMan: "700" },
       "",
       day,
     );
     expect(owedAt(db, "2026-11-27")).toBe(0);
-    expect(owedAt(db, day)).toBeCloseTo(900);
-    expect(owedAt(db, "2026-11-30")).toBeCloseTo(900);
+    // 2 × 350 less LINE MAN's 10 %.
+    expect(owedAt(db, day)).toBeCloseTo(630);
+    expect(owedAt(db, "2026-11-30")).toBeCloseTo(630);
     expect(owedAt(db, "2026-12-01")).toBe(0);
     // Paid the same day: never owed at a day's end.
     const now = mutate(
       channels(""),
       saladaeng,
       "sale",
-      { lineMan: "1000" },
+      { "qty.box.lineMan": "2", lineMan: "700" },
       "",
       day,
     );

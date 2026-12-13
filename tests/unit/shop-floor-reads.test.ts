@@ -107,7 +107,13 @@ const receive = (transfer: Entry, date: string, values: Values = {}) =>
   entry(
     "transferReceive",
     date,
-    { transferId: transfer.id, receivedQty: "9", receiver: "ก้อย", ...values },
+    {
+      transferId: transfer.id,
+      receivedQty: "9",
+      receiver: "ก้อย",
+      note: "ขาด 1",
+      ...values,
+    },
     { role: "branch", branch: saladaeng },
   );
 const at = (d: Database, date: string) => itemBalances(d, item, date);
@@ -258,7 +264,12 @@ describe("T10: in transit and the moving average cost", () => {
       sent,
       { role: "branch", branch: saladaeng, actor: "owner" },
       "transferReceive",
-      { transferId: transfer.id, receivedQty: "45", receiver: "ก้อย" },
+      {
+        transferId: transfer.id,
+        receivedQty: "45",
+        receiver: "ก้อย",
+        note: "ถุงขาด",
+      },
       "",
       "2026-12-05",
     );

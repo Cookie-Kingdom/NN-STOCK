@@ -24,7 +24,8 @@ const Sales = ({ account }: { account: AccountId }) => (
 const meta = {
   title: "Organisms/Branch/BranchSales",
   component: Sales,
-  // 「แก้ไข」 and 「ลบ」 open a modal <dialog>: one per story would stack on a Docs page.
+  // A form with its confirm dialogs, and 「แก้ไข」 / 「ลบ」 open a modal <dialog>: one per
+  // story would stack on a Docs page.
   tags: ["!autodocs"],
   args: { account: "saladaeng" },
   argTypes: { account: { control: false } },
@@ -34,16 +35,16 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Sales ของศาลาแดง: บนสุดคือยอดของวันนี้ (กล่องที่ขาย ยอดขาย กล่องแจก) ·
- *  ใต้ลงมาคือยอดขายและกล่องแจกที่สาขาจดไว้ วันละการ์ด วันล่าสุดอยู่บน 7 วันแรก แล้วมี「ดูเพิ่มเติม」·
- *  กดแถวเพื่อดูทุกค่า พร้อม「แก้ไข」และ「ลบ」เหมือนหน้า Daily Log · ปุ่มจด (ยอดขาย กล่องแจก) อยู่ที่หัวหน้า */
+/** Sales ของศาลาแดง: ฟอร์มจดยอดของวัน ผู้จดคือบัญชีสาขา · ตารางเมนู × ช่องทาง (LINE MAN, Grab) พร้อมราคา
+ *  กล่องแจก ยอดตามรายงานต่อช่องทาง ข้อเตือน ของที่จะตัดจากสต๊อก (เห็นต้นทุน) ·「วันนี้สาขาปิด / ไม่มีขาย」·
+ *  ยอดที่จดล่าสุด 6 รายการ กดแถวเพื่อดูค่า แก้ไขและลบได้ */
 export const WithNotes: Story = {};
 
-/** ยังไม่เคยจดยอดขายหรือกล่องแจก: ยอดวันนี้เป็น 0 และ「ยังไม่มียอดขายหรือกล่องแจก」 */
+/** ยังไม่เคยจดยอดขาย: ยอดที่จดล่าสุดบอกว่ายังไม่มียอดขาย */
 export const Empty: Story = {
   args: { account: "minburi" },
   parameters: { db: dbFor("minburi", seed) },
 };
 
-/** จอ 390px: ยอดวันนี้และการ์ดรายวันเรียงคอลัมน์เดียว ไม่เลื่อนซ้ายขวา */
+/** จอ 390px: ตารางอยู่ในกล่องเลื่อนข้าง หน้าไม่เลื่อนออกข้าง */
 export const Phone: Story = { ...phone };

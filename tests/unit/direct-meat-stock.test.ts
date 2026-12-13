@@ -649,18 +649,21 @@ describe("meat moved between places with no PO (2026-12-09)", () => {
       [centralPlace]: 70,
       [saladaeng]: 30,
       [minburi]: 0,
+      "pt-1": 0, // the seed's Paragon booth
     });
     db = receiveAll(move(db, "เนื้อรมควัน", saladaeng, minburi, "10"));
     expect(at(db)).toEqual({
       [centralPlace]: 70,
       [saladaeng]: 20,
       [minburi]: 10,
+      "pt-1": 0, // the seed's Paragon booth
     });
     db = move(db, "เนื้อรมควัน", minburi, centralPlace, "4");
     expect(at(db)).toEqual({
       [centralPlace]: 74,
       [saladaeng]: 20,
       [minburi]: 6,
+      "pt-1": 0, // the seed's Paragon booth
     });
     // The shop as a whole holds the same; each place's card ends on its balance.
     expect(stockCard(db, "meat-cooked", "all", day).balance).toBe(100);
@@ -697,6 +700,7 @@ describe("meat moved between places with no PO (2026-12-09)", () => {
       [centralPlace]: 80,
       [saladaeng]: 20,
       [minburi]: 0,
+      "pt-1": 0, // the seed's Paragon booth
     });
     expect(() =>
       mutate(

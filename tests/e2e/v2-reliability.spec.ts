@@ -4,6 +4,7 @@ import {
   form,
   jot,
   openPage,
+  popup,
   rows,
   save,
   signInAs,
@@ -29,14 +30,16 @@ test("Persistence: an offline write and failed recovery read keep the draft edit
 }) => {
   await start(page, "seed");
   await signInAs(page, "saladaeng");
-  await openPage(page, "Sales");
+  // A branch's payment, jotted on its สต๊อก through the composer (its sale is a sheet).
+  await openPage(page, "สต๊อก");
   const before = await readStored(page);
   expect(before.payload.entries).toEqual([]);
-  await jot(page, "กล่องแจก");
+  await jot(page, "ชำระยอดค้าง");
   await fill(
     page,
-    [/^ชื่ออินฟลูเอนเซอร์/, "@offline-retry"],
-    [/^กล่องมาตรฐาน/, "2"],
+    [/^ประเภท(?!บิล)/, "ขนส่ง"],
+    [/^ยอดจ่าย/, "80"],
+    [/^รายละเอียด/, "@offline-retry"],
   );
 
   let offline = true;
@@ -67,7 +70,8 @@ test("Persistence: an offline write and failed recovery read keep the draft edit
     exact: true,
   });
   await submit.click();
-  await expect(form(page)).toContainText(
+  // The refusal shows in the popup, over its form.
+  await expect(popup(page)).toContainText(
     "บันทึกไม่สำเร็จ ยังไม่ได้บันทึกรายการนี้",
   );
   await expect(submit).toBeEnabled();
@@ -78,21 +82,21 @@ test("Persistence: an offline write and failed recovery read keep the draft edit
 
   // Edit the same draft after failure; retry must rebuild from the rolled-back
   // database, without carrying the failed optimistic entry along with it.
-  await expect(form(page).getByLabel(/^ชื่ออินฟลูเอนเซอร์/)).toHaveValue(
+  await expect(form(page).getByLabel(/^รายละเอียด/)).toHaveValue(
     "@offline-retry",
   );
-  await fill(page, [/^กล่องมาตรฐาน/, "3"]);
+  await fill(page, [/^ยอดจ่าย/, "90"]);
   offline = false;
   expect(await readStored(page)).toEqual(before);
   await save(page);
-  await expect(toast(page, /^จดแล้ว: กล่องแจก/)).toBeVisible();
+  await expect(toast(page, /^จดแล้ว: ชำระยอดค้าง/)).toBeVisible();
   expect(writes).toBe(2);
   expect(retryIds).toHaveLength(1);
   expect(retryIds[0]).not.toBe(failedIds[0]);
 
   await page.reload();
-  await openPage(page, "Daily Log");
-  const saved = rows(page, "influencerBox");
+  await openPage(page, "ประวัติรายการ");
+  const saved = rows(page, "pay");
   await expect(saved).toHaveCount(1);
   await expect(saved).toHaveAttribute("data-entry", retryIds[0]);
   await expect(saved).toContainText("@offline-retry");
@@ -100,8 +104,8 @@ test("Persistence: an offline write and failed recovery read keep the draft edit
   expect(stored.revision).toBe(before.revision + 1);
   expect(stored.payload.entries.map((entry) => entry.id)).toEqual(retryIds);
   expect(stored.payload.entries[0]).toMatchObject({
-    kind: "influencerBox",
-    values: { influencer: "@offline-retry", boxes: "3" },
+    kind: "pay",
+    values: { detail: "@offline-retry", amount: "90" },
   });
   expect(writes).toBe(2);
 });
@@ -111,14 +115,14 @@ test("Persistence: a committed write with a dropped response is confirmed by rec
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Finance");
+  await openPage(page, "การเงิน");
   const before = await readStored(page);
   expect(before.payload.entries).toEqual([]);
-  await jot(page, "จ่ายเงิน");
+  await jot(page, "ชำระยอดค้าง");
   await fill(
     page,
-    [/^หมวด/, "ขนส่ง"],
-    [/^ยอดค้างชำระ \(บาท\)/, "123"],
+    [/^ประเภท(?!บิล)/, "ขนส่ง"],
+    [/^ยอดจ่าย/, "123"],
     [/^รายละเอียด/, "committed-response-dropped"],
   );
 
@@ -148,7 +152,7 @@ test("Persistence: a committed write with a dropped response is confirmed by rec
   });
 
   await save(page);
-  await expect(toast(page, /^จดแล้ว: จ่ายเงิน/)).toBeVisible();
+  await expect(toast(page, /^จดแล้ว: ชำระยอดค้าง/)).toBeVisible();
   await expect(
     page.getByRole("alert").filter({
       hasText: /บันทึกไม่สำเร็จ|โหลดข้อมูลไม่สำเร็จ/,
@@ -159,7 +163,7 @@ test("Persistence: a committed write with a dropped response is confirmed by rec
   expect(recoveryIds).toContainEqual(sentIds);
 
   await page.reload();
-  await openPage(page, "Daily Log");
+  await openPage(page, "ประวัติรายการ");
   const saved = rows(page, "pay");
   await expect(saved).toHaveCount(1);
   await expect(saved).toHaveAttribute("data-entry", sentIds[0]);

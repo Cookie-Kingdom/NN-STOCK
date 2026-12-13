@@ -81,13 +81,14 @@ export function AccountingPayables({
     ) : (
       label || none
     );
-  const head = (amounts: string[], actions: string) => (
+  const head = (amounts: string[], actions: string, due = false) => (
     <thead>
       <tr>
         <th className={th}>จ่ายให้</th>
         <th className={th}>รายการ / เอกสาร</th>
         <th className={th}>ประเภท</th>
         <th className={th}>วันที่</th>
+        {due && <th className={th}>ครบกำหนด</th>}
         {amounts.map((amount) => (
           <th key={amount} className={cn(th, "text-right")}>
             {amount}
@@ -104,7 +105,7 @@ export function AccountingPayables({
       {items.length ? (
         <FigureCard title="รายการค้างชำระ">
           <FigureTable aria-label="รายการค้างชำระ">
-            {head(["ยอดค้าง", "คงเหลือ"], "ชำระยอดค้าง")}
+            {head(["ยอดค้าง", "คงเหลือ"], "ชำระยอดค้าง", true)}
             <tbody>
               {items.map((x) => (
                 <tr key={x.id}>
@@ -115,6 +116,16 @@ export function AccountingPayables({
                   <td className={cn(td, "whitespace-nowrap")}>ใบสั่งซื้อ</td>
                   <td className={cn(td, "whitespace-nowrap")}>
                     {x.date ? dateLabel(x.date) : none}
+                  </td>
+                  {/* A supply PO's: its receipt + the seller's credit days (Inventory 2026-12-13). */}
+                  <td
+                    className={cn(
+                      td,
+                      "whitespace-nowrap",
+                      x.due && x.due < ws.today && "text-danger",
+                    )}
+                  >
+                    {x.due ? dateLabel(x.due) : none}
                   </td>
                   <Num tone="net">{baht(x.row.poAmount ?? 0)}</Num>
                   <Num tone="warning">{baht(x.amount)}</Num>
@@ -146,7 +157,7 @@ export function AccountingPayables({
             </tbody>
             <tfoot>
               <tr className="[&>td]:align-top">
-                <td colSpan={4} className={cn(td, tf)}>
+                <td colSpan={5} className={cn(td, tf)}>
                   รวม {items.length} รายการ
                 </td>
                 <Num tone="net" className={tf}>

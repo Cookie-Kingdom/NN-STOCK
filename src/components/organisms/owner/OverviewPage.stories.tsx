@@ -1,16 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect } from "storybook/test";
 import {
   WithWorkspace,
   phone,
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
-import { mutate, seed } from "@/lib/store";
+import { mutate, paragonProject, seed, shopProject } from "@/lib/store";
 import { today } from "@/lib/format";
-import { legacyDb } from "../../../../.storybook/fixtures";
+import { investmentDb, legacyDb } from "../../../../.storybook/fixtures";
+import { boothInvestedDb } from "./OverviewPage.fixtures";
 import { OverviewPage } from "./OverviewPage";
 
-const Overview = () => (
-  <WithWorkspace>{(ws) => <OverviewPage ws={ws} />}</WithWorkspace>
+const Overview = ({ project, point }: { project?: string; point?: string }) => (
+  <WithWorkspace>
+    {(ws) => <OverviewPage ws={ws} project={project} point={point} />}
+  </WithWorkspace>
 );
 
 const meta = {
@@ -22,30 +26,33 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner (decision 005): ตามเดือน/ปีที่เลือก
- *  · KPI 6 ช่องพร้อมป้าย จริง / ประมาณการ / ยังไม่ครบ: ยอดขาย (หลังหัก GP) กำไรขั้นต้น กำไรสุทธิ
- *  ค้างรับจากช่องทาง เงินในบัญชีบริษัท มูลค่าสต๊อก (มือถือ 2 คอลัมน์ แท็บเล็ต 3 จอกว้าง 6)
- *  · กำไรสุทธิ: ป้าย 「รอค่าใช้จ่ายเดือนนี้」 (กดแล้วไป Accounting แท็บกำไรขาดทุน) จนกว่าจะจดค่าใช้จ่ายรายเดือน
- *  · มูลค่าสต๊อกตามหน้า Inventory: 「เฉพาะรายการที่มีต้นทุน」 พร้อมจำนวนรายการที่ยังไม่มีต้นทุน
- *  · กราฟยอดขายแท่งซ้อนสีละช่องทาง ปรับช่วงเองได้ มีตารางรายเดือนใต้กราฟ
- *  · เมนูขายดี ยอดขายตามจุดขาย เงินในบัญชีบริษัท (กราฟเส้น) รายการที่ต้องตาม (กดแล้วเปิดแบบกระดิ่ง)
- *  · ตารางรายได้ตามช่องทาง: ยอดขาย GP ควรได้รับ สถานะเงิน · รายได้อื่นแยกรายการเมื่อมี
- *  · ไม่มีสรุปเงิน รายได้แต่ละโปรเจกต์ จากรายได้ถึงกำไร ยอดขายแยกสาขาแบบเดิม */
-export const Owner: Story = {};
+/** ภาพรวมทั้งบริษัท (mockup 2026-12-13): เดือนนี้ถึงวันนี้ ไม่มีตัวเลือกช่วงเวลา
+ *  · KPI 6 ช่องพร้อมป้าย จริง / ประมาณการ / ยังไม่ครบ: ยอดขาย (ก่อนหัก GP, ชิ้น · แจก) กำไรขั้นต้น
+ *  กำไรสุทธิเดือนนี้ เงินเข้าจาก LINE MAN / Grab เงินในบัญชีบริษัท มูลค่าสต๊อก
+ *  · ยอดขายรายวันแยกช่องทาง (วันที่ยังไม่จดบอกในกล่องอ่านค่า) · น้ำตก ยอดขาย → GP → ต้นทุนขาย →
+ *  กำไรขั้นต้น → ค่าใช้จ่าย → กำไรสุทธิ · เมนูขายดี · ยอดขายตามจุดขาย (กำไรใต้แถบ) · เงินในบัญชีบริษัท
+ *  ตั้งแต่บันทึกแรก · รายการที่ต้องตามเป็นตัวนับ (0 ก็แสดง) · ตารางรายได้ตามช่องทาง: วิธีที่เงินเข้า จำนวน
+ *  ยอดขาย GP เงินเข้าร้าน สถานะเงิน */
+export const Company: Story = {
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("กำไรสุทธิเดือนนี้")).toBeInTheDocument();
+    await expect(
+      canvas.getByText("PO รมควันที่ยังไม่มี Invoice ค่ารม"),
+    ).toBeInTheDocument();
+    await expect(canvas.queryByText("คืนทุนโปรเจกต์นี้")).toBeNull();
+  },
+};
 
-/** ยังไม่มีบันทึก: กราฟว่าง ย้อนเดือนไม่ได้ ทุกยอดเป็น ฿0 · เมนูขายดีและรายการที่ต้องตามว่าง */
+/** ยังไม่มีบันทึก: ทุกยอดเป็น ฿0 น้ำตกและเมนูขายดีว่าง ตัวนับเป็น 0 */
 export const Empty: Story = { parameters: { db: seed } };
 
-/** ยอดขายที่นำเข้าจากไฟล์เดิม (หลัง GP แล้ว): แถว 「ยอดเดิม」 สีเทาในกราฟและตาราง ไม่หัก GP ซ้ำ
- *  · ยอดขายตามจุดขาย มีแถว 「ไม่ระบุสาขา」 เมื่อไฟล์เดิมไม่บอกสาขา */
+/** ยอดขายที่นำเข้าจากไฟล์เดิม (หลัง GP แล้ว): แถว 「ยอดเดิม」 สีเทาในกราฟและตาราง ไม่หัก GP ซ้ำ */
 export const LegacySales: Story = { parameters: { db: legacyDb(today()) } };
 
 /** จอ 390px: คอลัมน์เดียว KPI สองคอลัมน์ */
 export const Phone: Story = { ...phone };
 
-/** ขายแล้วแต่ยังไม่จดเงิน (T01): กราฟบอก 「ขายแล้ว 10 กล่อง ยังขาดยอดเงิน」 ไม่ใช่ 「ยังไม่มียอดขาย」
- *  · KPI ยอดขายและกำไรขั้นต้นเป็น 「รอยอดเงินขาย」 ป้าย ยังไม่ครบ · เมนูขายดี 「ยังคำนวณกำไรไม่ได้」
- *  ไม่มีแถบเขียว · ยอดขายตามจุดขายของศาลาแดง 「รอยอดเงิน」 */
+/** ขายแล้วแต่ยังไม่จดเงิน: ยอดขายป้าย ยังไม่ครบ · เมนูขายดี 「ยังคำนวณกำไรไม่ได้」 */
 export const SoldNoMoney: Story = {
   parameters: {
     db: mutate(
@@ -57,4 +64,48 @@ export const SoldNoMoney: Story = {
       today(),
     ),
   },
+};
+
+/** โปรเจกต์ Delivery ทุกจุดขาย: ชุดเดียวกับทั้งบริษัท นับเฉพาะสองสาขา ไม่มีแถว PO รมควัน
+ *  · ต่อท้ายด้วย 「คืนทุนโปรเจกต์นี้」 (กำไรสะสมเทียบเงินลงทุนที่ติดแท็กโปรเจกต์) และ
+ *  「เทียบกับโปรเจกต์อื่น」 (แถบเข้ม = โปรเจกต์นี้) */
+export const DeliveryProject: Story = {
+  args: { project: shopProject },
+  parameters: { db: investmentDb(today()) },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("คืนทุนโปรเจกต์นี้")).toBeInTheDocument();
+    await expect(
+      canvas.queryByText("PO รมควันที่ยังไม่มี Invoice ค่ารม"),
+    ).toBeNull();
+  },
+};
+
+/** จุดขายเดียว (สาขาศาลาแดง): ไม่มีกำไรสุทธิเดือนนี้ น้ำตกหยุดที่กำไรขั้นต้น (ระดับจุดขาย)
+ *  · 「ยอดขายตามช่องทาง」 แทนยอดขายตามจุดขาย */
+export const DeliveryOnePoint: Story = {
+  args: { project: shopProject, point: "ศาลาแดง" },
+  parameters: { db: investmentDb(today()) },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByText("กำไรสุทธิเดือนนี้")).toBeNull();
+    await expect(canvas.getByText("ยอดขายตามช่องทาง")).toBeInTheDocument();
+  },
+};
+
+/** บูธ Paragon (จุดขายเดียว): เงินสดหน้าบูธ (รอนำส่ง) และ QR (เข้าบัญชีแล้ว) ในตารางรายได้ตามช่องทาง
+ *  · แถว 「บูธจบงานแล้วแต่ยังมีของค้าง」 · คืนทุนเทียบค่าตกแต่งบูธ */
+export const ParagonBooth: Story = {
+  args: { project: paragonProject },
+  parameters: { db: boothInvestedDb() },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText("บูธจบงานแล้วแต่ยังมีของค้าง"),
+    ).toBeInTheDocument();
+    await expect(canvas.getByText("รอนำส่ง")).toBeInTheDocument();
+  },
+};
+
+export const ParagonBoothPhone: Story = {
+  ...ParagonBooth,
+  ...phone,
+  parameters: { ...ParagonBooth.parameters, ...phone.parameters },
 };

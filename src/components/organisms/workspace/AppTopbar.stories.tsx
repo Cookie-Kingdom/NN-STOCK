@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, within } from "storybook/test";
 import type { AccountId } from "@/lib/accounts";
 import { MockSavedAccounts } from "../../../../.storybook/mocks/session";
 import { AppTopbar } from "./AppTopbar";
@@ -24,17 +25,36 @@ type Story = StoryObj<typeof meta>;
 /** Owner บนหน้าของทั้งร้าน: ซ้ายบอก "ทุกโปรเจกต์" · ขวา กระดิ่ง ธีม ชื่อบัญชี สลับบัญชี ออกจากระบบ */
 export const Owner: Story = {};
 
-/** หน้าในโปรเจกต์: ซ้ายบอกชื่อโปรเจกต์ */
+/** หน้าในโปรเจกต์: ซ้ายบอกชื่อโปรเจกต์ (เนิร์ดเนื้อ Delivery) แล้วช่อง「จุดขาย」: ทุกจุดขายของโปรเจกต์ หรือจุดเดียว */
 export const Project: Story = {
   parameters: {
-    nextjs: { navigation: { pathname: "/owner/nn-x-lm/finance" } },
+    nextjs: { navigation: { pathname: "/owner/delivery/finance" } },
   },
 };
 
-/** สาขา: ซ้ายบอกสาขาของบัญชีและโปรเจกต์ */
+/** โปรเจกต์บูธ เลือกจุดขายเดียว: ป้ายวันของบูธ「บูธ 1 ธ.ค.–14 ธ.ค.」(ก่อนวันเริ่มต่อ「· ยังไม่เริ่ม」 เลยวันจบแล้วต่อ「· ปิดแล้ว」) · จุดที่ไม่ได้ขายวันนี้ในรายการบอก「(นอกช่วงขาย)」 */
+export const BoothPoint: Story = {
+  parameters: {
+    nextjs: { navigation: { pathname: "/owner/paragon/overview" } },
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await userEvent.click(canvas.getByRole("combobox", { name: "จุดขาย" }));
+    await userEvent.click(
+      within(canvasElement.ownerDocument.body).getByRole("option", {
+        name: /บูธ Paragon Food Hall/,
+      }),
+    );
+    await expect(canvas.getByText(/^บูธ \d/)).toBeVisible();
+  },
+};
+
+/** สาขา: ซ้ายบอกสาขาของบัญชีและโปรเจกต์ ไม่มีช่องเลือกจุดขาย ป้าย「Delivery」 */
 export const Branch: Story = {
   args: { account: "saladaeng" },
-  parameters: { db: dbFor("saladaeng") },
+  parameters: {
+    db: dbFor("saladaeng"),
+    nextjs: { navigation: { pathname: "/branch/delivery/sales" } },
+  },
 };
 
 /** จอ 390px: โลโก้กับขอบเขตของหน้าอยู่ซ้าย ปุ่มอยู่ขวา ไม่มีชื่อบัญชี */

@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import {
   bangkokDate,
   choices,
-  confirmMove,
   fill,
   form,
   openPage,
@@ -11,7 +10,6 @@ import {
   receiveMove,
   region,
   save,
-  sheetCell,
   signInAs,
   start,
   toast,
@@ -28,7 +26,7 @@ test("a kind of meat added to the meat list is chosen on its PO เนื้อ 
   await signInAs(page, "owner");
 
   // A PO เนื้อ always asks its kind (a searchable choice), even of one kind.
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
   await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(1);
   await page.keyboard.press("Escape");
@@ -74,7 +72,7 @@ test("a kind of meat added to the meat list is chosen on its PO เนื้อ 
   await expect(catalogue).toHaveCount(0);
 
   // A PO เนื้อ of each kind; the first kind is the default.
-  await openPage(page, "Lots & Document");
+  await openPage(page, "ล็อตรมควัน");
   const po = async (kind: string | null, kg: string) => {
     await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
     await expect(popupTitle(page)).toHaveText("PO เนื้อ");
@@ -122,47 +120,44 @@ test("a kind of meat added to the meat list is chosen on its PO เนื้อ 
   await fill(page, [/^น้ำหนักหลังรมควัน/, "120"]);
   await save(page);
 
-  // Foodiva holds it by kind, ready to allocate.
-  await openPage(page, "Stock");
-  const raw = region(page, "เนื้อดิบ (กก.)");
-  await expect(
-    raw
-      .getByRole("row")
-      .filter({ hasText: "RM-0001" })
-      .getByRole("cell")
-      .nth(2),
-  ).toHaveText("100 กก.");
-  await expect(
-    raw
-      .getByRole("row")
-      .filter({ hasText: "RM-0002" })
-      .getByRole("cell")
-      .nth(2),
-  ).toHaveText("0 กก.");
-  const cooked = region(page, "เนื้อปรุงสุก (กก.)");
-  const smoked = cooked.getByRole("row").filter({ hasText: "CM-0002" });
-  await expect(
-    cooked
-      .getByRole("row")
-      .filter({ hasText: "CM-0001" })
-      .getByRole("cell")
-      .nth(2),
-  ).toHaveText("0 กก.");
-  await expect(smoked.getByRole("cell").nth(2)).toHaveText("120 กก.");
-  await smoked.getByText("รายละเอียด Lot และย้าย", { exact: true }).click();
-  await expect(smoked).toContainText(`${SO} · Foodiva 120 กก.`);
-  await smoked.getByRole("button", { name: `ย้าย ${SO}` }).click();
-  await fill(page, [/^สาขาปลายทาง/, "สาขามีนบุรี"], [/^น้ำหนัก/, "20"]);
-  await confirmMove(page);
-  // It leaves Foodiva at once; the branch has it once it receives it (T10).
-  await expect(smoked.getByRole("cell").nth(2)).toHaveText("100 กก.");
+  // The central warehouse holds it by kind, ready to allocate: the project's สต๊อก lists
+  // what each place holds (Phase 2: 「คงเหลือ」; the Owner's old Stock page is gone).
+  await openPage(page, "สต๊อก");
+  const held = region(page, "คงเหลือ");
+  /** จุดเก็บ, รหัส, รายการ, จำนวน, ต้นทุน/หน่วย, มูลค่า. */
+  const heldAt = (item: string) =>
+    held.getByRole("row").filter({ hasText: item }).getByRole("cell");
+  // The smoked วากิว only: the raw meat waits at Foodiva, and no เนื้อรมควัน was smoked.
+  await expect(held.locator("tbody tr")).toHaveCount(1);
+  await expect(heldAt("วากิว").nth(0)).toHaveText("คลังกลาง");
+  await expect(heldAt("วากิว").nth(3)).toHaveText("120 กก.");
+  // Its code, as Inventory shows it.
+  await expect(heldAt("วากิว").nth(1)).toHaveText("CM-0002");
+  const allocate = region(page, "จัดสรรสินค้าไปสาขา / บูธ");
+  await allocate.getByRole("combobox", { name: "จาก", exact: true }).click();
+  await page
+    .getByRole("listbox")
+    .getByRole("option")
+    .filter({ hasText: "วากิว" })
+    .click();
+  await pick(
+    allocate.getByRole("combobox", { name: "ไป", exact: true }),
+    "สาขามีนบุรี",
+  );
+  await allocate.getByRole("textbox", { name: /^จำนวน/ }).fill("20");
+  await allocate.getByRole("button", { name: "จัดสรร", exact: true }).click();
+  await expect(toast(page, /^จัดสรรแล้ว/)).toBeVisible();
+  // It leaves the warehouse at once; the branch has it once it receives it (T10).
+  await expect(heldAt("คลังกลาง").nth(3)).toHaveText("100 กก.");
 
-  // The branch's sheet has a row per kind: the วากิว came in, the เนื้อ did not.
+  // The branch holds the วากิว it received, and no เนื้อรมควัน.
   await signInAs(page, "minburi");
   await receiveMove(page);
-  await expect(region(page, "รอรับของ")).toHaveCount(0);
-  await expect(sheetCell(page, "คงเหลือ", "วากิว")).toHaveText(/^20 /);
-  await expect(page.getByRole("main")).toContainText("รับเข้าอัตโนมัติ 20");
-  await expect(sheetCell(page, "คงเหลือ", "เนื้อรมควัน")).toHaveText(/^0 /);
-  await expect(sheetCell(page, "คงเหลือ", "เนื้อ")).toHaveCount(0);
+  const own = region(page, "คงเหลือ");
+  await expect(
+    own.getByRole("row").filter({ hasText: "วากิว" }).getByRole("cell").nth(3),
+  ).toHaveText("20 กก.");
+  await expect(
+    own.getByRole("row").filter({ hasText: "เนื้อรมควัน" }),
+  ).toHaveCount(0);
 });
