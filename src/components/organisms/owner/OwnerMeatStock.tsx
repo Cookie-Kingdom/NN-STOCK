@@ -22,12 +22,13 @@ import {
   editMeatStock,
   ingredientList,
   isMeatItem,
+  lotMeatType,
   meatStock,
-  meatTypeOf,
+  meatTypeName,
   meatTypes,
+  orderLine,
   rawMeatTypes,
   cookedMeatTypes,
-  rawMeatTypeOf,
   pendingTransfers,
   placeLabel,
   places,
@@ -262,15 +263,21 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a row edit.
   const { smoked, waiting, held, whereOf, legacyHeld } = useMemo(() => {
     const { central: smoked, waiting } = meatStock(db);
-    // Over-dispatches remain visible as negative raw stock, too.
+    // Each PO line apart. Over-dispatches remain visible as negative raw stock, too.
     const held = purchaseLots(db)
       .filter((lot) => !lot.old)
-      .map((lot) => ({ lot, kg: poInfo(db, lot.id).heldKg }))
+      .flatMap((lot) =>
+        poInfo(db, lot.id).lines.map((line) => ({
+          lot,
+          kg: line.heldKg,
+          lineId: line.id,
+          meatType: line.meatType,
+        })),
+      )
       .filter(({ kg }) => kg !== 0);
     const lines = new Map(
       stockLines(db, today).map((line) => [line.sku, line]),
     );
-    const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
     const sent = branches.flatMap((branch) => pendingTransfers(db, branch));
     /** Where an item is besides the branches: a kind of meat in the smoked meat kept at Foodiva
      *  (its คลังกลาง) and on its way to a branch, by its meat code; an ingredient in the central
@@ -284,13 +291,15 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           transit: line?.inTransit ?? 0,
         };
       }
-      const ofKind = (lotId: string) => meatTypeOf(lots.get(lotId)) === item.id;
       return {
         code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
         central: centralMeatStock(db, item.id),
         transit: sent
-          .filter((e) =>
-            e.lotId ? ofKind(e.lotId) : e.values.meatType === item.id,
+          .filter(
+            (e) =>
+              (e.lotId
+                ? lotMeatType(db, e.lotId, e.values.lineId)
+                : e.values.meatType) === item.id,
           )
           .reduce((a, e) => a + Number(e.values.qty || 0), 0),
       };
@@ -395,11 +404,11 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           right={["ฝากผู้ขาย"]}
         >
           {rawMeatTypes(db.config).map((type) => {
-            const pos = held.filter(
-              ({ lot }) => rawMeatTypeOf(lot) === type.id,
-            );
+            const pos = held.filter((po) => po.meatType === type.id);
+            // A round sends its PO รมควัน line's raw kind.
             const processing = waiting.filter(
-              ({ lot }) => rawMeatTypeOf(lot) === type.id,
+              ({ lot, round }) =>
+                orderLine(db, lot.id, round.lineId)?.meatType === type.id,
             );
             const kg = pos.reduce((sum, po) => sum + po.kg, 0);
             if (type.removed && !pos.length && !processing.length) return null;
@@ -417,8 +426,8 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                         รายละเอียด PO และรอบรมควัน
                       </summary>
                       <div className="flex flex-col gap-2 py-2 text-caption">
-                        {pos.map(({ lot, kg }) => (
-                          <span key={lot.id}>
+                        {pos.map(({ lot, kg, lineId }) => (
+                          <span key={`${lot.id}:${lineId}`}>
                             {lot.poId} · {lot.values.supplier} · ฝากผู้ขาย{" "}
                             {qty(kg)} กก.
                           </span>
@@ -521,8 +530,18 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   : null;
                 const key = meat ? `central:${item.id}` : `sku:${item.sku}`;
                 const open = edit.editing(key);
-                const meatLots = smoked.filter(
-                  ({ lot }) => meatTypeOf(lot) === item.id,
+                // Each PO รมควัน line of this kind with meat back from smoking.
+                const meatLots = smoked.flatMap((info) =>
+                  info.lines
+                    .filter(
+                      (line) =>
+                        line.outputMeatType === item.id && line.backKg > 0,
+                    )
+                    .map((line) => ({
+                      lot: info.lot,
+                      line,
+                      many: info.lines.length > 1,
+                    })),
                 );
                 const directKg = group.legacy
                   ? 0
@@ -549,29 +568,35 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                               รายละเอียด Lot และจัดสรร
                             </summary>
                             <div className="flex flex-col gap-2 py-2">
-                              {meatLots.map((info) => (
+                              {meatLots.map(({ lot, line, many }) => (
                                 <div
-                                  key={info.lot.id}
+                                  key={`${lot.id}:${line.id}`}
                                   className="flex flex-wrap items-center gap-2"
                                 >
                                   <span>
-                                    {info.lot.poId} · Foodiva{" "}
-                                    {qty(info.centralKg)} กก.
+                                    {lot.poId} · Foodiva {qty(line.centralKg)}{" "}
+                                    กก.
                                   </span>
                                   <Button
                                     variant="table-secondary"
-                                    aria-label={`จัดสรร ${info.lot.poId}`}
+                                    aria-label={`จัดสรร ${lot.poId}${many ? ` รายการ ${line.id.slice(1)} ${meatTypeName(db.config, line.meatType)}` : ""}`}
                                     disabled={!!item.removed}
                                     onClick={() =>
                                       ws.jot({
                                         kind: "transfer",
-                                        lotId: info.lot.id,
+                                        lotId: lot.id,
+                                        // The line, on a PO รมควัน of several.
                                         values:
-                                          info.centralKg > 0
+                                          many || line.centralKg > 0
                                             ? {
-                                                qty: String(
-                                                  +info.centralKg.toFixed(2),
-                                                ),
+                                                ...(many && {
+                                                  lineId: line.id,
+                                                }),
+                                                ...(line.centralKg > 0 && {
+                                                  qty: String(
+                                                    +line.centralKg.toFixed(2),
+                                                  ),
+                                                }),
                                               }
                                             : undefined,
                                       })

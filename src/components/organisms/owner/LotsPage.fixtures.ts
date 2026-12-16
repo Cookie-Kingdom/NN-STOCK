@@ -4,6 +4,7 @@
 import { sampleDb } from "@/components/organisms/workspace/storyWorkspace";
 import { today } from "@/lib/format";
 import {
+  meatTypes,
   mutate,
   purchaseLots,
   renameLot,
@@ -326,3 +327,65 @@ export const quotationsDb: Database = mutate(
   "",
   today(),
 );
+
+/** A two-line PO เนื้อ (เนื้อ 100 kg, วากิว 50 kg) and a two-line PO รมควัน off it (เนื้อ →
+ *  เนื้อรมควัน 80 kg, วากิว → วากิวรมควัน 40 kg): a round on each line, both smoked, and one
+ *  Chef House invoice spread over the lines by the kg sent. */
+export const multiLineDb: Database = (() => {
+  let db = mutate(
+    sampleDb,
+    owner,
+    "config",
+    {
+      meatTypes: JSON.stringify([
+        ...meatTypes(sampleDb.config),
+        { id: "meat-wagyu", name: "วากิว", stage: "raw" },
+        { id: "meat-wagyu-cooked", name: "วากิวรมควัน", stage: "cooked" },
+      ]),
+    },
+    "",
+    today(),
+  );
+  const add = (kind: NoteKind, values: Values, lotId = "") => {
+    db = mutate(db, owner, kind, values, lotId, today());
+    return db.entries.at(-1)!;
+  };
+  const po = add("purchase", {
+    supplier: "Foodiva",
+    items: JSON.stringify([
+      { meatType: "meat", orderedKg: "100", wasteKg: "10", price: "500" },
+      { meatType: "meat-wagyu", orderedKg: "50", price: "1000" },
+    ]),
+  }).lotId;
+  const so = add("smokeOrder", {
+    items: JSON.stringify([
+      { meatType: "meat", outputMeatType: "meat-cooked", rawKg: "80" },
+      {
+        meatType: "meat-wagyu",
+        outputMeatType: "meat-wagyu-cooked",
+        rawKg: "40",
+      },
+    ]),
+  }).lotId;
+  for (const [lineId, kg, smokedKg] of [
+    ["L1", "60", "30"],
+    ["L2", "40", "20"],
+  ]) {
+    const dispatchId = add(
+      "dispatch",
+      {
+        lineId,
+        dispatchKg: kg,
+        poLines: JSON.stringify([{ poLotId: po, kg, poLineId: lineId }]),
+      },
+      so,
+    ).id;
+    add("smoked", { dispatchId, smokedKg }, so);
+  }
+  add(
+    "smokingInvoice",
+    { invoiceNumber: "INV-C-2001", netPayable: "10000" },
+    so,
+  );
+  return db;
+})();

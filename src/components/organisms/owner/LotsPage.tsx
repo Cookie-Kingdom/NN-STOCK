@@ -7,6 +7,7 @@ import { Button } from "@/components/atoms/Button";
 import { CountPill } from "@/components/atoms/CountPill";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
+import { ScrollX } from "@/components/atoms/ScrollX";
 import { DocumentPrintButton } from "@/components/molecules/DocumentPrintButton";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { EditCell } from "@/components/molecules/EditCell";
@@ -19,6 +20,7 @@ import { LotActions, PoNumber } from "@/components/organisms/owner/LotActions";
 import { GoodsReceiptDialog } from "@/components/organisms/shared/GoodsReceiptDialog";
 import { QuotationDialog } from "@/components/organisms/shared/QuotationDialog";
 import { NoteRow } from "@/components/organisms/shared/NoteRow";
+import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import {
   packingListRows,
   purchaseOrderRows,
@@ -37,13 +39,14 @@ import {
   archivedLots,
   dispatchLines,
   entries,
+  invoiceLineTerms,
   invoiceOf,
   kindsForPage,
   ledgerRows,
+  lineMeatType,
   lotInfo,
+  lotLines,
   meatTypeName,
-  meatTypeOf,
-  rawMeatTypeOf,
   missingKeys,
   missingText,
   mutate,
@@ -56,8 +59,10 @@ import {
   type Entry,
   type Lot,
   type NoteKind,
+  type OrderLine,
   type Round,
   type RoundKind,
+  type Values,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -264,7 +269,9 @@ export function LotsPage({ ws }: { ws: Workspace }) {
             {lotMeat(db, item.id) && (
               <span className="text-caption text-text-secondary min-[1000px]:basis-full">
                 {item.kind === "shipment"
-                  ? `${meatTypeName(db.config, rawMeatTypeOf(item))} → ${meatTypeName(db.config, meatTypeOf(item))}`
+                  ? lotLines(db, item.id)
+                      .map((line) => smokeLineName(db.config, line))
+                      .join(", ")
                   : lotMeat(db, item.id)}
               </span>
             )}
@@ -512,6 +519,53 @@ const Documents = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
+/** A PO รมควัน line by its kinds of meat: raw → cooked. */
+const smokeLineName = (config: Values, line: OrderLine) =>
+  `${meatTypeName(config, line.meatType)} → ${meatTypeName(config, lineMeatType(line))}`;
+
+/** A PO's lines, a row each: only on a PO of several lines. The first column names the line,
+ *  the rest are figures. */
+const LineTable = ({
+  label,
+  head,
+  rows,
+}: {
+  label: string;
+  head: string[];
+  rows: { id: string; cells: ReactNode[] }[];
+}) => (
+  <ScrollX className="rounded-md border border-border">
+    <table aria-label={label} className={grid}>
+      <thead>
+        <tr>
+          {head.map((name, at) => (
+            <th key={name} className={cn(th, at > 0 && "text-right")}>
+              {name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.id} data-line={row.id}>
+            {row.cells.map((cell, at) => (
+              <td
+                key={at}
+                className={cn(
+                  td,
+                  at > 0 && "text-right whitespace-nowrap tabular-nums",
+                )}
+              >
+                {cell}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </ScrollX>
+);
+
 /** A field of a note edited in place: `toDate` is the note's own date. */
 type Spot = { key: string; label: string; type?: "number" | "date" };
 
@@ -685,6 +739,15 @@ function RoundCard({
   // `waiting`), so a round without it says so above its steps, not just in a yellow tile.
   const smoked = latest("smoked");
   const lines = dispatchLines(dispatch.values);
+  // A PO of several lines names the line: the round's of the PO รมควัน, each PO เนื้อ row's.
+  const soLines = lotLines(db, lot.id);
+  const soLine =
+    soLines.length > 1 && soLines.find((line) => line.id === round.lineId);
+  const poLine = (poLotId: string, poLineId = "L1") => {
+    const of = lotLines(db, poLotId);
+    const line = of.length > 1 && of.find((l) => l.id === poLineId);
+    return line ? ` ${meatTypeName(db.config, line.meatType)}` : "";
+  };
   return (
     <li
       data-round={dispatch.id}
@@ -694,7 +757,13 @@ function RoundCard({
         <div className="flex flex-wrap items-baseline gap-x-2">
           <strong className="font-semibold">รอบ {index + 1}</strong>
           <span className="text-body-sm text-text-secondary">
-            {round.number} · {dateLabel(dispatch.date)}
+            {[
+              round.number,
+              dateLabel(dispatch.date),
+              soLine && smokeLineName(db.config, soLine),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         </div>
         <Button variant="text" onClick={() => ws.edit(dispatch.id)}>
@@ -709,7 +778,8 @@ function RoundCard({
             · จาก{" "}
             {lines
               .map(
-                (line) => `${lotLabel(db, line.poLotId)} ${qty(line.kg)} กก.`,
+                (line) =>
+                  `${lotLabel(db, line.poLotId)}${poLine(line.poLotId, line.poLineId)} ${qty(line.kg)} กก.`,
               )
               .join(", ")}
           </span>
@@ -944,17 +1014,46 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
         <LotActions ws={ws} lot={lot} />
         {archivedLots(db).has(lot.id) && <Badge>Archived</Badge>}
       </div>
-      <dl className={facts}>
-        <Fact label="เนื้อดิบที่ใช้">
-          {meatTypeName(db.config, rawMeatTypeOf(lot))}
-        </Fact>
-        <Fact label="เนื้อปรุงสุกที่ได้">
-          {meatTypeName(db.config, meatTypeOf(lot))}
-          {!lot.values.outputMeatType && (
-            <Small> · ใช้ชนิดเนื้อเดิม (ยังไม่ได้ระบุผลผลิต)</Small>
-          )}
-        </Fact>
-      </dl>
+      {info.lines.length > 1 ? (
+        <LineTable
+          label="รายการใน PO รมควัน"
+          head={[
+            "เนื้อดิบ → เนื้อปรุงสุก",
+            "สั่งรม",
+            "ส่งแล้ว",
+            "เหลือ",
+            "หลังรมควัน",
+            "คงเหลือที่ Foodiva",
+            "ค่ารม",
+            "ต้นทุนต่อ กก.",
+          ]}
+          rows={info.lines.map((line) => ({
+            id: line.id,
+            cells: [
+              smokeLineName(db.config, line.line),
+              `${qty(line.capacityKg)} กก.`,
+              `${qty(line.sentKg)} กก.`,
+              <Kg key="left" value={line.remainingKg} />,
+              `${qty(line.backKg)} กก.`,
+              <Kg key="central" value={line.centralKg} />,
+              info.fee ? baht(line.feeShare) : unknown,
+              line.costPerKg === null ? unknown : `฿${fmt(line.costPerKg)}`,
+            ],
+          }))}
+        />
+      ) : (
+        <dl className={facts}>
+          <Fact label="เนื้อดิบที่ใช้">
+            {meatTypeName(db.config, info.lines[0].meatType)}
+          </Fact>
+          <Fact label="เนื้อปรุงสุกที่ได้">
+            {meatTypeName(db.config, info.lines[0].outputMeatType)}
+            {!info.lines[0].line.outputMeatType && (
+              <Small> · ใช้ชนิดเนื้อเดิม (ยังไม่ได้ระบุผลผลิต)</Small>
+            )}
+          </Fact>
+        </dl>
+      )}
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-body-sm tabular-nums">
           ส่งแล้ว <strong>{qty(info.sentKg)}</strong> / {qty(info.capacityKg)}{" "}
@@ -1091,10 +1190,17 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
   const received = entries(db, "ownerWasteReceive", po.id).at(-1);
   const empty = missingKeys(v);
   const none = <MissingMark />;
-  // A figure the invoice gives wins over the PO's (poTerms).
-  const byInvoice = (key: string) =>
-    invoice?.values[key]?.trim() ? <Small>(ตาม Invoice)</Small> : null;
-  const typed = (key: string) => !!(invoice?.values[key] || v[key])?.trim();
+  const many = info.lines.length > 1;
+  // A figure the invoice gives wins over the PO's (poTerms): per line (`lineTerms`), and on a
+  // one-line PO also its own keys.
+  const overrides = invoiceLineTerms(invoice?.values.lineTerms);
+  const fromInvoice = (key: string, lineId = "L1") =>
+    [overrides[lineId]?.[key], many ? "" : invoice?.values[key]].some((x) =>
+      x?.trim(),
+    );
+  const byInvoice = (key: string, lineId?: string) =>
+    fromInvoice(key, lineId) ? <Small>(ตาม Invoice)</Small> : null;
+  const typed = (key: string) => fromInvoice(key) || !!v[key]?.trim();
   return (
     <>
       <div className={title}>
@@ -1124,7 +1230,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
       </div>
       <dl className={facts}>
         <Fact label="เนื้อ">
-          {typed("orderedKg") ? `${qty(terms.meatKg)} กก.` : none}{" "}
+          {many || typed("orderedKg") ? `${qty(terms.meatKg)} กก.` : none}{" "}
           {byInvoice("orderedKg")}
         </Fact>
         <Fact label="เนื้อสไลด์">
@@ -1150,12 +1256,15 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
             </>
           )}
         </Fact>
-        <Fact label="ราคา / กก.">
-          {typed("price") ? baht(terms.price) : none} {byInvoice("price")}
-        </Fact>
+        {/* Several lines: each its own price, in the table below. */}
+        {!many && (
+          <Fact label="ราคา / กก.">
+            {typed("price") ? baht(terms.price) : none} {byInvoice("price")}
+          </Fact>
+        )}
         <Fact label="มูลค่า">
-          {terms.meatKg && terms.price
-            ? baht(terms.meatKg * terms.price)
+          {(many ? terms.priced : terms.meatKg && terms.price)
+            ? baht(terms.amount)
             : unknown}
         </Fact>
         <Fact label="น้ำหนักที่ส่งไปรมแล้ว">{qty(info.sentKg)} กก.</Fact>
@@ -1168,6 +1277,35 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
           )}
         </Fact>
       </dl>
+      {many && (
+        <LineTable
+          label="รายการใน PO เนื้อ"
+          head={[
+            "เนื้อ",
+            "น้ำหนัก",
+            "ราคา / กก.",
+            "มูลค่า",
+            "ส่งไปรมแล้ว",
+            "ฝากไว้กับผู้ขาย",
+          ]}
+          rows={info.lines.map((line) => ({
+            id: line.id,
+            cells: [
+              meatTypeName(db.config, line.meatType),
+              <>
+                {qty(line.orderedKg)} กก. {byInvoice("orderedKg", line.id)}
+              </>,
+              <>
+                {line.price ? baht(line.price) : none}{" "}
+                {byInvoice("price", line.id)}
+              </>,
+              line.amount ? baht(line.amount) : unknown,
+              `${qty(line.sentKg)} กก.`,
+              <Kg key="held" value={line.heldKg} />,
+            ],
+          }))}
+        />
+      )}
       {info.wastePending ? (
         <Notice
           tone="warning"

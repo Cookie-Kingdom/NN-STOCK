@@ -8,7 +8,7 @@ import {
   ingredientList,
   live,
   meatItem,
-  rawMeatTypeOf,
+  meatTypeName,
   rawMeatTypes,
   cookedMeatTypes,
   meatTypes,
@@ -34,10 +34,14 @@ import {
   advances,
   entries,
   liveEntries,
+  lotLines,
   materialList,
+  orderLines,
   poInfo,
   purchaseLots,
   sheetItems,
+  type OrderKind,
+  type OrderLine,
 } from "./store/derived";
 import {
   defaultLedgerTypes,
@@ -69,11 +73,20 @@ export type Field = {
     /* A ใบรับสินค้า's item lines: a JSON list `[{ name, unit, qty, price }]` (`receiptLines()`
      * reads it); qty and price a number or "". Its dialog (GoodsReceiptDialog) edits it. */
     | "receiptLines"
+    /* A PO's lines (`items`): a JSON list `[{ id, ...orderLineKeys }]` (`orderLines()` reads it),
+     * one row per line, each of `columns`. A new row has no id: mutate gives it one. */
+    | "orderLines"
+    /* A Foodiva invoice's own kg and price per line of its PO (`lineTerms`): JSON `{ [lineId]:
+     * { ...columns } }`, one row per `options` line (value its id); blank keeps the PO's. */
+    | "lineTerms"
     /* A Thai address in parts: JSON `{ house, moo, … }` (`lib/address.ts`), or the one line of
      * text saved before them. Its dialog edits it (AddressFields). */
     | "address";
-  /** A select's choices (a `poLines` field's POs); on a text field, suggestions (a `<datalist>`). */
-  options?: { value: string; label: string }[];
+  /** A select's choices (a `poLines` field's POs: one per PO line, `line` its id; a
+   *  `lineTerms` field's lines); on a text field, suggestions (a `<datalist>`). */
+  options?: { value: string; label: string; line?: string }[];
+  /** The fields of each row of an `orderLines` / `lineTerms` field. */
+  columns?: Field[];
   /** A text field that takes only one of its `options` (searched, not added to). */
   strict?: boolean;
   /** A select over a list that grows: searched by typing. */
@@ -350,30 +363,118 @@ const meatTypeField = (
         ),
       ];
 };
-/** A dispatch's PO เนื้อ lines: on a Lot รมควัน, only the PO เนื้อ of its kind of meat. */
+/** A dispatch's PO เนื้อ lines: one choice per PO เนื้อ line (`line`); on a Lot รมควัน, only the
+ *  lines of the raw kind its line sends (the dispatch's own line on an edit, else any of the
+ *  Lot's lines: the form narrows them to the line picked). */
 const poLinesField = (
   db: Database,
   key: string,
   label: string,
   extra?: Partial<Field>,
   lotId?: string,
-): Field => ({
-  key,
+  kept: Values = {},
+): Field => {
+  const sent = lotId ? lotLines(db, lotId) : [];
+  const own = sent.filter((line) => line.id === kept.lineId);
+  const raw = new Set((own.length ? own : sent).map((line) => line.meatType));
+  return {
+    key,
+    label,
+    type: "poLines",
+    unit: "กก.",
+    options: purchaseLots(db).flatMap((lot) => {
+      const info = poInfo(db, lot.id);
+      const supplier =
+        entries(db, "purchase", lot.id).at(-1)?.values.supplier ?? "";
+      return info.lines
+        .filter((line) => !lotId || raw.has(line.meatType))
+        .map((line) => ({
+          value: lot.id,
+          line: line.id,
+          label: [
+            lot.poId,
+            ...(info.lines.length > 1
+              ? [meatTypeName(db.config, line.meatType)]
+              : []),
+            supplier,
+            `${kg(line.heldKg)} กก.`,
+          ].join(" · "),
+        }));
+    }),
+    ...extra,
+  };
+};
+/** A line as a choice: its number, then its kinds of meat (a PO รมควัน line: raw → cooked). */
+const lineLabel = (db: Database, line: OrderLine, at: number) =>
+  `${at + 1}. ${[line.meatType, line.outputMeatType]
+    .filter(Boolean)
+    .map((id) => meatTypeName(db.config, id))
+    .join(" → ")}`;
+/** Which line of PO รมควัน `lotId` a dispatch, a receipt or a transfer takes from; none while
+ *  the PO has one line (mutate picks it). */
+const lineField = (db: Database, lotId?: string): Field[] => {
+  const lines = lotId ? lotLines(db, lotId) : [];
+  return lines.length > 1
+    ? [
+        core(
+          select(
+            "lineId",
+            "รายการเนื้อใน PO รมควัน",
+            Object.fromEntries(
+              lines.map((line, at) => [line.id, lineLabel(db, line, at)]),
+            ),
+          ),
+        ),
+      ]
+    : [];
+};
+/** A kind-of-meat column of a PO's lines: the kinds offered, and every kind a line of the saved
+ *  PO (`kept`) has, a removed one too. A legacy PO รมควัน line with no output offers its raw kind
+ *  there, as it still reads (PoDocumentDialog shows it until another is picked). */
+const lineMeatColumn = (
+  db: Database,
+  kind: OrderKind,
+  kept: Values,
+  stage: "raw" | "cooked",
+  key: "meatType" | "outputMeatType",
+  label: string,
+): Field => {
+  const had = Object.keys(kept).length ? orderLines(kept, kind) : [];
+  const legacy = key === "outputMeatType" && had.some((line) => !line[key]);
+  const keptIds = new Set(had.map((line) => line[key] || line.meatType));
+  const offered =
+    stage === "raw" ? rawMeatTypes(db.config) : cookedMeatTypes(db.config);
+  const types = meatTypes(db.config).filter(
+    (type) =>
+      keptIds.has(type.id) ||
+      (!type.removed && offered.some((row) => row.id === type.id)),
+  );
+  return select(
+    key,
+    label,
+    Object.fromEntries(
+      types.map((type) => [type.id, `${type.code} · ${type.name}`]),
+    ),
+    {
+      search: true,
+      core: !legacy && types.length > 0,
+      ...(legacy && {
+        hint: "รายการเดิมยังใช้ชนิดเนื้อเดิม จนกว่าจะเลือกเนื้อที่จะได้รับกลับ",
+      }),
+    },
+  );
+};
+/** The single-line fields of a PO, as saved before lines: read and saved only while it has no
+ *  `items` (an old PO; a note jotted with its line's keys top-level); with them, mutate fills
+ *  them in from line 1. */
+const withoutLines = (...list: (Field | Field[])[]): Field[] =>
+  list.flat().map((field) => ({ ...field, when: (v: Values) => !v.items }));
+/** A PO's lines (`items`), one row of `columns` each. */
+const orderLinesField = (label: string, columns: Field[]): Field => ({
+  key: "items",
   label,
-  type: "poLines",
-  unit: "กก.",
-  options: purchaseLots(db)
-    .filter(
-      (lot) =>
-        !lotId ||
-        rawMeatTypeOf(lot) ===
-          rawMeatTypeOf(db.lots.find((shipment) => shipment.id === lotId)),
-    )
-    .map((lot) => ({
-      value: lot.id,
-      label: `${lot.poId} · ${entries(db, "purchase", lot.id).at(-1)?.values.supplier ?? ""} · ${kg(poInfo(db, lot.id).heldKg)} กก.`,
-    })),
-  ...extra,
+  type: "orderLines",
+  columns,
 });
 /** A round step's `dispatchId`: the dispatch rounds of `lotId` (every live one when no lot is
  *  given, as a row reading a saved value needs), newest first. */
@@ -440,6 +541,18 @@ export function fields(
         core(text("note", "เหตุผล", { type: "textarea" })),
       ];
     case "purchase": {
+      const line = [
+        ...more(
+          text("productName", "รายการสินค้า"),
+          text("productCode", "รหัสสินค้า"),
+          text("packSize", "ขนาดบรรจุ"),
+        ),
+        core(number("orderedKg", "น้ำหนักเนื้อ", "กก.")),
+        // What is left to smoke once Foodiva has sliced it: the saw takes some (Waste).
+        number("slicedKg", "น้ำหนักเนื้อสไลด์", "กก."),
+        number("wasteKg", "น้ำหนักเนื้อรอรับ", "กก."),
+        core(number("price", "ราคา / กก.", "บาท")),
+      ];
       // No hints under the PO forms' inputs (2026-12-11).
       // In the PO paper's order (2026-12-11): the buyer, the seller, the item line, หมายเหตุ.
       return [
@@ -463,17 +576,19 @@ export function fields(
         ),
         ...inSection(
           "รายการสินค้า",
-          meatTypeField(db, kept, true),
-          more(
-            text("productName", "รายการสินค้า"),
-            text("productCode", "รหัสสินค้า"),
-            text("packSize", "ขนาดบรรจุ"),
-          ),
-          core(number("orderedKg", "น้ำหนักเนื้อ", "กก.")),
-          // What is left to smoke once Foodiva has sliced it: the saw takes some (Waste).
-          number("slicedKg", "น้ำหนักเนื้อสไลด์", "กก."),
-          number("wasteKg", "น้ำหนักเนื้อรอรับ", "กก."),
-          core(number("price", "ราคา / กก.", "บาท")),
+          // One row per line (2026-12-13), its columns in orderLineKeys' order.
+          orderLinesField("รายการสินค้า", [
+            lineMeatColumn(
+              db,
+              "purchase",
+              kept,
+              "raw",
+              "meatType",
+              "ชนิดเนื้อ",
+            ),
+            ...line,
+          ]),
+          withoutLines(meatTypeField(db, kept, true), line),
         ),
         ...inSection("หมายเหตุ", more(note)),
       ];
@@ -481,12 +596,34 @@ export function fields(
     case "meatInvoice": {
       // The real goods may differ from the PO: what is typed here wins (poTerms).
       const fromPo = { hint: "ถ้าเว้นว่าง จะใช้ค่าตาม PO" };
+      const lines = lotId ? lotLines(db, lotId) : [];
       return [
         core(text("invoiceNumber", "เลข Invoice")),
         core(number("netPayable", "ยอด Invoice", "บาท")),
-        number("orderedKg", "น้ำหนักเนื้อตาม Invoice", "กก.", fromPo),
-        number("wasteKg", "น้ำหนักเนื้อรอรับตาม Invoice", "กก.", fromPo),
-        number("price", "ราคา / กก. ตาม Invoice", "บาท", fromPo),
+        // A PO of several lines: per line (2026-12-13); poTerms reads no top-level key of it.
+        ...(lines.length > 1
+          ? [
+              {
+                key: "lineTerms",
+                label: "น้ำหนักและราคาตาม Invoice",
+                type: "lineTerms" as const,
+                ...fromPo,
+                options: lines.map((line, at) => ({
+                  value: line.id,
+                  label: lineLabel(db, line, at),
+                })),
+                columns: [
+                  number("orderedKg", "น้ำหนักเนื้อ", "กก."),
+                  number("wasteKg", "น้ำหนักเนื้อรอรับ", "กก."),
+                  number("price", "ราคา / กก.", "บาท"),
+                ],
+              },
+            ]
+          : [
+              number("orderedKg", "น้ำหนักเนื้อตาม Invoice", "กก.", fromPo),
+              number("wasteKg", "น้ำหนักเนื้อรอรับตาม Invoice", "กก.", fromPo),
+              number("price", "ราคา / กก. ตาม Invoice", "บาท", fromPo),
+            ]),
         ...more(
           date("invoiceDate", "วันที่ Invoice"),
           file("ไฟล์แนบ Invoice"),
@@ -522,24 +659,46 @@ export function fields(
         ...inSection(
           "รายการ",
           more(text("productName", "รายการสินค้า")),
-          meatTypeField(
-            db,
-            kept,
-            true,
-            "raw",
-            "meatType",
-            "เนื้อที่ส่งไปรมควัน",
-          ),
-          meatTypeField(
-            db,
-            kept,
-            true,
-            "cooked",
-            "outputMeatType",
-            "เนื้อที่จะได้รับกลับ",
+          // One row per line (2026-12-13); the rate is the whole PO's (its total kg's tier).
+          orderLinesField("รายการเนื้อ", [
+            lineMeatColumn(
+              db,
+              "smokeOrder",
+              kept,
+              "raw",
+              "meatType",
+              "เนื้อที่ส่งไปรมควัน",
+            ),
+            lineMeatColumn(
+              db,
+              "smokeOrder",
+              kept,
+              "cooked",
+              "outputMeatType",
+              "เนื้อที่จะได้รับกลับ",
+            ),
+            core(number("rawKg", "น้ำหนักที่สั่งรมควัน", "กก.")),
+          ]),
+          withoutLines(
+            meatTypeField(
+              db,
+              kept,
+              true,
+              "raw",
+              "meatType",
+              "เนื้อที่ส่งไปรมควัน",
+            ),
+            meatTypeField(
+              db,
+              kept,
+              true,
+              "cooked",
+              "outputMeatType",
+              "เนื้อที่จะได้รับกลับ",
+            ),
+            core(number("rawKg", "น้ำหนักที่สั่งรมควัน", "กก.")),
           ),
           more(text("packSize", "ขนาดบรรจุ")),
-          core(number("rawKg", "น้ำหนักที่สั่งรมควัน", "กก.")),
           more(number("serviceRate", "ราคาค่ารม / กก.", "บาท")),
         ),
         ...inSection(
@@ -550,6 +709,7 @@ export function fields(
     }
     case "dispatch":
       return [
+        ...lineField(db, lotId),
         core(number("dispatchKg", "น้ำหนักที่ส่ง", "กก.")),
         // Required: mutate refuses lines that do not add up to dispatchKg (V2-LOT-03).
         poLinesField(
@@ -558,6 +718,7 @@ export function fields(
           "PO เนื้อที่ใช้",
           { hint: "เลือกได้หลาย PO น้ำหนักรวมต้องเท่ากับน้ำหนักที่ส่ง" },
           lotId,
+          kept,
         ),
         ...more(
           text("origin", "ต้นทาง"),
@@ -752,8 +913,10 @@ export function fields(
       ];
     case "receive":
       return [
-        // On a Lot รมควัน the meat is the Lot's kind.
-        ...(lotId ? [] : meatTypeField(db, kept, true, "cooked")),
+        // On a Lot รมควัน the meat is the kind of the line it takes from.
+        ...(lotId
+          ? lineField(db, lotId)
+          : meatTypeField(db, kept, true, "cooked")),
         core(number("kg", "น้ำหนักรับเข้าสาขา", "กก.")),
         weightReason,
         note,
@@ -870,6 +1033,7 @@ export function fields(
       // Smoked meat (jotted on its PO รมควัน): from where it is kept at Foodiva to a branch.
       if (lotId)
         return [
+          ...lineField(db, lotId),
           core(
             select(
               "to",

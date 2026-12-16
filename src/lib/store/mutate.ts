@@ -33,8 +33,6 @@ import {
   meatItem,
   meatTypes,
   meatStage,
-  rawMeatTypeOf,
-  meatTypeOf,
   live,
   kindInfo,
   kindsFor,
@@ -62,13 +60,19 @@ import {
   directMeatStock,
   decimal,
   defaultRound,
+  dispatchLines,
   entries,
   isVoided,
   liveEntries,
   liveLots,
+  lotLines,
   materialList,
   sheetItems,
   nextNumberPreview,
+  orderLine,
+  orderLineKeys,
+  orderLines,
+  type OrderKind,
   pendingTransfers,
   poInfo,
   poLines,
@@ -98,10 +102,15 @@ function checkDay(value: string | undefined): asserts value {
   assert(value && isDay(value) && value >= "2020-01-01", "เลือกวันที่");
   assert(value <= today(), "วันที่อยู่ในอนาคต เลือกวันนี้หรือวันก่อนหน้า");
 }
-/** A `poLines` field as saved: JSON `[{ poLotId, kg }]`, "" for no line. A PO must be one the
- *  field offers (or one the edited entry already had) and is picked once; a kg is a number or
- *  left "" (not typed yet). */
-function linesValue(f: Field, raw: string, kept: string[]): string {
+/** A `poLines` field as saved: JSON `[{ poLotId, kg, poLineId? }]`, "" for no line. A PO must be
+ *  one the field offers (or one the edited entry already had), a `poLineId` a line it has (none:
+ *  `"L1"`), and each PO line is picked once; a kg is a number or left "" (not typed yet). */
+function linesValue(
+  db: Database,
+  f: Field,
+  raw: string,
+  kept: string[],
+): string {
   if (!raw.trim()) return "";
   let rows: unknown;
   try {
@@ -116,11 +125,21 @@ function linesValue(f: Field, raw: string, kept: string[]): string {
   const lines = rows.map((row) => {
     const poLotId = String(row?.poLotId ?? "");
     assert(allowed.has(poLotId), "ไม่พบ PO เนื้อที่เลือก");
-    assert(!seen.has(poLotId), "เลือก PO เนื้อซ้ำในรายการเดียวกัน");
-    seen.add(poLotId);
+    const poLineId = String(row?.poLineId ?? "").trim();
+    assert(
+      orderLine(db, poLotId, poLineId),
+      "ไม่พบรายการเนื้อนี้ใน PO เนื้อที่เลือก",
+    );
+    const picked = `${poLotId} ${poLineId || "L1"}`;
+    assert(!seen.has(picked), "เลือก PO เนื้อซ้ำในรายการเดียวกัน");
+    seen.add(picked);
     const kg = String(row?.kg ?? "").trim();
     assert(!kg || Number.isFinite(decimal(kg)), `${f.label}: ${badNumber}`);
-    return { poLotId, kg: kg ? String(Number(kg)) : "" };
+    return {
+      poLotId,
+      kg: kg ? String(Number(kg)) : "",
+      ...(poLineId && { poLineId }),
+    };
   });
   return lines.length ? JSON.stringify(lines) : "";
 }
@@ -156,6 +175,129 @@ function receiptLinesValue(f: Field, raw: string): string {
     })
     .filter((line) => Object.values(line).some(Boolean));
   return lines.length ? JSON.stringify(lines) : "";
+}
+/** What a number of a PO line or a Foodiva invoice line is called in a refusal. */
+const lineNumbers: Values = {
+  orderedKg: "น้ำหนักเนื้อ",
+  slicedKg: "น้ำหนักเนื้อสไลด์",
+  wasteKg: "น้ำหนักเนื้อรอรับ",
+  price: "ราคา / กก.",
+  rawKg: "น้ำหนักที่สั่งรมควัน",
+};
+/** A typed number of a line: trimmed, a number or "". */
+function lineNumber(key: string, raw: unknown): string {
+  const value = String(raw ?? "").trim();
+  assert(
+    !value ||
+      (Number.isFinite(decimal(value)) && Number.isFinite(Number(value))),
+    `${lineNumbers[key] ?? key}: ${badNumber}`,
+  );
+  return value ? String(Number(value)) : "";
+}
+/** A PO's lines as saved (`items`): JSON `[{ id, ...orderLineKeys }]` (keys left empty dropped),
+ *  "" for none. A line left wholly empty is dropped; a kg or a price is a number or ""; every
+ *  line has a raw kind of meat, a PO รมควัน line's output is cooked (a kind the edited PO's same
+ *  line already had stands, even one Settings removed since). A line keeps its id; a new one gets
+ *  `L<highest + 1>`, past every id the PO had, so a removed line's id is never reused. */
+function orderLinesValue(
+  db: Database,
+  kind: OrderKind,
+  raw: string,
+  kept: Values,
+): string {
+  if (!raw.trim()) return "";
+  let rows: unknown;
+  try {
+    rows = JSON.parse(raw);
+  } catch {}
+  assert(Array.isArray(rows), "รายการสินค้า: อ่านรายการไม่ได้");
+  const had = Object.keys(kept).length ? orderLines(kept, kind) : [];
+  const idNumber = (id: unknown) =>
+    Number(/^L(\d+)$/.exec(String(id ?? ""))?.[1] ?? 0);
+  let high = Math.max(
+    0,
+    ...had.map((line) => idNumber(line.id)),
+    ...rows.map((row) => idNumber(row?.id)),
+  );
+  const types = meatTypes(db.config);
+  const stageOk = (id = "", stage: "raw" | "cooked", previous?: string) =>
+    !id ||
+    id === previous ||
+    types.some((t) => t.id === id && t.stage === stage && !t.removed);
+  const seen = new Set<string>();
+  const lines = rows
+    .map((row) => {
+      const line: Values = {};
+      for (const key of orderLineKeys[kind])
+        line[key] =
+          key in lineNumbers
+            ? lineNumber(key, row?.[key])
+            : String(row?.[key] ?? "").trim();
+      return { row, line };
+    })
+    .filter(({ line }) => Object.values(line).some(Boolean))
+    .map(({ row, line }) => {
+      let id = String(row?.id ?? "");
+      if (!/^L\d+$/.test(id) || seen.has(id)) id = `L${++high}`;
+      seen.add(id);
+      const before = had.find((l) => l.id === id);
+      assert(line.meatType, "เลือกเนื้อดิบให้ครบทุกรายการ");
+      assert(stageOk(line.meatType, "raw", before?.meatType), "เลือกเนื้อดิบ");
+      assert(
+        stageOk(line.outputMeatType, "cooked", before?.outputMeatType),
+        "เลือกเนื้อปรุงสุก",
+      );
+      return {
+        id,
+        ...Object.fromEntries(Object.entries(line).filter(([, v]) => v)),
+      };
+    });
+  return lines.length ? JSON.stringify(lines) : "";
+}
+/** A Foodiva invoice's per-line terms as saved (`lineTerms`): JSON `{ [lineId]: { orderedKg?,
+ *  wasteKg?, price? } }` over lines the PO has, numbers only, empty ones dropped; "" for none. */
+function lineTermsValue(db: Database, lotId: string, raw: string): string {
+  if (!raw.trim()) return "";
+  let terms: unknown;
+  try {
+    terms = JSON.parse(raw);
+  } catch {}
+  assert(
+    terms && typeof terms === "object" && !Array.isArray(terms),
+    "รายการตาม Invoice: อ่านรายการไม่ได้",
+  );
+  const ids = new Set(lotLines(db, lotId).map((line) => line.id));
+  const out: Record<string, Values> = {};
+  for (const [id, row] of Object.entries(terms as Record<string, Values>)) {
+    assert(ids.has(id), "ไม่พบรายการเนื้อนี้ใน PO เนื้อ");
+    const line: Values = {};
+    for (const key of ["orderedKg", "wasteKg", "price"]) {
+      const value = lineNumber(key, row?.[key]);
+      if (value) line[key] = value;
+    }
+    if (Object.keys(line).length) out[id] = line;
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : "";
+}
+/** Whether a live note takes from line `lineId` of PO `lotId`: a dispatch's `poLines` row (a PO
+ *  เนื้อ line), a dispatch, a branch's receipt or an Owner's transfer (a PO รมควัน line; a round
+ *  step goes by its dispatch). A note naming no line is of `"L1"`. */
+function lineUsed(
+  db: Database,
+  kind: OrderKind,
+  lotId: string,
+  lineId: string,
+) {
+  const of = (id?: string) => (id || "L1") === lineId;
+  if (kind === "purchase")
+    return entries(db, "dispatch").some((e) =>
+      dispatchLines(e.values).some(
+        (row) => row.poLotId === lotId && of(row.poLineId),
+      ),
+    );
+  return (["dispatch", "receive", "transfer"] as const).some((k) =>
+    entries(db, k, lotId).some((e) => of(e.values.lineId)),
+  );
 }
 /** The kg of a saved `poLines` value, added up. */
 const linesKg = (value = "") =>
@@ -244,7 +386,7 @@ function noteValues(
       for (const suffix of ["Data", "StorageKey"])
         if (input[f.key + suffix]) v[f.key + suffix] = input[f.key + suffix];
     if (f.type === "poLines")
-      value = linesValue(f, value, [
+      value = linesValue(db, f, value, [
         ...poLines(kept[f.key]).map((line) => line.poLotId),
         ...(kept.poLotId ? [kept.poLotId] : []),
       ]);
@@ -254,6 +396,57 @@ function noteValues(
     if (parts) value = addressValue(parts);
     if (f.core && !value) missing.push(f.key);
     v[f.key] = value;
+  }
+  const edit = Object.keys(kept).length > 0;
+  /* A PO's lines (`items`): line 1 is mirrored into the top-level keys the single-line PO kept,
+   * so a reader of those (a label, an old page) reads line 1; `missing` lists a key any line
+   * lacks. A PO with no `items` is one line of those keys, as before. */
+  if (
+    (kind === "purchase" || kind === "smokeOrder") &&
+    input.items !== undefined
+  ) {
+    v.items = orderLinesValue(db, kind, input.items, kept);
+    if (v.items) {
+      const lines = orderLines(v, kind);
+      for (const key of orderLineKeys[kind]) {
+        v[key] = lines[0][key];
+        if (missing.includes(key)) missing.splice(missing.indexOf(key), 1);
+      }
+      const cooked = meatTypes(db.config).some(
+        (t) => t.stage === "cooked" && !t.removed,
+      );
+      const core =
+        kind === "purchase"
+          ? ["orderedKg", "price"]
+          : ["rawKg", ...(cooked ? ["outputMeatType"] : [])];
+      for (const key of core)
+        if (lines.some((line) => !line[key])) missing.push(key);
+    }
+  }
+  // A Foodiva invoice's own kg and price per line of its PO (blank: the PO line's).
+  if (kind === "meatInvoice" && input.lineTerms !== undefined)
+    v.lineTerms = lineTermsValue(db, lotId, input.lineTerms);
+  /* The PO รมควัน line a dispatch, a branch's receipt or a transfer of smoked meat takes from:
+   * the one picked, else the one an edit had, else the lot's only line. A note saved before
+   * lines names none: it is of "L1". */
+  if (
+    lotId &&
+    (kind === "dispatch" || kind === "receive" || kind === "transfer")
+  ) {
+    const lines = lotLines(db, lotId);
+    const lineId =
+      input.lineId?.trim() ||
+      kept.lineId ||
+      (edit ? "L1" : lines.length === 1 ? lines[0].id : "");
+    assert(lineId, "เลือกรายการเนื้อใน PO รมควัน");
+    assert(
+      lines.some((line) => line.id === lineId),
+      "ไม่พบรายการเนื้อนี้ใน PO รมควัน",
+    );
+    if (lines.length > 1 || lineId !== "L1" || kept.lineId) v.lineId = lineId;
+    // Resolved here, so a line field the form left empty is not "ยังไม่ได้จด".
+    if (missing.includes("lineId"))
+      missing.splice(missing.indexOf("lineId"), 1);
   }
   // V2-CAL-01: money from the old books is no form field, so nobody jots it; an edit keeps
   // it, and it stands for the channel money the form asks for.
@@ -282,13 +475,13 @@ function noteValues(
       missing.splice(missing.indexOf("dispatchKg"), 1);
     }
     // V2-LOT-03: the meat is from POs เนื้อ that add up to the weight sent, every kg typed.
+    // Each PO เนื้อ line of the raw kind the PO รมควัน line sends.
     const rows: Values[] = v.poLines ? JSON.parse(v.poLines) : [];
-    const inputType = rawMeatTypeOf(db.lots.find((lot) => lot.id === lotId));
+    const inputType = orderLine(db, lotId, v.lineId)?.meatType;
     assert(
       rows.every(
         (row) =>
-          rawMeatTypeOf(db.lots.find((lot) => lot.id === row.poLotId)) ===
-          inputType,
+          orderLine(db, row.poLotId, row.poLineId)?.meatType === inputType,
       ),
       "เลือก PO เนื้อชนิดเดียวกับเนื้อดิบใน PO รมควัน",
     );
@@ -318,13 +511,14 @@ function noteValues(
       stage === "raw" ? "เลือกเนื้อดิบ" : "เลือกเนื้อปรุงสุก",
     );
   };
-  if (kind === "purchase" || kind === "smokeOrder")
+  // A PO with lines checked them line by line (orderLinesValue).
+  if ((kind === "purchase" || kind === "smokeOrder") && !v.items)
     checkStage(
       v.meatType || meatItem,
       "raw",
       kept.meatType || (Object.keys(kept).length ? meatItem : ""),
     );
-  if (kind === "smokeOrder")
+  if (kind === "smokeOrder" && !v.items)
     checkStage(v.outputMeatType ?? "", "cooked", kept.outputMeatType);
   if (
     kind === "meatStock" ||
@@ -333,14 +527,9 @@ function noteValues(
   )
     checkStage(v.meatType ?? "", "cooked", kept.meatType);
   if (kind === "receive" && lotId) {
-    const lot = db.lots.find((lot) => lot.id === lotId);
-    // A legacy SO without an output remains receivable under its historical kind.
-    if (lot?.values.outputMeatType)
-      checkStage(
-        meatTypeOf(lot),
-        "cooked",
-        Object.keys(kept).length ? meatTypeOf(lot) : "",
-      );
+    // A legacy SO line without an output remains receivable under its historical kind.
+    const output = orderLine(db, lotId, v.lineId)?.outputMeatType;
+    if (output) checkStage(output, "cooked", edit ? output : "");
   }
   // A sales receipt goes by its channel (ledgerRows): its item may stay empty.
   if (kind === "income" && v.channel && missing.includes("item"))
@@ -428,8 +617,12 @@ function noteValues(
     v.transferNumber =
       input.transferNumber || nextNumberPreview(db, kind, date)!;
   if (kind === "smokeOrder") {
-    // The rate by the Settings tiers unless one is typed; the estimate is kg × rate.
-    const kg = Number(v.rawKg || 0);
+    // The rate by the Settings tiers (of the whole PO's kg) unless one is typed; the estimate
+    // is kg × rate.
+    const kg = orderLines(v, "smokeOrder").reduce(
+      (a, line) => a + Number(line.rawKg || 0),
+      0,
+    );
     if (!v.serviceRate && kg)
       v.serviceRate = String(smokeServiceRate(db.config, kg));
     v.estimatedCost =
@@ -489,10 +682,20 @@ function cachedOn(db: Database, entry: Entry, ...more: (string | undefined)[]) {
     ...more,
   ].filter((id): id is string => !!id);
 }
-/** What a Lot รมควัน caches of its PO รมควัน: the kind of meat, for a branch. */
+/** What a Lot รมควัน caches of its PO รมควัน: the kind of meat, for a branch, and with lines
+ *  each line's kinds (`items`, no kg nor price: a branch picks the line it receives from). */
 const lotCache = (v: Values): Values => ({
   ...(v.meatType && { meatType: v.meatType }),
   ...(v.outputMeatType && { outputMeatType: v.outputMeatType }),
+  ...(v.items && {
+    items: JSON.stringify(
+      orderLines(v, "smokeOrder").map(({ id, meatType, outputMeatType }) => ({
+        id,
+        meatType,
+        ...(outputMeatType && { outputMeatType }),
+      })),
+    ),
+  }),
 });
 /** `lot` with its cache rebuilt from the live entries of `db`, the log after an edit, a
  *  delete or an undo. A PO: its live `purchase` entry's values. A Lot: its live `smokeOrder`'s
@@ -968,6 +1171,27 @@ export function mutate(
         (target.values.category === payrollCategory),
       "แก้หมวดค่าแรงไม่ได้ ให้ลบแล้วจดใหม่",
     );
+    /* A PO line that a note takes from keeps its kinds of meat: removed or retyped, the stock
+     * and cost it carried would move. A line may be added any time. A PO saved before lines (no
+     * `items` before or after) is edited as before, and a line with no output yet (saved before
+     * the raw/cooked split) may still be mapped to one (docs/raw-cooked-migration.md). */
+    if (
+      (note === "purchase" || note === "smokeOrder") &&
+      (target.values.items || values.items)
+    ) {
+      const after = orderLines(values, note);
+      for (const line of orderLines(target.values, note)) {
+        const now = after.find((l) => l.id === line.id);
+        const same =
+          now?.meatType === line.meatType &&
+          (!line.outputMeatType ||
+            (now.outputMeatType ?? "") === line.outputMeatType);
+        assert(
+          same || !lineUsed(db, note, target.lotId, line.id),
+          "รายการนี้ถูกใช้แล้ว ลบหรือเปลี่ยนชนิดเนื้อไม่ได้",
+        );
+      }
+    }
     // The overlay merges, so a value no longer saved (a field its `when` now hides, a
     // `missing` list that was filled) is cleared, not left as it was.
     for (const key of Object.keys(target.values))

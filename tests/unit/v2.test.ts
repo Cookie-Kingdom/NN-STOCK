@@ -64,6 +64,12 @@ import {
   type Values,
   receiptLines,
   receiptTotals,
+  orderLines,
+  poTerms,
+  remainingKg,
+  centralMeatStock,
+  spreadFee,
+  roundsOf,
 } from "@/lib/store";
 import { defaults, fields } from "@/lib/forms";
 import { navFor } from "@/lib/nav";
@@ -4314,5 +4320,367 @@ describe("ใบเสนอราคา (quotation): a document only", () => {
       ["lots", (d: Database) => d.lots],
     ] as const)
       expect(read(after), name).toEqual(read(db));
+  });
+});
+
+describe("multi-line PO เนื้อ and PO รมควัน (values.items)", () => {
+  const types = JSON.stringify([
+    { id: "meat", code: "RM-0001", name: "เนื้อ", stage: "raw" },
+    { id: "meat-wagyu", code: "RM-0002", name: "วากิว", stage: "raw" },
+    {
+      id: "meat-cooked",
+      code: "CM-0001",
+      name: "เนื้อรมควัน",
+      stage: "cooked",
+    },
+    {
+      id: "meat-wagyu-cooked",
+      code: "CM-0002",
+      name: "วากิวรมควัน",
+      stage: "cooked",
+    },
+  ]);
+  const listed = mutate(
+    currentSeed,
+    owner,
+    "config",
+    { meatTypes: types },
+    "",
+    day,
+  );
+  const step = (
+    d: Database,
+    by: Actor,
+    kind: NoteKind | "entryEdit",
+    values: Values,
+    lotId = "",
+  ) => mutate(d, by, kind, values, lotId, day);
+  let d = step(listed, owner, "purchase", {
+    supplier: "Foodiva",
+    items: JSON.stringify([
+      { meatType: "meat", orderedKg: "100", price: "500", wasteKg: "10" },
+      { meatType: "meat-wagyu", orderedKg: "50", price: "1000" },
+    ]),
+  });
+  const po = last(d).lotId;
+  d = step(d, owner, "smokeOrder", {
+    items: JSON.stringify([
+      { meatType: "meat", outputMeatType: "meat-cooked", rawKg: "80" },
+      {
+        meatType: "meat-wagyu",
+        outputMeatType: "meat-wagyu-cooked",
+        rawKg: "40",
+      },
+    ]),
+  });
+  const so = last(d).lotId;
+  const send = (db: Database, lineId: string, poLineId: string, kg: string) =>
+    step(
+      db,
+      owner,
+      "dispatch",
+      {
+        lineId,
+        dispatchKg: kg,
+        poLines: JSON.stringify([{ poLotId: po, kg, poLineId }]),
+      },
+      so,
+    );
+  d = send(d, "L1", "L1", "60");
+  const r1 = last(d).id;
+  d = send(d, "L2", "L2", "40");
+  const r2 = last(d).id;
+  d = step(d, owner, "smoked", { dispatchId: r1, smokedKg: "30" }, so);
+  d = step(d, owner, "smoked", { dispatchId: r2, smokedKg: "20" }, so);
+  d = step(d, owner, "smokingInvoice", { netPayable: "10000" }, so);
+  const built = d;
+
+  it("keeps a PO saved before lines as one implicit L1 line, its figures unchanged", () => {
+    const [sample] = purchaseLots(db);
+    const values = entries(db, "purchase", sample.id)[0].values;
+    expect(orderLines(values, "purchase")).toMatchObject([
+      { id: "L1", orderedKg: values.orderedKg, price: values.price },
+    ]);
+    const info = poInfo(db, sample.id);
+    expect(info.lines).toHaveLength(1);
+    expect(info.lines[0]).toMatchObject({
+      id: "L1",
+      orderedKg: info.orderedKg,
+      sentKg: info.sentKg,
+      heldKg: info.heldKg,
+    });
+    const [lot1] = shipments(db).map((lot) => lotInfo(db, lot.id));
+    expect(lot1.lines).toHaveLength(1);
+    expect(lot1.lines[0]).toMatchObject({
+      id: "L1",
+      sentKg: lot1.sentKg,
+      backKg: lot1.backKg,
+      meatCost: lot1.meatCost,
+      feeShare: lot1.fee,
+      centralKg: lot1.centralKg,
+      costPerKg: lot1.costPerKg,
+    });
+    expect(lot1.rounds.every((round) => round.lineId === "L1")).toBe(true);
+  });
+
+  it("counts a two-line PO เนื้อ's cost and stock per meat type, line 1 mirrored top-level", () => {
+    const purchase = entries(built, "purchase", po)[0].values;
+    expect(purchase).toMatchObject({ meatType: "meat", orderedKg: "100" });
+    expect(orderLines(purchase, "purchase").map((l) => l.id)).toEqual([
+      "L1",
+      "L2",
+    ]);
+    expect(poTerms(built, po)).toMatchObject({
+      meatKg: 150,
+      amount: 100000,
+      priced: true,
+    });
+    expect(poTerms(built, po, "L2")).toMatchObject({ meatKg: 50, price: 1000 });
+    const info = poInfo(built, po);
+    expect(info.lines.map((l) => [l.meatType, l.sentKg, l.heldKg])).toEqual([
+      ["meat", 60, 30],
+      ["meat-wagyu", 40, 10],
+    ]);
+    expect(info.heldKg).toBe(40);
+    expect(
+      meatStock(built).held.map((h) => [h.lineId, h.meatType, h.kg]),
+    ).toEqual([
+      ["L1", "meat", 30],
+      ["L2", "meat-wagyu", 10],
+    ]);
+    expect(ledgerRows(built).find((row) => row.id === po)).toMatchObject({
+      qty: 150,
+      poAmount: 100000,
+    });
+  });
+
+  it("runs a two-line PO รมควัน's rounds, cost and fee share per line", () => {
+    const so0 = entries(built, "smokeOrder", so)[0].values;
+    // The tier and the estimate go by the whole PO's kg (120 kg: under 1,000).
+    expect(so0).toMatchObject({ serviceRate: "220", estimatedCost: "26400" });
+    // A branch's lot cache: the lines' kinds, no kg or price.
+    expect(
+      JSON.parse(built.lots.find((l) => l.id === so)!.values.items),
+    ).toEqual([
+      { id: "L1", meatType: "meat", outputMeatType: "meat-cooked" },
+      { id: "L2", meatType: "meat-wagyu", outputMeatType: "meat-wagyu-cooked" },
+    ]);
+    expect(roundsOf(built, so).map((round) => round.lineId)).toEqual([
+      "L1",
+      "L2",
+    ]);
+    const info = lotInfo(built, so);
+    expect(info).toMatchObject({ capacityKg: 120, sentKg: 100, backKg: 50 });
+    expect(
+      info.lines.map((l) => [
+        l.id,
+        l.sentKg,
+        l.meatCost,
+        l.feeShare,
+        l.costPerKg,
+      ]),
+    ).toEqual([
+      ["L1", 60, 30000, 6000, 1200],
+      ["L2", 40, 40000, 4000, 2200],
+    ]);
+    expect(remainingKg(built, so, undefined, "L1")).toBe(20);
+    expect(remainingKg(built, so, undefined, "L2")).toBe(0);
+    expect(remainingKg(built, so)).toBe(20);
+    // The box holds meat-cooked: costed from line 1.
+    expect(boxCost(built)).toMatchObject({ lotId: so, meat: 144 });
+    // A branch picks the line it receives; with two lines it must.
+    expect(() => step(built, saladaeng, "receive", { kg: "10" }, so)).toThrow(
+      "เลือกรายการเนื้อใน PO รมควัน",
+    );
+    const got = step(
+      built,
+      saladaeng,
+      "receive",
+      { kg: "10", lineId: "L2" },
+      so,
+    );
+    expect(branchItem(got, "ศาลาแดง", "meat-wagyu-cooked", day).remaining).toBe(
+      10,
+    );
+    expect(branchItem(got, "ศาลาแดง", "meat-cooked", day).remaining).toBe(0);
+    expect(lotInfo(got, so).lines.map((l) => l.centralKg)).toEqual([30, 10]);
+    expect(centralMeatStock(got, "meat-wagyu-cooked")).toBe(10);
+    expect(centralMeatStock(got, "meat-cooked")).toBe(30);
+    // The round's PO เนื้อ line must be of the raw kind the line sends.
+    expect(() => send(built, "L1", "L2", "5")).toThrow(
+      "เลือก PO เนื้อชนิดเดียวกับเนื้อดิบใน PO รมควัน",
+    );
+  });
+
+  it("spreads the Chef House invoice to the satang, the parts adding up to it", () => {
+    const parts = spreadFee(10000, [1, 1, 1]);
+    expect(parts).toEqual([3333.33, 3333.33, 3333.34]);
+    expect(Math.round(parts.reduce((a, b) => a + b, 0) * 100)).toBe(1000000);
+    const odd = step(built, owner, "entryEdit", {
+      targetId: entries(built, "smokingInvoice", so)[0].id,
+      values: JSON.stringify({ netPayable: "10000.01" }),
+    });
+    const shares = lotInfo(odd, so).lines.map((l) => l.feeShare);
+    expect(shares).toEqual([6000.01, 4000]);
+    expect(Math.round((shares[0] + shares[1]) * 100)).toBe(1000001);
+  });
+
+  it("takes a Foodiva invoice's kg and price per line, a blank line the PO's", () => {
+    const invoiced = step(
+      built,
+      owner,
+      "meatInvoice",
+      {
+        invoiceNumber: "F9",
+        lineTerms: JSON.stringify({ L2: { price: "900" } }),
+      },
+      po,
+    );
+    expect(poTerms(invoiced, po, "L1").price).toBe(500);
+    expect(poTerms(invoiced, po, "L2").price).toBe(900);
+    expect(poTerms(invoiced, po).amount).toBe(95000);
+    expect(
+      supplierBalances(invoiced).find((b) => b.supplier === "Foodiva")?.billed,
+    ).toBe(95000);
+    expect(lotInfo(invoiced, so).lines[1].meatCost).toBe(36000);
+    expect(() =>
+      step(
+        built,
+        owner,
+        "meatInvoice",
+        { lineTerms: '{"L9":{"price":"1"}}' },
+        po,
+      ),
+    ).toThrow("ไม่พบรายการเนื้อนี้ใน PO เนื้อ");
+  });
+
+  it("refuses removing or retyping a used line, and takes a new one", () => {
+    const purchase = entries(built, "purchase", po)[0];
+    const lines = orderLines(purchase.values, "purchase");
+    const edit = (target: Entry, items: unknown[]) =>
+      step(built, owner, "entryEdit", {
+        targetId: target.id,
+        values: JSON.stringify({ items: JSON.stringify(items) }),
+      });
+    const used = "รายการนี้ถูกใช้แล้ว ลบหรือเปลี่ยนชนิดเนื้อไม่ได้";
+    expect(() => edit(purchase, [lines[0]])).toThrow(used);
+    expect(() =>
+      edit(purchase, [{ ...lines[0], meatType: "meat-wagyu" }, lines[1]]),
+    ).toThrow(used);
+    const added = edit(purchase, [
+      ...lines,
+      { meatType: "meat", orderedKg: "5", price: "400" },
+    ]);
+    const now = orderLines(
+      entries(added, "purchase", po)[0].values,
+      "purchase",
+    );
+    expect(now.map((l) => l.id)).toEqual(["L1", "L2", "L3"]);
+    // An unused line goes, and its id is not given again.
+    const removed = step(added, owner, "entryEdit", {
+      targetId: purchase.id,
+      values: JSON.stringify({ items: JSON.stringify(now.slice(0, 2)) }),
+    });
+    expect(poInfo(removed, po).lines).toHaveLength(2);
+    const order = entries(built, "smokeOrder", so)[0];
+    const soLines = orderLines(order.values, "smokeOrder");
+    expect(() =>
+      edit(order, [
+        soLines[0],
+        { ...soLines[1], outputMeatType: "meat-cooked" },
+      ]),
+    ).toThrow(used);
+  });
+
+  it("reads old dispatches and receipts as of L1, and a PO given a second line keeps them", () => {
+    let old = step(listed, owner, "purchase", {
+      supplier: "Foodiva",
+      orderedKg: "100",
+      price: "500",
+    });
+    const oldPo = last(old).lotId;
+    old = step(old, owner, "smokeOrder", {
+      rawKg: "60",
+      outputMeatType: "meat-cooked",
+    });
+    const oldSo = last(old).lotId;
+    old = step(
+      old,
+      owner,
+      "dispatch",
+      { dispatchKg: "60", poLotId: oldPo },
+      oldSo,
+    );
+    old = step(old, owner, "smoked", { smokedKg: "30" }, oldSo);
+    old = step(old, saladaeng, "receive", { kg: "10" }, oldSo);
+    const dispatch = entries(old, "dispatch", oldSo)[0];
+    expect(dispatch.values.lineId).toBeUndefined();
+    expect(entries(old, "receive", oldSo)[0].values.lineId).toBeUndefined();
+    expect(roundsOf(old, oldSo)[0].lineId).toBe("L1");
+    expect(lotInfo(old, oldSo).lines[0]).toMatchObject({
+      id: "L1",
+      sentKg: 60,
+      centralKg: 20,
+    });
+    expect(poInfo(old, oldPo).lines[0].sentKg).toBe(60);
+    // The PO รมควัน gets a second line; the old round stays on L1.
+    const order = entries(old, "smokeOrder", oldSo)[0];
+    const grown = step(old, owner, "entryEdit", {
+      targetId: order.id,
+      values: JSON.stringify({
+        items: JSON.stringify([
+          ...orderLines(order.values, "smokeOrder"),
+          { meatType: "meat", outputMeatType: "meat-cooked", rawKg: "20" },
+        ]),
+      }),
+    });
+    const info = lotInfo(grown, oldSo);
+    expect(info.lines.map((l) => [l.id, l.capacityKg, l.sentKg])).toEqual([
+      ["L1", 60, 60],
+      ["L2", 20, 0],
+    ]);
+    expect(branchItem(grown, "ศาลาแดง", "meat-cooked", day).remaining).toBe(10);
+    // The old round edited now: it stays on L1 and nothing reads as not jotted.
+    for (const [kind, by] of [
+      ["dispatch", owner],
+      ["receive", owner],
+    ] as const) {
+      const target = entries(grown, kind, oldSo)[0];
+      const edited = step(grown, by, "entryEdit", {
+        targetId: target.id,
+        values: JSON.stringify({ note: "แก้" }),
+      });
+      const saved = entries(edited, kind, oldSo)[0];
+      expect(saved.values.lineId, kind).toBe("L1");
+      expect(missingKeys(saved.values, kind), kind).toEqual([]);
+    }
+  });
+
+  it("gives a one-line PO รมควัน the whole fee, unrounded, as before lines", () => {
+    expect(spreadFee(1000.005, [7])).toEqual([1000.005]);
+    let one = step(listed, owner, "purchase", {
+      supplier: "Foodiva",
+      orderedKg: "100",
+      price: "500",
+    });
+    const onePo = last(one).lotId;
+    one = step(one, owner, "smokeOrder", {
+      rawKg: "60",
+      outputMeatType: "meat-cooked",
+    });
+    const oneSo = last(one).lotId;
+    one = step(
+      one,
+      owner,
+      "dispatch",
+      { dispatchKg: "60", poLotId: onePo },
+      oneSo,
+    );
+    one = step(one, owner, "smoked", { smokedKg: "30" }, oneSo);
+    one = step(one, owner, "smokingInvoice", { netPayable: "1000.005" }, oneSo);
+    const info = lotInfo(one, oneSo);
+    expect(info.lines[0].feeShare).toBe(1000.005);
+    expect(info.lines[0].costPerKg).toBe(info.costPerKg);
+    expect(info.costPerKg).toBe((30000 + 1000.005) / 30);
   });
 });

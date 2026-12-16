@@ -50,3 +50,7 @@ export const Default: Story = {};
 
 /** ยอดขาย: หนึ่งช่องยอดขายต่อช่องทางขายใน Settings */
 export const Sale: Story = { args: { kind: "sale" } };
+
+/** PO เนื้อ: รายการสินค้าเป็นแถว หนึ่งแถวต่อรายการ มีปุ่มเพิ่มรายการและลบ (ลบได้จนเหลือหนึ่ง)
+ *  พอพิมพ์ในแถวแล้ว ช่องแบบรายการเดียว (ของ PO ที่บันทึกก่อนมีหลายรายการ) จะหายไป */
+export const PurchaseLines: Story = { args: { kind: "purchase" } };

@@ -26,6 +26,7 @@ import {
   receiptsDb,
   renamedLotDb,
   meatTypesDb,
+  multiLineDb,
   slicedDb,
   twoRoundsDb,
 } from "./LotsPage.fixtures";
@@ -209,6 +210,33 @@ export const SlicedMeat: Story = {
 export const MeatTypes: Story = {
   parameters: { db: meatTypesDb },
   play: pick(/SO-\d+-0004/),
+};
+
+/** PO รมควันสองรายการ (เนื้อ → เนื้อรมควัน, วากิว → วากิวรมควัน): การ์ดซ้ายบอกทั้งสองรายการ หัว PO
+ *  มีตารางรายการ (สั่งรม ส่งแล้ว เหลือ หลังรมควัน คงเหลือที่ Foodiva ค่ารมส่วนของรายการ ต้นทุนต่อ กก.)
+ *  แทนช่องเนื้อดิบ / เนื้อปรุงสุก แต่ละรอบบอกรายการของมัน · PO เนื้อแบบรายการเดียวยังเหมือนเดิม */
+export const MultiLineSmokeOrder: Story = {
+  parameters: { db: multiLineDb },
+  play: async (context) => {
+    await pick(/SO-\d+-0004/)!(context);
+    const canvas = within(context.canvasElement);
+    const table = canvas.getByRole("table", { name: "รายการใน PO รมควัน" });
+    await expect(within(table).getAllByRole("row")).toHaveLength(3);
+    await expect(within(table).getByText("วากิว → วากิวรมควัน")).toBeVisible();
+  },
+};
+
+/** PO เนื้อสองรายการ (เนื้อ 100 กก. ฿500, วากิว 50 กก. ฿1,000): ราคาต่อ กก. อยู่ในตารางรายการ
+ *  แต่ละแถวบอกที่ส่งไปรมแล้วและที่ฝากไว้กับผู้ขาย มูลค่ารวม ฿100,000 */
+export const MultiLinePurchase: Story = {
+  parameters: { db: multiLineDb },
+  play: async (context) => {
+    await pick(/PO-\d+-0003/)!(context);
+    const table = within(context.canvasElement).getByRole("table", {
+      name: "รายการใน PO เนื้อ",
+    });
+    await expect(within(table).getAllByRole("row")).toHaveLength(3);
+  },
 };
 
 /** PO รมควัน ที่มีเอกสารครบ: PO รมควัน, Packing List, ใบขนส่งขาไปและขากลับ กดแล้วเปิดหน้าต่างพิมพ์

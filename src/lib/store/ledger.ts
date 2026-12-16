@@ -25,6 +25,7 @@ import {
   entries,
   invoiceOf,
   liveEntries,
+  orderLines,
   materialList,
   outflows,
   poTerms,
@@ -284,24 +285,32 @@ export function ledgerRows(db: Database): LedgerRow[] {
     const v = e.values;
     const invoice = invoiceOf(db, lot.id)?.values;
     const terms = poTerms(db, lot.id);
-    const kg = numberOr(invoice ?? {}, "orderedKg") ?? numberOr(v, "orderedKg");
-    const price = numberOr(invoice ?? {}, "price") ?? numberOr(v, "price");
+    const lines = orderLines(v, "purchase");
     // The Foodiva invoice once it has a net payable (what supplierBalances bills), else
-    // kg × price (the invoice's where typed: poTerms).
+    // Σ line kg × price (the invoice's where typed: poTerms) once every line has both.
     const amount = invoice?.netPayable
       ? Number(invoice.netPayable)
-      : kg !== null && price !== null
-        ? terms.meatKg * terms.price
+      : terms.priced
+        ? terms.amount
         : null;
+    const kgs = lines.map((line) => numberOr(line, "orderedKg"));
+    const joined = (texts: string[]) =>
+      [...new Set(texts.filter(Boolean))].join(", ");
     rows.push(
       po(
         lot.id,
         e,
         lot.poId,
-        v.productName || "เนื้อ",
-        [v.packSize, v.productCode].filter(Boolean).join(" · "),
+        joined(lines.map((line) => line.productName || "เนื้อ")),
+        joined(
+          lines.map((line) =>
+            [line.packSize, line.productCode].filter(Boolean).join(" · "),
+          ),
+        ),
         v.supplier,
-        numberOr(v, "orderedKg"),
+        kgs.some((kg) => kg !== null)
+          ? kgs.reduce<number>((a, kg) => a + (kg ?? 0), 0)
+          : null,
         amount,
         "PO เนื้อ",
       ),
@@ -326,7 +335,13 @@ export function ledgerRows(db: Database): LedgerRow[] {
         "ค่ารมควัน",
         invoice?.invoiceNumber ? `Invoice ${invoice.invoiceNumber}` : "",
         v.smoker || "Chef House",
-        numberOr(v, "rawKg"),
+        orderLines(v, "smokeOrder").reduce<number | null>(
+          (a, line) =>
+            numberOr(line, "rawKg") === null
+              ? a
+              : (a ?? 0) + numberOr(line, "rawKg")!,
+          null,
+        ),
         amount,
         "PO รมควัน",
       ),

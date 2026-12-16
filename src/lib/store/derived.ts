@@ -20,7 +20,6 @@ import {
   isIngredientItem,
   ingredientList,
   meatItem,
-  meatTypeOf,
   meatTypes,
   live,
   pieces,
@@ -420,9 +419,11 @@ export function branchSalesSummary(
     total,
   };
 }
-/** One PO เนื้อ a dispatch draws meat from (`poLines`). */
-export type PoLine = { poLotId: string; kg: number };
-/** Lines stored as JSON `[{ poLotId, kg }]`; `kg` "" reads as 0. Anything unreadable is no line. */
+/** One PO เนื้อ a dispatch draws meat from (`poLines`). `poLineId`: the line of that PO it draws
+ *  (absent: `"L1"`, as every dispatch saved before multi-line POs). */
+export type PoLine = { poLotId: string; kg: number; poLineId?: string };
+/** Lines stored as JSON `[{ poLotId, kg, poLineId? }]`; `kg` "" reads as 0. Anything unreadable
+ *  is no line. */
 export function poLines(json = ""): PoLine[] {
   let rows: unknown = [];
   try {
@@ -431,7 +432,12 @@ export function poLines(json = ""): PoLine[] {
   return Array.isArray(rows)
     ? rows
         .filter((row) => row && typeof row.poLotId === "string")
-        .map((row) => ({ poLotId: row.poLotId, kg: Number(row.kg) || 0 }))
+        .map((row) => ({
+          poLotId: row.poLotId,
+          kg: Number(row.kg) || 0,
+          ...(typeof row.poLineId === "string" &&
+            row.poLineId && { poLineId: row.poLineId }),
+        }))
     : [];
 }
 /** The POs เนื้อ a dispatch drew from. A dispatch saved before several POs (one `poLotId`)
@@ -442,6 +448,76 @@ export const dispatchLines = (v: Values): PoLine[] =>
     : v.poLotId
       ? [{ poLotId: v.poLotId, kg: num(v, "dispatchKg") }]
       : [];
+/** What one line of a PO holds besides its `id`, per kind: a PO เนื้อ line (`purchase`) and a
+ *  PO รมควัน line (`smokeOrder`). The keys are the ones the single-line PO kept top-level. No
+ *  price inside a PO รมควัน line: a branch receives its lot's lines (`lotCache`), and only
+ *  top-level keys are stripped from what it receives. */
+export const orderLineKeys = {
+  purchase: [
+    "meatType",
+    "productName",
+    "productCode",
+    "packSize",
+    "orderedKg",
+    "slicedKg",
+    "wasteKg",
+    "price",
+  ],
+  smokeOrder: ["meatType", "outputMeatType", "rawKg"],
+} as const;
+export type OrderKind = keyof typeof orderLineKeys;
+/** One line of a PO: its `id` (`L1`, `L2`, …) and every key of `orderLineKeys` of its kind as
+ *  typed ("" when not). `meatType` is never empty (a line saved with none is of `meat`). */
+export type OrderLine = Values & { id: string; meatType: string };
+/** The lines of a PO (`purchase` / `smokeOrder` values, or a lot's cache): the ONLY reader of PO
+ *  lines. `values.items` is JSON `[{ id, ...keys }]`; a PO saved before lines (no `items`) is one
+ *  line `"L1"` of its top-level keys. A note naming no line (`lineId`, `poLineId`) is of `"L1"`. */
+export function orderLines(v: Values = {}, kind: OrderKind): OrderLine[] {
+  const line = (row: Record<string, unknown>, id: string) => {
+    const out: Values = { id };
+    for (const key of orderLineKeys[kind])
+      out[key] = row[key] == null ? "" : String(row[key]);
+    out.meatType ||= meatItem;
+    return out as OrderLine;
+  };
+  let rows: unknown = null;
+  try {
+    rows = v.items ? JSON.parse(v.items) : null;
+  } catch {}
+  const list = Array.isArray(rows)
+    ? rows.filter((row) => row && typeof row === "object")
+    : [];
+  return list.length
+    ? list.map((row, at) =>
+        line(row, typeof row.id === "string" && row.id ? row.id : `L${at + 1}`),
+      )
+    : [line(v, "L1")];
+}
+/** The kind of meat a line puts in stock: a PO รมควัน line's output (one saved before the
+ *  raw/cooked split has none: its raw kind), a PO เนื้อ line's kind. */
+export const lineMeatType = (line: OrderLine) =>
+  line.outputMeatType || line.meatType;
+/** The lines of lot `lotId`: its live PO's (`purchase` / `smokeOrder`), else its cache (a
+ *  branch holds no PO, only the lot's `items`). */
+export function lotLines(db: Database, lotId: string): OrderLine[] {
+  const lot = db.lots.find((l) => l.id === lotId);
+  const kind: OrderKind = lot?.kind ? "smokeOrder" : "purchase";
+  return orderLines(
+    entries(db, kind, lotId).at(-1)?.values ?? lot?.values,
+    kind,
+  );
+}
+/** Line `lineId` of lot `lotId` (none named: `"L1"`); undefined when the lot has no such line. */
+export const orderLine = (db: Database, lotId: string, lineId?: string) =>
+  lotLines(db, lotId).find((line) => line.id === (lineId || "L1"));
+/** The kind of meat a note on lot `lotId` (of line `lineId`) puts in stock; the lot's first
+ *  line's when it names a line the lot does not have. */
+export function lotMeatType(db: Database, lotId: string, lineId?: string) {
+  const lines = lotLines(db, lotId);
+  return lineMeatType(
+    lines.find((line) => line.id === (lineId || "L1")) ?? lines[0],
+  );
+}
 /** One line of a ใบรับสินค้า (`goodsReceipt`) or a ใบเสนอราคา (`quotation`), as typed: `qty` and
  *  `price` a number or "". `detail`: a quotation line's second, smaller line under its name. */
 export type ReceiptLine = {
@@ -505,18 +581,75 @@ const purchaseOf = (db: Database, poLotId: string) =>
 export const invoiceOf = (db: Database, lotId: string) =>
   entries(db, "meatInvoice", lotId).at(-1) ??
   entries(db, "smokingInvoice", lotId).at(-1);
-/** A PO เนื้อ's terms: the invoice's meat kg, waste kg and price where it gives them (the real
- *  goods may differ from the PO), else the PO's. */
-export function poTerms(db: Database, poLotId: string) {
+/** A Foodiva invoice's per-line terms (`values.lineTerms`): JSON `{ [lineId]: { orderedKg?,
+ *  wasteKg?, price? } }`. Anything unreadable is none. */
+export function invoiceLineTerms(json = ""): Record<string, Values> {
+  let terms: unknown = null;
+  try {
+    terms = JSON.parse(json || "{}");
+  } catch {}
+  return terms && typeof terms === "object" && !Array.isArray(terms)
+    ? (terms as Record<string, Values>)
+    : {};
+}
+/** A PO เนื้อ's terms. Per line (`lineId`): the invoice's meat kg, waste kg and price where it
+ *  gives them for that line (`lineTerms`; on a one-line PO also its top-level keys, as before
+ *  lines), else the line's. With no `lineId`, the whole PO: kg added up over the lines, `price`
+ *  the average (`amount` ÷ `meatKg`), `slicedKg` null unless every line has one. `amount`: Σ
+ *  line kg × price. `priced`: every line has both a kg and a price typed. */
+export function poTerms(db: Database, poLotId: string, lineId?: string) {
   const po = purchaseOf(db, poLotId)?.values ?? {};
   const invoice = entries(db, "meatInvoice", poLotId).at(-1)?.values ?? {};
-  const pick = (key: string) => num(typed(invoice, key) ? invoice : po, key);
+  const lines = orderLines(po, "purchase");
+  const overrides = invoiceLineTerms(invoice.lineTerms);
+  const ofLine = (line: OrderLine) => {
+    const own = overrides[line.id] ?? {};
+    const from = (key: string) =>
+      typed(own, key)
+        ? own
+        : lines.length === 1 && typed(invoice, key)
+          ? invoice
+          : line;
+    const meatKg = num(from("orderedKg"), "orderedKg");
+    const price = num(from("price"), "price");
+    return {
+      meatKg,
+      wasteKg: num(from("wasteKg"), "wasteKg"),
+      price,
+      /** Null while not typed: then all but the waiting meat is there to smoke, none lost. */
+      slicedKg: typed(line, "slicedKg") ? num(line, "slicedKg") : null,
+      amount: meatKg * price,
+      priced:
+        typed(from("orderedKg"), "orderedKg") && typed(from("price"), "price"),
+    };
+  };
+  if (lineId !== undefined) {
+    const line = lines.find((l) => l.id === (lineId || "L1"));
+    return line
+      ? ofLine(line)
+      : {
+          meatKg: 0,
+          wasteKg: 0,
+          price: 0,
+          slicedKg: null,
+          amount: 0,
+          priced: false,
+        };
+  }
+  const all = lines.map(ofLine);
+  if (all.length === 1) return all[0];
+  const total = (key: "meatKg" | "wasteKg" | "amount") =>
+    all.reduce((a, line) => a + line[key], 0);
+  const meatKg = total("meatKg");
   return {
-    meatKg: pick("orderedKg"),
-    wasteKg: pick("wasteKg"),
-    price: pick("price"),
-    /** Null while not typed: then all but the waiting meat is there to smoke, none lost. */
-    slicedKg: typed(po, "slicedKg") ? num(po, "slicedKg") : null,
+    meatKg,
+    wasteKg: total("wasteKg"),
+    price: meatKg ? total("amount") / meatKg : 0,
+    slicedKg: all.every((line) => line.slicedKg !== null)
+      ? all.reduce((a, line) => a + line.slicedKg!, 0)
+      : null,
+    amount: total("amount"),
+    priced: all.every((line) => line.priced),
   };
 }
 /** Whether a dispatch's lines name live POs เนื้อ only and add up to its dispatchKg. `mutate`
@@ -560,6 +693,8 @@ export type Round = {
   shippingFee: number;
   /** The round's steps with no live entry. */
   missing: RoundKind[];
+  /** The PO รมควัน line the round takes from (the dispatch's `lineId`; none named: `"L1"`). */
+  lineId: string;
 };
 const roundLabel = (e: Entry) => e.values.transferNumber || e.date;
 /** The dispatch rounds of a PO รมควัน, oldest first. A step whose `dispatchId` names no live
@@ -598,6 +733,7 @@ export function roundsOf(db: Database, lotId: string): Round[] {
       returnKg: sum(returns, "returnKg"),
       shippingFee: sum(returns, "shippingFee"),
       missing: roundKinds.filter((kind) => !of(kind).length),
+      lineId: dispatch.values.lineId || "L1",
     };
   });
 }
@@ -609,9 +745,9 @@ export function defaultRound(db: Database, lotId: string, kind: RoundKind) {
     rounds.findLast((round) => round.missing.includes(kind)) ?? rounds.at(-1)
   )?.dispatch;
 }
-type LotInfo = {
-  lot: Lot;
-  /** Σ smokeOrder.rawKg: the smoking bought (normally the one PO รมควัน note). */
+/** The figures of a set of rounds of one PO รมควัน (the whole PO, or one line of it). */
+type RoundFigures = {
+  /** Σ smokeOrder rawKg: the smoking bought (of the line, or every line). */
   capacityKg: number;
   /** Σ dispatchKg over the rounds, and capacityKg − that (below 0 when sent past it). */
   sentKg: number;
@@ -623,45 +759,121 @@ type LotInfo = {
   wasteKg: number;
   boxes: number;
   shippingFee: number;
+  /** Σ over the dispatches' lines of kg × that PO เนื้อ line's price (poTerms; live POs only). */
+  meatCost: number;
+  /** Every dispatch fully linked (V2-LOT-03), and at least one. */
+  linked: boolean;
+  yield: number | null;
+  /** backKg less what the branches received of it and what the Owner sent them. */
+  centralKg: number;
+};
+/** One line of a PO รมควัน with its own figures (V2-CAL-03..08 per line). */
+export type LotLineInfo = RoundFigures & {
+  line: OrderLine;
+  id: string;
+  /** The raw kind sent, and the kind it puts in stock (`lineMeatType`). */
+  meatType: string;
+  outputMeatType: string;
+  /** The line's part of the Chef House invoice: by kg sent to smoke on each line (by rawKg
+   *  while nothing is sent), rounded to the satang, the last line taking the remainder, so the
+   *  parts add up to `fee` exactly. */
+  feeShare: number;
+  /** (meatCost + feeShare + shippingFee) ÷ backKg, once linked, back and invoiced. */
+  costPerKg: number | null;
+  meatPerBox: number | null;
+  costPerBox: number | null;
+};
+type LotInfo = RoundFigures & {
+  lot: Lot;
   /** The PO รมควัน's one Chef House invoice: its netPayable. */
   fee: number;
-  /** Σ over the dispatches' lines of kg × that PO เนื้อ's price (poTerms; live POs only). */
-  meatCost: number;
   /** The steps not done (V2-LOT-01): `dispatch` with no round; a round kind when there is
    *  no round or a round lacks it; `smokingInvoice` with no invoice. */
   missing: CoreLotKind[];
   /** The first dispatch not fully linked (V2-LOT-03): only data saved before the rule, or
    *  whose PO เนื้อ was deleted since. */
   unlinked: Entry | undefined;
-  linked: boolean;
   /** Missing steps, each round's missing steps beyond the first, and an unlinked dispatch. */
   yellow: number;
   complete: boolean;
-  yield: number | null;
-  centralKg: number;
+  /** Of the whole PO: (meatCost + fee + shipping) ÷ backKg; per box at the first line's kind. */
   costPerKg: number | null;
   meatPerBox: number | null;
   costPerBox: number | null;
+  /** Each line of the PO รมควัน, in its order (one, `"L1"`, on a PO saved before lines). */
+  lines: LotLineInfo[];
 };
-/** V2-CAL-03..06, 08, 16, 17 and the PO รมควัน's status (V2-LOT-01..03). */
+/** `total` split over `weights` to the satang, the last part taking the remainder: the parts
+ *  add up to `total` (to the satang). No weight at all: even parts. One weight: `total` whole. */
+export function spreadFee(total: number, weights: number[]): number[] {
+  // One line takes the fee as it is: an old PO costs exactly as before lines.
+  if (weights.length === 1) return [total];
+  const satang = Math.round(total * 100);
+  const all = weights.reduce((a, w) => a + w, 0);
+  let given = 0;
+  return weights.map((w, at) => {
+    const part =
+      at === weights.length - 1
+        ? satang - given
+        : Math.round(
+            (satang * (all > 0 ? w : 1)) / (all > 0 ? all : weights.length),
+          );
+    given += part;
+    return part / 100;
+  });
+}
+/** V2-CAL-03..06, 08, 16, 17 and the PO รมควัน's status (V2-LOT-01..03), for the whole PO and
+ *  per line (`lines`). */
 export function lotInfo(db: Database, lotId: string): LotInfo {
   const pos = new Set(purchaseLots(db).map((lot) => lot.id));
   const dispatches = entries(db, "dispatch", lotId);
   const rounds = roundsOf(db, lotId);
-  const total = (key: "receivedKg" | "smokedKg" | "boxes" | "shippingFee") =>
-    rounds.reduce((a, round) => a + round[key], 0);
-  const capacityKg = sum(entries(db, "smokeOrder", lotId), "rawKg");
-  const sentKg = sum(dispatches, "dispatchKg");
-  const backKg = total("smokedKg");
-  const shippingFee = total("shippingFee");
+  const lines = lotLines(db, lotId);
+  const lineOf = (e: Entry) => e.values.lineId || "L1";
+  const receives = entries(db, "receive", lotId);
+  const transfers = entries(db, "transfer", lotId);
+  const figures = (
+    capacityKg: number,
+    of: (e: Entry) => boolean,
+  ): RoundFigures => {
+    const sent = dispatches.filter(of);
+    const ofRounds = rounds.filter((round) => of(round.dispatch));
+    const total = (key: "receivedKg" | "smokedKg" | "boxes" | "shippingFee") =>
+      ofRounds.reduce((a, round) => a + round[key], 0);
+    const sentKg = sum(sent, "dispatchKg");
+    const backKg = total("smokedKg");
+    let meatCost = 0;
+    for (const e of sent)
+      for (const line of dispatchLines(e.values))
+        if (pos.has(line.poLotId))
+          meatCost +=
+            line.kg * poTerms(db, line.poLotId, line.poLineId ?? "L1").price;
+    return {
+      capacityKg,
+      sentKg,
+      remainingKg: capacityKg - sentKg,
+      rounds: ofRounds,
+      receivedKg: total("receivedKg"),
+      backKg,
+      wasteKg: ofRounds.reduce((a, round) => a + (round.wasteKg ?? 0), 0),
+      boxes: total("boxes"),
+      shippingFee: total("shippingFee"),
+      meatCost,
+      linked: sent.length > 0 && sent.every((e) => isLinked(pos, e)),
+      yield: sentKg && backKg ? backKg / sentKg : null,
+      // A transfer leaves on its date, confirmed by the branch or not.
+      centralKg:
+        backKg -
+        sum(receives.filter(of), "kg") -
+        sum(transfers.filter(of), "qty"),
+    };
+  };
+  const whole = figures(
+    lines.reduce((a, line) => a + num(line, "rawKg"), 0),
+    () => true,
+  );
   const fee = num(invoiceOf(db, lotId)?.values ?? {}, "netPayable");
   const unlinked = dispatches.find((e) => !isLinked(pos, e));
-  const linked = dispatches.length > 0 && !unlinked;
-  let meatCost = 0;
-  for (const e of dispatches)
-    for (const line of dispatchLines(e.values))
-      if (pos.has(line.poLotId))
-        meatCost += line.kg * poTerms(db, line.poLotId).price;
   const missing = coreLotKinds.filter((kind) =>
     kind === "dispatch"
       ? !rounds.length
@@ -674,98 +886,119 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
   const yellow =
     missing.length +
     Math.max(0, roundGaps - missing.filter(isRoundKind).length) +
-    (dispatches.length && !linked ? 1 : 0);
-  // V2-CAL-05: (meat + the Chef House invoice + shipping) ÷ the weight after smoking.
-  const costPerKg =
-    linked && backKg > 0 && fee > 0
-      ? (meatCost + fee + shippingFee) / backKg
-      : null;
-  const lot = db.lots.find((lot) => lot.id === lotId)!;
+    (dispatches.length && !whole.linked ? 1 : 0);
   const box = products(db.config).find((p) => p.id === boxProduct);
-  // No meat of this lot's output in the box (0 kg): no cost from it, so boxCost looks on.
-  const boxKg = box ? productMeatKg(db.config, box, meatTypeOf(lot)) : 0;
-  const meatPerBox = costPerKg === null || !boxKg ? null : costPerKg * boxKg;
+  const pack = productMoney(db.config, boxProduct).cost ?? 0;
+  /** V2-CAL-05: (meat + the Chef House invoice + shipping) ÷ the weight after smoking, and per
+   *  box at `type` (no meat of it in the box, 0 kg: no cost from it, so boxCost looks on). */
+  const costs = (f: RoundFigures, share: number, type: string) => {
+    const costPerKg =
+      f.linked && f.backKg > 0 && fee > 0
+        ? (f.meatCost + share + f.shippingFee) / f.backKg
+        : null;
+    const boxKg = box ? productMeatKg(db.config, box, type) : 0;
+    const meatPerBox = costPerKg === null || !boxKg ? null : costPerKg * boxKg;
+    return {
+      costPerKg,
+      meatPerBox,
+      costPerBox: meatPerBox === null ? null : meatPerBox + pack,
+    };
+  };
+  const perLine = lines.map((line) => ({
+    line,
+    f: figures(num(line, "rawKg"), (e) => lineOf(e) === line.id),
+  }));
+  const anySent = perLine.some(({ f }) => f.sentKg > 0);
+  const shares = spreadFee(
+    fee,
+    perLine.map(({ line, f }) => (anySent ? f.sentKg : num(line, "rawKg"))),
+  );
+  const lot = db.lots.find((lot) => lot.id === lotId)!;
   return {
     lot,
-    capacityKg,
-    sentKg,
-    remainingKg: capacityKg - sentKg,
-    rounds,
-    receivedKg: total("receivedKg"),
-    backKg,
-    wasteKg: rounds.reduce((a, round) => a + (round.wasteKg ?? 0), 0),
-    boxes: total("boxes"),
-    shippingFee,
+    ...whole,
     fee,
-    meatCost,
     missing,
     unlinked,
-    linked,
     yellow,
     complete: yellow === 0,
-    yield: sentKg && backKg ? backKg / sentKg : null,
-    // A transfer leaves on its date, confirmed by the branch or not.
-    centralKg:
-      backKg -
-      sum(entries(db, "receive", lotId), "kg") -
-      sum(entries(db, "transfer", lotId), "qty"),
-    costPerKg,
-    meatPerBox,
-    costPerBox:
-      meatPerBox === null
-        ? null
-        : meatPerBox + (productMoney(db.config, boxProduct).cost ?? 0),
+    ...costs(whole, fee, lineMeatType(lines[0])),
+    lines: perLine.map(({ line, f }, at) => ({
+      ...f,
+      line,
+      id: line.id,
+      meatType: line.meatType,
+      outputMeatType: lineMeatType(line),
+      feeShare: shares[at],
+      ...costs(f, shares[at], lineMeatType(line)),
+    })),
   };
 }
-/** What a PO รมควัน has left to send, without the dispatch `exceptId` (the one being edited):
- *  what a dispatch form prefills. Below 0 when sent past it. */
-export function remainingKg(db: Database, lotId: string, exceptId?: string) {
+/** What a PO รมควัน (its line `lineId`, else every line) has left to send, without the dispatch
+ *  `exceptId` (the one being edited): what a dispatch form prefills. Below 0 when sent past it. */
+export function remainingKg(
+  db: Database,
+  lotId: string,
+  exceptId?: string,
+  lineId?: string,
+) {
+  const of = (id: string) => lineId === undefined || id === (lineId || "L1");
   return (
-    sum(entries(db, "smokeOrder", lotId), "rawKg") -
+    lotLines(db, lotId)
+      .filter((line) => of(line.id))
+      .reduce((a, line) => a + num(line, "rawKg"), 0) -
     sum(
-      entries(db, "dispatch", lotId).filter((e) => e.id !== exceptId),
+      entries(db, "dispatch", lotId).filter(
+        (e) => e.id !== exceptId && of(e.values.lineId || "L1"),
+      ),
       "dispatchKg",
     )
   );
 }
 /** The warning a dispatch form shows (never a refusal): "" while `kg` fits what the PO
- *  รมควัน has left, else how far past it. */
+ *  รมควัน (its line `lineId`, else the whole PO) has left, else how far past it. */
 export function capacityWarning(
   db: Database,
   lotId: string,
   kg: number,
   exceptId?: string,
+  lineId?: string,
 ) {
-  const left = remainingKg(db, lotId, exceptId);
+  const left = remainingKg(db, lotId, exceptId, lineId);
   return kg > left + 0.005
     ? `เกินน้ำหนักของ PO รมควัน ${fmtKg(kg - left)} กก. (เหลือ ${fmtKg(Math.max(0, left))} กก.) แต่ยังบันทึกได้`
     : "";
 }
 const fmtKg = (x: number) =>
   x.toLocaleString("th-TH", { maximumFractionDigits: 2 });
-/** The cost of one standard box sold, from the newest PO รมควัน that has one (V2-CAL-06). */
+/** Every line of every PO รมควัน with its figures, oldest PO first, each PO's lines in order. */
+const allLotLines = (db: Database) =>
+  shipments(db).flatMap((lot) =>
+    lotInfo(db, lot.id).lines.map((line) => ({ lot, line })),
+  );
+/** The cost of one standard box sold, from the newest PO รมควัน line that has one (V2-CAL-06). */
 export function boxCost(db: Database) {
-  const info = shipments(db)
-    .map((lot) => lotInfo(db, lot.id))
-    .findLast((lot) => lot.meatPerBox !== null);
-  return info?.meatPerBox == null
-    ? null
-    : {
-        lotId: info.lot.id,
-        meat: info.meatPerBox,
+  const found = allLotLines(db).findLast(
+    ({ line }) => line.meatPerBox !== null,
+  );
+  return found
+    ? {
+        lotId: found.lot.id,
+        meat: found.line.meatPerBox!,
         pack: productMoney(db.config, boxProduct).cost ?? 0,
-        total: info.costPerBox!,
-      };
+        total: found.line.costPerBox!,
+      }
+    : null;
 }
 /** V2-CAL-06 per product of 「รายการสินค้า」: its price, and the cost of one piece: its meat
- *  (`productMeatKg`), each kind at the cost per kg of the newest PO รมควัน of that kind that
- *  has one (`lotId`: the first kind's), and its own other cost (0 while none is set). `meat`
- *  and `total` are null while a kind of meat it holds has no such PO to cost it from. */
+ *  (`productMeatKg`), each kind at the cost per kg of the newest PO รมควัน line of that kind
+ *  that has one (`lotId`: the first kind's lot), and its own other cost (0 while none is set).
+ *  `meat` and `total` are null while a kind of meat it holds has no such line to cost it from. */
 export function productCosts(db: Database) {
-  const infos = shipments(db).map((lot) => lotInfo(db, lot.id));
+  const lines = allLotLines(db);
   const newest = (type: string) =>
-    infos.findLast(
-      (info) => info.costPerKg !== null && meatTypeOf(info.lot) === type,
+    lines.findLast(
+      ({ line }) => line.costPerKg !== null && line.outputMeatType === type,
     );
   return products(db.config).map((product) => {
     const { price, cost } = productMoney(db.config, product.id);
@@ -774,9 +1007,9 @@ export function productCosts(db: Database) {
     for (const type of meatTypes(db.config)) {
       const kg = productMeatKg(db.config, product, type.id);
       if (!kg) continue;
-      const lot = newest(type.id);
-      lotId ??= lot?.lot.id ?? null;
-      meat = lot && meat !== null ? meat + lot.costPerKg! * kg : null;
+      const found = newest(type.id);
+      lotId ??= found?.lot.id ?? null;
+      meat = found && meat !== null ? meat + found.line.costPerKg! * kg : null;
     }
     const other = cost ?? 0;
     return {
@@ -796,30 +1029,54 @@ export function productCosts(db: Database) {
  *  meat kg (bought and priced with it) but never sent: 1000 kg with 100 waiting leaves 900 to
  *  send. Once the sliced weight is typed, that is what there is to send, and what slicing lost
  *  is `lossKg` (Waste): 1100 bought, 900 sliced, 100 waiting → 100 lost. `wastePending`: meat
- *  waiting and no `ownerWasteReceive` jotted yet. */
+ *  waiting and no `ownerWasteReceive` jotted yet. The same per line of the PO (`lines`): a
+ *  dispatch's row draws from the line its `poLineId` names (none: `"L1"`; one the PO no longer
+ *  has: its first line). The whole PO's figures are the lines' added up. */
 export function poInfo(db: Database, poLotId: string, exceptId?: string) {
   const terms = poTerms(db, poLotId);
-  let sentKg = 0;
+  const lines = orderLines(purchaseOf(db, poLotId)?.values, "purchase");
+  const sent = new Map(lines.map((line) => [line.id, 0]));
   const lotIds = new Set<string>();
   for (const e of entries(db, "dispatch")) {
     if (e.id === exceptId) continue;
     for (const line of dispatchLines(e.values))
       if (line.poLotId === poLotId) {
-        sentKg += line.kg;
+        const id = sent.has(line.poLineId ?? "L1")
+          ? (line.poLineId ?? "L1")
+          : lines[0].id;
+        sent.set(id, sent.get(id)! + line.kg);
         lotIds.add(e.lotId);
       }
   }
+  const perLine = lines.map((line) => {
+    const t = poTerms(db, poLotId, line.id);
+    const sentKg = sent.get(line.id)!;
+    return {
+      id: line.id,
+      line,
+      meatType: line.meatType,
+      orderedKg: t.meatKg,
+      price: t.price,
+      amount: t.amount,
+      sentKg,
+      heldKg: (t.slicedKg ?? t.meatKg - t.wasteKg) - sentKg,
+      slicedKg: t.slicedKg,
+      lossKg: t.slicedKg === null ? null : t.meatKg - t.slicedKg - t.wasteKg,
+      wasteKg: t.wasteKg,
+    };
+  });
+  const losses = perLine.filter((line) => line.lossKg !== null);
   const received = entries(db, "ownerWasteReceive", poLotId);
   return {
     orderedKg: terms.meatKg,
     price: terms.price,
-    sentKg,
-    heldKg: (terms.slicedKg ?? terms.meatKg - terms.wasteKg) - sentKg,
+    sentKg: perLine.reduce((a, line) => a + line.sentKg, 0),
+    heldKg: perLine.reduce((a, line) => a + line.heldKg, 0),
     slicedKg: terms.slicedKg,
-    lossKg:
-      terms.slicedKg === null
-        ? null
-        : terms.meatKg - terms.slicedKg - terms.wasteKg,
+    lossKg: losses.length
+      ? losses.reduce((a, line) => a + line.lossKg!, 0)
+      : null,
+    lines: perLine,
     lotIds: [...lotIds],
     wasteKg: terms.wasteKg,
     wasteReceivedKg: sum(received, "receivedKg"),
@@ -827,8 +1084,8 @@ export function poInfo(db: Database, poLotId: string, exceptId?: string) {
     invoice: entries(db, "meatInvoice", poLotId).at(-1),
   };
 }
-/** The meat lines of the Stock page before the branches: what each PO เนื้อ still holds at
- *  the seller (V2-CAL-07), what each PO รมควัน holds in the central warehouse (V2-CAL-08),
+/** The meat lines of the Stock page before the branches: what each PO เนื้อ line still holds
+ *  at the seller (V2-CAL-07; `lineId` and its `meatType`), what each PO รมควัน holds in the central warehouse (V2-CAL-08),
  *  only those with some, and each round sent to smoke with no after-smoking weight jotted
  *  (`waiting`): its meat counts nowhere until that note is jotted. A lot carried over from the old workbook (`old`) holds no stock:
  *  backdated stock is never the true one, so stock starts from what is jotted from now on.
@@ -837,7 +1094,14 @@ export function meatStock(db: Database) {
   return {
     held: purchaseLots(db)
       .filter((lot) => !lot.old)
-      .map((lot) => ({ lot, kg: poInfo(db, lot.id).heldKg }))
+      .flatMap((lot) =>
+        poInfo(db, lot.id).lines.map((line) => ({
+          lot,
+          kg: line.heldKg,
+          lineId: line.id,
+          meatType: line.meatType,
+        })),
+      )
       .filter((po) => po.kg > 0),
     central: shipments(db)
       .filter((lot) => !lot.old)
@@ -873,30 +1137,44 @@ export function directMeatStock(
     )
   );
 }
-/** All meat ready to allocate in the central warehouse, from POs and direct notes. */
+/** All meat ready to allocate in the central warehouse, from POs (each line of its kind) and
+ *  direct notes. */
 export function centralMeatStock(db: Database, meatType: string) {
   return (
     directMeatStock(db, meatType) +
     meatStock(db)
-      .central.filter((info) => meatTypeOf(info.lot) === meatType)
-      .reduce((total, info) => total + info.centralKg, 0)
+      .central.flatMap((info) => info.lines)
+      .filter((line) => line.outputMeatType === meatType)
+      .reduce((total, line) => total + line.centralKg, 0)
   );
 }
-/** The kg a dispatch form prefills for a PO เนื้อ just added to its lines: what that PO still
- *  holds (without the dispatch being edited, `exceptId`), capped by what the other lines still
- *  leave of `targetKg` (the typed dispatchKg). With no target: all it holds. Never below 0.
+/** The kg a dispatch form prefills for a PO เนื้อ (its line `poLineId`, else the whole PO) just
+ *  added to its lines: what it still holds (without the dispatch being edited, `exceptId`),
+ *  capped by what the other lines still leave of `targetKg` (the typed dispatchKg). With no
+ *  target: all it holds. Never below 0.
  *  Target 1000, PO-001 holds 500, PO-002 holds 600: PO-001 → 500, then PO-002 → 500. */
 export function prefillLineKg(
   db: Database,
   poLotId: string,
-  lines: { poLotId: string; kg: number | string }[],
+  lines: { poLotId: string; kg: number | string; poLineId?: string }[],
   targetKg?: number | null,
   exceptId?: string,
+  poLineId?: string,
 ): number {
-  const held = poInfo(db, poLotId, exceptId).heldKg;
+  const info = poInfo(db, poLotId, exceptId);
+  const held =
+    poLineId === undefined
+      ? info.heldKg
+      : (info.lines.find((line) => line.id === (poLineId || "L1"))?.heldKg ??
+        0);
   if (!targetKg || !(targetKg > 0)) return Math.max(0, held);
   const others = lines
-    .filter((line) => line.poLotId !== poLotId)
+    .filter(
+      (line) =>
+        line.poLotId !== poLotId ||
+        (poLineId !== undefined &&
+          (line.poLineId || "L1") !== (poLineId || "L1")),
+    )
     .reduce((a, line) => a + (Number(line.kg) || 0), 0);
   return Math.max(0, Math.min(held, targetKg - others));
 }
@@ -1056,7 +1334,8 @@ export function sheetItems(db: Database, sheet: Sheet): Material[] {
   if (sheet === "materials") return materialList(db);
   const referenced = new Set<string>();
   for (const lot of shipments(db))
-    if (!lot.values.outputMeatType) referenced.add(meatTypeOf(lot));
+    for (const line of orderLines(lot.values, "smokeOrder"))
+      if (!line.outputMeatType) referenced.add(line.meatType);
   for (const e of liveEntries(db)) {
     if (e.kind === "config") continue;
     if (
@@ -1066,8 +1345,7 @@ export function sheetItems(db: Database, sheet: Sheet): Material[] {
     ) {
       if (e.values.meatType) referenced.add(e.values.meatType);
       if (e.values.item) referenced.add(e.values.item);
-      if (e.lotId)
-        referenced.add(meatTypeOf(db.lots.find((lot) => lot.id === e.lotId)));
+      if (e.lotId) referenced.add(lotMeatType(db, e.lotId, e.values.lineId));
       for (const key of Object.keys(e.values))
         if (/^(received|used|waste|reason)\./.test(key))
           referenced.add(key.slice(key.indexOf(".") + 1));
@@ -1163,10 +1441,11 @@ export function branchItem(
   if (isMeatItem(itemId)) {
     const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
     const old = (lotId: string) => !!lots.get(lotId)?.old;
-    // Each kind of meat apart: a Lot's is its own, a receipt with no Lot says which.
+    // Each kind of meat apart: a Lot line's is its own (the note's `lineId`, none: "L1"), a
+    // receipt with no Lot says which.
     const ofKind = (e: Entry) =>
       (e.lotId
-        ? meatTypeOf(lots.get(e.lotId))
+        ? lotMeatType(db, e.lotId, e.values.lineId)
         : e.values.meatType || meatItem) === itemId;
     for (const e of entries(db, "receive", undefined, branch))
       if (!old(e.lotId) && ofKind(e)) add(e.date, num(e.values, "kg"));
@@ -1340,7 +1619,7 @@ export function supplierBalances(db: Database): SupplierBalance[] {
     const amount = invoice
       ? typed(invoice.values, "netPayable")
         ? num(invoice.values, "netPayable")
-        : terms.meatKg * terms.price
+        : terms.amount
       : num(e.values, "invoiceAmount");
     if (e.values.supplier && (invoice || typed(e.values, "invoiceAmount")))
       bill(e.values.supplier, amount);

@@ -8,6 +8,7 @@ import { Caption } from "@/components/atoms/Text";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
   DocumentPrintButton,
+  RECEIPT_LINES_PER_PAGE,
   poPaperHtml,
 } from "@/components/molecules/DocumentPrintButton";
 import { FormField } from "@/components/molecules/FormField";
@@ -34,6 +35,7 @@ import {
   mutate,
   meatItem,
   nextNumberPreview,
+  orderLines,
   smokeServiceRate,
   titles,
   visibleNotes,
@@ -45,10 +47,12 @@ const documentTitle = {
   smokeOrder: "Smoke Service Purchase Order",
 };
 
-/** The A4 paper in CSS px, as RECEIPT_CSS lays it (210 × 297mm at 96 per inch, / 1.26). */
+/** The A4 paper in CSS px, as RECEIPT_CSS lays it (210 × 297mm at 96 per inch, / 1.26), and the
+ *  gap between pages. */
 const A4 = {
   width: (210 * 96) / 25.4 / 1.26,
   height: (297 * 96) / 25.4 / 1.26,
+  gap: 24,
 };
 
 /**
@@ -82,20 +86,33 @@ export function PoDocumentDialog({
   const saved = entryId
     ? visibleNotes(db, account).find((e) => e.id === entryId)
     : undefined;
-  const [values, setValues] = useState<Values>(() =>
-    saved ? { ...saved.values } : { ...defaults(kind, db.config), ...preset },
-  );
+  // A legacy PO รมควัน line 1 with no output reads as its raw kind: shown so until another is
+  // picked, and not saved as its output (mutate would refuse a raw kind there).
+  const first = saved && orderLines(saved.values, kind)[0];
+  const legacyOutput =
+    kind === "smokeOrder" && first && !first.outputMeatType
+      ? first.meatType || meatItem
+      : "";
+  const [values, setValues] = useState<Values>(() => {
+    const start = saved
+      ? { ...saved.values }
+      : { ...defaults(kind, db.config), ...preset };
+    // Every PO is edited as lines: one saved before them opens as its one line (2026-12-13).
+    const lines = orderLines(start, kind);
+    if (legacyOutput) lines[0].outputMeatType = legacyOutput;
+    return { ...start, items: JSON.stringify(lines) };
+  });
   const [date, setDate] = useState(saved?.date ?? presetDate ?? today);
   // Changed since the last save (or since it opened on a saved note).
   const [dirty, setDirty] = useState(false);
-  const legacyOutput =
-    kind === "smokeOrder" && saved && !saved.values.outputMeatType
-      ? saved.values.meatType || meatItem
-      : "";
-  const [outputTouched, setOutputTouched] = useState(false);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
+  const lines = orderLines(values, kind);
+  const kg = lines.reduce((a, line) => a + (Number(line.rawKg) || 0), 0);
   // A price per kg past 1,000 baht is most likely a slip of the keyboard: asked once more.
-  const price = Number(values[kind === "purchase" ? "price" : "serviceRate"]);
+  const price =
+    kind === "purchase"
+      ? Math.max(0, ...lines.map((line) => Number(line.price) || 0))
+      : Number(values.serviceRate);
   const [checking, setChecking] = useState(false);
   const checkId = useId();
   // The paper shows 1:1, as a ใบรับสินค้า's, scaled down only to fit a narrower column.
@@ -116,13 +133,7 @@ export function PoDocumentDialog({
     (f) => !f.when || f.when(values),
   );
   const set = (key: string, value: string) => {
-    if (key === "outputMeatType") setOutputTouched(true);
-    setValues((last) => {
-      const next = { ...last, [key]: value };
-      if (key === "outputMeatType" && value === legacyOutput)
-        delete next.outputMeatType;
-      return next;
-    });
+    setValues((last) => ({ ...last, [key]: value }));
     setDirty(true);
     setError("");
   };
@@ -136,7 +147,7 @@ export function PoDocumentDialog({
     (lot ? lot.poId : saved?.values.orderNumber) ||
     nextNumberPreview(db, kind, date) ||
     "—";
-  const kg = Number(values.rawKg) || 0;
+  // The rate tier of the whole PO's kg (2026-12-13).
   const rate =
     values.serviceRate || (kg ? String(smokeServiceRate(db.config, kg)) : "");
   const note = clean
@@ -162,9 +173,33 @@ export function PoDocumentDialog({
   const row = (label: string) =>
     rows.find(([key]) => key === label)?.[1] || "—";
   const core = shown.filter((f) => f.core);
+  // Each line's core columns left empty count too.
+  const coreColumns = (shown.find((f) => f.key === "items")?.columns ?? [])
+    .filter((f) => f.core)
+    .map((f) => f.key);
+  const missing =
+    core.filter((f) => !values[f.key]).length +
+    lines.reduce(
+      (a, line) => a + coreColumns.filter((key) => !line[key]).length,
+      0,
+    );
+  const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
 
   const save = async () => {
     setError("");
+    const input = legacyOutput
+      ? {
+          ...values,
+          // As typed: a new row keeps no id, so mutate gives it a fresh one.
+          items: JSON.stringify(
+            (JSON.parse(values.items || "[]") as Values[]).map((row) =>
+              row.id === "L1" && row.outputMeatType === legacyOutput
+                ? { ...row, outputMeatType: "" }
+                : row,
+            ),
+          ),
+        }
+      : values;
     const next = await run(() =>
       saved
         ? mutate(
@@ -173,14 +208,14 @@ export function PoDocumentDialog({
             "entryEdit",
             {
               targetId: saved.id,
-              values: JSON.stringify(values),
+              values: JSON.stringify(input),
               toDate: date,
               toLotId: saved.lotId,
             },
             "",
             today,
           )
-        : mutate(latestDatabase(), account, kind, values, "", date),
+        : mutate(latestDatabase(), account, kind, input, "", date),
     );
     if (!next) return;
     ws.setToast(`${saved ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}`);
@@ -240,11 +275,7 @@ export function PoDocumentDialog({
                   key={f.key}
                   field={f}
                   autoFocus={first && !saved}
-                  values={
-                    legacyOutput && !outputTouched
-                      ? { ...values, outputMeatType: legacyOutput }
-                      : values
-                  }
+                  values={values}
                   set={set}
                   onFile={() => {}}
                   onFileError={setError}
@@ -286,7 +317,9 @@ export function PoDocumentDialog({
             <div
               ref={frame}
               className="shrink-0 overflow-hidden"
-              style={{ height: A4.height * scale }}
+              style={{
+                height: (pages * (A4.height + A4.gap) - A4.gap) * scale,
+              }}
             >
               <div
                 className="mx-auto origin-top-left"
@@ -306,9 +339,7 @@ export function PoDocumentDialog({
           </section>
         </div>
         <FormFooter
-          missing={
-            core.length ? core.filter((f) => !values[f.key]).length : undefined
-          }
+          missing={core.length || coreColumns.length ? missing : undefined}
           error={error}
         >
           <DocumentPrintButton

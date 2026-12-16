@@ -8,6 +8,7 @@ import {
   entries,
   meatTypes,
   meatItem,
+  orderLines,
   type Database,
   type Entry,
   type Lot,
@@ -21,6 +22,29 @@ type DocumentRows = [string, string][];
 type Note = Pick<Entry, "date" | "values">;
 
 const kg = (value = "") => (value ? `${fmt(Number(value))} กก.` : "—");
+const money = (value = "") => (value ? `฿${fmt(Number(value))}` : "—");
+
+/** One row of a PO paper's table, its cells as shown: the item, its details (a grey label over
+ *  each value) over its pack size, the kg, the price per kg and the amount. */
+export type PaperLine = {
+  name: string;
+  details: [string, string][];
+  pack: string;
+  qty: string;
+  price: string;
+  amount: string;
+};
+/** The row of a PO's rows that carries its table: JSON `PaperLine[]` (`poPaperHtml` reads it). */
+export const paperLinesKey = "รายการสินค้า";
+/** The sum of a key over lines, as typed text ("" when no line has it). */
+const total = (lines: Values[], key: string) =>
+  lines.some((line) => line[key])
+    ? String(lines.reduce((a, line) => a + (Number(line[key]) || 0), 0))
+    : "";
+const meatName = (db: Database, id: string) => {
+  const row = meatTypes(db.config).find((type) => type.id === id);
+  return row ? `${row.code} · ${row.name}` : id || "—";
+};
 
 /** The company block and logo: the head of every document. `own`: a PO's values, whose
  *  customerName, customerAddress, attention, phone and taxId win over Settings when typed. The
@@ -58,7 +82,33 @@ const norm = (name: string) => name.trim().toLowerCase();
 /** PO ซื้อเนื้อ, from the PO's `purchase` note (saved, or a draft's values). */
 export function purchaseOrderRows(db: Database, purchase: Note): DocumentRows {
   const v = purchase.values;
-  const priced = v.orderedKg && v.price;
+  const lines = orderLines(v, "purchase");
+  // Saved before lines: printed as it always was.
+  const legacy = !v.items;
+  const priced = lines.every((line) => line.orderedKg && line.price);
+  const amount = lines.reduce(
+    (a, line) => a + Number(line.orderedKg) * Number(line.price),
+    0,
+  );
+  const paper: PaperLine[] = lines.map((line) => ({
+    name: [
+      line.productName || (legacy ? "เนื้อวัว" : meatName(db, line.meatType)),
+      line.productCode,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    details:
+      !legacy && line.productName
+        ? [["ชนิดเนื้อ", meatName(db, line.meatType)]]
+        : [],
+    pack: line.packSize || "—",
+    qty: kg(line.orderedKg),
+    price: money(line.price),
+    amount:
+      line.orderedKg && line.price
+        ? `฿${fmt(Number(line.orderedKg) * Number(line.price))}`
+        : "—",
+  }));
   return [
     ...company(db, v),
     // Any seller of 「รายชื่อผู้ขาย」, a removed one too: an old PO still prints its own.
@@ -69,17 +119,14 @@ export function purchaseOrderRows(db: Database, purchase: Note): DocumentRows {
       ),
     ),
     ["วันที่ PO", purchase.date],
-    [
-      "สินค้า",
-      [v.productName || "เนื้อวัว", v.productCode].filter(Boolean).join(" · "),
-    ],
-    ["ขนาดบรรจุ", v.packSize || "—"],
-    ["จำนวน", kg(v.orderedKg)],
-    ["ราคา / กก.", v.price ? `฿${fmt(Number(v.price))}` : "—"],
-    [
-      "ยอดรวมก่อน VAT",
-      priced ? `฿${fmt(Number(v.orderedKg) * Number(v.price))}` : "—",
-    ],
+    // Line 1's, as before lines; the paper's table is `paperLinesKey`.
+    ["สินค้า", paper[0].name],
+    ["ขนาดบรรจุ", paper[0].pack],
+    [paperLinesKey, JSON.stringify(paper)],
+    // The whole PO: kg and amount added up; one price only while there is one line.
+    ["จำนวน", kg(total(lines, "orderedKg"))],
+    ["ราคา / กก.", lines.length === 1 ? paper[0].price : "—"],
+    ["ยอดรวมก่อน VAT", priced ? `฿${fmt(amount)}` : "—"],
     ["อ้างอิงผู้ขาย", v.reference || "—"],
     ["หมายเหตุ", v.note || "—"],
   ];
@@ -105,11 +152,31 @@ export function smokeOrderPrintRows(
 ): DocumentRows {
   const v = order.values;
   const list = lot && entries(db, "packingList", lot.id).at(-1);
-  const money = (value = "") => (value ? `฿${fmt(Number(value))}` : "—");
-  const meat = (id: string) => {
-    const row = meatTypes(db.config).find((type) => type.id === id);
-    return row ? `${row.code} · ${row.name}` : id || "—";
-  };
+  const meat = (id: string) => meatName(db, id);
+  const lines = orderLines(v, "smokeOrder");
+  const pack =
+    v.packSize ||
+    (list?.values.boxCount ? `${list.values.boxCount} กล่องรับเข้า` : "—");
+  const paper: PaperLine[] = lines.map((line, at) => ({
+    name: v.productName || "บริการรมควันเนื้อ",
+    details: [
+      ["เนื้อที่ส่งไปรมควัน", meat(line.meatType || meatItem)],
+      [
+        "เนื้อที่จะได้รับกลับ",
+        meat(line.outputMeatType || line.meatType || meatItem),
+      ],
+    ],
+    // The PO's pack size, on its first line.
+    pack: at ? "" : pack,
+    qty: kg(line.rawKg),
+    price: money(v.serviceRate),
+    amount:
+      lines.length === 1
+        ? money(v.estimatedCost)
+        : line.rawKg && v.serviceRate
+          ? money(String(Number(line.rawKg) * Number(v.serviceRate)))
+          : "—",
+  }));
   return [
     ...company(db, v),
     // Parts typed as blanks on a draft print "—", as the saved PO (mutate drops them) does.
@@ -124,15 +191,13 @@ export function smokeOrderPrintRows(
     // The print's smoke layout reads this label for the PO รมควัน number.
     ["เลขที่การส่ง", lot?.poId || v.orderNumber || "—"],
     ["Packing List", packingSummary(list) || "—"],
-    ["สินค้า", v.productName || "บริการรมควันเนื้อ"],
-    ["เนื้อที่ส่งไปรมควัน", meat(v.meatType || meatItem)],
-    ["เนื้อที่จะได้รับกลับ", meat(v.outputMeatType || v.meatType || meatItem)],
-    [
-      "ขนาดบรรจุ",
-      v.packSize ||
-        (list?.values.boxCount ? `${list.values.boxCount} กล่องรับเข้า` : "—"),
-    ],
-    ["จำนวน", kg(v.rawKg)],
+    ["สินค้า", paper[0].name],
+    // Line 1's kinds, as before lines; the paper's table is `paperLinesKey`.
+    ["เนื้อที่ส่งไปรมควัน", paper[0].details[0][1]],
+    ["เนื้อที่จะได้รับกลับ", paper[0].details[1][1]],
+    ["ขนาดบรรจุ", pack],
+    [paperLinesKey, JSON.stringify(paper)],
+    ["จำนวน", kg(total(lines, "rawKg"))],
     ["ราคา / กก.", money(v.serviceRate)],
     ["ยอดรวมก่อน VAT", money(v.estimatedCost)],
     ["หมายเหตุ", v.instruction || "—"],

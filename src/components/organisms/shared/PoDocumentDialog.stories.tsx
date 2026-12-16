@@ -150,5 +150,69 @@ export const PriceCheck: Story = {
   },
 };
 
+/** PO เนื้อหลายรายการ: แต่ละรายการมีชนิดเนื้อ น้ำหนัก และราคาของตัวเอง เพิ่ม/ลบรายการได้ (ลบได้จนเหลือหนึ่ง)
+ *  กระดาษ PO หนึ่งแถวต่อรายการ ยอดรวมและน้ำหนักรวมอยู่ใต้ตาราง */
+export const PurchaseLines: Story = {
+  args: {
+    values: {
+      supplier: "Foodiva",
+      items: JSON.stringify([
+        { meatType: "meat", orderedKg: "800", price: "310" },
+        { meatType: "meat-wagyu", orderedKg: "120", price: "950" },
+      ]),
+    },
+  },
+  parameters: { db: rawCookedDb(today()) },
+  play: async () => {
+    const body = within(document.body);
+    const dialog = await body.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "เพิ่มรายการ" }),
+    );
+    await expect(
+      within(dialog).getByRole("button", { name: "ลบรายการที่ 3" }),
+    ).toBeEnabled();
+    const preview = within(
+      body.getByRole("region", { name: "Preview เอกสาร PO" }),
+    );
+    await expect(preview.getByText("น้ำหนักรวม")).toBeVisible();
+  },
+};
+export const PurchaseLinesDark: Story = {
+  ...PurchaseLines,
+  globals: { theme: "dark" },
+};
+
+/** เกิน 10 รายการ: กระดาษ PO ต่อหน้าใหม่ แต่ละหน้าบอก "หน้า n / N" แบบใบรับสินค้า */
+export const PurchaseManyLines: Story = {
+  args: {
+    values: {
+      supplier: "Foodiva",
+      items: JSON.stringify(
+        Array.from({ length: 12 }, (_, i) => ({
+          meatType: "meat",
+          productName: `เนื้อส่วนที่ ${i + 1}`,
+          orderedKg: "50",
+          price: "300",
+        })),
+      ),
+    },
+  },
+};
+
+/** PO รมควันหลายรายการ: แต่ละรายการบอกเนื้อที่ส่งไปรมและเนื้อที่ได้รับกลับ ราคาค่ารมตามขั้นของน้ำหนักรวม */
+export const SmokeOrderLines: Story = {
+  args: {
+    kind: "smokeOrder",
+    values: {
+      items: JSON.stringify([
+        { meatType: "meat", outputMeatType: "meat-cooked", rawKg: "600" },
+        { meatType: "meat-wagyu", outputMeatType: "meat-cooked", rawKg: "500" },
+      ]),
+    },
+  },
+  parameters: { db: rawCookedDb(today()) },
+};
+
 /** มือถือ 390px: เต็มจอ ฟอร์มและกระดาษเรียงต่อกันในพื้นที่เลื่อนเดียว */
 export const Mobile: Story = { ...PurchaseDraft, ...phone };

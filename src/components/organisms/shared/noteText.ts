@@ -20,12 +20,15 @@ import {
   productKey,
   products,
   materialList,
+  lineMeatType,
+  lotLines,
+  lotMeatType,
   meatTypeName,
-  meatTypeOf,
   meatTypes,
   missingKeys,
   missingText,
   noBranch,
+  orderLines,
   payCategories,
   placeLabel,
   foodivaPlace,
@@ -59,9 +62,18 @@ export const meatLabel = (db: Database, meatType = "") =>
   meatTypes(db.config).length > 1 && meatType
     ? meatTypeName(db.config, meatType)
     : "";
-/** A lot's kind of meat, by name (`meatLabel`). */
+/** Names of kinds of meat (`meatLabel`), each once, joined. */
+const meatLabels = (db: Database, ids: string[]) =>
+  [...new Set(ids)]
+    .map((id) => meatLabel(db, id))
+    .filter(Boolean)
+    .join(", ");
+/** A lot's kinds of meat in stock, by name (`meatLabel`): each line's, joined. */
 export const lotMeat = (db: Database, lotId: string) =>
-  meatLabel(db, meatTypeOf(db.lots.find((lot) => lot.id === lotId)));
+  meatLabels(db, lotLines(db, lotId).map(lineMeatType));
+/** The sum of a key over lines. */
+const lineSum = (lines: Values[], key: string) =>
+  lines.reduce((a, line) => a + (Number(line[key]) || 0), 0);
 
 /** `HH:mm` (Bangkok) of when an entry was jotted. */
 export const timeOf = (at: string) =>
@@ -135,6 +147,7 @@ const addedLabels: Record<string, string> = {
   receiptNumber: "เลขที่เอกสาร",
   quotationNumber: "เลขที่เอกสาร",
   subLot: "เลขที่รอบสโมค",
+  lineId: "รายการเนื้อใน PO รมควัน",
   postSmokeKg: "น้ำหนักผลิตรวม (กก.)",
   packCount: "จำนวนกล่องรมควัน",
   sku: "SKU",
@@ -146,12 +159,67 @@ export const addedKeys = Object.keys(addedLabels);
 export const fieldLabel = (list: Field[], key: string) =>
   list.find((f) => f.key === key)?.label ?? addedLabels[key] ?? key;
 
+/** A Foodiva invoice's per-line terms (`lineTerms`), when no form field carries them (a form
+ *  read with no lot, as an edit's diff reads it): its lines by number. */
+const invoiceTerms: Field = {
+  key: "lineTerms",
+  label: "น้ำหนักและราคาตาม Invoice",
+  type: "lineTerms",
+};
+/** "1. เนื้อ → เนื้อรมควัน: เนื้อ 10 กก. ราคา / กก. 900.00 บาท" per line of `lineTerms`, by
+ *  the field's line labels (`options`) where it has them, else "รายการที่ N". */
+function lineTermsText(db: Database, f: Field, value: string) {
+  let terms: unknown = {};
+  try {
+    terms = JSON.parse(value);
+  } catch {}
+  if (!terms || typeof terms !== "object" || Array.isArray(terms)) return value;
+  const columns: [string, string, string][] = [
+    ["orderedKg", "เนื้อ", "กก."],
+    ["wasteKg", "เนื้อรอรับ", "กก."],
+    ["price", "ราคา / กก.", "บาท"],
+  ];
+  return Object.entries(terms as Record<string, Values>)
+    .map(
+      ([id, row]) =>
+        `${f.options?.find((o) => o.value === id)?.label ?? `รายการที่ ${id.replace(/^L/, "")}`}: ${columns
+          .filter(([key]) => row?.[key])
+          .map(
+            ([key, label, unit]) =>
+              `${label} ${(unit === "บาท" ? fmt : qty)(Number(row[key]))} ${unit}`,
+          )
+          .join(" ")}`,
+    )
+    .join(", ");
+}
+
 /** A stored value as a person reads it: a choice by its name, a number with its unit. */
-export function fieldText(db: Database, f: Field | undefined, value: string) {
+export function fieldText(
+  db: Database,
+  f: Field | undefined,
+  value: string,
+): string {
   if (!f) return value;
   if (f.key === "poLotId") return lotLabel(db, value);
   if (f.type === "poLines") return linesText(db, poLines(value));
   if (f.type === "receiptLines") return receiptLinesText(value);
+  // A PO's lines: each line's columns as read, the lines joined.
+  if (f.type === "orderLines") {
+    let rows: unknown = [];
+    try {
+      rows = JSON.parse(value);
+    } catch {}
+    return (Array.isArray(rows) ? rows : [])
+      .map((row: Values) =>
+        (f.columns ?? [])
+          .filter((col) => row[col.key])
+          .map((col) => fieldText(db, col, row[col.key]))
+          .join(" "),
+      )
+      .join(", ");
+  }
+  if (f.type === "lineTerms") return lineTermsText(db, f, value);
+  if (f.key === "lineId") return `รายการที่ ${value.replace(/^L/, "")}`;
   if (f.type === "address") return addressText(value);
   // Not from `options`: a form offers only the categories of the account it is for.
   if (f.key === "category")
@@ -178,14 +246,12 @@ export function editDiff(
     ...from,
     ...to,
   });
+  // A form read with no lot has no lineTerms field: the invoice's terms still read.
+  const fieldOf = (key: string) =>
+    list.find((f) => f.key === key) ??
+    (key === "lineTerms" ? invoiceTerms : undefined);
   const shown = (key: string, value = "") =>
-    value
-      ? fieldText(
-          db,
-          list.find((f) => f.key === key),
-          value,
-        )
-      : "–";
+    value ? fieldText(db, fieldOf(key), value) : "–";
   return [
     ...Object.keys(to)
       // Not the bookkeeping of the entry: its `missing` list, where a file is stored.
@@ -200,7 +266,7 @@ export function editDiff(
             isItemCode(db, to[key])),
       )
       .map((key): [string, string] => [
-        fieldLabel(list, key),
+        fieldOf(key)?.label ?? fieldLabel(list, key),
         `${shown(key, from[key])} → ${shown(key, to[key])}`,
       ]),
     ...(values.toDate
@@ -266,7 +332,23 @@ export function noteLine(db: Database, e: Entry): string {
     has("dispatchId") &&
     `รอบ ${dispatch?.values.transferNumber ?? "ที่ลบไปแล้ว"}`;
   switch (e.kind) {
-    case "purchase":
+    case "purchase": {
+      // Several lines: their kinds joined, their kg added up.
+      const lines = orderLines(v, "purchase");
+      if (lines.length > 1)
+        return join(
+          v.supplier,
+          meatLabels(
+            db,
+            lines.map((line) => line.meatType),
+          ),
+          `${lines.length} รายการ`,
+          `${qty(lineSum(lines, "orderedKg"))} กก.`,
+          lines.some((line) => line.slicedKg) &&
+            `สไลด์ ${qty(lineSum(lines, "slicedKg"))} กก.`,
+          lines.some((line) => line.wasteKg) &&
+            `เนื้อรอรับ ${qty(lineSum(lines, "wasteKg"))} กก.`,
+        );
       return join(
         v.supplier,
         meatLabel(db, v.meatType),
@@ -278,6 +360,7 @@ export function noteLine(db: Database, e: Entry): string {
         // Saved before Invoice Foodiva was its own note.
         has("invoiceNo") && `Invoice ${v.invoiceNo}`,
       );
+    }
     case "meatInvoice":
       return join(
         has("invoiceNumber") && `Invoice ${v.invoiceNumber}`,
@@ -285,17 +368,26 @@ export function noteLine(db: Database, e: Entry): string {
         has("wasteKg") && `เนื้อรอรับ ${n("wasteKg")} กก.`,
         has("price") && `${fmt(Number(v.price))} บาท / กก.`,
       );
-    case "smokeOrder":
+    case "smokeOrder": {
+      const lines = orderLines(v, "smokeOrder");
+      const outputs = [
+        ...new Set(lines.map((line) => line.outputMeatType).filter(Boolean)),
+      ];
       return join(
         v.smoker,
-        meatLabel(db, v.meatType),
-        v.outputMeatType &&
-          `ได้รับกลับ ${meatTypeName(db.config, v.outputMeatType)}`,
+        // Saved before lines: its own kind, none when it named none.
+        meatLabels(
+          db,
+          v.items ? lines.map((line) => line.meatType) : [v.meatType ?? ""],
+        ),
+        outputs.length > 0 &&
+          `ได้รับกลับ ${outputs.map((id) => meatTypeName(db.config, id)).join(", ")}`,
         has("serviceRate") && `${fmt(Number(v.serviceRate))} บาท / กก.`,
         has("estimatedCost") && `ประมาณ ${baht(Number(v.estimatedCost))}`,
         has("expectedFinishedDate") &&
           `คาดว่าเสร็จ ${dateLabel(v.expectedFinishedDate)}`,
       );
+    }
     case "dispatch":
       return join(
         dispatchLines(v).length > 0 &&
@@ -418,7 +510,10 @@ export function noteLine(db: Database, e: Entry): string {
       return join(v.fromPoId && `${v.fromPoId} → ${v.poId}`, v.reason);
     case "receive":
       return join(
-        e.lotId ? lotMeat(db, e.lotId) : meatLabel(db, v.meatType),
+        meatLabel(
+          db,
+          e.lotId ? lotMeatType(db, e.lotId, v.lineId) : v.meatType,
+        ),
         v.reason,
         v.note,
       );
@@ -476,7 +571,6 @@ export function noteLine(db: Database, e: Entry): string {
 
 /** The weight a kind's row shows at the right, by the value that holds it. */
 const kgKey: Partial<Record<EntryKind, string>> = {
-  smokeOrder: "rawKg",
   dispatch: "dispatchKg",
   central: "centralKg",
   smoked: "smokedKg",
@@ -500,10 +594,26 @@ export function noteAmount(
 ): { text: string; tone?: "in" | "out" } | null {
   const v = e.values;
   const has = (key: string) => (v[key] ?? "") !== "";
-  if (e.kind === "purchase")
-    return has("orderedKg") && has("price")
-      ? { text: baht(Number(v.orderedKg) * Number(v.price)) }
+  // A PO: its lines added up (one line saved before lines: its top-level keys).
+  if (e.kind === "purchase") {
+    const lines = orderLines(v, "purchase");
+    return lines.every((line) => line.orderedKg && line.price)
+      ? {
+          text: baht(
+            lines.reduce(
+              (a, line) => a + Number(line.orderedKg) * Number(line.price),
+              0,
+            ),
+          ),
+        }
       : null;
+  }
+  if (e.kind === "smokeOrder") {
+    const lines = orderLines(v, "smokeOrder");
+    return lines.some((line) => line.rawKg)
+      ? { text: `${qty(lineSum(lines, "rawKg"))} กก.` }
+      : null;
+  }
   if (e.kind === "smokingInvoice" || e.kind === "meatInvoice")
     return has("netPayable") ? { text: baht(Number(v.netPayable)) } : null;
   if (e.kind === "pay" || e.kind === "reimburse" || e.kind === "expense")

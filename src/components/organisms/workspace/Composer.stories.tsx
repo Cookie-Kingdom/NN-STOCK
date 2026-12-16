@@ -19,6 +19,7 @@ import {
   type Database,
   type NoteKind,
 } from "@/lib/store";
+import { multiLineDb } from "@/components/organisms/owner/LotsPage.fixtures";
 import { Composer } from "./Composer";
 import { WithWorkspace, dbFor, phone, sampleDb } from "./storyWorkspace";
 import type { Draft, Workspace } from "./useWorkspace";
@@ -444,6 +445,35 @@ export const DispatchBalanced: Story = {
 export const DispatchShort: Story = {
   args: { open: dispatchOf("500", "400") },
   parameters: { db: poDb() },
+};
+
+/** ส่งไปรมจาก PO รมควันสองรายการ (เนื้อ → เนื้อรมควัน 80 กก. ส่งแล้ว 60, วากิว → วากิวรมควัน
+ *  40 กก. ส่งครบ): 「รายการเนื้อใน PO รมควัน」 ตั้งต้นที่รายการแรกที่ยังเหลือ (1. เนื้อ → เนื้อรมควัน)
+ *  น้ำหนักที่ส่งตั้งต้น 20 กก. · กด 「เพิ่ม PO เนื้อ」 แล้วเลือกได้ทีละรายการของ PO เนื้อ เฉพาะเนื้อดิบ
+ *  ชนิดเดียวกับรายการที่ส่ง (ไม่มีวากิว) */
+export const DispatchMultiLine: Story = {
+  args: {
+    open: { kind: "dispatch", lotId: shipments(multiLineDb).at(-1)!.id },
+  },
+  parameters: { db: multiLineDb },
+  play: async ({ canvas, userEvent }) => {
+    const form = within(await canvas.findByRole("form", { name: "จดบันทึก" }));
+    await expect(
+      form.getByLabelText(/รายการเนื้อใน PO รมควัน/),
+    ).toHaveTextContent("1. เนื้อ → เนื้อรมควัน");
+    await expect(form.getByLabelText(/^น้ำหนักที่ส่ง/)).toHaveValue("20");
+    await userEvent.click(form.getByRole("button", { name: "เพิ่ม PO เนื้อ" }));
+    await userEvent.click(form.getByLabelText("PO เนื้อ บรรทัด 1"));
+    const options = await canvas.findAllByRole("option");
+    await expect(
+      options.some((o) =>
+        /PO-\d+-0003 · เนื้อ · 30 กก\./.test(o.textContent ?? ""),
+      ),
+    ).toBe(true);
+    await expect(options.some((o) => o.textContent?.includes("วากิว"))).toBe(
+      false,
+    );
+  },
 };
 
 /** น้ำหนักหลังรมควัน: รอบส่งตั้งต้นที่รอบล่าสุดที่ยังไม่จด · พิมพ์น้ำหนักเพื่อดู Waste กก. และ %

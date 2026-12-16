@@ -46,6 +46,29 @@ export const SmokeOrder: Story = {
   },
 };
 
+/** PO เนื้อหลายรายการ: หนึ่งแถวต่อรายการ เกิน 10 รายการต่อหน้าใหม่ (หน้า n / N) */
+export const PurchaseOrderLines: Story = {
+  args: {
+    label: "PO เนื้อหลายรายการ",
+    title: "Purchase Order",
+    number: po.poId,
+    rows: purchaseOrderRows(db, {
+      date: first("purchase", po.id).date,
+      values: {
+        ...first("purchase", po.id).values,
+        items: JSON.stringify(
+          Array.from({ length: 12 }, (_, i) => ({
+            meatType: "meat",
+            productName: `เนื้อส่วนที่ ${i + 1}`,
+            orderedKg: "50",
+            price: "300",
+          })),
+        ),
+      },
+    }),
+  },
+};
+
 /** Packing List: ตารางป้ายและค่า ช่องที่ไม่ได้จดอ่าน "—" */
 export const PackingList: Story = {
   args: {

@@ -20,7 +20,9 @@ import {
   type Entry,
   type EntryKind,
   type Values,
+  seed,
 } from "@/lib/store";
+const seedDb = (): Database => structuredClone(seed);
 import { sampleData } from "@/lib/store/demo";
 
 /* The server side of the local SQLite mode (what e2e runs on), and its parity with the migrations
@@ -63,6 +65,35 @@ test("branch projection keeps cooked output, aggregates SO receipts and preserve
     expect(branchItem(db, "มีนบุรี", "meat", "2026-09-01").remaining).toBe(3);
   }
   expect(scopeDatabase(state, ["ศาลาแดง"]).entries).toEqual([]);
+});
+
+test("branch projection keeps a multi-line PO รมควัน's line kinds and no kg or price", () => {
+  const owner = { role: "owner" } as const;
+  const day = "2026-09-09";
+  let db = mutate(
+    seedDb(),
+    owner,
+    "smokeOrder",
+    {
+      items: JSON.stringify([
+        { meatType: "meat", outputMeatType: "meat-cooked", rawKg: "80" },
+        { meatType: "meat", outputMeatType: "meat-cooked", rawKg: "40" },
+      ]),
+    },
+    "",
+    day,
+  );
+  db = { ...db, lots: db.lots.slice(-1) };
+  const lot = scopeDatabase(db, ["มีนบุรี"]).lots[0];
+  expect(JSON.parse(lot.values.items)).toEqual([
+    { id: "L1", meatType: "meat", outputMeatType: "meat-cooked" },
+    { id: "L2", meatType: "meat", outputMeatType: "meat-cooked" },
+  ]);
+  expect(Object.keys(lot.values).sort()).toEqual([
+    "items",
+    "meatType",
+    "outputMeatType",
+  ]);
 });
 
 test("branchScope equals the rule JSON in the migration", () => {

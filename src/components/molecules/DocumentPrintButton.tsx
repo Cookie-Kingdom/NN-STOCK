@@ -6,6 +6,10 @@ import {
   RECEIPT_PAGE_CSS,
   SHEET_CSS,
 } from "@/components/organisms/shared/printDocumentCss";
+import {
+  paperLinesKey,
+  type PaperLine,
+} from "@/components/organisms/shared/documentRows";
 import { addressParts, addressPieces } from "@/lib/address";
 import { useLogoSrc } from "@/lib/attachment-store";
 import { bahtText, dateLabel, fmt, qty } from "@/lib/format";
@@ -46,8 +50,11 @@ const labelled = (label: string, value: string) =>
 /** The PO paper (PO เนื้อ or PO รมควัน) on the ใบรับสินค้า's A4 paper (`RECEIPT_CSS`), as
  *  `quotationPaperHtml` lays it: the head (logo, Thai title over the English one, number and date
  *  top right), the buyer left and the supplier (or smoker) with the PO's dates and references
- *  right, one item line, then หมายเหตุ beside the estimated total and the status. Shared by the
- *  print popup and the preview of `PoDocumentDialog`. `draft`: not saved yet, so no status. */
+ *  right, one table row per line (`paperLinesKey`; rows without it: one line of the single
+ *  rows), then หมายเหตุ beside the estimated total (and the total kg, past one line) and the
+ *  status. Past `RECEIPT_LINES_PER_PAGE` lines it runs onto more pages, each the whole paper
+ *  with "หน้า n / N", as a ใบรับสินค้า. Shared by the print popup and the preview of
+ *  `PoDocumentDialog`. `draft`: not saved yet, so no status. */
 export function poPaperHtml({
   title,
   number,
@@ -65,20 +72,43 @@ export function poPaperHtml({
     rows.find(([key]) => key === label)?.[1] || "—";
   const f = (label: string) => escape(field(label));
   const isSmoke = title === "Smoke Service Purchase Order";
+  let lines: PaperLine[] = [];
+  try {
+    lines = JSON.parse(field(paperLinesKey));
+  } catch {}
+  if (!Array.isArray(lines) || !lines.length)
+    lines = [
+      {
+        name: field("สินค้า"),
+        details: isSmoke
+          ? [
+              ["เนื้อที่ส่งไปรมควัน", field("เนื้อที่ส่งไปรมควัน")],
+              ["เนื้อที่จะได้รับกลับ", field("เนื้อที่จะได้รับกลับ")],
+            ]
+          : [],
+        pack: field("ขนาดบรรจุ"),
+        qty: field("จำนวน"),
+        price: field("ราคา / กก."),
+        amount: field("ยอดรวมก่อน VAT"),
+      },
+    ];
   // A grey label over its value in the line's รายละเอียด, as a QT line's detail.
-  const detail = (label: string) =>
-    `<span class="qt-detail">${label}</span>${f(label)}`;
-  return (
-    `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div class="qt-title"><h3>${isSmoke ? "ใบสั่งซื้อบริการรมควัน" : "ใบสั่งซื้อ"}</h3><p>${isSmoke ? "SMOKING SERVICE PO" : "PURCHASE ORDER"}</p></div><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${escape(number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(field("วันที่ PO")))}</strong></p></div></header>` +
+  const rowsHtml = lines.map(
+    (line, i) =>
+      `<tr><td>${i + 1}</td><td>${escape(line.name || "—")}</td><td>${line.details.map(([label, value]) => `<span class="qt-detail">${escape(label)}</span>${escape(value || "—")}`).join("")}${line.details.length ? "<br>" : ""}${escape(line.pack)}</td><td>${escape(line.qty || "—")}</td><td>${escape(line.price || "—")}</td><td>${escape(line.amount || "—")}</td></tr>`,
+  );
+  const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
+  const page = (at: number) =>
+    `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div class="qt-title"><h3>${isSmoke ? "ใบสั่งซื้อบริการรมควัน" : "ใบสั่งซื้อ"}</h3><p>${isSmoke ? "SMOKING SERVICE PO" : "PURCHASE ORDER"}</p></div><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${escape(number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(field("วันที่ PO")))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}</div></header>` +
     `<div class="po-party-grid"><section><span>ผู้ซื้อ / Buyer</span><strong>${f("ลูกค้า")}</strong>${labelled("ที่อยู่", addressHtml(field("ที่อยู่")))}${labelled("ชื่อผู้ติดต่อ", f("Attention"))}${labelled("โทร", f("โทร."))}${labelled("Tax ID", f("Tax ID"))}</section>` +
     `<section><span>${isSmoke ? "ผู้ให้บริการ / Service provider" : "ผู้ขาย / Supplier"}</span><strong>${f("Supplier")}</strong>${labelled("ผู้รับออเดอร์", f("ผู้รับออเดอร์"))}${labelled("ที่อยู่", addressHtml(field("ที่อยู่ผู้ให้บริการ")))}${labelled("วันที่ออก PO", escape(dateLabel(field("วันที่ PO"))))}${
       isSmoke
         ? `${labelled("กำหนดเสร็จ", escape(dateLabel(field("กำหนดเสร็จ"))))}${labelled("เลขที่การส่ง", f("เลขที่การส่ง"))}${labelled("อ้างอิง Packing List", f("Packing List"))}`
         : `${labelled("กำหนดชำระ", "ตามข้อตกลง")}${labelled("เลขอ้างอิงผู้ขาย", f("อ้างอิงผู้ขาย"))}`
     }</section></div>` +
-    `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>ราคา / กก.</th><th>จำนวนเงิน</th></tr></thead><tbody><tr><td>1</td><td>${f("สินค้า")}</td><td>${isSmoke ? `${detail("เนื้อที่ส่งไปรมควัน")}${detail("เนื้อที่จะได้รับกลับ")}<br>` : ""}${f("ขนาดบรรจุ")}</td><td>${f("จำนวน")}</td><td>${f("ราคา / กก.")}</td><td>${f("ยอดรวมก่อน VAT")}</td></tr></tbody></table>` +
-    `<footer class="gr-foot"><div class="gr-totals"><div class="qt-remark"><span>หมายเหตุ</span><p>${f("หมายเหตุ")}</p></div><dl><div class="gr-grand"><dt>ยอดรวมประมาณการ</dt><dd>${f("ยอดรวมก่อน VAT")}</dd></div></dl></div>${draft ? "" : `<p class="po-status">${status(draft)}</p>`}</footer></article>`
-  );
+    `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>รายละเอียด</th><th>จำนวน</th><th>ราคา / กก.</th><th>จำนวนเงิน</th></tr></thead><tbody>${rowsHtml.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
+    `<footer class="gr-foot"><div class="gr-totals"><div class="qt-remark"><span>หมายเหตุ</span><p>${f("หมายเหตุ")}</p></div><dl>${lines.length > 1 ? `<div><dt>น้ำหนักรวม</dt><dd>${f("จำนวน")}</dd></div>` : ""}<div class="gr-grand"><dt>ยอดรวมประมาณการ</dt><dd>${f("ยอดรวมก่อน VAT")}</dd></div></dl></div>${draft ? "" : `<p class="po-status">${status(draft)}</p>`}</footer></article>`;
+  return Array.from({ length: pages }, (_, at) => page(at)).join("");
 }
 
 /** What a ใบรับสินค้า (goods receipt) prints: a `goodsReceipt` note, saved or a draft. Every

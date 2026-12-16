@@ -59,14 +59,16 @@ import {
   ingredientType,
   skuName,
   kindInfo,
+  lotLines,
+  meatTypeName,
   missingKeys,
   missingText,
   mutate,
+  orderLine,
   poInfo,
   poTerms,
   prefillLineKg,
   purchaseLots,
-  rawMeatTypeOf,
   remainingKg,
   roundsOf,
   salePreview,
@@ -264,15 +266,30 @@ function NoteForm({
         : // The rest go on the newest one. purchase and smokeOrder open their own lot.
           (lots[0]?.id ?? "")),
   );
-  /** What the web fills in for the lot picked: a dispatch the kg the PO รมควัน has left, a
-   *  round step its round, a waste receipt the PO เนื้อ's waste kg. */
-  const prefill = (lot: string): Values => {
+  /** What the web fills in for the lot picked: a dispatch the line of the PO รมควัน it takes
+   *  from (`lineId`, given or the first with kg left; none on a one-line PO, mutate fills it)
+   *  and the kg that line has left, a round step its round, a waste receipt the PO เนื้อ's
+   *  waste kg. */
+  const prefill = (lot: string, lineId?: string): Values => {
     if (isRoundKind(kind))
       return { dispatchId: (lot && defaultRound(db, lot, kind)?.id) || "" };
     if (!lot) return {};
     if (kind === "dispatch") {
-      const left = remainingKg(db, lot, target?.id);
-      return left > 0 ? { dispatchKg: kgValue(left) } : {};
+      const lines = lotLines(db, lot);
+      const line =
+        lineId ||
+        (lines.length > 1
+          ? (
+              lines.find(
+                (l) => remainingKg(db, lot, target?.id, l.id) > 0.005,
+              ) ?? lines[0]
+            ).id
+          : undefined);
+      const left = remainingKg(db, lot, target?.id, line);
+      return {
+        ...(line && { lineId: line }),
+        ...(left > 0 && { dispatchKg: kgValue(left) }),
+      };
     }
     if (kind === "ownerWasteReceive") {
       const waste = poTerms(db, lot).wasteKg;
@@ -288,7 +305,7 @@ function NoteForm({
     if (!target)
       return {
         ...defaults(kind, db.config),
-        ...prefill(lotId),
+        ...prefill(lotId, draft.values?.lineId),
         ...draft.values,
       };
     const v = { ...target.values };
@@ -300,26 +317,31 @@ function NoteForm({
       v.poLines = JSON.stringify(dispatchLines(v));
     return v;
   });
+  /** A dispatch keeps only the PO เนื้อ rows whose line is of the raw kind its PO รมควัน line
+   *  (`v.lineId` of `lot`) sends. */
+  const keepRaw = (v: Values, lot: string) => {
+    const raw = orderLine(db, lot, v.lineId)?.meatType;
+    v.poLines = JSON.stringify(
+      formLines(v.poLines).filter(
+        (row) =>
+          !row.poLotId ||
+          orderLine(db, row.poLotId, row.poLineId)?.meatType === raw,
+      ),
+    );
+    return v;
+  };
   const pickLot = (next: string) => {
     setLotId(next);
     setValues((last) => {
       const v = { ...last };
-      if (kind === "dispatch") {
-        const raw = rawMeatTypeOf(db.lots.find((lot) => lot.id === next));
-        v.poLines = JSON.stringify(
-          formLines(v.poLines).filter(
-            (line) =>
-              !line.poLotId ||
-              rawMeatTypeOf(db.lots.find((lot) => lot.id === line.poLotId)) ===
-                raw,
-          ),
-        );
-        delete v.poLotId;
-      }
+      // A line is of its lot: the new lot's (a dispatch's is prefilled below).
+      delete v.lineId;
+      if (kind === "dispatch") delete v.poLotId;
       // A round belongs to its lot: always the new lot's.
       for (const [key, value] of Object.entries(prefill(next)))
-        if (key === "dispatchId" || !typed.current.has(key)) v[key] = value;
-      return v;
+        if (key === "dispatchId" || key === "lineId" || !typed.current.has(key))
+          v[key] = value;
+      return kind === "dispatch" ? keepRaw(v, next) : v;
     });
   };
   const [date, setDate] = useState(target?.date ?? draft.date ?? today);
@@ -360,7 +382,16 @@ function NoteForm({
     : visible.filter((f) => !counts.includes(f) || f === counts[0]);
   const set = (key: string, value: string) => {
     typed.current.add(key);
-    setValues((last) => ({ ...last, [key]: value }));
+    setValues((last) => {
+      const v = { ...last, [key]: value };
+      if (kind !== "dispatch" || key !== "lineId") return v;
+      // Another line of the PO รมควัน: the kg it has left, and PO เนื้อ of its raw kind.
+      if (!typed.current.has("dispatchKg")) {
+        const left = remainingKg(db, lotId, target?.id, value || undefined);
+        v.dispatchKg = left > 0 ? kgValue(left) : "";
+      }
+      return keepRaw(v, lotId);
+    });
   };
   const onFile = (key: string, file: File | null) => {
     delete uploaded.current[key];
@@ -520,6 +551,7 @@ function NoteForm({
                     key={f.key}
                     field={f}
                     db={db}
+                    lotId={lotId}
                     values={values}
                     set={set}
                     exceptId={target?.id}
@@ -855,8 +887,9 @@ function SaleRowsControl({
   );
 }
 
-type Line = { poLotId: string; kg: string };
-/** A `poLines` value as the form holds it: rows whose PO or kg may still be empty. */
+type Line = { poLotId: string; kg: string; poLineId?: string };
+/** A `poLines` value as the form holds it: rows whose PO or kg may still be empty; `poLineId`
+ *  the line of the PO (none: its first, `"L1"`). */
 function formLines(json = ""): Line[] {
   try {
     const rows: unknown = JSON.parse(json || "[]");
@@ -864,6 +897,7 @@ function formLines(json = ""): Line[] {
       return rows.map((row) => ({
         poLotId: String(row?.poLotId ?? ""),
         kg: String(row?.kg ?? ""),
+        ...(row?.poLineId && { poLineId: String(row.poLineId) }),
       }));
   } catch {}
   return [];
@@ -903,7 +937,8 @@ function noteFigures(
     // Whether the PO เนื้อ lines add up, and what the PO รมควัน has room for.
     const lines = lineCheck(v);
     const kg = lines.target;
-    const room = lotId ? remainingKg(db, lotId, target?.id) : null;
+    const line = v.lineId || undefined;
+    const room = lotId ? remainingKg(db, lotId, target?.id, line) : null;
     return {
       rows: [
         { label: "น้ำหนักรวมจาก PO เนื้อ", value: kgText(lines.total) },
@@ -925,7 +960,9 @@ function noteFigures(
         },
       ],
       note:
-        lotId && v.dispatchKg ? capacityWarning(db, lotId, kg, target?.id) : "",
+        lotId && v.dispatchKg
+          ? capacityWarning(db, lotId, kg, target?.id, line)
+          : "",
     };
   }
   if (kind === "cmReceive" || kind === "smoked") {
@@ -1055,18 +1092,21 @@ function noteFigures(
   return null;
 }
 
-/** A dispatch's PO เนื้อ lines: rows of [PO | kg | remove]. A PO picked fills its kg with what
- *  it still holds, up to what the dispatch still lacks (`prefillLineKg`); a PO is picked once.
- *  Whether they add up is in the rail. */
+/** A dispatch's PO เนื้อ lines: rows of [PO (and its line, on a PO of several) | kg | remove].
+ *  A PO line picked fills its kg with what it still holds, up to what the dispatch still lacks
+ *  (`prefillLineKg`); a PO line is picked once. Whether they add up is in the rail. */
 function PoLinesControl({
   field: f,
   db,
+  lotId,
   values,
   set,
   exceptId,
 }: {
   field: Field;
   db: Database;
+  /** The PO รมควัน: its line (`values.lineId`) narrows the PO lines to its raw kind. */
+  lotId: string;
   values: Values;
   set: (key: string, value: string) => void;
   /** The dispatch being edited: its own lines do not count against a PO. */
@@ -1075,22 +1115,43 @@ function PoLinesControl({
   const rows = formLines(values[f.key]);
   const write = (next: Line[]) =>
     set(f.key, next.length ? JSON.stringify(next) : "");
-  const held = (id: string) => poInfo(db, id, exceptId).heldKg;
-  // Of the PO the field offers (the Lot's kind of meat), one with nothing left is not, unless
-  // a line already names it.
-  const offered = new Set(f.options?.map((option) => option.value));
+  /** A PO line as one choice of the select. */
+  const choiceOf = (poLotId: string, poLineId = "L1") =>
+    `${poLotId}|${poLineId}`;
+  const rowChoice = (row: Line) =>
+    row.poLotId ? choiceOf(row.poLotId, row.poLineId) : "";
+  const held = (poLotId: string, poLineId = "L1") =>
+    poInfo(db, poLotId, exceptId).lines.find((line) => line.id === poLineId)
+      ?.heldKg ?? 0;
+  // The PO lines of the raw kind the PO รมควัน line sends (every kind with no PO รมควัน) with
+  // meat left, unless a row already names one.
+  const raw = lotId ? orderLine(db, lotId, values.lineId)?.meatType : undefined;
   const archived = archivedLots(db);
-  const pos = purchaseLots(db)
+  const choices = purchaseLots(db)
     .reverse()
-    .filter(
-      (lot) =>
-        (offered.has(lot.id) &&
+    .flatMap((lot) => {
+      const lines = lotLines(db, lot.id);
+      return lines.map((line) => ({
+        value: choiceOf(lot.id, line.id),
+        label: [
+          lotLabel(db, lot.id),
+          lines.length > 1 && meatTypeName(db.config, line.meatType),
+          `${qty(held(lot.id, line.id))} กก.`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        offered:
           !archived.has(lot.id) &&
-          held(lot.id) > 0.005) ||
-        rows.some((row) => row.poLotId === lot.id),
+          (!raw || line.meatType === raw) &&
+          held(lot.id, line.id) > 0.005,
+      }));
+    })
+    .filter(
+      (choice) =>
+        choice.offered || rows.some((row) => rowChoice(row) === choice.value),
     );
-  const label = (id: string) => `${lotLabel(db, id)} · ${qty(held(id))} กก.`;
-  const pick = (index: number, poLotId: string) => {
+  const pick = (index: number, choice: string) => {
+    const [poLotId = "", poLineId] = choice ? choice.split("|") : [];
     const kg = poLotId
       ? kgValue(
           prefillLineKg(
@@ -1099,10 +1160,13 @@ function PoLinesControl({
             rows.filter((_, i) => i !== index),
             Number(values.dispatchKg) || null,
             exceptId,
+            poLineId,
           ),
         )
       : "";
-    write(rows.map((row, i) => (i === index ? { poLotId, kg } : row)));
+    write(
+      rows.map((row, i) => (i === index ? { poLotId, poLineId, kg } : row)),
+    );
   };
   const empty = "border-warning/60 bg-warning-subtle";
   return (
@@ -1129,20 +1193,26 @@ function PoLinesControl({
             <SearchSelect
               aria-label={`PO เนื้อ บรรทัด ${index + 1}`}
               placeholder="เลือก PO เนื้อ"
-              value={row.poLotId}
+              value={rowChoice(row)}
               className={cn(!row.poLotId && empty)}
               onChange={(value) => pick(index, value)}
               options={[
-                ...(row.poLotId && !pos.some((lot) => lot.id === row.poLotId)
-                  ? [{ value: row.poLotId, label: lotLabel(db, row.poLotId) }]
+                ...(row.poLotId &&
+                !choices.some((choice) => choice.value === rowChoice(row))
+                  ? [
+                      {
+                        value: rowChoice(row),
+                        label: lotLabel(db, row.poLotId),
+                      },
+                    ]
                   : []),
-                ...pos
+                ...choices
                   .filter(
-                    (lot) =>
-                      lot.id === row.poLotId ||
-                      !rows.some((other) => other.poLotId === lot.id),
+                    (choice) =>
+                      choice.value === rowChoice(row) ||
+                      !rows.some((other) => rowChoice(other) === choice.value),
                   )
-                  .map((lot) => ({ value: lot.id, label: label(lot.id) })),
+                  .map(({ value, label }) => ({ value, label })),
               ]}
             />
             <Input
@@ -1167,7 +1237,7 @@ function PoLinesControl({
             />
           </div>
         ))}
-        {rows.length < pos.length && (
+        {rows.length < choices.length && (
           <Button
             icon={<Plus />}
             className="mt-1 w-fit"
