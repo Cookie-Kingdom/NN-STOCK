@@ -19,7 +19,6 @@ import { Select } from "@/components/atoms/Select";
 import { SearchSelect } from "@/components/atoms/Combobox";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { ActionWithError } from "@/components/molecules/ActionWithError";
-import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { Notice } from "@/components/molecules/Notice";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
@@ -27,6 +26,7 @@ import {
   TablePagination,
   usePagination,
 } from "@/components/molecules/TablePagination";
+import { AttachmentList } from "@/components/organisms/shared/AttachmentList";
 import { grid, td, tf, th } from "@/components/organisms/shared/tableCell";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -389,13 +389,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               เปิด PO
             </Button>
           ) : pay?.values.attachment ? (
-            <AttachmentButton
-              action="view"
-              label="เปิดเอกสาร"
-              name={pay.values.attachment}
-              data={pay.values.attachmentData}
-              storageKey={pay.values.attachmentStorageKey}
-            />
+            <AttachmentList values={pay.values} label="เปิดเอกสาร" />
           ) : pay && !editBlock(db, pay, account) ? (
             // The file field is on the note's own form.
             <Button variant="table" onClick={() => ws.edit(pay.id)}>
@@ -403,14 +397,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             </Button>
           ) : e?.values.attachment || isWebLink(e?.values.link) ? (
             <div className="flex flex-col items-start gap-1">
-              {e?.values.attachment && (
-                <AttachmentButton
-                  action="view"
-                  name={e.values.attachment}
-                  data={e.values.attachmentData}
-                  storageKey={e.values.attachmentStorageKey}
-                />
-              )}
+              {e?.values.attachment && <AttachmentList values={e.values} />}
               {isWebLink(e?.values.link) && (
                 <a
                   href={e!.values.link}

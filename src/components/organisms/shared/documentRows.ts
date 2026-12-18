@@ -2,6 +2,7 @@
  *  `DocumentPrintButton`. The buyer block comes from Settings; a PO เนื้อ or PO รมควัน may
  *  override each line of it (V2-PO-03). */
 import { addressText } from "@/lib/address";
+import { attachmentsOf } from "@/lib/attachment-name";
 import { dateLabel, fmt } from "@/lib/format";
 import {
   dispatchLines,
@@ -221,7 +222,12 @@ export function packingListRows(
     ["กล่องรับเข้า", v.boxCount ? `${v.boxCount} กล่อง` : "—"],
     ["น้ำหนักส่งรวม", kg(v.slicedNetKg)],
     ["Inv. Weight", kg(v.invWeightKg)],
-    ["ไฟล์ Packing List", v.attachment || "—"],
+    [
+      "ไฟล์ Packing List",
+      attachmentsOf(v)
+        .map((file) => file.name)
+        .join(", ") || "—",
+    ],
     ["หมายเหตุ", v.note || "—"],
   ];
 }

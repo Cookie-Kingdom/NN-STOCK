@@ -13,11 +13,13 @@ import { TimePicker } from "@/components/atoms/TimePicker";
 import { AddressFields } from "@/components/molecules/AddressFields";
 import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
+import { attachmentsOf } from "@/lib/attachment-name";
 import type { Field } from "@/lib/forms";
 import type { Values } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+/** All the files of one note together; one file may be any size within it. */
+const MAX_ATTACHMENTS_BYTES = 5 * 1024 * 1024;
 
 /** One control of a note form (`fields()` in forms.ts), rendered by its `type`. A core field
  *  still empty is tinted yellow: it saves, and the row then says ยังไม่ได้จด (V2-RUL-02). */
@@ -25,6 +27,7 @@ export function EntryFieldControl({
   field: f,
   values,
   set,
+  files = [],
   onFile,
   onFileError,
   autoFocus = false,
@@ -32,7 +35,10 @@ export function EntryFieldControl({
   field: Field;
   values: Values;
   set: (key: string, value: string) => void;
-  onFile: (key: string, file: File | null) => void;
+  /** A file field's files picked in this form, not uploaded yet. */
+  files?: File[];
+  /** A file field's picked files, all of them, after a pick or a remove. */
+  onFile: (key: string, files: File[]) => void;
   onFileError: (message: string) => void;
   autoFocus?: boolean;
 }) {
@@ -48,21 +54,37 @@ export function EntryFieldControl({
       )}
     </>
   );
-  if (f.type === "file")
+  if (f.type === "file") {
+    // The files saved on the note come first; they are uploaded, so they take no room.
+    const saved = attachmentsOf(values, f.key);
     return (
       <FileUploadField
+        multiple
         label={label}
         hint={f.hint}
         accept={f.accept}
-        maxBytes={MAX_ATTACHMENT_BYTES}
-        oversizeMessage="ไฟล์ใหญ่เกิน 2 MB กรุณาเลือกไฟล์ที่เล็กกว่านี้"
+        maxTotalBytes={MAX_ATTACHMENTS_BYTES}
         onError={onFileError}
-        onFile={(file) => onFile(f.key, file)}
-        fileName={value}
+        items={[...saved, ...files]}
+        onFiles={(added) => onFile(f.key, [...files, ...added])}
+        onRemove={(index) => {
+          if (index >= saved.length)
+            return onFile(
+              f.key,
+              files.filter((_, i) => i !== index - saved.length),
+            );
+          const kept = saved.filter((_, i) => i !== index);
+          set(f.key, kept.map((file) => file.name).join("\n"));
+          set(
+            `${f.key}StorageKey`,
+            kept.map((file) => file.storageKey ?? "").join("\n"),
+          );
+        }}
         // The native picker is wider than a 180px column; let it shrink with its cell.
         className="[&_input]:w-full [&_input]:min-w-0"
       />
     );
+  }
   if (f.type === "orderLines" || f.type === "lineTerms")
     return (
       <LineRows

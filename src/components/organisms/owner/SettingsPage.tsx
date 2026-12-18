@@ -415,9 +415,12 @@ export function SettingsPage({
   const busy = () =>
     editing !== null || saving || rowEdit.saving || rowEdit.id !== null;
 
+  /** Size of the logo picked now; a logo saved earlier has none to show. */
+  const [logoSize, setLogoSize] = useState<number>();
   /** Opens a section (the figures, the document header) on the settings as they stand. */
   const start = (section: Section) => {
     setRemoving(null);
+    setLogoSize(undefined);
     rowEdit.cancel();
     setDraft({ ...latestDatabase().config });
     setEditing(section);
@@ -441,6 +444,7 @@ export function SettingsPage({
         logoData: "",
         logoName: file.name,
       }));
+      setLogoSize(file.size);
       setMessage("เลือกโลโก้แล้ว กดบันทึกเพื่อใช้กับเอกสาร");
     } catch (caught) {
       setMessage("");
@@ -1109,8 +1113,10 @@ export function SettingsPage({
                     oversizeMessage="ไฟล์โลโก้ใหญ่เกิน 1 MB"
                     onError={setError}
                     onFile={pickLogo}
+                    fileName={draft.logoName}
+                    fileSize={logoSize}
                     preview={logo && <Logo source={logo} />}
-                    hint={draft.logoName || "PNG, JPG หรือ WebP ไม่เกิน 1 MB"}
+                    hint="PNG, JPG หรือ WebP"
                   />
                 ) : (
                   <div className="col-span-full">

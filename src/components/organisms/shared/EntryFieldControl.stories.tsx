@@ -10,6 +10,7 @@ import { EntryFieldControl } from "./EntryFieldControl";
 /** Every control of one kind's form, as the Owner gets it. */
 function Fields({ kind }: { kind: NoteKind }) {
   const [values, setValues] = useState<Values>(defaults(kind));
+  const [files, setFiles] = useState<Record<string, File[]>>({});
   return (
     <FormGrid className="grid-cols-[repeat(auto-fill,minmax(180px,1fr))] items-start gap-4">
       {fields(kind, demoDb, accountById("owner")!)
@@ -19,9 +20,12 @@ function Fields({ kind }: { kind: NoteKind }) {
             key={f.key}
             field={f}
             values={values}
-            set={(key, value) => setValues({ ...values, [key]: value })}
-            onFile={(key, file) =>
-              setValues({ ...values, [key]: file?.name ?? "" })
+            set={(key, value) =>
+              setValues((last) => ({ ...last, [key]: value }))
+            }
+            files={files[f.key]}
+            onFile={(key, picked) =>
+              setFiles((last) => ({ ...last, [key]: picked }))
             }
             onFileError={() => {}}
           />

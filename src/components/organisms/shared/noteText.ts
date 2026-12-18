@@ -203,6 +203,8 @@ export function fieldText(
   if (f.key === "poLotId") return lotLabel(db, value);
   if (f.type === "poLines") return linesText(db, poLines(value));
   if (f.type === "receiptLines") return receiptLinesText(value);
+  // Several files are saved one name a line (attachmentsOf).
+  if (f.type === "file") return value.split("\n").filter(Boolean).join(", ");
   // A PO's lines: each line's columns as read, the lines joined.
   if (f.type === "orderLines") {
     let rows: unknown = [];
@@ -256,11 +258,12 @@ export function editDiff(
     value ? fieldText(db, fieldOf(key), value) : "–";
   return [
     ...Object.keys(to)
-      // Not the bookkeeping of the entry: its `missing` list, where a file is stored.
+      // Not the bookkeeping of the entry: its `missing` list, where a file is stored, its bytes.
       .filter(
         (key) =>
           key !== "missing" &&
           !key.endsWith("StorageKey") &&
+          key !== "attachmentData" &&
           (from[key] ?? "") !== to[key] &&
           // An old ledger code names nothing: no row when neither side is an item's.
           (key !== "sku" ||

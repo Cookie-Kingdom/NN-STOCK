@@ -4,7 +4,6 @@ import { useState, type ReactNode } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
-import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import {
   NoteEditGrid,
@@ -32,6 +31,7 @@ import {
   useNoteEdit,
 } from "@/components/organisms/shared/useEntryActions";
 import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
+import { AttachmentList } from "@/components/organisms/shared/AttachmentList";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import {
   dispatchLines,
@@ -265,13 +265,11 @@ export function NoteValues({ entry: e, ws }: { entry: Entry; ws: Workspace }) {
             return [
               [
                 label,
-                <AttachmentButton
+                <AttachmentList
                   key="file"
-                  action="view"
+                  values={v}
+                  field={f.key}
                   label={value}
-                  name={value}
-                  data={v[`${f.key}Data`]}
-                  storageKey={v[`${f.key}StorageKey`]}
                 />,
               ],
             ];

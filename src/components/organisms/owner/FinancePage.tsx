@@ -8,7 +8,6 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
 import { Caption, Muted } from "@/components/atoms/Text";
-import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import {
   fieldLabel,
@@ -18,6 +17,7 @@ import {
   noteLine,
   noteSub,
 } from "@/components/organisms/shared/noteText";
+import { AttachmentList } from "@/components/organisms/shared/AttachmentList";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -213,16 +213,7 @@ export function FinancePage({
         </td>
         <Num tone={amount?.tone}>{amount?.text ?? <MissingMark />}</Num>
         <td className={cn(td, "whitespace-nowrap")}>
-          {v.attachment ? (
-            <AttachmentButton
-              action="view"
-              name={v.attachment}
-              data={v.attachmentData}
-              storageKey={v.attachmentStorageKey}
-            />
-          ) : (
-            none
-          )}
+          {v.attachment ? <AttachmentList values={v} /> : none}
         </td>
         <td className={cn(td, "px-2 whitespace-nowrap")}>
           <span className="flex gap-1">

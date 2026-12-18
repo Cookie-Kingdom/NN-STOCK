@@ -42,6 +42,7 @@ import type {
   Draft,
   Workspace,
 } from "@/components/organisms/workspace/useWorkspace";
+import { attachmentsOf } from "@/lib/attachment-name";
 import { saveAttachment } from "@/lib/attachment-store";
 import { baht, qty, thaiDay } from "@/lib/format";
 import { attachmentFolder, defaults, fields, type Field } from "@/lib/forms";
@@ -345,9 +346,10 @@ function NoteForm({
     });
   };
   const [date, setDate] = useState(target?.date ?? draft.date ?? today);
-  const files = useRef<Record<string, File>>({});
+  /** Files picked per file field, not uploaded yet; the note's saved ones stay in `values`. */
+  const [files, setFiles] = useState<Record<string, File[]>>({});
   /** Storage keys of files already uploaded, so a second attempt does not upload again. */
-  const uploaded = useRef<Record<string, string>>({});
+  const uploaded = useRef(new Map<File, string>());
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   /* Gift boxes are jotted for several people at once, one note each (V2-BR-04). An edit is
    * of one note, so it keeps the plain form. */
@@ -393,12 +395,8 @@ function NoteForm({
       return keepRaw(v, lotId);
     });
   };
-  const onFile = (key: string, file: File | null) => {
-    delete uploaded.current[key];
-    if (file) files.current[key] = file;
-    else delete files.current[key];
-    set(key, file?.name ?? "");
-  };
+  const onFile = (key: string, picked: File[]) =>
+    setFiles((last) => ({ ...last, [key]: picked }));
 
   // A dispatch whose PO เนื้อ lines do not add up cannot be saved; the footer says why.
   const gap = kind === "dispatch" ? lineCheck(values).gap : "";
@@ -426,12 +424,25 @@ function NoteForm({
     setError("");
     const next = await run(async () => {
       const input: Values = { ...values };
-      for (const [key, file] of Object.entries(files.current)) {
-        input[key] = file.name;
-        delete input[`${key}Data`];
-        // A payroll receipt goes to its own folder.
-        input[`${key}StorageKey`] = uploaded.current[key] ??=
-          await saveAttachment(file, attachmentFolder(kind, input));
+      for (const [key, picked] of Object.entries(files)) {
+        if (!picked.length) continue;
+        const saved = attachmentsOf(input, key);
+        const keys: string[] = [];
+        for (const file of picked) {
+          // A payroll receipt goes to its own folder.
+          const stored =
+            uploaded.current.get(file) ??
+            (await saveAttachment(file, attachmentFolder(kind, input)));
+          uploaded.current.set(file, stored);
+          keys.push(stored);
+        }
+        // Inline bytes are only an old first file's, kept only while that file is.
+        if (!saved[0]?.data) delete input[`${key}Data`];
+        input[key] = [...saved, ...picked].map((file) => file.name).join("\n");
+        input[`${key}StorageKey`] = [
+          ...saved.map((file) => file.storageKey ?? ""),
+          ...keys,
+        ].join("\n");
       }
       const latest = latestDatabase();
       return target
@@ -579,6 +590,7 @@ function NoteForm({
                     autoFocus={first}
                     values={values}
                     set={set}
+                    files={files[f.key]}
                     onFile={onFile}
                     onFileError={setError}
                   />
