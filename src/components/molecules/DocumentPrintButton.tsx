@@ -24,12 +24,12 @@ const escape = (value: string) =>
       ] || char,
   );
 
-/** A stored address on a ใบรับสินค้า or ใบเสนอราคา: each part (with its prefix) one unit
- *  (`.gr-addr`) the line breaks only between, so "เขตมีนบุรี" stays whole; an address of one
- *  line (saved before the parts) as typed; "—" when empty. */
+/** A stored address on a paper: its text as typed, each line break kept (`<br>`); one saved
+ *  in parts, each part (with its prefix) one unit (`.gr-addr`) the line breaks only between, so
+ *  "เขตมีนบุรี" stays whole; "—" when empty. */
 export function addressHtml(value: string) {
   const parts = addressParts(value);
-  if (!parts) return escape(value.trim() || "—");
+  if (!parts) return escape(value.trim() || "—").replace(/\r?\n/g, "<br>");
   const pieces = addressPieces(parts);
   return pieces.length
     ? pieces.map((p) => `<span class="gr-addr">${escape(p)}</span>`).join(" ")

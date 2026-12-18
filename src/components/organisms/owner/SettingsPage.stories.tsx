@@ -643,8 +643,8 @@ export const PhoneBoundedPreview: Story = {
   parameters: { ...phone.parameters, ...BoundedPreview.parameters },
 };
 
-/** 「ข้อมูลเอกสาร」 with the address in parts (2026-12-11): the card reads it as one line with
- *  its prefixes (แขวง / เขต in Bangkok); 「แก้ไข」 opens a field per part. */
+/** 「ข้อมูลเอกสาร」 with an address saved in parts (2026-12-11 to 12-16): the card reads it as
+ *  one line with its prefixes (แขวง / เขต in Bangkok); 「แก้ไข」 opens it as that line in one box. */
 export const EditDocumentInfo: Story = {
   parameters: {
     db: mutate(
@@ -667,13 +667,13 @@ export const EditDocumentInfo: Story = {
     ),
   },
   play: async ({ canvas, userEvent }) => {
+    const line =
+      "295/87 หมู่ 5 ซอยรามอินทรา 119/1 แขวงมีนบุรี เขตมีนบุรี กรุงเทพมหานคร 10510";
     const card = await canvas.findByRole("region", { name: "ข้อมูลเอกสาร" });
-    await expect(card.textContent).toContain(
-      "295/87 หมู่ 5 ซอยรามอินทรา 119/1 แขวงมีนบุรี เขตมีนบุรี กรุงเทพมหานคร 10510",
-    );
+    await expect(card.textContent).toContain(line);
     await userEvent.click(within(card).getByRole("button", { name: "แก้ไข" }));
-    await expect(within(card).getByLabelText("แขวง / ตำบล")).toHaveValue(
-      "มีนบุรี",
-    );
+    await expect(
+      within(card).getByRole("textbox", { name: "ที่อยู่" }),
+    ).toHaveValue(line);
   },
 };

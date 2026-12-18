@@ -79,8 +79,8 @@ export type Field = {
     /* A Foodiva invoice's own kg and price per line of its PO (`lineTerms`): JSON `{ [lineId]:
      * { ...columns } }`, one row per `options` line (value its id); blank keeps the PO's. */
     | "lineTerms"
-    /* A Thai address in parts: JSON `{ house, moo, … }` (`lib/address.ts`), or the one line of
-     * text saved before them. Its dialog edits it (AddressFields). */
+    /* A Thai address typed in one box (AddressFields), newlines kept; one saved in parts
+     * (JSON `{ house, moo, … }`, 2026-12-11 to 12-16) is read by `lib/address.ts`. */
     | "address";
   /** A select's choices (a `poLines` field's POs: one per PO line, `line` its id; a
    *  `lineTerms` field's lines); on a text field, suggestions (a `<datalist>`). */

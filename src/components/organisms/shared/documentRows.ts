@@ -54,7 +54,7 @@ export const company = (db: Database, own: Values = {}): DocumentRows => [
   ["ลูกค้า", own.customerName || db.config.companyName || "—"],
   [
     "ที่อยู่",
-    // Parts typed as blanks on a draft print Settings', as the saved PO (mutate drops them) does.
+    // A blank address (or an old one of blank parts) prints Settings'.
     (addressText(own.customerAddress).trim() && own.customerAddress) ||
       db.config.companyAddress ||
       "—",
@@ -179,7 +179,7 @@ export function smokeOrderPrintRows(
   }));
   return [
     ...company(db, v),
-    // Parts typed as blanks on a draft print "—", as the saved PO (mutate drops them) does.
+    // A blank address (or an old one of blank parts) prints "—".
     ...seller(v.smoker || "Chef House", {
       contact: v.smokerContact ?? "",
       address: addressText(v.smokerAddress).trim()

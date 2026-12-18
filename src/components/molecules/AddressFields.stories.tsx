@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
 import { addressText } from "@/lib/address";
 import { AddressFields } from "./AddressFields";
 
@@ -28,7 +28,7 @@ const meta = {
             args.onChange(next);
           }}
         />
-        <p className="col-span-full m-0 text-body-sm">
+        <p className="col-span-full m-0 text-body-sm whitespace-pre-line">
           พิมพ์บนเอกสาร: {addressText(value) || "—"}
         </p>
       </>
@@ -41,28 +41,28 @@ type Story = StoryObj<typeof meta>;
 
 export const Empty: Story = {};
 
-export const Bangkok: Story = {
+/** Typed in the one box: its line breaks are kept and printed. */
+export const Typed: Story = {
   args: {
-    value: JSON.stringify({
-      house: "295/87",
-      moo: "5",
-      soi: "รามอินทรา 119/1",
-      subdistrict: "มีนบุรี",
-      district: "มีนบุรี",
-      province: "กรุงเทพมหานคร",
-      postcode: "10510",
-    }),
+    value:
+      "295/87 หมู่ 5 ซอยรามอินทรา 119/1\nแขวงมีนบุรี เขตมีนบุรี กรุงเทพมหานคร 10510",
+  },
+  play: async ({ canvas, userEvent, args }) => {
+    const box = canvas.getByRole("textbox", { name: "ที่อยู่บริษัท" });
+    await expect(box).toHaveValue(args.value);
+    await userEvent.type(box, "{enter}โทร 02-000-0000");
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      `${args.value}\nโทร 02-000-0000`,
+    );
   },
 };
 
-export const Province: Story = {
+/** Saved in parts (2026-12-11 to 12-16): shown as its one line; the first edit saves text. */
+export const SavedInParts: Story = {
   args: {
     label: "ที่อยู่ลูกค้า",
     value: JSON.stringify({
       house: "12/3",
-      moo: "4",
-      building: "อาคารสยามทาวเวอร์",
-      room: "ชั้น 5 ห้อง 502",
       road: "บางนา-ตราด",
       subdistrict: "บางพลีใหญ่",
       district: "บางพลี",
@@ -70,9 +70,12 @@ export const Province: Story = {
       postcode: "10540",
     }),
   },
-};
-
-/** An address of one line, saved before the parts. */
-export const OldLine: Story = {
-  args: { value: "99 ถนนสีลม แขวงสีลม เขตบางรัก กรุงเทพฯ 10500" },
+  play: async ({ canvas, userEvent, args }) => {
+    const line =
+      "12/3 ถนนบางนา-ตราด ตำบลบางพลีใหญ่ อำเภอบางพลี จังหวัดสมุทรปราการ 10540";
+    const box = canvas.getByRole("textbox", { name: "ที่อยู่ลูกค้า" });
+    await expect(box).toHaveValue(line);
+    await userEvent.type(box, " ");
+    await expect(args.onChange).toHaveBeenLastCalledWith(`${line} `);
+  },
 };

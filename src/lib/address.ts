@@ -1,26 +1,26 @@
-/* A Thai address typed in parts (2026-12-11): Settings' `companyAddress` and a document's
- * addresses (a quotation's `companyAddress` / `customerAddress`, a receipt's `vendorAddress`)
- * hold them as JSON `{ house, moo, … }` in the key that held one line of text before. A value
- * that is not such JSON is an address saved before, read and printed as typed. */
+/* An address is one box of text, saved as typed with its line breaks (2026-12-16): Settings'
+ * `companyAddress` and a document's addresses (a quotation's `companyAddress` /
+ * `customerAddress`, a receipt's `vendorAddress`). One saved while it was typed in parts
+ * (2026-12-11 to 12-16) holds JSON `{ house, moo, … }`: read here, it prints as one line with
+ * its prefixes until it is edited, which saves it as text. */
 
-/** The parts in the order they print, as the form asks for them (two to a row). */
-export const addressFields = [
-  { key: "house", label: "บ้านเลขที่" },
-  { key: "moo", label: "หมู่ที่" },
-  { key: "building", label: "หมู่บ้าน / อาคาร / คอนโดมิเนียม" },
-  { key: "room", label: "ชั้น / เลขที่ห้อง" },
-  { key: "soi", label: "ซอย" },
-  { key: "road", label: "ถนน" },
-  { key: "subdistrict", label: "แขวง / ตำบล" },
-  { key: "district", label: "เขต / อำเภอ" },
-  { key: "province", label: "จังหวัด" },
-  { key: "postcode", label: "รหัสไปรษณีย์" },
-] as const;
 export type AddressParts = Partial<
-  Record<(typeof addressFields)[number]["key"], string>
+  Record<
+    | "house"
+    | "moo"
+    | "building"
+    | "room"
+    | "soi"
+    | "road"
+    | "subdistrict"
+    | "district"
+    | "province"
+    | "postcode",
+    string
+  >
 >;
 
-/** The parts of a stored address, or null for an address of one line (or none). */
+/** The parts of an address saved in parts, or null for an address of text (or none). */
 export function addressParts(value = ""): AddressParts | null {
   if (!value.trim().startsWith("{")) return null;
   try {
@@ -29,16 +29,6 @@ export function addressParts(value = ""): AddressParts | null {
       return parsed as AddressParts;
   } catch {}
   return null;
-}
-
-/** Parts as saved: each trimmed, an empty one dropped; "" when none is typed. */
-export function addressValue(parts: AddressParts) {
-  const kept = Object.fromEntries(
-    addressFields
-      .map(({ key }) => [key, String(parts[key] ?? "").trim()])
-      .filter(([, text]) => text),
-  );
-  return Object.keys(kept).length ? JSON.stringify(kept) : "";
 }
 
 const bangkok = /^(จังหวัด|จ\.)?\s*(กรุงเทพ|กทม)/;
@@ -76,7 +66,7 @@ export function addressPieces(parts: AddressParts): string[] {
   ].filter(Boolean);
 }
 
-/** A stored address as one line of text: its parts joined, or the old line as typed. */
+/** A stored address as text: its parts joined on one line, or the text as typed. */
 export function addressText(value = "") {
   const parts = addressParts(value);
   return parts ? addressPieces(parts).join(" ") : value;

@@ -4,7 +4,7 @@ import {
   poPaperHtml,
 } from "@/components/molecules/DocumentPrintButton";
 import { company } from "@/components/organisms/shared/documentRows";
-import { addressText, addressValue } from "@/lib/address";
+import { addressText } from "@/lib/address";
 import { mutate, seed } from "@/lib/store";
 
 // The logo loader reaches Supabase; the markup does not need it.
@@ -12,7 +12,7 @@ vi.mock("@/lib/attachment-store", () => ({ useLogoSrc: () => undefined }));
 
 const stored = (parts: Record<string, string>) => JSON.stringify(parts);
 
-describe("address in parts", () => {
+describe("address saved in parts", () => {
   it("Bangkok: แขวง / เขต, the province without จังหวัด", () => {
     expect(
       addressText(
@@ -85,21 +85,24 @@ describe("address in parts", () => {
     ).toBe("แขวงมีนบุรี เขตมีนบุรี กรุงเทพมหานคร");
   });
 
-  it("empty parts print nothing; none typed saves as empty", () => {
+  it("empty parts print nothing", () => {
     expect(
       addressText(stored({ house: "9", soi: " ", postcode: "10500" })),
     ).toBe("9 10500");
-    expect(addressValue({ house: " 9 ", soi: "  " })).toBe('{"house":"9"}');
-    expect(addressValue({ soi: " " })).toBe("");
     expect(addressText("")).toBe("");
   });
 
-  it("an address of one line saved before the parts reads and prints as typed", () => {
+  it("an address of text reads as typed and prints its line breaks, escaped", () => {
     const old = "88 ถนนพระราม 3 กรุงเทพฯ";
     expect(addressText(old)).toBe(old);
     expect(addressHtml(old)).toBe(old);
     expect(addressHtml("")).toBe("—");
     expect(addressHtml("{not json")).toBe("{not json");
+    const typed = "88 ถนนพระราม 3\r\n<กรุงเทพฯ>\n10120";
+    expect(addressText(typed)).toBe(typed);
+    expect(addressHtml(`  ${typed}\n`)).toBe(
+      "88 ถนนพระราม 3<br>&lt;กรุงเทพฯ&gt;<br>10120",
+    );
   });
 
   it("prints each part as one unit, escaped", () => {
@@ -113,22 +116,23 @@ describe("address in parts", () => {
     expect(addressHtml(stored({ soi: " " }))).toBe("—");
   });
 
-  it("a quotation's address is saved trimmed, an old line kept", () => {
+  it("a quotation's address is saved as typed, its ends trimmed; one in parts kept", () => {
     const owner = { role: "owner" as const };
+    const parts = stored({ house: "9", province: "ชลบุรี" });
     const db = mutate(
       seed,
       owner,
       "quotation",
       {
-        companyAddress: stored({ house: " 9 ", soi: "", province: "ชลบุรี " }),
-        customerAddress: "99 ถนนสุขุมวิท",
+        companyAddress: parts,
+        customerAddress: "\n99 ถนนสุขุมวิท\nกรุงเทพฯ 10110  ",
       },
       "",
       "2026-12-10",
     );
     const v = db.entries.at(-1)!.values;
-    expect(v.companyAddress).toBe('{"house":"9","province":"ชลบุรี"}');
-    expect(v.customerAddress).toBe("99 ถนนสุขุมวิท");
+    expect(v.companyAddress).toBe(parts);
+    expect(v.customerAddress).toBe("99 ถนนสุขุมวิท\nกรุงเทพฯ 10110");
   });
 });
 

@@ -43,7 +43,7 @@ import {
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { addressParts, addressText, addressValue } from "@/lib/address";
+import { addressText } from "@/lib/address";
 import { logoAccept, saveLogo, useLogoSrc } from "@/lib/attachment-store";
 import { fmt } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
@@ -87,7 +87,7 @@ type Setting = {
   wide?: boolean;
   /** Starts a row: the first field of a party's block. */
   row?: boolean;
-  /** A Thai address in parts (`AddressFields`), stored as `lib/address.ts` says. */
+  /** An address (`AddressFields`), stored as `lib/address.ts` says. */
   address?: boolean;
   /** An address: several lines. */
   lines?: boolean;
@@ -460,12 +460,7 @@ export function SettingsPage({
         ? numbers.map((f) => f.key)
         : [...header.map((f) => f.key), ...logoKeys]
       )
-        .map((key) => {
-          const value = (draft[key] ?? "").trim();
-          const parts = addressParts(value);
-          // An address's parts trimmed, empty ones dropped (`addressValue`).
-          return [key, parts ? addressValue(parts) : value];
-        })
+        .map((key) => [key, (draft[key] ?? "").trim()])
         .filter(([key, value]) => value !== (config[key] ?? "")),
     );
     if (Object.keys(input).length) {
