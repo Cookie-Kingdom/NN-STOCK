@@ -49,7 +49,14 @@ import { attachmentFolder, defaults, fields, type Field } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLots,
+  branches,
+  branchItem,
   capacityWarning,
+  centralMeatStock,
+  centralPlace,
+  foodivaPlace,
+  placeLabel,
+  places,
   defaultRound,
   dispatchLines,
   isProductKey,
@@ -408,7 +415,7 @@ function NoteForm({
           (p) => !p.removed || typedPeople.some((row) => productQty(p, row)),
         ),
       )
-    : noteFigures(kind, db, lotId, values, target);
+    : noteFigures(kind, db, lotId, values, date, target);
   const size = figures || shown.length > 8 ? "lg" : "md";
   // A sale's products are not jotted only when none has a count (as `mutate` lists them).
   const core = visible.filter(
@@ -479,7 +486,11 @@ function NoteForm({
       size={size}
       // Not while saving: the save closes (or reopens) the form itself when it lands.
       onClose={saving ? () => {} : ws.closeDraft}
-      title={`${target ? "แก้ไข: " : ""}${titles[kind]}${
+      title={`${target ? "แก้ไข: " : ""}${
+        kind === "transfer" && (lotId || values.meatType)
+          ? "จัดสรรเนื้อ"
+          : titles[kind]
+      }${
         // A meat transfer has no lot picker: the title says which PO รมควัน.
         kind === "transfer" && lotId
           ? ` · เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`
@@ -942,9 +953,47 @@ function noteFigures(
   db: Database,
   lotId: string,
   v: Values,
+  date: string,
   target?: Entry,
 ): Figures | null {
   const typed = (key: string) => v[key] && Number.isFinite(Number(v[key]));
+  if (kind === "transfer" && !lotId && v.meatType) {
+    // What each place holds of the meat now (without the note being edited) and after this.
+    const rest = target
+      ? { ...db, entries: db.entries.filter((e) => e.id !== target.id) }
+      : db;
+    const kg = typed("qty") ? Number(v.qty) : null;
+    const place = (at: string | undefined, sign: number): Figures["rows"] => {
+      if (!at || !places.includes(at))
+        return [
+          { label: "คงเหลือตอนนี้", value: "—" },
+          { label: "หลังจัดสรร", value: "—" },
+        ];
+      const now =
+        at === centralPlace
+          ? centralMeatStock(rest, v.meatType)
+          : branchItem(rest, at, v.meatType, date).remaining;
+      const after = kg === null ? null : now + sign * kg;
+      return [
+        { label: `${placeLabel(at)} คงเหลือตอนนี้`, value: kgText(now) },
+        {
+          label: `${placeLabel(at)} หลังจัดสรร`,
+          value: after === null ? "—" : kgText(after),
+          tone: after !== null && after < 0 ? "warning" : undefined,
+        },
+      ];
+    };
+    const [toNow, ...toRest] = place(v.to, 1);
+    // An old note's Foodiva (or none) is คลังกลาง, as `mutate` reads it.
+    const from = !v.from || v.from === foodivaPlace ? centralPlace : v.from;
+    return {
+      rows: [...place(from, -1), { ...toNow, rule: true }, ...toRest],
+      note:
+        branches.includes(v.to) && v.receive === "confirm"
+          ? "ยอดปลายทางจะนับเมื่อสาขายืนยันรับ"
+          : "",
+    };
+  }
   if (kind === "dispatch") {
     // Whether the PO เนื้อ lines add up, and what the PO รมควัน has room for.
     const lines = lineCheck(v);

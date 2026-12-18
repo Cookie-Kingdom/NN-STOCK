@@ -289,6 +289,100 @@ describe("direct meat stock", () => {
     );
   });
 
+  it("moves meat from a branch back to the central warehouse", () => {
+    const db = mutate(
+      send(add(fresh())),
+      owner,
+      "transfer",
+      {
+        meatType: "meat-cooked",
+        qty: "5",
+        from: branch.branch!,
+        to: "central",
+      },
+      "",
+      day,
+    );
+    expect(directMeatStock(db, "meat-cooked")).toBe(85);
+    expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
+      15,
+    );
+  });
+
+  it("moves meat between branches: leaves at once, arrives on receipt", () => {
+    const other = "มีนบุรี";
+    const db = mutate(
+      send(add(fresh())),
+      owner,
+      "transfer",
+      {
+        meatType: "meat-cooked",
+        qty: "8",
+        from: branch.branch!,
+        to: other,
+        receive: "confirm",
+      },
+      "",
+      day,
+    );
+    expect(directMeatStock(db, "meat-cooked")).toBe(80);
+    expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
+      12,
+    );
+    expect(branchItem(db, other, "meat-cooked", day).remaining).toBe(0);
+    const received = mutate(
+      db,
+      { role: "branch", branch: other },
+      "transferReceive",
+      { transferId: last(db).id },
+      "",
+      "2026-09-10",
+    );
+    expect(
+      branchItem(received, other, "meat-cooked", "2026-09-10").remaining,
+    ).toBe(8);
+    expect(
+      branchItem(received, branch.branch!, "meat-cooked", "2026-09-10")
+        .remaining,
+    ).toBe(12);
+  });
+
+  it("stores central as the source and reads an old Foodiva source as central", () => {
+    const db = send(add(fresh()));
+    expect(last(db).values.from).toBe("central");
+    const legacy = structuredClone(db);
+    last(legacy).values.from = "foodiva";
+    expect(directMeatStock(legacy, "meat-cooked")).toBe(80);
+    const edited = mutate(
+      legacy,
+      owner,
+      "entryEdit",
+      { targetId: last(legacy).id, values: JSON.stringify({ qty: "10" }) },
+      "",
+      day,
+    );
+    expect(directMeatStock(edited, "meat-cooked")).toBe(90);
+    expect(entries(edited, "transfer")[0].values.from).toBe("central");
+  });
+
+  it("refuses the same place as source and destination", () => {
+    expect(() =>
+      mutate(
+        send(add(fresh())),
+        owner,
+        "transfer",
+        {
+          meatType: "meat-cooked",
+          qty: "5",
+          from: branch.branch!,
+          to: branch.branch!,
+        },
+        "",
+        day,
+      ),
+    ).toThrow("ที่เดียวกัน");
+  });
+
   it("rejects direct transfers with no destination or quantity", () => {
     expect(() =>
       mutate(

@@ -1048,7 +1048,7 @@ export function fields(
       return [
         select(
           "meatType",
-          "ชนิดเนื้อ (ไม่ผ่าน PO)",
+          "ชนิดเนื้อ",
           Object.fromEntries(
             meatTypes(db.config)
               .filter(
@@ -1075,8 +1075,29 @@ export function fields(
             when: (values) => !values.meatType,
           }),
         ),
-        core(placeField("to", "คลังปลายทาง")),
-        core(number("qty", "จำนวน")),
+        core(
+          placeField("to", "คลังปลายทาง", {
+            when: (values) => !values.meatType,
+          }),
+        ),
+        core(
+          number("qty", "จำนวน", undefined, {
+            when: (values) => !values.meatType,
+          }),
+        ),
+        /* A meat type picked (as 「จัดสรรเนื้อ」 opens it): kg from one place to another.
+           After the item pair, so a label read without `when` (`fieldLabel`) stays theirs. */
+        core(
+          placeField("from", "ต้นทาง", { when: (values) => !!values.meatType }),
+        ),
+        core(
+          placeField("to", "ปลายทาง", { when: (values) => !!values.meatType }),
+        ),
+        core(
+          number("qty", "น้ำหนัก", "กก.", {
+            when: (values) => !!values.meatType,
+          }),
+        ),
         receiveField,
         note,
       ];

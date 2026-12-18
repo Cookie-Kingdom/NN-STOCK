@@ -1,9 +1,12 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
+import { Panel } from "@/components/atoms/Panel";
+import { Stat } from "@/components/atoms/Stat";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
 import { EditCell } from "@/components/molecules/EditCell";
@@ -18,13 +21,11 @@ import {
   branches,
   centralPlace,
   centralMeatStock,
-  directMeatStock,
   editMeatStock,
   ingredientList,
   isMeatItem,
   lotMeatType,
   meatStock,
-  meatTypeName,
   meatTypes,
   orderLine,
   rawMeatTypes,
@@ -46,6 +47,7 @@ import {
 } from "@/lib/store";
 
 import { MeatStockDialog } from "./MeatStockDialog";
+import { figureGrid } from "./PlTable";
 import { StockNotes } from "./StockNotes";
 import {
   BalanceInput,
@@ -261,67 +263,77 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         types.some((type) => type.code === e.values.sku)));
   const where = [...places.map(placeLabel), "ระหว่างส่ง", "รวม", "สถานะ"];
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a row edit.
-  const { smoked, waiting, held, whereOf, legacyHeld } = useMemo(() => {
-    const { central: smoked, waiting } = meatStock(db);
-    // Each PO line apart. Over-dispatches remain visible as negative raw stock, too.
-    const held = purchaseLots(db)
-      .filter((lot) => !lot.old)
-      .flatMap((lot) =>
-        poInfo(db, lot.id).lines.map((line) => ({
-          lot,
-          kg: line.heldKg,
-          lineId: line.id,
-          meatType: line.meatType,
-        })),
-      )
-      .filter(({ kg }) => kg !== 0);
-    const lines = new Map(
-      stockLines(db, today).map((line) => [line.sku, line]),
-    );
-    const sent = branches.flatMap((branch) => pendingTransfers(db, branch));
-    /** Where an item is besides the branches: a kind of meat in the smoked meat kept at Foodiva
-     *  (its คลังกลาง) and on its way to a branch, by its meat code; an ingredient in the central
-     *  warehouse and on its way, by its ING code (`stockLines`). */
-    const whereOf = (item: Material) => {
-      if (!isMeatItem(item.id)) {
-        const line = lines.get(item.sku);
-        return {
-          code: item.sku,
-          central: line?.at[centralPlace] ?? 0,
-          transit: line?.inTransit ?? 0,
-        };
-      }
-      return {
-        code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
-        central: centralMeatStock(db, item.id),
-        transit: sent
-          .filter(
-            (e) =>
-              (e.lotId
-                ? lotMeatType(db, e.lotId, e.values.lineId)
-                : e.values.meatType) === item.id,
-          )
-          .reduce((a, e) => a + Number(e.values.qty || 0), 0),
-      };
-    };
-    /** Whether any kind of meat still holds an old (unsplit) figure somewhere. */
-    const legacyHeld = rawMeatTypes(db.config).some((type) => {
-      const stock = whereOf({
-        id: type.id,
-        sku: type.code,
-        name: type.name,
-        unit: "กก.",
-      });
-      return (
-        stock.central !== 0 ||
-        stock.transit !== 0 ||
-        branches.some(
-          (branch) => branchItem(db, branch, type.id, today).remaining !== 0,
+  const { waiting, held, whereOf, legacyHeld, heldKg, centralKg } =
+    useMemo(() => {
+      const { waiting } = meatStock(db);
+      // Each PO line apart. Over-dispatches remain visible as negative raw stock, too.
+      const held = purchaseLots(db)
+        .filter((lot) => !lot.old)
+        .flatMap((lot) =>
+          poInfo(db, lot.id).lines.map((line) => ({
+            lot,
+            kg: line.heldKg,
+            lineId: line.id,
+            meatType: line.meatType,
+          })),
         )
+        .filter(({ kg }) => kg !== 0);
+      const lines = new Map(
+        stockLines(db, today).map((line) => [line.sku, line]),
       );
-    });
-    return { smoked, waiting, held, whereOf, legacyHeld };
-  }, [db, today]);
+      const sent = branches.flatMap((branch) => pendingTransfers(db, branch));
+      /** Where an item is besides the branches: a kind of meat in the smoked meat kept in the central warehouse
+       *  (its คลังกลาง) and on its way to a branch, by its meat code; an ingredient in the central
+       *  warehouse and on its way, by its ING code (`stockLines`). */
+      const whereOf = (item: Material) => {
+        if (!isMeatItem(item.id)) {
+          const line = lines.get(item.sku);
+          return {
+            code: item.sku,
+            central: line?.at[centralPlace] ?? 0,
+            transit: line?.inTransit ?? 0,
+          };
+        }
+        return {
+          code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
+          central: centralMeatStock(db, item.id),
+          transit: sent
+            .filter(
+              (e) =>
+                (e.lotId
+                  ? lotMeatType(db, e.lotId, e.values.lineId)
+                  : e.values.meatType) === item.id,
+            )
+            .reduce((a, e) => a + Number(e.values.qty || 0), 0),
+        };
+      };
+      /** Whether any kind of meat still holds an old (unsplit) figure somewhere. */
+      const legacyHeld = rawMeatTypes(db.config).some((type) => {
+        const stock = whereOf({
+          id: type.id,
+          sku: type.code,
+          name: type.name,
+          unit: "กก.",
+        });
+        return (
+          stock.central !== 0 ||
+          stock.transit !== 0 ||
+          branches.some(
+            (branch) => branchItem(db, branch, type.id, today).remaining !== 0,
+          )
+        );
+      });
+      // The head's figures: the เนื้อดิบ table's ฝากผู้ขาย and the cooked table's คลังกลาง, summed.
+      const raw = new Set(rawMeatTypes(db.config).map((type) => type.id));
+      const heldKg = held
+        .filter((po) => raw.has(po.meatType))
+        .reduce((a, po) => a + po.kg, 0);
+      const centralKg = cookedMeatTypes(db.config).reduce(
+        (a, type) => a + centralMeatStock(db, type.id),
+        0,
+      );
+      return { waiting, held, whereOf, legacyHeld, heldKg, centralKg };
+    }, [db, today]);
   /** A kind of meat's row: its name and its balance (`kg`) in place. */
   const meatEdit = (
     id: string,
@@ -386,11 +398,55 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   };
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => setAdding(true)}>
-          เพิ่มเนื้อ
-        </Button>
-      </div>
+      <Panel
+        // Two figures and two button cards: four even tracks, so the row never wraps.
+        className={cn(figureGrid, "md:grid-cols-4")}
+        aria-label="สรุปเนื้อ"
+      >
+        <Stat
+          label="เนื้อดิบฝากผู้ขาย"
+          value={`${qty(heldKg)} กก.`}
+          note="ยอดฝากผู้ขายรวมจาก PO เนื้อ"
+        />
+        <Stat
+          label="เนื้อรมควันที่คลังกลาง"
+          value={`${qty(centralKg)} กก.`}
+          note="เนื้อปรุงสุกที่คลังกลาง รวมทุกรหัส"
+        />
+        {/* The page's jot buttons, a tile each: two tracks of the row, the row's gap between. */}
+        <div
+          role="group"
+          aria-label="จดบันทึก"
+          className="col-span-2 grid grid-cols-2 gap-4 max-md:gap-3"
+        >
+          <Button
+            variant="primary"
+            icon={<Plus />}
+            className="h-full"
+            // A meat type picked opens the meat layout of the form.
+            onClick={() => {
+              const first = cookedMeatTypes(db.config).find(
+                (type) => !type.removed,
+              );
+              ws.jot({
+                kind: "transfer",
+                values: first
+                  ? { meatType: first.id, from: centralPlace }
+                  : undefined,
+              });
+            }}
+          >
+            จัดสรรเนื้อ
+          </Button>
+          <Button
+            variant="secondary"
+            className="h-full"
+            onClick={() => setAdding(true)}
+          >
+            เพิ่มเนื้อ
+          </Button>
+        </div>
+      </Panel>
       {adding && <MeatStockDialog ws={ws} onClose={() => setAdding(false)} />}
       <DayCard
         aria-label="เนื้อดิบ (กก.)"
@@ -530,22 +586,6 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   : null;
                 const key = meat ? `central:${item.id}` : `sku:${item.sku}`;
                 const open = edit.editing(key);
-                // Each PO รมควัน line of this kind with meat back from smoking.
-                const meatLots = smoked.flatMap((info) =>
-                  info.lines
-                    .filter(
-                      (line) =>
-                        line.outputMeatType === item.id && line.backKg > 0,
-                    )
-                    .map((line) => ({
-                      lot: info.lot,
-                      line,
-                      many: info.lines.length > 1,
-                    })),
-                );
-                const directKg = group.legacy
-                  ? 0
-                  : directMeatStock(db, item.id, today);
                 const input = (place: string) => (
                   <BalanceInput
                     key={place}
@@ -561,82 +601,6 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     </Cell>
                     <Cell className="font-semibold">
                       {meat?.name ?? item.name}
-                      {meat &&
-                        (meatLots.length || directKg !== 0 ? (
-                          <details className="mt-1 text-caption font-normal">
-                            <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
-                              รายละเอียด Lot และจัดสรร
-                            </summary>
-                            <div className="flex flex-col gap-2 py-2">
-                              {meatLots.map(({ lot, line, many }) => (
-                                <div
-                                  key={`${lot.id}:${line.id}`}
-                                  className="flex flex-wrap items-center gap-2"
-                                >
-                                  <span>
-                                    {lot.poId} · Foodiva {qty(line.centralKg)}{" "}
-                                    กก.
-                                  </span>
-                                  <Button
-                                    variant="table-secondary"
-                                    aria-label={`จัดสรร ${lot.poId}${many ? ` รายการ ${line.id.slice(1)} ${meatTypeName(db.config, line.meatType)}` : ""}`}
-                                    disabled={!!item.removed}
-                                    onClick={() =>
-                                      ws.jot({
-                                        kind: "transfer",
-                                        lotId: lot.id,
-                                        // The line, on a PO รมควัน of several.
-                                        values:
-                                          many || line.centralKg > 0
-                                            ? {
-                                                ...(many && {
-                                                  lineId: line.id,
-                                                }),
-                                                ...(line.centralKg > 0 && {
-                                                  qty: String(
-                                                    +line.centralKg.toFixed(2),
-                                                  ),
-                                                }),
-                                              }
-                                            : undefined,
-                                      })
-                                    }
-                                  >
-                                    จัดสรร
-                                  </Button>
-                                </div>
-                              ))}
-                              {!group.legacy && (
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span>เพิ่มโดยตรง {qty(directKg)} กก.</span>
-                                  <Button
-                                    variant="table-secondary"
-                                    aria-label={`จัดสรร ${item.name} ที่เพิ่มโดยตรง`}
-                                    disabled={directKg <= 0 || !!item.removed}
-                                    onClick={() =>
-                                      ws.jot({
-                                        kind: "transfer",
-                                        values: {
-                                          meatType: item.id,
-                                          qty: String(+directKg.toFixed(2)),
-                                        },
-                                      })
-                                    }
-                                  >
-                                    จัดสรร
-                                  </Button>
-                                </div>
-                              )}
-                            </div>
-                          </details>
-                        ) : (
-                          <Muted
-                            as="span"
-                            className="mt-1 block text-caption font-normal"
-                          >
-                            -
-                          </Muted>
-                        ))}
                     </Cell>
                     {open ? (
                       (meat?.kg ?? input(centralPlace))
@@ -702,11 +666,11 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       <StockNotes ws={ws} title="บันทึกเนื้อและวัตถุดิบ" pick={fedBy} />
       <Caption className="flex flex-col gap-1">
         {[
-          'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรร" ส่งเนื้อรมควันจาก Foodiva ไปสาขา เข้าสต๊อกสาขาทันทีหรือเมื่อสาขากดยืนยันรับ',
+          'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรรเนื้อ" ส่งเนื้อรมควันจากคลังกลางไปสาขา เข้าสต๊อกสาขาทันทีหรือเมื่อสาขากดยืนยันรับ',
           "ไอคอนแก้ไขท้ายแถวของวัตถุดิบเปิดช่องยอดคงเหลือของคลังกลางและแต่ละสาขาในแถว พร้อมปุ่มบันทึกและยกเลิก ใช้วันที่ปัจจุบันอัตโนมัติ ยอดที่ตั้งเป็นยอดสิ้นวันนั้นและคงอยู่แม้มีการบันทึกย้อนหลัง บันทึกเนื้อและวัตถุดิบท้ายหน้าแก้ไขหรือลบได้",
           "เพิ่มเนื้อได้โดยตรง กดไอคอนแก้ไขท้ายแถวเพื่อเปลี่ยนชื่อและยอดในแถว (ใช้วันที่ปัจจุบันอัตโนมัติ) เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน ชื่อชนิดเนื้อใช้ร่วมกับ Settings",
           "PO จากไฟล์เดิมไม่นับเป็นสต๊อก · SO เดิมที่ไม่ได้ระบุเนื้อปรุงสุกยังนับในชนิดเนื้อเดิมจนกว่าจะย้ายข้อมูลอย่างชัดเจน",
-          "เนื้อปรุงสุกหนึ่งแถวต่อรหัส รวม SO และเนื้อที่เพิ่มโดยตรงครั้งเดียว กางรายละเอียดเพื่อจัดสรรจากแต่ละ Lot คลังกลางของเนื้อคือเนื้อรมควันที่ Foodiva ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย",
+          "เนื้อปรุงสุกหนึ่งแถวต่อรหัส รวมเนื้อที่กลับจากรมควันและเนื้อที่เพิ่มโดยตรงเป็นของคลังกลาง กด 「จัดสรรเนื้อ」 เพื่อส่งตามชนิดเนื้อ คลังกลางของเนื้อคือเนื้อรมควันที่เก็บไว้ ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย",
           "คงเหลือ = ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขาย ของใบสต๊อกรายวัน Waste นับรวมอยู่ในยอดใช้ไปแล้ว",
           "ตัดจากยอดขาย: เว็บตัดให้เองจากยอดขายและกล่องที่แจก ตามส่วนประกอบของสินค้าใน Settings ยกเว้นเนื้อ ที่สาขาชั่งแล้วกรอกเองในยอดใช้ไป",
           "วันนี้ยังไม่บันทึก: คงเหลือคือยอดล่าสุดที่ยกมา",

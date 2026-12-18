@@ -52,6 +52,7 @@ import {
   type NoteKind,
   type Values,
   foodivaPlace,
+  centralPlace,
 } from "./model";
 import {
   archivedLots,
@@ -554,9 +555,12 @@ function noteValues(
     assert(v.note, "ใส่เหตุผลการเพิ่มหรือปรับยอดเนื้อ");
   }
   if (kind === "transfer" && !lotId && v.meatType) {
-    assert(branches.includes(v.to), "เลือกสาขาปลายทาง");
+    // An old note's Foodiva (or none) is คลังกลาง, so an edit of it still saves.
+    if (!v.from || v.from === foodivaPlace) v.from = centralPlace;
+    assert(places.includes(v.from), "เลือกต้นทาง");
+    assert(places.includes(v.to), "เลือกปลายทาง");
+    assert(v.from !== v.to, "คลังต้นทางและปลายทางเป็นที่เดียวกันไม่ได้");
     assert(v.qty && Number(v.qty) > 0, "ใส่น้ำหนักมากกว่า 0");
-    v.from = foodivaPlace;
     v.item = v.itemName = meatTypes(db.config).find(
       (type) => type.id === v.meatType,
     )!.name;

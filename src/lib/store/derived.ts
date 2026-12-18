@@ -5,6 +5,7 @@ import {
   canChange,
   capexCategory,
   centralPlace,
+  foodivaPlace,
   changeKinds,
   companyPayer,
   coreLotKinds,
@@ -1116,12 +1117,16 @@ export function meatStock(db: Database) {
       ),
   };
 }
-/** Manual central stock, kept apart from PO quantities and costs; a transfer leaves on its date. */
+/** Manual central stock, kept apart from PO quantities and costs; a meat transfer leaves
+ *  (from คลังกลาง; an old note's Foodiva or none is it) or arrives (to it) on its date. */
 export function directMeatStock(
   db: Database,
   meatType: string,
   date = "9999-12-31",
 ) {
+  const moves = entries(db, "transfer").filter(
+    (e) => !e.lotId && e.values.meatType === meatType && e.date <= date,
+  );
   return (
     sum(
       entries(db, "meatStock").filter(
@@ -1130,9 +1135,13 @@ export function directMeatStock(
       "qty",
     ) -
     sum(
-      entries(db, "transfer").filter(
-        (e) => !e.lotId && e.values.meatType === meatType && e.date <= date,
+      moves.filter((e) =>
+        [centralPlace, foodivaPlace, "", undefined].includes(e.values.from),
       ),
+      "qty",
+    ) +
+    sum(
+      moves.filter((e) => e.values.to === centralPlace),
       "qty",
     )
   );
@@ -1460,6 +1469,15 @@ export function branchItem(
         const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
         if (arrived) add(arrived.date, num(e.values, "qty"));
       }
+    // Meat the Owner sent from the branch elsewhere leaves on the day it was sent.
+    for (const e of entries(db, "transfer"))
+      if (
+        !e.lotId &&
+        e.values.meatType &&
+        e.values.from === branch &&
+        ofKind(e)
+      )
+        add(e.date, -num(e.values, "qty"));
   }
   for (const e of entries(db, "pay", undefined, branch))
     if (e.values.item === itemId) add(e.date, num(e.values, "qty"));

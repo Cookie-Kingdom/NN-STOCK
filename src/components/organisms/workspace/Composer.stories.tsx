@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { rawCookedDb } from "../../../../.storybook/fixtures";
+import { rawCookedDb, rawCookedStockDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, waitFor, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
@@ -421,6 +421,23 @@ export const MeatTransfer: Story = {
       values: { qty: "14" },
     },
   },
+};
+
+/** จัดสรรเนื้อ (การ์ด「จัดสรรเนื้อ」ในหน้า Stock ของ Owner): ชนิดเนื้อ · ต้นทาง · ปลายทาง · น้ำหนัก ·
+ *  แถบขวาบอกคงเหลือตอนนี้และหลังจัดสรรของต้นทางและปลายทาง (ติดลบเป็นสีเหลือง) */
+export const PooledMeatTransfer: Story = {
+  args: {
+    open: {
+      kind: "transfer",
+      values: {
+        meatType: "meat-cooked",
+        from: "central",
+        to: "ศาลาแดง",
+        qty: "10",
+      },
+    },
+  },
+  parameters: { db: rawCookedStockDb(today()) },
 };
 
 /** ช่องหลักว่างทุกช่อง: Invoice Foodiva ยังไม่ได้จดอะไร บันทึกได้ และนับไว้ท้าย popup */
