@@ -1,4 +1,4 @@
--- 2026-12-18: the Owner's whole-state cap goes from 2 MiB to 8 MiB.
+-- 2026-12-18: the Owner's whole-state cap goes from 2 MiB to 5 MiB.
 --
 -- The Owner sends the whole app_state to save_app_state, and that state crossed 2 MiB
 -- (2,104,252 bytes of JSON on 2026-12-17), so every Owner save failed with "Payload too large".
@@ -13,7 +13,7 @@ begin
   def := pg_get_functiondef('public.save_app_state(jsonb, bigint)'::regprocedure);
   if position('pg_column_size(p_payload) > 2097152' in def) = 0 then
     raise exception 'save_app_state limit not found'; end if;
-  execute replace(def, 'pg_column_size(p_payload) > 2097152', 'pg_column_size(p_payload) > 8388608');
+  execute replace(def, 'pg_column_size(p_payload) > 2097152', 'pg_column_size(p_payload) > 5242880');
 end $$;
 revoke all on function public.save_app_state(jsonb, bigint) from public, anon;
 grant execute on function public.save_app_state(jsonb, bigint) to authenticated;

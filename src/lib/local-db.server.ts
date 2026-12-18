@@ -89,7 +89,7 @@ const branchEditable: EntryKind[] = [
 ];
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 // The Owner sends the whole state, which crossed 2 MiB on 2026-12-17.
-const MAX_STATE_BYTES = 8 * 1024 * 1024;
+const MAX_STATE_BYTES = 5 * 1024 * 1024;
 
 /** JS port of `save_app_state` (latest in supabase/migrations/20261129000001_owner_manages_all.sql,
  * its size cap in 20261218000000_owner_state_limit.sql).
