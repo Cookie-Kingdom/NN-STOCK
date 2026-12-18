@@ -111,6 +111,24 @@ export function poPaperHtml({
   return Array.from({ length: pages }, (_, at) => page(at)).join("");
 }
 
+/** A paper's totals rows by VAT mode (2026-12-16): before VAT and the VAT (none: neither), the
+ *  grand total, and under it the "included" note. */
+const totalsRows = (
+  mode: string | undefined,
+  rate: number,
+  sum: string,
+  vat: string,
+  total: string,
+  labels: [string, string],
+) =>
+  (mode === "none"
+    ? ""
+    : `<div><dt>${mode === "include" ? "มูลค่าก่อน VAT" : labels[0]}</dt><dd>${sum}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${vat}</dd></div>`) +
+  `<div class="gr-grand"><dt>${mode === "include" ? "จำนวนเงินรวมทั้งสิ้น (รวม VAT)" : labels[1]}</dt><dd>${total}</dd></div>` +
+  (mode === "include"
+    ? `<div><dt>* ราคานี้รวมภาษีมูลค่าเพิ่ม (VAT ${rate}%) เรียบร้อยแล้ว</dt><dd></dd></div>`
+    : "");
+
 /** What a ใบรับสินค้า (goods receipt) prints: a `goodsReceipt` note, saved or a draft. Every
  *  field may be empty; figures are the bare text typed ("1200", "35.5"). */
 export type GoodsReceipt = {
@@ -125,6 +143,8 @@ export type GoodsReceipt = {
   items: ReceiptLine[];
   /** The VAT rate in %, as typed ("7"); empty or 0 is no VAT. */
   vatRate: string;
+  /** How VAT is counted (`VatMode`); none: added on top, as before 2026-12-16. */
+  vatMode?: string;
 };
 
 /** A typed figure, or NaN when it is empty or not a number. */
@@ -150,6 +170,7 @@ export function receiptPaperHtml({
   // Each line rounded to the satang, so the sum equals the printed lines.
   const { amounts, priced, sum, rate, vat, total } = receiptTotals(r.items, {
     vatRate: r.vatRate,
+    vatMode: r.vatMode,
   });
   const money = (x: number) => (priced ? fmt(x) : "—");
   const number = (text: string, show: (x: number) => string) => {
@@ -167,7 +188,7 @@ export function receiptPaperHtml({
     `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div class="qt-title"><h3>ใบรับสินค้า</h3><p>GOODS RECEIPT</p></div><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${e(r.number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(r.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}</div></header>` +
     `<div class="po-party-grid"><section><span>ผู้ขาย / Supplier</span><strong>${e(r.vendor)}</strong>${labelled("ที่อยู่", addressHtml(r.vendorAddress))}${labelled("โทร", e(r.vendorPhone))}</section><section><span>อ้างอิง / Reference</span>${labelled("เลขที่ใบสั่งซื้อ", e(r.poNumber))}${labelled("เลขที่ใบสั่งของ", e(r.orderNumber))}${labelled("โทร", e(r.phone))}</section></div>` +
     `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
-    `<footer class="gr-foot"><div class="gr-totals"><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div><dl><div><dt>รวมราคาสินค้า</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>จำนวนเงินรวม</dt><dd>${money(total)}</dd></div></dl></div>` +
+    `<footer class="gr-foot"><div class="gr-totals"><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div><dl>${totalsRows(r.vatMode, rate, money(sum), money(vat), money(total), ["รวมราคาสินค้า", "จำนวนเงินรวม"])}</dl></div>` +
     `<div class="gr-signs">${sign("ผู้ส่งของ")}${sign("ผู้รับสินค้า")}</div></footer></article>`;
   return Array.from({ length: pages }, (_, at) => page(at)).join("");
 }
@@ -187,6 +208,8 @@ export type Quotation = {
   items: ReceiptLine[];
   /** The VAT rate in %, as typed ("7"); empty or 0 is no VAT. */
   vatRate: string;
+  /** How VAT is counted (`VatMode`); none: added on top, as before 2026-12-16. */
+  vatMode?: string;
   remark: string;
   /** Who signs it and their position; empty prints a blank signature line. */
   signer: string;
@@ -209,6 +232,7 @@ export function quotationPaperHtml({
   const e = (value: string) => escape(value.trim() || "—");
   const { amounts, priced, sum, rate, vat, total } = receiptTotals(q.items, {
     vatRate: q.vatRate,
+    vatMode: q.vatMode,
   });
   const money = (x: number) => (priced ? fmt(x) : "—");
   const number = (text: string, show: (x: number) => string) => {
@@ -226,7 +250,7 @@ export function quotationPaperHtml({
     `<article class="gr-paper"><header class="gr-head">${logo ? `<img class="gr-logo" src="${escape(logo)}" alt="โลโก้">` : ""}<div class="qt-title"><h3>ใบเสนอราคา</h3><p>QUOTATION</p></div><div class="gr-doc"><p><span>เลขที่ / No. :</span> <strong>${e(q.number)}</strong></p><p><span>วันที่ / Date :</span> <strong>${escape(dateLabel(q.date))}</strong></p>${pages > 1 ? `<p class="gr-page">หน้า ${at + 1} / ${pages}</p>` : ""}</div></header>` +
     `<div class="po-party-grid"><section><span>บริษัท / Company</span><strong>${e(q.company)}</strong>${labelled("ที่อยู่", addressHtml(q.companyAddress))}${labelled("โทร / อีเมล", e(q.companyContact))}${labelled("Tax ID", e(q.companyTaxId))}</section><section><span>ลูกค้า / Customer</span><strong>${e(q.customer)}</strong>${labelled("ที่อยู่", addressHtml(q.customerAddress))}${labelled("Tax ID", e(q.customerTaxId))}</section></div>` +
     `<table class="gr-table"><thead><tr><th>#</th><th>รายการ</th><th>หน่วยนับ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead><tbody>${lines.slice(at * RECEIPT_LINES_PER_PAGE, (at + 1) * RECEIPT_LINES_PER_PAGE).join("")}</tbody></table>` +
-    `<footer class="gr-foot"><div class="gr-totals"><div class="qt-left"><div class="qt-remark"><span>หมายเหตุ</span><p>${e(q.remark)}</p></div><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div></div><dl><div><dt>รวมเงิน</dt><dd>${money(sum)}</dd></div><div><dt>ภาษีมูลค่าเพิ่ม ${rate}%</dt><dd>${money(vat)}</dd></div><div class="gr-grand"><dt>ยอดเงินสุทธิ</dt><dd>${money(total)}</dd></div></dl></div>` +
+    `<footer class="gr-foot"><div class="gr-totals"><div class="qt-left"><div class="qt-remark"><span>หมายเหตุ</span><p>${e(q.remark)}</p></div><div class="gr-words"><span>จำนวนเงิน (ตัวอักษร)</span><strong>${priced ? bahtText(total) : "—"}</strong></div></div><dl>${totalsRows(q.vatMode, rate, money(sum), money(vat), money(total), ["รวมเงิน", "ยอดเงินสุทธิ"])}</dl></div>` +
     `<div class="gr-signs qt-signs"><div><span class="gr-line"></span><p>ผู้ยืนยันสั่งซื้อ / อนุมัติ</p><p>วันที่ ........................</p></div><div><span class="gr-line"></span>${signer ? `<p class="qt-signer">${escape(signer)}</p>` : ""}${position ? `<p>(${escape(position)})</p>` : ""}</div></div></footer></article>`;
   return Array.from({ length: pages }, (_, at) => page(at)).join("");
 }

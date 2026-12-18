@@ -151,7 +151,10 @@ export {
   saleDue,
   receiptLines,
   receiptTotals,
+  documentTotals,
+  lineAmount,
   type ReceiptLine,
+  type VatMode,
 } from "./store/derived";
 export {
   visibleEntries,

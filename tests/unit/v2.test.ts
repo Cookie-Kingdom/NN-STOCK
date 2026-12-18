@@ -9,6 +9,7 @@ import {
   branchItem,
   entries,
   giftBoxes,
+  kindsFor,
   kindsForPage,
   legacySale,
   ledgerRows,
@@ -64,6 +65,7 @@ import {
   type Values,
   receiptLines,
   receiptTotals,
+  documentTotals,
   orderLines,
   poTerms,
   remainingKg,
@@ -619,7 +621,8 @@ it("kindsForPage: the jot buttons of each page, per account", () => {
     "income",
   ]);
   expect(kindsForPage(owner, "accounting")).toEqual(["expense", "income"]);
-  expect(kindsForPage(owner, "lots")).toHaveLength(11);
+  // Its documents (ใบเสนอราคา, ใบกำกับภาษี, ใบรับสินค้า) are edited on their paper, not jotted.
+  expect(kindsForPage(owner, "lots")).toHaveLength(9);
   // Daily Log is for looking: no account jots from it.
   for (const by of [owner, saladaeng])
     expect(kindsForPage(by, "log")).toEqual([]);
@@ -4132,8 +4135,8 @@ describe("ใบรับสินค้า (goodsReceipt): a document only", ()
     expect(() =>
       mutate(db, saladaeng, "goodsReceipt", { vendor: "x" }, "", day),
     ).toThrow("บัญชีนี้ไม่มีสิทธิ์จดรายการนี้");
-    expect(kindsForPage(owner, "lots")).toContain("goodsReceipt");
-    expect(kindsForPage(saladaeng, "lots")).not.toContain("goodsReceipt");
+    expect(kindsFor(owner)).toContain("goodsReceipt");
+    expect(kindsFor(saladaeng)).not.toContain("goodsReceipt");
     // A branch's copy never holds one.
     expect(
       scopeDatabase(one, ["ศาลาแดง"]).entries.some(
@@ -4290,8 +4293,8 @@ describe("ใบเสนอราคา (quotation): a document only", () => {
     expect(() =>
       mutate(db, saladaeng, "quotation", { customer: "x" }, "", day),
     ).toThrow("บัญชีนี้ไม่มีสิทธิ์จดรายการนี้");
-    expect(kindsForPage(owner, "lots")).toContain("quotation");
-    expect(kindsForPage(saladaeng, "lots")).not.toContain("quotation");
+    expect(kindsFor(owner)).toContain("quotation");
+    expect(kindsFor(saladaeng)).not.toContain("quotation");
     expect(
       scopeDatabase(one, ["ศาลาแดง"]).entries.some(
         (e) => e.kind === "quotation",
@@ -4682,5 +4685,110 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
     expect(info.lines[0].feeShare).toBe(1000.005);
     expect(info.lines[0].costPerKg).toBe(info.costPerKg);
     expect(info.costPerKg).toBe((30000 + 1000.005) / 30);
+  });
+});
+
+describe("Documents in Lots (2026-12-16): VAT modes and the ใบกำกับภาษี / ใบเสร็จ", () => {
+  it("documentTotals: VAT added on top, included in the prices, or none", () => {
+    const lines = [
+      { qty: "10", price: "100" },
+      { qty: "1", price: "" },
+    ];
+    expect(documentTotals(lines, "exclude", 7)).toEqual({
+      subtotal: 1000,
+      vat: 70,
+      grand: 1070,
+    });
+    // Saved before the mode: VAT on top.
+    expect(documentTotals(lines, undefined, "7").grand).toBe(1070);
+    // A negative rate is none; a blank qty is no amount, as mutate reads it.
+    expect(documentTotals(lines, "exclude", -5).vat).toBe(0);
+    expect(documentTotals([{ qty: " ", price: "5" }], "none", 7).grand).toBe(0);
+    // Each line and the VAT to the satang, as History and print (receiptTotals) show them.
+    const odd = [{ name: "x", unit: "", qty: "3", price: "0.335" }];
+    expect(documentTotals(odd, "exclude", 7)).toEqual({
+      subtotal: 1.01,
+      vat: 0.07,
+      grand: 1.08,
+    });
+    for (const vatMode of ["exclude", "include", "none"]) {
+      const t = documentTotals(odd, vatMode, 7);
+      expect(receiptTotals(odd, { vatRate: "7", vatMode })).toMatchObject({
+        sum: t.subtotal,
+        vat: t.vat,
+        total: t.grand,
+      });
+    }
+    expect(documentTotals([{ qty: "1", price: "100" }], "include", 7)).toEqual({
+      subtotal: 93.46,
+      vat: 6.54,
+      grand: 100,
+    });
+    const include = documentTotals([{ qty: "1", price: "1070" }], "include", 7);
+    expect(include.grand).toBe(1070);
+    expect(include.subtotal).toBeCloseTo(1000, 9);
+    expect(include.vat).toBeCloseTo(70, 9);
+    expect(documentTotals(lines, "none", 7)).toEqual({
+      subtotal: 1000,
+      vat: 0,
+      grand: 1000,
+    });
+  });
+
+  it("numbers INV-YYYY-NNNN on the first save and keeps it on an edit; a branch never gets one", () => {
+    const one = mutate(
+      db,
+      owner,
+      "taxInvoice",
+      {
+        customer: "ร้านลูกค้า",
+        vatMode: "include",
+        vatRate: "7",
+        terms: "ชำระภายใน 30 วัน",
+        items: JSON.stringify([
+          { name: "x", unit: "", qty: "1", price: "1070" },
+        ]),
+      },
+      "",
+      day,
+    );
+    expect(last(one).values).toMatchObject({
+      taxInvoiceNumber: "INV-2026-0001",
+      vatMode: "include",
+      terms: "ชำระภายใน 30 วัน",
+    });
+    // Its row in History: VAT included, so the total is the prices'.
+    expect(noteLine(one, last(one))).toBe(
+      "INV-2026-0001 · ร้านลูกค้า · ฿1,070.00",
+    );
+    const edited = mutate(
+      one,
+      owner,
+      "entryEdit",
+      {
+        targetId: last(one).id,
+        values: JSON.stringify({
+          customer: "ลูกค้าใหม่",
+          taxInvoiceNumber: "INV-2026-0999",
+        }),
+      },
+      "",
+      day,
+    );
+    expect(entries(edited, "taxInvoice").at(-1)!.values).toMatchObject({
+      customer: "ลูกค้าใหม่",
+      taxInvoiceNumber: "INV-2026-0001",
+    });
+    expect(() =>
+      mutate(one, owner, "taxInvoice", { vatMode: "half" }, "", day),
+    ).toThrow();
+    expect(() =>
+      mutate(db, saladaeng, "taxInvoice", { customer: "x" }, "", day),
+    ).toThrow("บัญชีนี้ไม่มีสิทธิ์จดรายการนี้");
+    expect(
+      scopeDatabase(one, ["ศาลาแดง"]).entries.some(
+        (e) => e.kind === "taxInvoice",
+      ),
+    ).toBe(false);
   });
 });

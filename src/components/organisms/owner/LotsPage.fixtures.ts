@@ -339,6 +339,8 @@ export const multiLineDb: Database = (() => {
     {
       meatTypes: JSON.stringify([
         ...meatTypes(sampleDb.config),
+        // The sample predates cooked types: line 1 needs its cooked kind too.
+        { id: "meat-cooked", name: "เนื้อรมควัน", stage: "cooked" },
         { id: "meat-wagyu", name: "วากิว", stage: "raw" },
         { id: "meat-wagyu-cooked", name: "วากิวรมควัน", stage: "cooked" },
       ]),
@@ -389,3 +391,31 @@ export const multiLineDb: Database = (() => {
   );
   return db;
 })();
+
+/** The documents sample (two ใบรับสินค้า, one ใบเสนอราคา, POs with their papers) plus one
+ *  ใบกำกับภาษี / ใบเสร็จ with VAT included, terms and bank details. */
+export const documentPageDb: Database = mutate(
+  quotationsDb,
+  { role: "owner" },
+  "taxInvoice",
+  {
+    title: "ใบกำกับภาษี / ใบเสร็จรับเงิน (TAX INVOICE / RECEIPT)",
+    ref: "QT-2026-0001",
+    company: quotationsDb.config.companyName ?? "",
+    companyAddress: quotationsDb.config.companyAddress ?? "",
+    companyContact: quotationsDb.config.companyPhone ?? "",
+    companyTaxId: quotationsDb.config.taxId ?? "",
+    customer: "บริษัท ลูกค้าตัวอย่าง จำกัด",
+    customerTaxId: "0105561234567",
+    items: JSON.stringify([
+      { name: "เนื้อวัวรมควันสไลซ์", unit: "กก.", qty: "10", price: "107" },
+    ]),
+    vatMode: "include",
+    vatRate: "7",
+    terms: "ชำระภายใน 30 วัน",
+    bank: "ธนาคารตัวอย่าง เลขที่ 000-0-00000-0",
+    showSignature: "0",
+  },
+  "",
+  today(),
+);

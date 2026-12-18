@@ -228,6 +228,26 @@ const select = (
   options: Object.entries(labels).map(([value, label]) => ({ value, label })),
   ...extra,
 });
+/** How a document counts VAT (2026-12-16), as its toolbar names each way. */
+export const vatModes = {
+  exclude: "+ บวก VAT เพิ่ม",
+  include: "รวม VAT แล้ว (Inc.)",
+  none: "ไม่คิด VAT",
+};
+/** The titles a ใบกำกับภาษี / ใบเสร็จ may print under; the last is a new one's. */
+export const taxInvoiceTitles = [
+  "ใบกำกับภาษี (TAX INVOICE)",
+  "ใบเสร็จรับเงิน (RECEIPT)",
+  "ใบกำกับภาษี / ใบเสร็จรับเงิน (TAX INVOICE / RECEIPT)",
+];
+/** The fields every document edited on its paper in Lots adds (2026-12-16): its VAT mode, and the
+ *  เงื่อนไข, การโอนเงิน and signature toggle of a ใบเสนอราคา / ใบกำกับภาษี. */
+const vatModeField = select("vatMode", "รูปแบบ VAT", vatModes);
+const paperExtras: Field[] = [
+  { key: "terms", label: "เงื่อนไข", type: "textarea" },
+  { key: "bank", label: "รายละเอียดการโอนเงิน", type: "textarea" },
+  select("showSignature", "แสดงลายเซ็น", { "1": "แสดง", "0": "ไม่แสดง" }),
+];
 const choices = (list: string[]) =>
   list.map((value) => ({ value, label: value }));
 const linkField = text("link", "ลิงก์เอกสาร", {
@@ -783,6 +803,8 @@ export function fields(
         // A rate in % (2026-12-10), 7 for a new receipt; 0 is no VAT. An older receipt's `vat`
         // ("1" = 7%) is read by receiptTotals.
         number("vatRate", "ภาษีมูลค่าเพิ่ม", "%"),
+        vatModeField,
+        { key: "remark", label: "หมายเหตุ", type: "textarea" },
       ];
     case "quotation":
       // A document only (2026-12-10), like a ใบรับสินค้า: all optional; mutate adds its number
@@ -798,8 +820,36 @@ export function fields(
         text("customerTaxId", "เลขผู้เสียภาษีลูกค้า"),
         { key: "items", label: "รายการสินค้า", type: "receiptLines" },
         number("vatRate", "ภาษีมูลค่าเพิ่ม", "%"),
+        vatModeField,
         { key: "remark", label: "หมายเหตุ", type: "textarea" },
+        ...paperExtras,
         text("signer", "ชื่อผู้เสนอราคา"),
+        text("signerPosition", "ตำแหน่ง"),
+      ];
+    case "taxInvoice":
+      // A document only (2026-12-16), like a ใบเสนอราคา: all optional; mutate adds its number
+      // (`taxInvoiceNumber`, INV-YYYY-NNNN) and never changes it. The company is prefilled
+      // from Settings on its paper in Lots; a saved one keeps its own.
+      return [
+        select(
+          "title",
+          "หัวเอกสาร",
+          Object.fromEntries(taxInvoiceTitles.map((t) => [t, t])),
+        ),
+        text("ref", "เลขอ้างอิง"),
+        text("company", "ชื่อบริษัท"),
+        { key: "companyAddress", label: "ที่อยู่บริษัท", type: "address" },
+        text("companyContact", "โทร / อีเมล"),
+        text("companyTaxId", "เลขผู้เสียภาษีบริษัท"),
+        text("customer", "ลูกค้า"),
+        { key: "customerAddress", label: "ที่อยู่ลูกค้า", type: "address" },
+        text("customerTaxId", "เลขผู้เสียภาษีลูกค้า"),
+        { key: "items", label: "รายการสินค้า", type: "receiptLines" },
+        number("vatRate", "ภาษีมูลค่าเพิ่ม", "%"),
+        vatModeField,
+        { key: "remark", label: "หมายเหตุ", type: "textarea" },
+        ...paperExtras,
+        text("signer", "ชื่อผู้ลงนาม"),
         text("signerPosition", "ตำแหน่ง"),
       ];
     case "pay": {

@@ -64,7 +64,8 @@ export const pages: Record<
   },
   lots: {
     label: "Lots",
-    description: "PO เนื้อ และ PO รมควัน",
+    description:
+      "PO เนื้อ PO รมควัน และเอกสาร (ใบเสนอราคา ใบกำกับภาษี ใบรับสินค้า)",
     icon: Factory,
     group: shopGroup,
   },
