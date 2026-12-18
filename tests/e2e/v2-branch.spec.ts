@@ -730,6 +730,8 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   // The Owner: two notes of a PO รมควัน's round, of weeks ago.
   await signInAs(page, "owner");
   await openPage(page, "Lots");
+  // The page opens on PO เนื้อ (2026-12-18).
+  await page.getByRole("radio", { name: /^PO รมควัน/ }).click();
   await page
     .locator("[data-lot]")
     .filter({ hasText: `SO-${year}-0001` })

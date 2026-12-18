@@ -2428,6 +2428,11 @@ describe("ledger: PO rows", () => {
     const after = (id: string) => ledgerRows(d).find((r) => r.lotId === id)!;
     expect(after(po1.id)).toMatchObject({ paid: 140000, status: "paid" });
     expect(after(po2.id)).toMatchObject({ paid: 10000, status: "pending" });
+    // Each PO keeps the payments it took (their receipts show on the PO).
+    const payment = d.entries.at(-1)!;
+    expect(after(po1.id).payNotes).toContainEqual(payment);
+    expect(after(po2.id).payNotes).toEqual([payment]);
+    expect(row(po2.id).payNotes).toBeUndefined();
   });
 
   it("drops a deleted PO", () => {

@@ -146,6 +146,8 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   await savePo(page);
   await smokeOrder(page, "60");
   await savePo(page);
+  // The page opens on PO เนื้อ (2026-12-18).
+  await show(page, "PO รมควัน");
   const lot = region(page, SO);
 
   // The round starts at what the PO รมควัน has left, and names no PO เนื้อ: it cannot be saved.
@@ -246,6 +248,7 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
   };
   await smokeOrder(page, "200");
   await savePo(page);
+  await show(page, "PO รมควัน");
   await left(5);
   await dispatch(page, lot);
   await expect(form(page).getByLabel(/^PO รมควัน/)).toHaveValue(SO);

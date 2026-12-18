@@ -8,6 +8,7 @@ import { CountPill } from "@/components/atoms/CountPill";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
 import { ScrollX } from "@/components/atoms/ScrollX";
+import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { DocumentPrintButton } from "@/components/molecules/DocumentPrintButton";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { EditCell } from "@/components/molecules/EditCell";
@@ -34,6 +35,7 @@ import { type RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { baht, dateLabel, fmt, qty } from "@/lib/format";
+import { attachmentsOf } from "@/lib/attachment-name";
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLots,
@@ -93,7 +95,8 @@ const Kg = ({ value }: { value: number }) => (
 type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
 
 /** Tabs over the list at the left show one group at a time: PO เนื้อ, PO รมควัน, ใบรับสินค้า or
- *  ใบเสนอราคา.
+ *  ใบเสนอราคา. The page opens on the newest PO เนื้อ (else PO รมควัน); each PO's 「เอกสาร」
+ *  row has a button per file attached to its notes, named by the file.
  *  A PO tab lists its POs as cards, each with its 「Archive」 / 「Unarchive」 (asked first), and
  *  opens the one picked at the right (the tab's newest live PO until one is picked); the
  *  ใบรับสินค้า and ใบเสนอราคา tabs list the saved documents, each opening its dialog, with a hint
@@ -133,9 +136,9 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     );
     return sent && groupOf(sent);
   });
-  // Until then the tab of the PO the page opens on (the newest PO รมควัน, else PO เนื้อ), so a
-  // first PO saved shows as before.
-  const newest = lots[0] ?? pos[0] ?? shelved[0];
+  // Until then the tab of the PO the page opens on (the newest PO เนื้อ, else PO รมควัน;
+  // 2026-12-18), so a first PO saved shows as before.
+  const newest = pos[0] ?? lots[0] ?? shelved[0];
   const tab: Group =
     chosen ??
     (newest
@@ -511,6 +514,26 @@ const facts =
   "m-0 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-3";
 const section = "m-0 text-body font-semibold";
 const buttons = "flex flex-wrap gap-2 max-sm:[&>button]:flex-1";
+
+/** One view button per file attached to a note of the PO `lotId` (its invoice, …) or to a
+ *  payment that went to it (its receipt, `payNotes`), named by the file (2026-12-18). */
+const attachedFiles = (ws: Workspace, lotId: string) =>
+  [
+    ...visibleNotes(ws.db, ws.account).filter((e) => e.lotId === lotId),
+    ...(ledgerRows(ws.db).find((row) => row.origin === "po" && row.id === lotId)
+      ?.payNotes ?? []),
+  ].flatMap((e) =>
+    attachmentsOf(e.values).map((file, i) => (
+      <AttachmentButton
+        key={`${e.id}-${i}`}
+        action="view"
+        label={file.name}
+        name={file.name}
+        data={file.data}
+        storageKey={file.storageKey}
+      />
+    )),
+  );
 
 const Documents = ({ children }: { children: ReactNode }) => (
   <div className="flex flex-wrap items-center gap-2">
@@ -992,6 +1015,7 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
         rows={transportDocumentRows(db, lot, e)}
       />
     )),
+    ...attachedFiles(ws, lot.id),
   ];
   return (
     <>
@@ -1172,7 +1196,9 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
         {documents.length ? (
           documents
         ) : (
-          <Small>จะขึ้นเมื่อมี PO รมควัน, Packing List หรือรอบส่ง</Small>
+          <Small>
+            จะขึ้นเมื่อมี PO รมควัน, Packing List, รอบส่ง หรือไฟล์แนบ
+          </Small>
         )}
       </Documents>
     </>
@@ -1201,6 +1227,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
   const byInvoice = (key: string, lineId?: string) =>
     fromInvoice(key, lineId) ? <Small>(ตาม Invoice)</Small> : null;
   const typed = (key: string) => fromInvoice(key) || !!v[key]?.trim();
+  const files = attachedFiles(ws, po.id);
   return (
     <>
       <div className={title}>
@@ -1367,14 +1394,17 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
       ) : (
         <Small>ยังไม่มี Invoice</Small>
       )}
-      {purchase && (
+      {(purchase || files.length > 0) && (
         <Documents>
-          <DocumentPrintButton
-            label="PO เนื้อ"
-            title="Purchase Order"
-            number={po.poId}
-            rows={purchaseOrderRows(db, purchase)}
-          />
+          {purchase && (
+            <DocumentPrintButton
+              label="PO เนื้อ"
+              title="Purchase Order"
+              number={po.poId}
+              rows={purchaseOrderRows(db, purchase)}
+            />
+          )}
+          {files}
         </Documents>
       )}
     </>

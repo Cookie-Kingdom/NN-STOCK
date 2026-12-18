@@ -100,6 +100,8 @@ export type LedgerRow = {
   entry?: Entry;
   /** A Finance row of a `pay` note: that note (its attached file; the row stays view only). */
   payNote?: Entry;
+  /** A PO row: the `pay` notes whose money it took, oldest first (their receipts). */
+  payNotes?: Entry[];
   reference: string;
   itemType: string;
   /** The name a catalogue item goes by now (`skuCatalogue`), else the one typed. */
@@ -372,6 +374,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
         const part = Math.max(0, Math.min(left, (row.poAmount ?? 0) - paid));
         row.paid = paid + part;
         left -= part;
+        if (part > 0) (row.payNotes ??= []).push(e);
       }
     // Under half a satang: nothing is left (float dust of the subtraction).
     if (Math.abs(left) < 0.005) continue;

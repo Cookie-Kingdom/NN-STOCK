@@ -165,6 +165,30 @@ export const invoiceOverrideDb: Database = (() => {
   return db;
 })();
 
+/** A third PO เนื้อ whose Foodiva invoice carries two files. */
+export const attachedFilesDb: Database = (() => {
+  const db = mutate(
+    sampleDb,
+    owner,
+    "purchase",
+    { supplier: "Foodiva", orderedKg: "100", wasteKg: "10", price: "700" },
+    "",
+    today(),
+  );
+  return mutate(
+    db,
+    owner,
+    "meatInvoice",
+    {
+      invoiceNumber: "INV-F-1004",
+      netPayable: "70000",
+      attachment: "invoice-1004.pdf\nslip.jpg",
+    },
+    db.lots.at(-1)!.id,
+    today(),
+  );
+})();
+
 /** The sample with its first PO รมควัน and first PO เนื้อ carried over from the old workbook. */
 export const oldLotsDb: Database = (() => {
   const old = [shipments(sampleDb)[0].id, purchaseLots(sampleDb)[0].id];

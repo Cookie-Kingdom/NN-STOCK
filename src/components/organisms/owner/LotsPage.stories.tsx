@@ -18,6 +18,7 @@ import {
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLotDb,
+  attachedFilesDb,
   documentsDb,
   invoiceOverrideDb,
   oldLotsDb,
@@ -102,13 +103,13 @@ const pick =
     );
   };
 
-/** เปิดหน้ามาที่แท็บ PO รมควัน กับ PO รมควันใหม่สุด ยังไม่ได้ส่งรอบไหน · แท็บ PO เนื้อ / PO รมควัน /
+/** เปิดหน้ามาที่แท็บ PO เนื้อ กับ PO เนื้อใหม่สุด (2026-12-18) · แท็บ PO เนื้อ / PO รมควัน /
  *  ใบรับสินค้า เหนือรายการซ้าย แสดงทีละกลุ่ม · ปุ่มสร้างทั้งสามอยู่บนสุดเสมอ · รายการซ้าย:
  *  ขอบเขียว = จดครบแล้ว ขอบเหลือง + ตัวเลขแดง = ยังไม่ได้จด N อย่าง */
 export const Owner: Story = {
   play: async ({ canvasElement, args }) => {
     await expect(
-      within(canvasElement).getByRole("radio", { name: /^PO รมควัน/ }),
+      within(canvasElement).getByRole("radio", { name: /^PO เนื้อ/ }),
     ).toHaveAttribute("aria-checked", "true");
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: "+ สร้าง PO รมควัน" }),
@@ -196,6 +197,21 @@ export const PurchaseOrder: Story = {
 export const InvoiceOverride: Story = {
   parameters: { db: invoiceOverrideDb },
   play: pick(/PO-\d+-0003/),
+};
+
+/** PO เนื้อ ที่ Invoice แนบไว้สองไฟล์: แถว「เอกสาร」มีปุ่มละไฟล์ ชื่อปุ่มตามชื่อไฟล์ (2026-12-18) */
+export const AttachedFiles: Story = {
+  parameters: { db: attachedFilesDb },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The page opens on the newest PO เนื้อ, this one.
+    await expect(
+      canvas.getByRole("button", { name: "invoice-1004.pdf" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "slip.jpg" }),
+    ).toBeVisible();
+  },
 };
 
 /** PO เนื้อ ที่ระบุเนื้อสไลด์: เนื้อ 1,100 · เนื้อสไลด์ 900 · เนื้อรอรับ 100 ·「Waste จากการสไลด์」100 กก. (9.09%) ·
@@ -399,7 +415,8 @@ export const EditStepCancel: Story = {
 export const DeleteLot: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // The PO open: the newest PO รมควัน.
+    // The PO open: the newest PO รมควัน, once its tab is pressed.
+    await tab(canvasElement, "PO รมควัน");
     const open = shipments(sampleDb).at(-1)!.id;
     await userEvent.click(canvas.getByRole("button", { name: "ลบ Lot" }));
     const body = within(canvasElement.ownerDocument.body);
