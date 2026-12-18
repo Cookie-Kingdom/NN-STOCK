@@ -609,9 +609,6 @@ function noteValues(
   if (kind === "quotation")
     v.quotationNumber =
       kept.quotationNumber || nextNumberPreview(db, kind, date)!;
-  if (kind === "taxInvoice")
-    v.taxInvoiceNumber =
-      kept.taxInvoiceNumber || nextNumberPreview(db, kind, date)!;
   if (kind === "dispatch" || kind === "return")
     v.transferNumber =
       input.transferNumber || nextNumberPreview(db, kind, date)!;

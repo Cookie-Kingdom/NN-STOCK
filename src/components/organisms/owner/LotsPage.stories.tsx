@@ -18,11 +18,12 @@ import {
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLotDb,
-  documentPageDb,
   documentsDb,
   invoiceOverrideDb,
   oldLotsDb,
   overCapacityDb,
+  quotationsDb,
+  receiptsDb,
   renamedLotDb,
   meatTypesDb,
   multiLineDb,
@@ -63,11 +64,9 @@ export const RawAndCooked: Story = {
   parameters: { db: rawCookedStockDb(today()) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await details(canvasElement);
-    // The PO's pane fades in.
-    await waitFor(() =>
-      expect(canvas.getByText("เนื้อดิบที่ใช้", { exact: true })).toBeVisible(),
-    );
+    await expect(
+      canvas.getByText("เนื้อดิบที่ใช้", { exact: true }),
+    ).toBeVisible();
     await expect(
       canvas.getByText("เนื้อปรุงสุกที่ได้", { exact: true }),
     ).toBeVisible();
@@ -87,14 +86,8 @@ const tab = (canvasElement: HTMLElement, name: string) =>
     within(canvasElement).getByRole("radio", { name: new RegExp(`^${name}`) }),
   );
 
-/** Opens the open PO's inner tab 「รายละเอียด」 (a PO opens on 「เอกสาร」). */
-const details = (canvasElement: HTMLElement) =>
-  userEvent.click(
-    within(canvasElement).getByRole("radio", { name: "รายละเอียด" }),
-  );
-
 /** Opens the tab of a Lot or a PO (PO- numbers are PO เนื้อ), then presses its card, by its
- *  number (not its 「Archive」, named after it too): it opens on 「เอกสาร」, then on 「รายละเอียด」. */
+ *  number (not its 「Archive」, named after it too). */
 const pick =
   (number: RegExp): Story["play"] =>
   async ({ canvasElement }) => {
@@ -107,15 +100,10 @@ const pick =
         name: new RegExp(`^${number.source}`),
       }),
     );
-    await expect(
-      within(canvasElement).getByRole("radio", { name: "เอกสาร" }),
-    ).toHaveAttribute("aria-checked", "true");
-    await details(canvasElement);
   };
 
-/** เปิดหน้ามาที่แท็บ PO รมควัน กับ PO รมควันใหม่สุด ยังไม่ได้ส่งรอบไหน (เปิดที่แท็บ「เอกสาร」ของ PO ก่อน) · แท็บทั้งห้า (PO เนื้อ / PO รมควัน /
- *  ใบเสนอราคา / ใบกำกับภาษี / ใบรับสินค้า) เหนือรายการ แสดงทีละกลุ่ม · ปุ่มสร้าง PO สองปุ่มและเอกสารสามปุ่ม
- *  อยู่บนสุดเสมอ · รายการ PO:
+/** เปิดหน้ามาที่แท็บ PO รมควัน กับ PO รมควันใหม่สุด ยังไม่ได้ส่งรอบไหน · แท็บ PO เนื้อ / PO รมควัน /
+ *  ใบรับสินค้า เหนือรายการซ้าย แสดงทีละกลุ่ม · ปุ่มสร้างทั้งสามอยู่บนสุดเสมอ · รายการซ้าย:
  *  ขอบเขียว = จดครบแล้ว ขอบเหลือง + ตัวเลขแดง = ยังไม่ได้จด N อย่าง */
 export const Owner: Story = {
   play: async ({ canvasElement, args }) => {
@@ -234,10 +222,7 @@ export const MultiLineSmokeOrder: Story = {
     const canvas = within(context.canvasElement);
     const table = canvas.getByRole("table", { name: "รายการใน PO รมควัน" });
     await expect(within(table).getAllByRole("row")).toHaveLength(3);
-    // The pane fades in.
-    await waitFor(() =>
-      expect(within(table).getByText("วากิว → วากิวรมควัน")).toBeVisible(),
-    );
+    await expect(within(table).getByText("วากิว → วากิวรมควัน")).toBeVisible();
   },
 };
 
@@ -254,140 +239,11 @@ export const MultiLinePurchase: Story = {
   },
 };
 
-/** PO รมควัน ที่มีเอกสารครบ: ในแท็บ「รายละเอียด」 ปุ่ม「เปิดเอกสาร」 สลับกลับไปแท็บ「เอกสาร」ของ PO นี้ กระดาษ PO อ่านอย่างเดียว
- *  ปุ่มพิมพ์ PO รมควัน, Packing List, ใบขนส่งขาไปและขากลับ */
+/** PO รมควัน ที่มีเอกสารครบ: PO รมควัน, Packing List, ใบขนส่งขาไปและขากลับ กดแล้วเปิดหน้าต่างพิมพ์
+ *  (อนุญาต Pop-up ก่อน) หัวเอกสารมาจาก Settings */
 export const Documents: Story = {
   parameters: { db: documentsDb },
-  play: async (context) => {
-    await pick(/SO-\d+-0001/)!(context);
-    const canvas = within(context.canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "เปิดเอกสาร" }));
-    await expect(canvas.getByRole("radio", { name: "เอกสาร" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    await expect(
-      canvas.getByRole("button", { name: /^PO รมควัน SO-\d+-0001/ }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: /^Packing List/ }),
-    ).toBeVisible();
-    // 「รายละเอียด」 brings the PO back.
-    await userEvent.click(canvas.getByRole("radio", { name: "รายละเอียด" }));
-    // The pane fades in.
-    await waitFor(() => expect(canvas.getByText(/^รอบส่ง \(/)).toBeVisible());
-  },
-};
-
-/** แท็บเอกสารทั้งห้าพร้อมจำนวน · ปุ่มสร้างใบเสนอราคา ใบกำกับภาษี / ใบเสร็จ ใบรับสินค้า อยู่ข้างปุ่มสร้าง PO */
-export const DocumentTabs: Story = {
-  parameters: { db: documentPageDb },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    for (const name of [
-      /^PO เนื้อ \(\d+\)$/,
-      /^PO รมควัน \(\d+\)$/,
-      /^ใบเสนอราคา \(1\)$/,
-      /^ใบกำกับภาษี \(1\)$/,
-      /^ใบรับสินค้า \(2\)$/,
-    ])
-      await expect(canvas.getByRole("radio", { name })).toBeVisible();
-    for (const name of [
-      "+ สร้างใบเสนอราคา",
-      "+ สร้างใบกำกับภาษี / ใบเสร็จ",
-      "+ สร้างใบรับสินค้า",
-    ])
-      await expect(canvas.getByRole("button", { name })).toBeVisible();
-    // A tab lists its documents newest first.
-    await tab(canvasElement, "ใบรับสินค้า");
-    const list = within(
-      canvas.getByRole("region", { name: "รายการใบรับสินค้า" }),
-    );
-    await expect(list.getAllByRole("button").map((b) => b.textContent)).toEqual(
-      [
-        expect.stringMatching(/^GR-\d{4}-0002/),
-        expect.stringMatching(/^GR-\d{4}-0001/),
-      ],
-    );
-  },
-};
-
-/** กดการ์ดใบเสนอราคา: แถบเครื่องมือ (VAT สามแบบ, อัตรา VAT, แสดงลายเซ็น, พิมพ์, บันทึก, ลบ) และ
- *  กระดาษ A4 ที่แก้บนกระดาษได้ ใบเก่าไม่มีรูปแบบ VAT = บวก VAT เพิ่ม */
-export const OpenQuotation: Story = {
-  parameters: { db: documentPageDb },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await tab(canvasElement, "ใบเสนอราคา");
-    await userEvent.click(
-      canvas.getByRole("button", { name: /QT-\d{4}-0001/ }),
-    );
-    await expect(canvas.getByText("ใบเสนอราคา (QUOTATION)")).toBeVisible();
-    // 10 × 100 + 200 = 1,200 + VAT 7%.
-    await expect(canvas.getByText("1,284.00")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "ลบ" })).toBeVisible();
-  },
-};
-
-/** ใบกำกับภาษี / ใบเสร็จ แบบรวม VAT แล้ว: มูลค่าก่อน VAT, VAT และหมายเหตุใต้ยอด เงื่อนไขและการโอน
- *  เงินอยู่ใต้ยอด ลายเซ็นปิด */
-export const TaxInvoiceIncludeVat: Story = {
-  parameters: { db: documentPageDb },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await tab(canvasElement, "ใบกำกับภาษี");
-    await userEvent.click(
-      canvas.getByRole("button", { name: /INV-\d{4}-0001/ }),
-    );
-    // The grand total, beside its label (the line's own amount is also 1,070.00).
-    const grand = canvas
-      .getByText("จำนวนเงินรวมทั้งสิ้น (รวม VAT):")
-      .closest("tr") as HTMLElement;
-    await expect(within(grand).getByText("1,070.00")).toBeVisible();
-    await expect(
-      canvas.getByText("* ราคานี้รวมภาษีมูลค่าเพิ่ม (VAT 7%) เรียบร้อยแล้ว"),
-    ).toBeVisible();
-    await expect(canvas.queryByLabelText("ชื่อผู้ลงนาม")).toBeNull();
-  },
-};
-
-/** 「+ สร้างใบกำกับภาษี / ใบเสร็จ」: เปิดแท็บใบกำกับภาษี เลขถัดไป บริษัทจาก Settings สลับชนิดเอกสารได้ก่อนบันทึก */
-export const NewTaxInvoice: Story = {
-  parameters: { db: documentPageDb },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "+ สร้างใบกำกับภาษี / ใบเสร็จ" }),
-    );
-    await expect(
-      canvas.getByRole("radio", { name: /^ใบกำกับภาษี \(/ }),
-    ).toHaveAttribute("aria-checked", "true");
-    // The paper's No. (the toolbar's note names it inside a sentence).
-    await expect(canvas.getByText(/^INV-\d{4}-0002$/)).toBeVisible();
-    await expect(
-      canvas.getByRole("radiogroup", { name: "ชนิดเอกสาร" }),
-    ).toBeVisible();
-  },
-};
-
-/** ธีมมืด: กระดาษยังเป็นกระดาษขาว */
-export const OpenQuotationDark: Story = {
-  ...OpenQuotation,
-  globals: { theme: "dark" },
-};
-
-/** จอ 390px: เลือกใบเสนอราคาแล้วรายการยุบเหลือการ์ดของใบนั้นกับ「เปลี่ยนเอกสาร」 กระดาษเลื่อนด้านข้างได้ */
-export const PhoneQuotation: Story = {
-  ...phone,
-  parameters: { ...phone.parameters, db: documentPageDb },
-  play: async (context) => {
-    await OpenQuotation.play!(context);
-    await expect(
-      within(context.canvasElement).getByRole("button", {
-        name: "เปลี่ยนเอกสาร",
-      }),
-    ).toBeVisible();
-  },
+  play: pick(/SO-\d+-0001/),
 };
 
 /** PO รมควันแรกถูก Archive: ออกจากรายการไปอยู่ใน「Archived (1)」ท้ายแท็บ PO รมควัน (แท็บ PO เนื้อ
@@ -417,8 +273,7 @@ export const ArchivedPo: Story = {
   },
 };
 
-/** PO รมควันแรกถูกแก้เลขเป็น SO-RENAMED-01: การ์ด หัว PO (แท็บ「รายละเอียด」) และปุ่มพิมพ์「PO รมควัน」ในแท็บ
- *  「เอกสาร」ใช้เลขใหม่ */
+/** PO รมควันแรกถูกแก้เลขเป็น SO-RENAMED-01: การ์ด หัว PO และปุ่มเอกสาร「PO รมควัน」ใช้เลขใหม่ */
 export const RenamedPo: Story = {
   parameters: { db: renamedLotDb },
   play: async (context) => {
@@ -430,18 +285,13 @@ export const RenamedPo: Story = {
         canvas.getByRole("heading", { name: "SO-RENAMED-01" }),
       ).toBeVisible(),
     );
-    // Its print button, under 「เอกสาร」.
-    await userEvent.click(canvas.getByRole("radio", { name: "เอกสาร" }));
-    await expect(
-      canvas.getByRole("button", { name: /^PO รมควัน SO-RENAMED-01/ }),
-    ).toBeVisible();
+    await expect(canvas.getByText("PO รมควัน SO-RENAMED-01")).toBeVisible();
   },
 };
 
 /** Opens the head's PO number in place and types `to` over it. */
 const retype = async (canvasElement: HTMLElement, to: string) => {
   const canvas = within(canvasElement);
-  await details(canvasElement);
   await userEvent.click(canvas.getByRole("button", { name: /^แก้ไข เลข PO / }));
   const input = canvas.getByRole("textbox", { name: "เลข PO" });
   await userEvent.clear(input);
@@ -551,7 +401,6 @@ export const DeleteLot: Story = {
     const canvas = within(canvasElement);
     // The PO open: the newest PO รมควัน.
     const open = shipments(sampleDb).at(-1)!.id;
-    await details(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "ลบ Lot" }));
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(body.getByRole("button", { name: "ยืนยัน" }));
@@ -608,4 +457,63 @@ export const PhoneList: Story = {
 export const Wide: Story = {
   ...wide,
   parameters: { ...wide.parameters, db: twoRoundsDb },
+};
+
+/** แท็บ「ใบรับสินค้า」: การ์ดใบที่บันทึกแล้ว ด้านขวาไม่มี PO มีแค่คำบอกให้กดการ์ด กดการ์ดแล้วเปิด
+ *  เอกสารใบนั้น ดู แก้ พิมพ์ หรือลบได้ */
+export const GoodsReceipts: Story = {
+  parameters: { db: receiptsDb },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await tab(canvasElement, "ใบรับสินค้า");
+    await expect(
+      canvas.getByText("กดการ์ดใบรับสินค้าเพื่อเปิดเอกสาร"),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("heading", { name: /^SO-/ })).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /GR-\d{4}-0001/ }),
+    );
+    const dialog = within(
+      await within(document.body).findByRole("dialog", {
+        name: "ใบรับสินค้า",
+      }),
+    );
+    await expect(dialog.getByText("บันทึกแล้ว")).toBeVisible();
+    await expect(dialog.getByText("1,284.00")).toBeVisible();
+  },
+};
+/** จอ 390px: แท็บใบรับสินค้า มีแต่การ์ด */
+export const GoodsReceiptsPhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: receiptsDb },
+  play: async ({ canvasElement }) => tab(canvasElement, "ใบรับสินค้า"),
+};
+
+/** แท็บ「ใบเสนอราคา」: การ์ดใบที่บันทึกแล้ว ด้านขวามีแค่คำบอกให้กดการ์ด กดการ์ดแล้วเปิดเอกสารใบนั้น */
+export const Quotations: Story = {
+  parameters: { db: quotationsDb },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "+ สร้างใบเสนอราคา" }),
+    ).toBeVisible();
+    await tab(canvasElement, "ใบเสนอราคา");
+    await expect(
+      canvas.getByText("กดการ์ดใบเสนอราคาเพื่อเปิดเอกสาร"),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /QT-\d{4}-0001/ }),
+    );
+    const dialog = within(
+      await within(document.body).findByRole("dialog", { name: "ใบเสนอราคา" }),
+    );
+    await expect(dialog.getByText("บันทึกแล้ว")).toBeVisible();
+    await expect(dialog.getByText("1,284.00")).toBeVisible();
+  },
+};
+/** จอ 390px: แท็บสี่อัน แท็บใบเสนอราคา มีแต่การ์ด */
+export const QuotationsPhone: Story = {
+  ...phone,
+  parameters: { ...phone.parameters, db: quotationsDb },
+  play: async ({ canvasElement }) => tab(canvasElement, "ใบเสนอราคา"),
 };

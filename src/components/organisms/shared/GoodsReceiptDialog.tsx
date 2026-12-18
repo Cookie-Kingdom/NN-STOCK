@@ -145,7 +145,6 @@ export function GoodsReceiptDialog({
     phone: values.phone ?? "",
     items,
     vatRate: values.vatRate ?? "",
-    vatMode: values.vatMode,
   };
   const pages = Math.max(1, Math.ceil(items.length / RECEIPT_LINES_PER_PAGE));
 

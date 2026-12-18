@@ -142,7 +142,6 @@ export function QuotationDialog({
     customerTaxId: values.customerTaxId ?? "",
     items,
     vatRate: values.vatRate ?? "",
-    vatMode: values.vatMode,
     remark: values.remark ?? "",
     signer: values.signer ?? "",
     signerPosition: values.signerPosition ?? "",
