@@ -157,14 +157,19 @@ export function logRows(
         action === "edit"
           ? {
               ...before,
-              values: { ...unpack("from.", v), ...unpack("to.", v) },
+              // Laid over the note: an edit saved since 2026-12-18 holds only the keys it changed.
+              values: {
+                ...before.values,
+                ...unpack("from.", v),
+                ...unpack("to.", v),
+              },
               date: v.toDate || before.date,
               lotId: v.toLotId || before.lotId,
             }
           : undone && change.kind === "entryEdit"
             ? {
                 ...before,
-                values: unpack("from.", change.values),
+                values: { ...before.values, ...unpack("from.", change.values) },
                 date: change.values.fromDate || before.date,
                 lotId: change.values.fromLotId || before.lotId,
               }

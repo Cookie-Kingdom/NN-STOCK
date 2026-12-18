@@ -1221,7 +1221,13 @@ export function mutate(
         targetDate: target.date,
         targetRole: target.role,
         targetBranch: target.branch,
-        ...pack("from.", target.values),
+        // Only what it changed: a daily sheet's full snapshot made each edit ~8 KB.
+        ...pack(
+          "from.",
+          Object.fromEntries(
+            Object.keys(changed).map((key) => [key, target.values[key] ?? ""]),
+          ),
+        ),
         ...pack("to.", changed),
         ...moved,
       },

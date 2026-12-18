@@ -242,7 +242,9 @@ export function editDiff(
   const values = change.values;
   const from = unpack("from.", values),
     to = unpack("to.", values);
+  // An edit may hold only the keys it changed: a field's `when` can read an unchanged one.
   const list = fieldsOf(db, values.targetKind as EntryKind, by, {
+    ...db.entries.find((e) => e.id === values.targetId)?.values,
     ...from,
     ...to,
   });

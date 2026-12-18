@@ -88,8 +88,11 @@ const branchEditable: EntryKind[] = [
   "opening",
 ];
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
+// The Owner sends the whole state, which crossed 2 MiB on 2026-12-17.
+const MAX_STATE_BYTES = 8 * 1024 * 1024;
 
-/** JS port of `save_app_state` (latest in supabase/migrations/20261129000001_owner_manages_all.sql).
+/** JS port of `save_app_state` (latest in supabase/migrations/20261129000001_owner_manages_all.sql,
+ * its size cap in 20261218000000_owner_state_limit.sql).
  * ponytail: duplicated rules, keep in step with that function when it changes. */
 export function saveState(
   db: DatabaseSync,
@@ -100,7 +103,7 @@ export function saveState(
   if (!account) fail("Authentication required");
   if (account!.role !== "owner")
     fail("Branch accounts save through append_entries");
-  if (Buffer.byteLength(JSON.stringify(input) ?? "") > MAX_PAYLOAD_BYTES)
+  if (Buffer.byteLength(JSON.stringify(input) ?? "") > MAX_STATE_BYTES)
     fail("Payload too large");
   const payload = input as Database;
   if (
