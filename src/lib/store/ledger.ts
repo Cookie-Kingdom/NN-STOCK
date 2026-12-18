@@ -423,7 +423,10 @@ export function ledgerRows(db: Database): LedgerRow[] {
   }
   for (const row of pos)
     row.status =
-      row.poAmount && (row.paid ?? 0) >= row.poAmount ? "paid" : "pending";
+      // Within half a satang: kg × price leaves float dust (499.29 × 295 = 147290.55000000002).
+      row.poAmount && (row.paid ?? 0) > row.poAmount - 0.005
+        ? "paid"
+        : "pending";
   const names = new Map(skuCatalogue(db).map((item) => [item.sku, item.name]));
   for (const e of entries(db, "expense")) {
     const v = e.values;
