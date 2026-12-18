@@ -87,14 +87,14 @@ const tab = (canvasElement: HTMLElement, name: string) =>
     within(canvasElement).getByRole("radio", { name: new RegExp(`^${name}`) }),
   );
 
-/** Opens the open PO's inner tab 「รายละเอียด」 (a PO opens on 「เอกสาร」). */
+/** Opens the open PO's inner tab 「รายละเอียด」 (where a PO opens; after 「เอกสาร」 it goes back). */
 const details = (canvasElement: HTMLElement) =>
   userEvent.click(
     within(canvasElement).getByRole("radio", { name: "รายละเอียด" }),
   );
 
 /** Opens the tab of a Lot or a PO (PO- numbers are PO เนื้อ), then presses its card, by its
- *  number (not its 「Archive」, named after it too): it opens on 「เอกสาร」, then on 「รายละเอียด」. */
+ *  number (not its 「Archive」, named after it too): it opens on 「รายละเอียด」. */
 const pick =
   (number: RegExp): Story["play"] =>
   async ({ canvasElement }) => {
@@ -108,12 +108,11 @@ const pick =
       }),
     );
     await expect(
-      within(canvasElement).getByRole("radio", { name: "เอกสาร" }),
+      within(canvasElement).getByRole("radio", { name: "รายละเอียด" }),
     ).toHaveAttribute("aria-checked", "true");
-    await details(canvasElement);
   };
 
-/** เปิดหน้ามาที่แท็บ PO รมควัน กับ PO รมควันใหม่สุด ยังไม่ได้ส่งรอบไหน (เปิดที่แท็บ「เอกสาร」ของ PO ก่อน) · แท็บทั้งห้า (PO เนื้อ / PO รมควัน /
+/** เปิดหน้ามาที่แท็บ PO รมควัน กับ PO รมควันใหม่สุด ยังไม่ได้ส่งรอบไหน (เปิดที่แท็บ「รายละเอียด」ของ PO ก่อน) · แท็บทั้งห้า (PO เนื้อ / PO รมควัน /
  *  ใบเสนอราคา / ใบกำกับภาษี / ใบรับสินค้า) เหนือรายการ แสดงทีละกลุ่ม · ปุ่มสร้าง PO สองปุ่มและเอกสารสามปุ่ม
  *  อยู่บนสุดเสมอ · รายการ PO:
  *  ขอบเขียว = จดครบแล้ว ขอบเหลือง + ตัวเลขแดง = ยังไม่ได้จด N อย่าง */

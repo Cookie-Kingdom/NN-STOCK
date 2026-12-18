@@ -97,7 +97,7 @@ type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
  *  ใบกำกับภาษี or ใบรับสินค้า (the Document page merged in, 2026-12-16).
  *  A PO tab lists its POs as cards, each with its 「Archive」 / 「Unarchive」 (asked first), and
  *  opens the one picked beside it (the tab's newest live PO until one is picked), under two
- *  tabs: 「เอกสาร」 (its papers, read only, with their print buttons; shown first) and 「รายละเอียด」. A
+ *  tabs: 「รายละเอียด」 (shown first) and 「เอกสาร」 (its papers, read only, with their print buttons). A
  *  document tab lists its saved documents; one picked, or a new one from 「+ สร้าง…」, opens as
  *  its A4 paper, edited on the paper (`DocumentEditor`).
  *  Under 1000px the page opens on the cards and shows a PO or a document only once one is
@@ -143,7 +143,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   const [browsing, setBrowsing] = useState(!ws.focusLot);
   const [archOpen, setArchOpen] = useState(!!lot && archived.has(lot.id));
   // A PO's inner tab: its papers (first) or its details.
-  const [papers, setPapers] = useState(true);
+  const [papers, setPapers] = useState(false);
   const may = kindsFor(account);
   const notesOf = visibleNotes(db, account);
   const saved = Object.fromEntries(
@@ -236,7 +236,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           // The PO picked keeps its tab when another group gets a new PO.
           setTab(tab);
           setBrowsing(false);
-          setPapers(true);
+          setPapers(false);
           if (archived.has(item.id)) setArchOpen(true);
         }}
         className="group flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 max-[1000px]:min-h-14 max-[1000px]:py-2.5"
@@ -324,7 +324,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           setPicked("");
           setArchOpen(false);
           setBrowsing(true);
-          setPapers(true);
+          setPapers(false);
           setOpen(null);
         }}
         className={cn(
@@ -453,8 +453,8 @@ export function LotsPage({ ws }: { ws: Workspace }) {
                 onChange={(next) => setPapers(next === "papers")}
                 className="self-start"
                 options={[
-                  { value: "papers", label: "เอกสาร" },
                   { value: "detail", label: "รายละเอียด" },
+                  { value: "papers", label: "เอกสาร" },
                 ]}
               />
               {papers ? (
