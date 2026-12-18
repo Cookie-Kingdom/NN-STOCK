@@ -627,10 +627,10 @@ it("kindsForPage: the jot buttons of each page, per account", () => {
 
 it("edit, undo, delete and put back: one kind of each group", () => {
   const cases: [NoteKind, string, string, Actor][] = [
-    ["smoked", "smokedKg", "100", owner], // Lot
+    ["smokingInvoice", "netPayable", "999", owner], // Lot (a step that moves no stock: deleting the smoked weight already sent out is refused)
     ["pay", "amount", "999", owner], // เงิน
     ["cmReceive", "receivedKg", "198", owner], // จดเพิ่มได้
-    ["receive", "kg", "41", saladaeng], // สาขา
+    ["receive", "kg", "30", saladaeng], // สาขา (within the 14 kg its PO รมควัน still holds)
   ];
   for (const [kind, key, value, by] of cases) {
     // The centre's accounts change the centre's notes only (a branch's `pay` is the branch's).
@@ -1769,14 +1769,25 @@ describe("figures (V2-CAL)", () => {
       set,
       saladaeng,
       "entryEdit",
-      { targetId: sale.id, values: JSON.stringify({ boxes: "20" }) },
+      { targetId: sale.id, values: JSON.stringify({ boxes: "15" }) },
       "",
       day,
     );
     expect(item("m1", "2026-09-10", edited)).toMatchObject({
-      sold: 40,
-      remaining: 0,
+      sold: 30,
+      remaining: 10,
     });
+    // 20 boxes would leave 0 on the 10th but take the 11th's use below zero (balanceBlock).
+    expect(() =>
+      mutate(
+        set,
+        saladaeng,
+        "entryEdit",
+        { targetId: sale.id, values: JSON.stringify({ boxes: "20" }) },
+        "",
+        day,
+      ),
+    ).toThrow("สาขาศาลาแดงมี กล่องบรรจุ ไม่พอ (มี 10 กล่อง ณ 11 ก.ย. 2569)");
     const gone = mutate(set, saladaeng, "void", { targetId: sale.id }, "", day);
     expect(item("m1", "2026-09-10", gone)).toMatchObject({
       sold: 0,
@@ -1913,7 +1924,7 @@ describe("figures (V2-CAL)", () => {
     expect(branchItem(old, "มีนบุรี", "meat", "2026-09-13").remaining).toBe(5);
   });
 
-  it("RUL-05: a sheet refuses nothing: a waste with no reason and an empty reporter are listed as missing, and remaining may go below zero", () => {
+  it("RUL-05: a waste with no reason and an empty reporter are not missing, and a sheet that uses more than the branch holds is refused", () => {
     expect(sheet10.values.missing).toBeUndefined();
     // A waste reason and the reporter are no longer asked for (2026-11-25).
     expect(sheet11.values.missing).toBeUndefined();
@@ -1921,12 +1932,23 @@ describe("figures (V2-CAL)", () => {
       built,
       saladaeng,
       "daily",
-      { sheet: "meat", "used.meat": "99", "waste.meat": "0" },
+      { sheet: "meat", "used.meat": "10", "waste.meat": "0" },
       "",
       "2026-09-13",
     );
     expect(last(bare).values.missing).toBeUndefined();
-    expect(item("meat", "2026-09-13", bare).remaining).toBe(-88.5);
+    expect(item("meat", "2026-09-13", bare).remaining).toBe(0.5);
+    // A balance never goes below zero (2026-12-18).
+    expect(() =>
+      mutate(
+        built,
+        saladaeng,
+        "daily",
+        { sheet: "meat", "used.meat": "99" },
+        "",
+        "2026-09-13",
+      ),
+    ).toThrow("สาขาศาลาแดงมี เนื้อ ไม่พอ (มี 10.5 กก. ณ 13 ก.ย. 2569)");
     expect(() =>
       mutate(built, saladaeng, "daily", { "used.meat": "1" }, "", day),
     ).toThrow("เลือกใบสต๊อก");
@@ -2801,8 +2823,8 @@ describe("central warehouse: stock per place", () => {
     expect(line(d, box).at).toMatchObject({ central: 2, มีนบุรี: 0 });
   });
 
-  it("a transfer arrives at once, or when the branch confirms; a balance may go below zero", () => {
-    let d = buy(seed, { item: "กล่องบรรจุ", qty: "3" });
+  it("a transfer arrives at once, or when the branch confirms; more than the place holds is refused", () => {
+    let d = buy(seed, { item: "กล่องบรรจุ", qty: "7" });
     d = send(d, { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "1" });
     expect(last(d)).toMatchObject({
       role: "owner",
@@ -2815,8 +2837,12 @@ describe("central warehouse: stock per place", () => {
         to: "ศาลาแดง",
       },
     });
-    expect(line(d, box).at).toEqual({ central: 2, ศาลาแดง: 1, มีนบุรี: 0 });
-    // Over-allocated, and waiting for the branch: in neither place.
+    expect(line(d, box).at).toEqual({ central: 6, ศาลาแดง: 1, มีนบุรี: 0 });
+    // A balance never goes below zero (2026-12-18).
+    expect(() =>
+      send(d, { item: "กล่องบรรจุ", to: "มีนบุรี", qty: "7" }),
+    ).toThrow("คลังกลางมี กล่องบรรจุ ไม่พอ (มี 6 กล่อง ณ 2 ก.ย. 2569)");
+    // Waiting for the branch: in neither place.
     d = send(d, {
       item: "กล่องบรรจุ",
       to: "มีนบุรี",
@@ -2825,7 +2851,7 @@ describe("central warehouse: stock per place", () => {
     });
     const sent = last(d).id;
     expect(line(d, box)).toMatchObject({
-      at: { central: -2, ศาลาแดง: 1, มีนบุรี: 0 },
+      at: { central: 2, ศาลาแดง: 1, มีนบุรี: 0 },
       inTransit: 4,
     });
     expect(pendingTransfers(d, "มีนบุรี").map((e) => e.id)).toEqual([sent]);
@@ -2840,7 +2866,7 @@ describe("central warehouse: stock per place", () => {
     const got = receive(d, minburi, sent);
     expect(last(got)).toMatchObject({ role: "branch", branch: "มีนบุรี" });
     expect(line(got, box)).toMatchObject({
-      at: { central: -2, ศาลาแดง: 1, มีนบุรี: 4 },
+      at: { central: 2, ศาลาแดง: 1, มีนบุรี: 4 },
       inTransit: 0,
     });
     expect(pendingTransfers(got, "มีนบุรี")).toEqual([]);
@@ -2879,22 +2905,27 @@ describe("central warehouse: stock per place", () => {
       to: "มีนบุรี",
       qty: "1",
     });
-    d = send(d, {
-      item: "กล่องบรรจุ",
-      from: "มีนบุรี",
-      to: "central",
-      qty: "2",
-      receive: "confirm",
-    });
+    // After the receipt of the 4th: มีนบุรี holds only 1 on the 2nd.
+    d = send(
+      d,
+      {
+        item: "กล่องบรรจุ",
+        from: "มีนบุรี",
+        to: "central",
+        qty: "2",
+        receive: "confirm",
+      },
+      "2026-09-05",
+    );
     expect(last(d).values.receive).toBeUndefined();
     expect(line(d, box)).toMatchObject({
-      at: { central: 0, ศาลาแดง: 0, มีนบุรี: 3 },
+      at: { central: 4, ศาลาแดง: 0, มีนบุรี: 3 },
       inTransit: 0,
     });
     // The Owner edits and deletes one.
-    expect(line(edit(d, last(d).id, { qty: "3" }), box).at.central).toBe(1);
+    expect(line(edit(d, last(d).id, { qty: "3" }), box).at.central).toBe(5);
     const gone = mutate(d, owner, "void", { targetId: last(d).id }, "", day);
-    expect(line(gone, box).at).toMatchObject({ central: -2, มีนบุรี: 5 });
+    expect(line(gone, box).at).toMatchObject({ central: 2, มีนบุรี: 5 });
   });
 
   it("a material's transfers come in by themselves on its sheet, a waiting one on the day the branch confirms", () => {
@@ -2967,7 +2998,11 @@ describe("central warehouse: stock per place", () => {
   });
 
   it("mutate refuses a place that is not there, the same place twice, and the wrong account", () => {
-    const d = buy(seed, { item: "กล่องบรรจุ", qty: "3" });
+    // ซองเนื้อ too: an edit below takes a transfer over to it.
+    const d = buy(buy(seed, { item: "กล่องบรรจุ", qty: "3" }), {
+      item: "ซองเนื้อ",
+      qty: "3",
+    });
     const refused: [Values, string][] = [
       [
         { item: "กล่องบรรจุ", from: "ลาดพร้าว", to: "มีนบุรี" },
@@ -3046,7 +3081,7 @@ describe("central warehouse: stock per place", () => {
   });
 
   it("a branch's copy works out its own stock and names what it was sent", () => {
-    let d = buy(seed, { item: "กล่องบรรจุ", qty: "3", amount: "9000" });
+    let d = buy(seed, { item: "กล่องบรรจุ", qty: "4", amount: "9000" });
     d = buy(d, {
       item: "ซองเนื้อ",
       qty: "4",
@@ -3623,6 +3658,8 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
 
   it("stocks a branch per kind, and a product's meat is costed per kind", () => {
     let s = send(wagyu);
+    // Back from the smoker first: a PO รมควัน sends only the meat it holds (balanceBlock).
+    s = mutate(s, owner, "smoked", { smokedKg: "30" }, lot, day);
     s = mutate(s, owner, "transfer", { to: "มีนบุรี", qty: "20" }, lot, day);
     s = historicalReceive(s, "meat");
     expect(sheetItems(s, "meat").map((i) => i.id)).toEqual([
@@ -4682,10 +4719,14 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
       oneSo,
     );
     one = step(one, owner, "smoked", { smokedKg: "30" }, oneSo);
-    one = step(one, owner, "smokingInvoice", { netPayable: "1000.005" }, oneSo);
+    // Money is typed to the satang: a third decimal is refused, never rounded (2026-12-18).
+    expect(() =>
+      step(one, owner, "smokingInvoice", { netPayable: "1000.005" }, oneSo),
+    ).toThrow("ยอดค่ารม: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง");
+    one = step(one, owner, "smokingInvoice", { netPayable: "1000.05" }, oneSo);
     const info = lotInfo(one, oneSo);
-    expect(info.lines[0].feeShare).toBe(1000.005);
+    expect(info.lines[0].feeShare).toBe(1000.05);
     expect(info.lines[0].costPerKg).toBe(info.costPerKg);
-    expect(info.costPerKg).toBe((30000 + 1000.005) / 30);
+    expect(info.costPerKg).toBe((30000 + 1000.05) / 30);
   });
 });

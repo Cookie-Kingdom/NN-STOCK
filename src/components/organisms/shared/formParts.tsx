@@ -140,7 +140,7 @@ export function FieldSections({
 export type Figure = {
   label: string;
   value: string;
-  tone?: "success" | "warning";
+  tone?: "success" | "warning" | "primary" | "danger";
   /** Starts a new block: a rule above it. */
   rule?: boolean;
 };
@@ -172,6 +172,8 @@ export function FiguresPanel({
                 "m-0 text-right font-semibold tabular-nums",
                 row.tone === "success" && "text-success",
                 row.tone === "warning" && "text-warning",
+                row.tone === "primary" && "text-primary",
+                row.tone === "danger" && "text-danger",
               )}
             >
               {row.value}

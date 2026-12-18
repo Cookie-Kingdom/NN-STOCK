@@ -119,7 +119,7 @@ export function SheetCells({
   );
   return (
     <>
-      <Cell right tone={remaining < 0 ? "danger" : undefined}>
+      <Cell right tone={remaining <= -0.005 ? "danger" : undefined}>
         {qty(remaining)} {item.unit}
         {!saved && <span className={under}>ยังไม่บันทึกวันนี้</span>}
         {stacked && waste > 0 && <span className={under}>Waste {wasted}</span>}
@@ -472,7 +472,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
               <tr key={type.id}>
                 <Cell className="font-mono text-accent">{type.code}</Cell>
                 <Cell className="font-semibold">{type.name}</Cell>
-                <Cell right tone={kg < 0 ? "danger" : undefined}>
+                <Cell right tone={kg <= -0.005 ? "danger" : undefined}>
                   {qty(kg)} กก.
                 </Cell>
                 <Cell>
@@ -605,7 +605,10 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     {open ? (
                       (meat?.kg ?? input(centralPlace))
                     ) : (
-                      <Cell right tone={central < 0 ? "danger" : undefined}>
+                      <Cell
+                        right
+                        tone={central <= -0.005 ? "danger" : undefined}
+                      >
                         {qty(central)} {item.unit}
                       </Cell>
                     )}
@@ -624,7 +627,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                       ),
                     )}
                     <Cell right>{transit ? qty(transit) : none}</Cell>
-                    <Cell right tone={total < 0 ? "danger" : undefined}>
+                    <Cell right tone={total <= -0.005 ? "danger" : undefined}>
                       {qty(total)} {item.unit}
                     </Cell>
                     <Cell

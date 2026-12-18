@@ -32,6 +32,7 @@ import {
   purchaseLots,
   shipments,
   stockMoves,
+  byMoveOrder,
 } from "./derived";
 
 /** The sources a note is jotted with: the `expense` and the `pay` forms offer the same ones. */
@@ -608,9 +609,7 @@ export function stockLines(db: Database, today: string): StockLine[] {
   const moves = all.filter((move) => isItemCode(db, move.sku));
   const transit = sent.filter((e) => isItemCode(db, e.values.sku));
   // In date order, a day's set balance (`stockAdjust`) after its other moves: it holds.
-  const order = (m: (typeof moves)[number]) =>
-    `${m.date}${m.set ? 1 : 0}${m.at}`;
-  for (const move of moves.sort((a, b) => order(a).localeCompare(order(b)))) {
+  for (const move of moves.sort(byMoveOrder)) {
     const at = line(move.sku).at;
     at[move.place] = move.set ? move.qty : (at[move.place] ?? 0) + move.qty;
   }

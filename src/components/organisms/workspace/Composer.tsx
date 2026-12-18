@@ -45,6 +45,7 @@ import type {
 import { attachmentsOf } from "@/lib/attachment-name";
 import { saveAttachment } from "@/lib/attachment-store";
 import { baht, qty, thaiDay } from "@/lib/format";
+import { Weight } from "@/lib/units";
 import { attachmentFolder, defaults, fields, type Field } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
@@ -962,24 +963,41 @@ function noteFigures(
     const rest = target
       ? { ...db, entries: db.entries.filter((e) => e.id !== target.id) }
       : db;
-    const kg = typed("qty") ? Number(v.qty) : null;
-    const place = (at: string | undefined, sign: number): Figures["rows"] => {
+    const typedKg = Weight.parse(v.qty ?? "");
+    const kg = typeof typedKg === "string" ? null : typedKg;
+    const place = (at: string | undefined, sign: 1 | -1): Figures["rows"] => {
       if (!at || !places.includes(at))
         return [
           { label: "คงเหลือตอนนี้", value: "—" },
           { label: "หลังจัดสรร", value: "—" },
         ];
-      const now =
+      const now = Weight.of(
         at === centralPlace
           ? centralMeatStock(rest, v.meatType)
-          : branchItem(rest, at, v.meatType, date).remaining;
-      const after = kg === null ? null : now + sign * kg;
+          : branchItem(rest, at, v.meatType, date).remaining,
+      );
+      const after = kg && (sign > 0 ? now.plus(kg) : now.minus(kg));
       return [
-        { label: `${placeLabel(at)} คงเหลือตอนนี้`, value: kgText(now) },
+        // Blue for what is held now; red where it drops, green where it grows.
+        {
+          label: `${placeLabel(at)} คงเหลือตอนนี้`,
+          value: now.format(),
+          tone: "primary",
+        },
         {
           label: `${placeLabel(at)} หลังจัดสรร`,
-          value: after === null ? "—" : kgText(after),
-          tone: after !== null && after < 0 ? "warning" : undefined,
+          // Below zero is refused on save (balanceBlock): say how much is missing.
+          value: !after
+            ? "—"
+            : after.isNegative() && after.lt(now)
+              ? `ไม่พอ ขาด ${Weight.zero.minus(after).format()}`
+              : after.format(),
+          tone:
+            !after || after.compare(now) === 0
+              ? undefined
+              : after.lt(now)
+                ? "danger"
+                : "success",
         },
       ];
     };

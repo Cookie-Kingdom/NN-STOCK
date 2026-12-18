@@ -515,7 +515,9 @@ describe("edit a meat stock row", () => {
   });
 
   it("renames an existing negative direct balance without requiring a quantity correction", () => {
-    const db = add(fresh(), "-10");
+    // Old data saved before a balance could not go below zero (balanceBlock refuses it now).
+    const db = add(fresh(), "10");
+    last(db).values.qty = "-10";
     const changed = editMeatStock(
       db,
       owner,

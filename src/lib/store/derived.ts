@@ -1260,10 +1260,27 @@ type StockMove = {
  *  Owner's `stockAdjust` sets the balance at its `warehouse` to its `qty` (`set`): whoever
  *  reads the moves (`stockLines`, `branchItem`) walks them in date order and counts the
  *  difference from the balance before, so a set balance holds whatever is backdated. Only a
- *  SKU with a typed quantity moves. Nothing is refused: a balance may go below zero.
- *  ponytail: walks the expenses and transfers per call; cache per log (as entryIndex) if a
- *  long one gets slow. */
+ *  SKU with a typed quantity moves. `mutate` refuses a write that takes one below zero
+ *  (balanceBlock); old data may still hold one. Worked out once per log (as entryIndex): the
+ *  log only grows, so its length tells a stale one apart. Read it, never change it. */
+const stockMovesOf = new WeakMap<
+  Entry[],
+  { length: number; walked: ReturnType<typeof walkStockMoves> }
+>();
 export function stockMoves(db: Database) {
+  const cached = stockMovesOf.get(db.entries);
+  if (cached?.length === db.entries.length) return cached.walked;
+  const walked = walkStockMoves(db);
+  stockMovesOf.set(db.entries, { length: db.entries.length, walked });
+  return walked;
+}
+/** In date order, a day's set balance (`stockAdjust`) after its other moves, then as typed:
+ *  the order every reader walks the moves in (`stockLines`, `skuBalance`). */
+export const byMoveOrder = (a: StockMove, b: StockMove) => {
+  const order = (m: StockMove) => `${m.date}${m.set ? 1 : 0}${m.at}`;
+  return order(a).localeCompare(order(b));
+};
+function walkStockMoves(db: Database) {
   const moves: StockMove[] = [];
   const transit: Entry[] = [];
   const move = (
@@ -1308,6 +1325,66 @@ export function stockMoves(db: Database) {
   }
   return { moves, transit };
 }
+/** The balance of SKU `sku` at `place` at the end of `date`, as `stockLines` walks it
+ *  (`byMoveOrder`). A branch's material reads its daily sheet (`branchItem`) instead. */
+export function skuBalance(
+  db: Database,
+  sku: string,
+  place: string,
+  date = "9999-12-31",
+) {
+  return skuDays(db, sku, place)
+    .filter((d) => d.date <= date)
+    .reduce((_, d) => d.qty, 0);
+}
+/** A balance by day: the one each day it moves ends on (oldest first), and `base` before the
+ *  first. */
+export type DayEnds = { base: number; ends: { date: string; qty: number }[] };
+/** SKU `sku` at `place` by day (`skuBalance`). */
+export const skuEnds = (db: Database, sku: string, place: string): DayEnds => ({
+  base: 0,
+  ends: skuDays(db, sku, place),
+});
+/** Each day SKU `sku` moves at `place`, with the balance it ends on. */
+function skuDays(db: Database, sku: string, place: string) {
+  const days: { date: string; qty: number }[] = [];
+  let at = 0;
+  for (const m of stockMoves(db)
+    .moves.filter((m) => m.sku === sku && m.place === place)
+    .sort(byMoveOrder)) {
+    at = m.set ? m.qty : at + m.qty;
+    if (days.at(-1)?.date === m.date) days.at(-1)!.qty = at;
+    else days.push({ date: m.date, qty: at });
+  }
+  return days;
+}
+/** One branch item by day (`branchItem`'s `remaining` on every day it moves). */
+export const branchEnds = (
+  db: Database,
+  branch: string,
+  itemId: string,
+): DayEnds => ({ base: 0, ends: branchWalk(db, branch, itemId).ends });
+/** A cooked kind at คลังกลาง by day: its direct notes on every day they move
+ *  (`directMeatStock`) beside what the POs hold now (theirs carry no day). */
+export function centralMeatEnds(db: Database, meatType: string): DayEnds {
+  const lots = centralMeatStock(db, meatType) - directMeatStock(db, meatType);
+  return {
+    base: lots,
+    ends: directMeatDates(db, meatType).map((date) => ({
+      date,
+      qty: lots + directMeatStock(db, meatType, date),
+    })),
+  };
+}
+/** The days a cooked kind's direct notes at คลังกลาง move it (meat added or allocated on no PO). */
+export const directMeatDates = (db: Database, meatType: string) =>
+  [
+    ...new Set(
+      [...entries(db, "meatStock"), ...entries(db, "transfer")]
+        .filter((e) => !e.lotId && e.values.meatType === meatType)
+        .map((e) => e.date),
+    ),
+  ].sort();
 /** The material list in use: the one Settings last saved (`configMaterials`) with the
  *  branches' live `stockItem` notes since then laid over it in log order. One naming an id of
  *  the list renames that row or changes its unit; any other adds a row. A Settings save holds
@@ -1440,6 +1517,36 @@ export function branchItem(
   itemId: string,
   date: string,
 ) {
+  const { key, daily, taken, weighed, sets, figures, days } = branchWalk(
+    db,
+    branch,
+    itemId,
+  );
+  let opening = 0;
+  let set = false;
+  for (const day of days) {
+    if (day > date) break;
+    const { left, ...moved } = figures(day, opening);
+    set ||= sets.has(day) || Object.values(moved).some(Boolean);
+    if (day === date) break;
+    opening = left + moved.adjusted;
+  }
+  const now = daily.get(date);
+  const { left, ...today } = figures(date, opening);
+  return {
+    opening,
+    ...today,
+    waste: num(now ?? {}, key("waste")),
+    reason: now?.[key("reason")] ?? "",
+    remaining: left + today.adjusted,
+    saved: !!now,
+    set,
+    weigh: weighed && taken.has(date),
+  };
+}
+/** What `branchItem` reads of one item at a branch: each day it moves (`days`, oldest first),
+ *  that day's `figures` after an opening, and the balance each such day ends on (`ends`). */
+function branchWalk(db: Database, branch: string, itemId: string) {
   const sheet = sheetOf(itemId);
   const key = (figure: string) => `${figure}.${itemId}`;
   const auto = new Map<string, number>();
@@ -1526,27 +1633,15 @@ export function branchItem(
     const target = sets.get(day);
     return { ...moved, adjusted: target ? target.qty - left : 0, left };
   };
+  const sorted = [...days].sort();
+  const ends: { date: string; qty: number }[] = [];
   let opening = 0;
-  let set = false;
-  for (const day of [...days].sort()) {
-    if (day > date) break;
-    const { left, ...moved } = figures(day, opening);
-    set ||= sets.has(day) || Object.values(moved).some(Boolean);
-    if (day === date) break;
-    opening = left + moved.adjusted;
+  for (const day of sorted) {
+    const { left, adjusted } = figures(day, opening);
+    opening = left + adjusted;
+    ends.push({ date: day, qty: opening });
   }
-  const now = daily.get(date);
-  const { left, ...today } = figures(date, opening);
-  return {
-    opening,
-    ...today,
-    waste: num(now ?? {}, key("waste")),
-    reason: now?.[key("reason")] ?? "",
-    remaining: left + today.adjusted,
-    saved: !!now,
-    set,
-    weigh: weighed && taken.has(date),
-  };
+  return { key, daily, taken, weighed, sets, figures, days: sorted, ends };
 }
 /** The sale form's preview (V2-BR-13): what a sale of these `values` takes from the branch's
  *  stock and what is left of each item on `date` once it is saved, a line per item of the

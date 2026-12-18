@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   adjustStock,
   branchItem,
+  branches,
+  centralMeatStock,
+  meatTypes,
   deleteLot,
   entries,
   liveEntries,
@@ -22,6 +25,7 @@ import { scopeDatabase } from "@/lib/role-scope";
 import { sampleData } from "@/lib/store/demo";
 import { liveLots } from "@/lib/store/derived";
 import { noteLine } from "@/components/organisms/shared/noteText";
+import { Weight } from "@/lib/units";
 
 /* 2026-11-29: the Owner manages every figure: a PO's number and the whole PO, a balance of an
  * item at one place, a SKU deleted. */
@@ -77,6 +81,17 @@ describe("a PO's number", () => {
 });
 
 describe("a whole PO deleted", () => {
+  /** Every kind of meat at คลังกลาง and at each branch, on a few days and today. */
+  const stock = (db: Database) =>
+    meatTypes(db.config).flatMap((type) => [
+      Weight.of(centralMeatStock(db, type.id)).milli,
+      ...branches.flatMap((branch) =>
+        ["2026-10-08", "2026-10-15", "2026-10-31"].map(
+          (date) =>
+            Weight.of(branchItem(db, branch, type.id, date).remaining).milli,
+        ),
+      ),
+    ]);
   it("keeps a deleted round's last transfer number on its receipt in the Daily Log", () => {
     let d = sampleData("2026-10-31");
     const receipt = entries(d, "cmReceive")[0];
@@ -109,14 +124,30 @@ describe("a whole PO deleted", () => {
     const before = on(d);
     const { db: gone, group } = deleteLot(d, owner, lot.id, day, "ผิด");
     expect(on(gone)).toBe(0);
+    // A PO is only a document (2026-12-18): the meat it brought stays, carried over on no PO.
+    expect(stock(gone)).toEqual(stock(d));
     expect(liveLots(gone).some((l) => l.id === lot.id)).toBe(false);
+    // One group: the voids, and the notes that carried the meat over.
+    const added = gone.entries.slice(d.entries.length);
+    expect(added.every((e) => e.values.group === group)).toBe(true);
+    const carried = added.filter((e) => e.kind !== "void");
+    expect(carried.length).toBeGreaterThan(0);
     expect(
-      gone.entries
-        .slice(d.entries.length)
-        .every((e) => e.kind === "void" && e.values.group === group),
+      carried.every(
+        (e) =>
+          ["meatStock", "transfer"].includes(e.kind) &&
+          !e.lotId &&
+          e.values.note === `ยกยอดจาก PO ${lot.poId} ที่ถูกลบ`,
+      ),
     ).toBe(true);
     const back = undoGroup(gone, owner, group, day);
     expect(on(back)).toBe(before);
+    expect(stock(back)).toEqual(stock(d));
+    expect(
+      liveEntries(back).some(
+        (e) => e.values.group === group && e.kind !== "void",
+      ),
+    ).toBe(false);
     expect(liveLots(back).some((l) => l.id === lot.id)).toBe(true);
     expect(() => undoGroup(back, owner, group, day)).toThrow(
       "ไม่พบรายการที่จะย้อนกลับ",

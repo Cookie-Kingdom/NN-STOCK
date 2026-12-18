@@ -1,18 +1,19 @@
-export const fmt = (x: number) =>
-  new Intl.NumberFormat("th-TH", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-    // Float residue like -0.0000001 rounds to zero; never print it as "-0.00".
-    signDisplay: "negative",
-  }).format(x);
+import { Money, Quantity, roundTo } from "./units";
 
-/** A quantity as the v2 pages print it: two decimals at most, no trailing zeros ("104", "17.9"). */
+/** Two decimals with grouping ("1,234.50", "-12.00"), never "-0.00": `Money.digits`.
+ *  shortcut: takes a bare number until phase 2 moves the callers to `Money`. */
+export const fmt = (x: number) => Money.of(x).digits();
+
+/** A quantity as the v2 pages print it: two decimals at most, no trailing zeros ("104",
+ *  "17.9"), never "-0" (`Quantity.digits`). Signed as it comes, since some callers print a
+ *  change or a chart's axis. shortcut: takes a bare number until phase 2 moves the callers to
+ *  `Quantity`, whose balances print 0 below 0. */
 export const qty = (x: number) =>
-  x.toLocaleString("th-TH", { maximumFractionDigits: 2 });
+  // Rounded once, to what it prints: 1.0046 is "1", not 1.005 and then "1.01".
+  Quantity.of(roundTo(x, 2)).digits({ signed: true });
 
-/** Baht to the satang: "฿24,000.00", "−฿150.50". */
-export const baht = (x: number) =>
-  `${x <= -0.005 ? "−" : ""}฿${fmt(Math.abs(x))}`;
+/** Baht to the satang: "฿24,000.00", "−฿150.50" (`Money.format`). */
+export const baht = (x: number) => Money.of(x).format();
 
 /** `YYYY-MM-DD` as a Thai date in the given shape; day and short month ("2 ต.ค.") by default. */
 export const thaiDay = (
