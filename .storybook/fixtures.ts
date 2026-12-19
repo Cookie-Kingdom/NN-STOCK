@@ -12,6 +12,7 @@ import {
   suppliers,
   type Actor,
   type Database,
+  type Entry,
   type NoteKind,
   type Values,
 } from "@/lib/store";
@@ -511,13 +512,21 @@ export function directMeatDb(on = day, pending = false): Database {
   return db;
 }
 
-/** A count correction may leave the direct balance negative while its name remains editable. */
-export const negativeDirectMeatDb = (on: string) =>
-  mutate(
-    directMeatDb(on),
-    { role: "owner" },
-    "meatStock",
-    { meatType: "meat-cooked", qty: "-120", note: "ปรับยอดตรวจนับ" },
-    "",
-    on,
-  );
+/** `db` with a note saved before the guard of 2026-12-18 (`balanceBlock`), laid in as it
+ *  stands: `mutate` now refuses one that takes a balance below zero, and old data has them. */
+export const withOldNote = (
+  db: Database,
+  note: Pick<Entry, "kind" | "role" | "date" | "values"> & Partial<Entry>,
+): Database => ({
+  ...db,
+  entries: [
+    ...db.entries,
+    {
+      id: `old-note-${db.entries.length}`,
+      lotId: "",
+      branch: "",
+      at: `${note.date}T05:00:00.000Z`,
+      ...note,
+    },
+  ],
+});

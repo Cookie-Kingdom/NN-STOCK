@@ -12,6 +12,7 @@ import {
   stockLines,
   type Database,
 } from "@/lib/store";
+import { Quantity, Weight } from "@/lib/units";
 
 const cache = vi.hoisted(() => ({ db: null as Database | null }));
 vi.mock("@/lib/persistence", () => ({ latestDatabase: () => cache.db }));
@@ -38,8 +39,8 @@ it("sets only edited warehouses when another warehouse changed while the row was
   expect(
     stockLines(saved, today).find((line) => line.sku === sku)?.at,
   ).toMatchObject({
-    central: 5,
-    ศาลาแดง: 7,
+    central: Quantity.of(5, "กล่อง"),
+    ศาลาแดง: Quantity.of(7, "กล่อง"),
   });
 });
 
@@ -71,19 +72,21 @@ it("sets meat branch balances without changing central stock or an untouched bra
   const saved = setMeatBalances(ws, "meat-cooked", draft);
   expect(saved.entries.slice(cache.db.entries.length)).toHaveLength(1);
   expect(saved.entries.at(-1)?.kind).toBe("stockAdjust");
-  expect(branchItem(saved, "ศาลาแดง", "meat-cooked", today).remaining).toBe(
-    12.5,
+  expect(branchItem(saved, "ศาลาแดง", "meat-cooked", today).remaining).toEqual(
+    Weight.of(12.5),
   );
-  expect(branchItem(saved, "มีนบุรี", "meat-cooked", today).remaining).toBe(7);
+  expect(branchItem(saved, "มีนบุรี", "meat-cooked", today).remaining).toEqual(
+    Weight.of(7),
+  );
   const backdated = adjustStock(
     saved,
     ws.account,
     { sku: "CM-0001", place: "ศาลาแดง", qty: "99", note: "earlier count" },
     "2026-09-08",
   );
-  expect(branchItem(backdated, "ศาลาแดง", "meat-cooked", today).remaining).toBe(
-    12.5,
-  );
+  expect(
+    branchItem(backdated, "ศาลาแดง", "meat-cooked", today).remaining,
+  ).toEqual(Weight.of(12.5));
   expect(() =>
     setMeatBalances(ws, "meat-cooked", { ...draft, note: "" }),
   ).toThrow("ใส่เหตุผล");

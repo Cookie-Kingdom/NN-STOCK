@@ -82,6 +82,7 @@ import {
 import { scopeDatabase } from "@/lib/role-scope";
 import { sampleData } from "@/lib/store/demo";
 import { outflows } from "@/lib/store/derived";
+import { Quantity, Weight } from "@/lib/units";
 
 // Smoke checks of the domain on the approved sample. The figures do not depend on the date.
 const day = "2026-09-09";
@@ -122,13 +123,13 @@ describe("sample: Lots", () => {
 
   it("costs the complete Lot", () => {
     expect(lot1).toMatchObject({
-      sentKg: 200,
-      backKg: 104,
+      sentKg: Weight.of(200),
+      backKg: Weight.of(104),
       yield: 0.52,
       meatCost: 140000,
       fee: 24000,
       shippingFee: 6000,
-      centralKg: 14,
+      centralKg: Weight.of(14),
       complete: true,
     });
     // (140000 + 24000 + 6000) / 104
@@ -147,8 +148,8 @@ describe("sample: Lots", () => {
   it("knows what each PO still holds", () => {
     const [po1, po2] = purchaseLots(db).map((lot) => poInfo(db, lot.id));
     // Waste is part of the meat kg: 220 − 20 − 200 sent, 150 − 15 − 100 sent.
-    expect(po1.heldKg).toBe(0);
-    expect(po2.heldKg).toBe(35);
+    expect(po1.heldKg).toEqual(Weight.of(0));
+    expect(po2.heldKg).toEqual(Weight.of(35));
   });
 });
 
@@ -311,8 +312,8 @@ describe("mutate", () => {
     expect(last(paid)).toMatchObject({ role: "owner", branch: "มีนบุรี" });
     expect(branchItem(paid, "มีนบุรี", "m1", day)).toMatchObject({
       opening: before.opening,
-      autoReceived: 50,
-      remaining: before.remaining + 50,
+      autoReceived: Quantity.of(50, before.autoReceived.unit),
+      remaining: before.remaining.plus(Quantity.of(50)),
     });
     // Not a stock category: the item, the quantity and the branch are not saved.
     const other = last(
@@ -368,9 +369,8 @@ describe("mutate", () => {
       "",
       day,
     );
-    expect(meat(deleted)).toBeCloseTo(
-      before + Number(count.values["used.meat"]),
-      10,
+    expect(meat(deleted)).toEqual(
+      before.plus(Weight.of(Number(count.values["used.meat"]))),
     );
     const back = mutate(
       deleted,
@@ -380,7 +380,7 @@ describe("mutate", () => {
       "",
       day,
     );
-    expect(meat(back)).toBe(before);
+    expect(meat(back)).toEqual(before);
     // Another branch's entry.
     expect(() =>
       mutate(db, minburi, "void", { targetId: count.id }, "", day),
@@ -407,13 +407,13 @@ describe("mutate", () => {
     ).toBe(true);
     expect(
       meat(mutate(db, owner, "void", { targetId: count.id }, "", day)),
-    ).not.toBe(before);
+    ).not.toEqual(before);
     // The branch's own delete and edit the Owner undoes; the branch does not undo the Owner's.
     expect(
       meat(
         mutate(deleted, owner, "void", { targetId: last(deleted).id }, "", day),
       ),
-    ).toBe(before);
+    ).toEqual(before);
     mutate(edited, owner, "void", { targetId: last(edited).id }, "", day);
     expect(() =>
       mutate(fixed, saladaeng, "void", { targetId: last(fixed).id }, "", day),
@@ -966,7 +966,7 @@ describe("figures (V2-CAL)", () => {
     expect(monthPl(withOld, "2026-08")).toMatchObject({
       sales: 0,
       gp: 0,
-      boxes: 4,
+      boxes: Quantity.of(4, "กล่อง"),
       byBranch: { "": 900, ศาลาแดง: 100 },
       byChannel: {},
     });
@@ -1031,7 +1031,7 @@ describe("figures (V2-CAL)", () => {
     expect(monthPl(built, "2026").opex).toBe(23550);
     expect(plBetween(built, sale.date, sale.date)).toMatchObject({
       sales: 0,
-      boxes: Number(sale.values.boxes || 0),
+      boxes: Quantity.of(Number(sale.values.boxes || 0), "กล่อง"),
     });
     expect(plBetween(built, "2026-09", "2026-08~").sales).toBe(0);
     // V2-PAY-07: out of pocket, over payments and the sale's expense; the company is no advance.
@@ -1083,7 +1083,7 @@ describe("figures (V2-CAL)", () => {
       costPerKg: 1200, // (30000 + 6000) / 30
       meatPerBox: 144, // × 0.12
       costPerBox: 169, // + 25
-      centralKg: 20, // 30 − 10
+      centralKg: Weight.of(20), // 30 − 10
       complete: true,
     });
     expect(boxCost(built)).toEqual({
@@ -1108,13 +1108,13 @@ describe("figures (V2-CAL)", () => {
 
   it("CAL-07: a PO holds what was ordered less what went to the smoker", () => {
     expect(poInfo(built, po)).toMatchObject({
-      orderedKg: 100,
+      orderedKg: Weight.of(100),
       price: 500,
-      sentKg: 60,
-      heldKg: 40,
+      sentKg: Weight.of(60),
+      heldKg: Weight.of(40),
       lotIds: [lot],
-      wasteKg: 0,
-      wasteReceivedKg: 0,
+      wasteKg: Weight.of(0),
+      wasteReceivedKg: Weight.of(0),
       wastePending: false,
     });
   });
@@ -1125,62 +1125,62 @@ describe("figures (V2-CAL)", () => {
   it("CAL-10: remaining = opening + auto received + typed received − used, and waste is part of used", () => {
     // Every item starts from 0; a receipt comes in by itself.
     expect(item("meat", "2026-09-07")).toEqual({
-      opening: 0,
-      adjusted: 0,
-      autoReceived: 10,
-      received: 0,
-      used: 2,
-      waste: 0,
+      opening: Weight.of(0),
+      adjusted: Weight.of(0),
+      autoReceived: Weight.of(10),
+      received: Weight.of(0),
+      used: Weight.of(2),
+      waste: Weight.of(0),
       reason: "",
-      remaining: 8,
+      remaining: Weight.of(8),
       saved: true,
-      sold: 0,
+      sold: Weight.of(0),
       set: true,
       weigh: false,
     });
     // The 8th opens with the 8 the 7th left, the 9th takes in 5.
     expect(item("meat", "2026-09-09")).toMatchObject({
-      opening: 8,
-      autoReceived: 5,
-      remaining: 13,
+      opening: Weight.of(8),
+      autoReceived: Weight.of(5),
+      remaining: Weight.of(13),
     });
     // 13 − 1.5 used: the 0.3 wasted is in the 1.5, not taken off again.
     expect(item("meat", "2026-09-10")).toEqual({
-      opening: 13,
-      adjusted: 0,
-      autoReceived: 0,
-      received: 0,
-      used: 1.5,
-      waste: 0.3,
+      opening: Weight.of(13),
+      adjusted: Weight.of(0),
+      autoReceived: Weight.of(0),
+      received: Weight.of(0),
+      used: Weight.of(1.5),
+      waste: Weight.of(0.3),
       reason: "ตกพื้น",
-      remaining: 11.5,
+      remaining: Weight.of(11.5),
       saved: true,
-      sold: 0,
+      sold: Weight.of(0),
       set: true,
       weigh: false,
     });
     // The next day opens with what the day before left.
     expect(item("meat", "2026-09-11")).toMatchObject({
-      opening: 11.5,
-      used: 1,
-      remaining: 10.5,
+      opening: Weight.of(11.5),
+      used: Weight.of(1),
+      remaining: Weight.of(10.5),
     });
     expect(item("meat", "2026-09-13")).toMatchObject({
-      opening: 10.5,
-      remaining: 10.5,
+      opening: Weight.of(10.5),
+      remaining: Weight.of(10.5),
       saved: false,
     });
     // Typed on the sheet: 20 + 5 received − 3 used.
     expect(item("m2", "2026-09-10")).toMatchObject({
-      opening: 20,
-      received: 5,
-      used: 3,
-      remaining: 22,
+      opening: Quantity.of(20, "ซอง"),
+      received: Quantity.of(5, "ซอง"),
+      used: Quantity.of(3, "ซอง"),
+      remaining: Quantity.of(22, "ซอง"),
       saved: true,
     });
     expect(branchItem(built, "มีนบุรี", "meat", "2026-09-13")).toMatchObject({
-      opening: 0,
-      remaining: 0,
+      opening: Weight.of(0),
+      remaining: Weight.of(0),
       saved: false,
     });
   });
@@ -1188,20 +1188,22 @@ describe("figures (V2-CAL)", () => {
   it("CAL-10: a payment with a quantity comes in by itself, the Owner's and the branch's own", () => {
     // 50 − 10 used, then the 100 the Owner bought for the branch on the 12th.
     expect(item("m1", "2026-09-12")).toMatchObject({
-      opening: 40,
-      autoReceived: 100,
-      remaining: 140,
+      opening: Quantity.of(40, "กล่อง"),
+      autoReceived: Quantity.of(100, "กล่อง"),
+      remaining: Quantity.of(140, "กล่อง"),
       saved: false,
     });
-    expect(item("m1", "2026-09-13").opening).toBe(140);
+    expect(item("m1", "2026-09-13").opening).toEqual(Quantity.of(140, "กล่อง"));
     // 50 − 4 − 2 used (the tubes old notes sold apart are the retired `chili` row's), then
     // the 10 tubes the branch bought on the 13th.
     expect(item("ing-chili", "2026-09-13")).toMatchObject({
-      opening: 44,
-      autoReceived: 10,
-      remaining: 54,
+      opening: Quantity.of(44, "หลอด"),
+      autoReceived: Quantity.of(10, "หลอด"),
+      remaining: Quantity.of(54, "หลอด"),
     });
-    expect(branchItem(built, "มีนบุรี", "m1", "2026-09-13").remaining).toBe(0);
+    expect(branchItem(built, "มีนบุรี", "m1", "2026-09-13").remaining).toEqual(
+      Quantity.of(0, "กล่อง"),
+    );
   });
 
   /** `from` with the old 「สูตรต่อกล่อง」 stored and no 「รายการสินค้า」 saved yet: [item id,
@@ -1273,12 +1275,14 @@ describe("figures (V2-CAL)", () => {
     ]);
     const more = withTubes(jotted, { [a.id]: "9", [b.id]: "8" });
     for (const id of ["meat", "m1", "m2"]) {
-      expect(item(id, "2026-09-12", more).sold).toBe(0);
+      expect(item(id, "2026-09-12", more).sold.isZero()).toBe(true);
       expect(item(id, "2026-09-13", more)).toEqual(item(id, "2026-09-13"));
     }
     // The 3 tubes of the gift box already there, then 9 + 8: on the retired `chili` row.
-    expect(item("chili", "2026-09-12", more).sold).toBe(20);
-    expect(item("ing-chili", "2026-09-12", more).sold).toBe(0);
+    expect(item("chili", "2026-09-12", more).sold).toEqual(Quantity.of(20));
+    expect(item("ing-chili", "2026-09-12", more).sold).toEqual(
+      Quantity.of(0, "หลอด"),
+    );
     // An edit of such a note keeps its tubes.
     const edited = mutate(
       more,
@@ -1288,11 +1292,13 @@ describe("figures (V2-CAL)", () => {
       "",
       "2026-09-12",
     );
-    expect(item("chili", "2026-09-12", edited).sold).toBe(20);
+    expect(item("chili", "2026-09-12", edited).sold).toEqual(Quantity.of(20));
     // A row at 0 or left empty is not in the recipe.
     const none = withRecipe(built, ["m1", "0"], ["meat", ""]);
-    expect(item("m1", "2026-09-10", none).sold).toBe(0);
-    expect(item("meat", "2026-09-10", none).sold).toBe(0);
+    expect(item("m1", "2026-09-10", none).sold).toEqual(
+      Quantity.of(0, "กล่อง"),
+    );
+    expect(item("meat", "2026-09-10", none).sold).toEqual(Weight.of(0));
     // The sale form no longer asks for what the sheet holds.
     expect(fields("sale", built, saladaeng).map((f) => f.key)).toEqual([
       "boxes",
@@ -1355,17 +1361,19 @@ describe("figures (V2-CAL)", () => {
     );
     // 5 boxes and 3 packs: 5 × 120 g, 5 + 3 × 2 tubes, 5 × 2 of the material; sheet order.
     const lines = preview({ boxes: "5", "product.pack": "3" }, "2026-09-13");
-    expect(lines.map((l) => [l.id, l.unit, l.take])).toEqual([
-      ["meat", "กก.", 0.6],
-      ["ing-chili", "หลอด", 11],
-      ["m1", lines[2].unit, 10],
+    expect(lines.map((l) => [l.id, l.take])).toEqual([
+      ["meat", Weight.of(0.6)],
+      ["ing-chili", Quantity.of(11, "หลอด")],
+      ["m1", Quantity.of(10, lines[2].take.unit)],
     ]);
     // The meat is not taken: the branch weighs what it used.
     expect(lines[0].weigh).toBe(true);
     for (const l of lines.slice(1))
-      expect(l.left).toBeCloseTo(left(l.id, "2026-09-13") - l.take);
+      expect(l.left).toEqual(left(l.id, "2026-09-13").minus(l.take));
     // More than the branch holds is told, below zero.
-    expect(preview({ boxes: "1000" }, "2026-09-13")[2].left).toBeLessThan(0);
+    expect(preview({ boxes: "1000" }, "2026-09-13")[2].left.isNegative()).toBe(
+      true,
+    );
     // The sale of the 10th, opened to edit: the stock already counts its 10 boxes.
     const sold = entries(set, "sale", undefined, "ศาลาแดง").find(
       (e) => e.date === "2026-09-10",
@@ -1373,13 +1381,13 @@ describe("figures (V2-CAL)", () => {
     expect(sold.values.boxes).toBe("10");
     const m1 = (values: Values, date: string) =>
       preview(values, date, sold).find((l) => l.id === "m1")!.left;
-    expect(m1(sold.values, "2026-09-10")).toBe(left("m1", "2026-09-10"));
-    expect(m1({ boxes: "12" }, "2026-09-10")).toBe(
-      left("m1", "2026-09-10") - 4,
+    expect(m1(sold.values, "2026-09-10")).toEqual(left("m1", "2026-09-10"));
+    expect(m1({ boxes: "12" }, "2026-09-10")).toEqual(
+      left("m1", "2026-09-10").minus(Quantity.of(4)),
     );
     // Moved to the day before, where the stock does not count it yet.
-    expect(m1({ boxes: "12" }, "2026-09-09")).toBe(
-      left("m1", "2026-09-09") - 24,
+    expect(m1({ boxes: "12" }, "2026-09-09")).toEqual(
+      left("m1", "2026-09-09").minus(Quantity.of(24)),
     );
     // The packs alone: no product is missing. No count at all: the first product is.
     const missing = (values: Values) =>
@@ -1410,41 +1418,49 @@ describe("figures (V2-CAL)", () => {
     );
     // 10 boxes on the 10th: 50 − 10 used − 20 sold.
     expect(item("m1", "2026-09-10", set)).toMatchObject({
-      opening: 50,
-      used: 10,
-      sold: 20,
-      remaining: 20,
+      opening: Quantity.of(50, "กล่อง"),
+      used: Quantity.of(10, "กล่อง"),
+      sold: Quantity.of(20, "กล่อง"),
+      remaining: Quantity.of(20, "กล่อง"),
     });
     // The 11th has a sale (5 boxes) and no materials sheet: it counts all the same.
     expect(item("m1", "2026-09-11", set)).toMatchObject({
-      opening: 20,
-      sold: 10,
-      remaining: 10,
+      opening: Quantity.of(20, "กล่อง"),
+      sold: Quantity.of(10, "กล่อง"),
+      remaining: Quantity.of(10, "กล่อง"),
       saved: false,
     });
     // A gift box takes as a sale does: 2 boxes, beside the 100 bought that day.
     expect(item("m1", "2026-09-12", set)).toMatchObject({
-      opening: 10,
-      autoReceived: 100,
-      sold: 4,
-      remaining: 106,
+      opening: Quantity.of(10, "กล่อง"),
+      autoReceived: Quantity.of(100, "กล่อง"),
+      sold: Quantity.of(4, "กล่อง"),
+      remaining: Quantity.of(106, "กล่อง"),
     });
-    expect(item("m1", "2026-09-13", set).opening).toBe(106);
+    expect(item("m1", "2026-09-13", set).opening).toEqual(
+      Quantity.of(106, "กล่อง"),
+    );
     // An ingredient is typed in its own unit a box: 10 × 0.08 kg. The meat is weighed, never
     // taken by the boxes: the sheet asks for it.
     expect(item("meat", "2026-09-10", set)).toMatchObject({
-      opening: 13,
-      used: 1.5,
-      sold: 0,
-      remaining: 11.5,
+      opening: Weight.of(13),
+      used: Weight.of(1.5),
+      sold: Weight.of(0),
+      remaining: Weight.of(11.5),
       weigh: true,
     });
-    expect(item("ing-rice", "2026-09-10", set).sold).toBe(0.8);
+    expect(item("ing-rice", "2026-09-10", set).sold).toEqual(Weight.of(0.8));
     // Chili: a tube a box (the tubes old notes sold apart are not this row's): 10, then 2.
-    expect(item("ing-chili", "2026-09-10", set).sold).toBe(10);
-    expect(item("ing-chili", "2026-09-12", set).sold).toBe(2);
+    expect(item("ing-chili", "2026-09-10", set).sold).toEqual(
+      Quantity.of(10, "หลอด"),
+    );
+    expect(item("ing-chili", "2026-09-12", set).sold).toEqual(
+      Quantity.of(2, "หลอด"),
+    );
     // 50 − (4 + 10) − (2 + 5) − 2.
-    expect(item("ing-chili", "2026-09-13", set).opening).toBe(27);
+    expect(item("ing-chili", "2026-09-13", set).opening).toEqual(
+      Quantity.of(27, "หลอด"),
+    );
     // The same components saved as the box of 「รายการสินค้า」 give the same sheet.
     const saved = withProducts(built, [
       {
@@ -1461,15 +1477,15 @@ describe("figures (V2-CAL)", () => {
       for (const date of ["2026-09-10", "2026-09-12", "2026-09-13"])
         expect(item(id, date, saved)).toEqual(item(id, date, set));
     // A branch's copy holds the recipe: its sheet reads as the Owner's.
-    expect(item("m1", "2026-09-10", scopeDatabase(set, ["ศาลาแดง"])).sold).toBe(
-      20,
-    );
+    expect(
+      item("m1", "2026-09-10", scopeDatabase(set, ["ศาลาแดง"])).sold,
+    ).toEqual(Quantity.of(20, "กล่อง"));
     // An item out of the recipe is not taken.
-    expect(item("m2", "2026-09-10", set).sold).toBe(0);
+    expect(item("m2", "2026-09-10", set).sold).toEqual(Quantity.of(0, "ซอง"));
     // The other branch sold nothing.
     expect(branchItem(set, "มีนบุรี", "m1", "2026-09-13")).toMatchObject({
-      sold: 0,
-      remaining: 0,
+      sold: Quantity.of(0, "กล่อง"),
+      remaining: Quantity.of(0, "กล่อง"),
     });
   });
 
@@ -1521,16 +1537,22 @@ describe("figures (V2-CAL)", () => {
     );
     const on = (id: string) => item(id, "2026-09-14", sold).sold;
     // 3 boxes of 200 g; a tube a box and a tube a tube; a box each; half a bag a tube.
-    expect(on("meat")).toBe(0);
-    expect(on("ing-chili")).toBe(8);
-    expect(on("m1")).toBe(3);
-    expect(on("m2")).toBe(2.5);
+    expect(on("meat")).toEqual(Weight.of(0));
+    expect(on("ing-chili")).toEqual(Quantity.of(8, "หลอด"));
+    expect(on("m1")).toEqual(Quantity.of(3, "กล่อง"));
+    expect(on("m2")).toEqual(Quantity.of(2.5, "ซอง"));
     // Pieces sold count every product.
-    expect(plBetween(sold, "2026-09-14", "2026-09-14").boxes).toBe(8);
+    expect(plBetween(sold, "2026-09-14", "2026-09-14").boxes).toEqual(
+      Quantity.of(8, "ชิ้น"),
+    );
     // A product removed: what the notes hold of it is counted nowhere.
     const removed = withProducts(sold, [box]);
-    expect(plBetween(removed, "2026-09-14", "2026-09-14").boxes).toBe(3);
-    expect(item("ing-chili", "2026-09-14", removed).sold).toBe(0);
+    expect(plBetween(removed, "2026-09-14", "2026-09-14").boxes).toEqual(
+      Quantity.of(3, "กล่อง"),
+    );
+    expect(item("ing-chili", "2026-09-14", removed).sold).toEqual(
+      Quantity.of(0, "หลอด"),
+    );
   });
 
   it("CAL-06: a product costs its meat at the newest PO รมควัน's cost per kg plus its own other cost", () => {
@@ -1590,8 +1612,14 @@ describe("figures (V2-CAL)", () => {
       "2026-09-14",
     );
     // The 2 boxes already given and this one at ฿270, the 4 tubes at ฿12.
-    expect(giftBoxes(given, "2026-09")).toEqual({ boxes: 7, value: 858 });
-    expect(giftBoxes(seed, "2026-09")).toEqual({ boxes: 0, value: null });
+    expect(giftBoxes(given, "2026-09")).toEqual({
+      boxes: Quantity.of(7, "ชิ้น"),
+      value: 858,
+    });
+    expect(giftBoxes(seed, "2026-09")).toEqual({
+      boxes: Quantity.of(0, "กล่อง"),
+      value: null,
+    });
   });
 
   it("Settings refuses a product list no form or figure could read", () => {
@@ -1702,8 +1730,10 @@ describe("figures (V2-CAL)", () => {
     expect(keys("sale", sale.values)).toContain("product.p1");
     // What was jotted still takes stock and still counts as pieces.
     const chili = (db: Database) => item("ing-chili", "2026-09-14", db).sold;
-    expect(chili(stopped)).toBe(8);
-    expect(plBetween(stopped, "2026-09-14", "2026-09-14").boxes).toBe(8);
+    expect(chili(stopped)).toEqual(Quantity.of(8, "หลอด"));
+    expect(plBetween(stopped, "2026-09-14", "2026-09-14").boxes).toEqual(
+      Quantity.of(8, "ชิ้น"),
+    );
     // An edit keeps its count, or changes it.
     const edit = (values: Values) =>
       mutate(
@@ -1714,8 +1744,8 @@ describe("figures (V2-CAL)", () => {
         "",
         day,
       );
-    expect(chili(edit({ boxes: "4" }))).toBe(9);
-    expect(chili(edit({ "product.p1": "6" }))).toBe(9);
+    expect(chili(edit({ boxes: "4" }))).toEqual(Quantity.of(9, "หลอด"));
+    expect(chili(edit({ "product.p1": "6" }))).toEqual(Quantity.of(9, "หลอด"));
     // A new note takes no count of it.
     const again = mutate(
       stopped,
@@ -1760,7 +1790,9 @@ describe("figures (V2-CAL)", () => {
     expect(scoped.config.products).toBe(two.config.products);
     expect(scoped.config.productMoney).toBeUndefined();
     expect(JSON.stringify(scoped.config)).not.toContain("price");
-    expect(item("m1", "2026-09-10", scoped).sold).toBe(10);
+    expect(item("m1", "2026-09-10", scoped).sold).toEqual(
+      Quantity.of(10, "กล่อง"),
+    );
   });
 
   it("CAL-10: an edited sale takes what it now says, a deleted one nothing", () => {
@@ -1774,8 +1806,8 @@ describe("figures (V2-CAL)", () => {
       day,
     );
     expect(item("m1", "2026-09-10", edited)).toMatchObject({
-      sold: 30,
-      remaining: 10,
+      sold: Quantity.of(30, "กล่อง"),
+      remaining: Quantity.of(10, "กล่อง"),
     });
     // 20 boxes would leave 0 on the 10th but take the 11th's use below zero (balanceBlock).
     expect(() =>
@@ -1790,17 +1822,19 @@ describe("figures (V2-CAL)", () => {
     ).toThrow("สาขาศาลาแดงมี กล่องบรรจุ ไม่พอ (มี 10 กล่อง ณ 11 ก.ย. 2569)");
     const gone = mutate(set, saladaeng, "void", { targetId: sale.id }, "", day);
     expect(item("m1", "2026-09-10", gone)).toMatchObject({
-      sold: 0,
-      remaining: 40,
+      sold: Quantity.of(0, "กล่อง"),
+      remaining: Quantity.of(40, "กล่อง"),
     });
-    expect(item("m1", "2026-09-11", gone).opening).toBe(40);
+    expect(item("m1", "2026-09-11", gone).opening).toEqual(
+      Quantity.of(40, "กล่อง"),
+    );
   });
 
   it("CAL-10: an item is set once anything moved it", () => {
     // Nothing moved m3.
     expect(item("m3", "2026-09-13")).toMatchObject({
       set: false,
-      remaining: 0,
+      remaining: Quantity.of(0, "ซอง"),
     });
     expect(branchItem(built, "มีนบุรี", "m1", "2026-09-13").set).toBe(false);
     // Before the receipt of the 7th the meat was not there either.
@@ -1812,7 +1846,7 @@ describe("figures (V2-CAL)", () => {
     // A box sold moved it.
     expect(
       item("m3", "2026-09-13", withRecipe(built, ["m3", "1"])),
-    ).toMatchObject({ set: true, remaining: -17 });
+    ).toMatchObject({ set: true, remaining: Quantity.of(-17, "ซอง") });
   });
 
   it("CAL-10: saving a day again changes that day, it does not take stock twice", () => {
@@ -1835,11 +1869,11 @@ describe("figures (V2-CAL)", () => {
       "2026-09-10",
     );
     expect(item("meat", "2026-09-10", again)).toMatchObject({
-      used: 2,
-      waste: 0.3,
-      remaining: 11,
+      used: Weight.of(2),
+      waste: Weight.of(0.3),
+      remaining: Weight.of(11),
     });
-    expect(item("meat", "2026-09-11", again).opening).toBe(11);
+    expect(item("meat", "2026-09-11", again).opening).toEqual(Weight.of(11));
     // The change stays in the log, and its undo puts the day back.
     expect(last(again)).toMatchObject({
       kind: "entryEdit",
@@ -1853,7 +1887,9 @@ describe("figures (V2-CAL)", () => {
       "",
       "2026-09-10",
     );
-    expect(item("meat", "2026-09-10", undone).remaining).toBe(11.5);
+    expect(item("meat", "2026-09-10", undone).remaining).toEqual(
+      Weight.of(11.5),
+    );
     // A second note of the same day is not refused: the later one is the day's.
     const twice = mutate(
       built,
@@ -1864,9 +1900,9 @@ describe("figures (V2-CAL)", () => {
       "2026-09-10",
     );
     expect(item("meat", "2026-09-10", twice)).toMatchObject({
-      used: 3,
-      waste: 0,
-      remaining: 10,
+      used: Weight.of(3),
+      waste: Weight.of(0),
+      remaining: Weight.of(10),
     });
     expect(sheetNote(twice, "daily", "ศาลาแดง", "meat", "2026-09-10")?.id).toBe(
       last(twice).id,
@@ -1884,14 +1920,14 @@ describe("figures (V2-CAL)", () => {
       "2026-09-12",
     );
     expect(branchItem(sent, "มีนบุรี", "meat", "2026-09-12")).toMatchObject({
-      opening: 0,
-      autoReceived: 5,
-      remaining: 5,
+      opening: Weight.of(0),
+      autoReceived: Weight.of(5),
+      remaining: Weight.of(5),
       set: true,
     });
     expect(branchItem(sent, "มีนบุรี", "meat", "2026-09-13")).toMatchObject({
-      opening: 5,
-      remaining: 5,
+      opening: Weight.of(5),
+      remaining: Weight.of(5),
     });
     // Nobody jots an opening any more.
     expect(() =>
@@ -1921,7 +1957,9 @@ describe("figures (V2-CAL)", () => {
         },
       ],
     };
-    expect(branchItem(old, "มีนบุรี", "meat", "2026-09-13").remaining).toBe(5);
+    expect(branchItem(old, "มีนบุรี", "meat", "2026-09-13").remaining).toEqual(
+      Weight.of(5),
+    );
   });
 
   it("RUL-05: a waste with no reason and an empty reporter are not missing, and a sheet that uses more than the branch holds is refused", () => {
@@ -1937,7 +1975,7 @@ describe("figures (V2-CAL)", () => {
       "2026-09-13",
     );
     expect(last(bare).values.missing).toBeUndefined();
-    expect(item("meat", "2026-09-13", bare).remaining).toBe(0.5);
+    expect(item("meat", "2026-09-13", bare).remaining).toEqual(Weight.of(0.5));
     // A balance never goes below zero (2026-12-18).
     expect(() =>
       mutate(
@@ -1973,16 +2011,20 @@ describe("figures (V2-CAL)", () => {
           sku: "",
           name: "เนื้อ",
           unit: "กก.",
-          total: 0.3,
-          days: [{ date: "2026-09-10", waste: 0.3, reason: "ตกพื้น" }],
+          total: Weight.of(0.3),
+          days: [
+            { date: "2026-09-10", waste: Weight.of(0.3), reason: "ตกพื้น" },
+          ],
         },
         {
           id: "ing-chili",
           sku: "ING-0002",
           name: "น้ำพริก",
           unit: "หลอด",
-          total: 2,
-          days: [{ date: "2026-09-11", waste: 2, reason: "" }],
+          total: Quantity.of(2, "หลอด"),
+          days: [
+            { date: "2026-09-11", waste: Quantity.of(2, "หลอด"), reason: "" },
+          ],
         },
       ],
     });
@@ -2019,10 +2061,14 @@ describe("figures (V2-CAL)", () => {
           id: "m4",
           name: "ถุงกระดาษ",
           unit: "ถุง",
-          total: 5,
+          total: Quantity.of(5, "ถุง"),
           days: [
-            { date: "2026-09-13", waste: 1, reason: "ขาด" },
-            { date: "2026-09-12", waste: 4, reason: "เปียกน้ำ" },
+            { date: "2026-09-13", waste: Quantity.of(1, "ถุง"), reason: "ขาด" },
+            {
+              date: "2026-09-12",
+              waste: Quantity.of(4, "ถุง"),
+              reason: "เปียกน้ำ",
+            },
           ],
         },
       ],
@@ -2091,10 +2137,15 @@ describe("figures (V2-CAL)", () => {
       "",
       day,
     );
-    expect(branchItem(d, "ศาลาแดง", rice.id, day).remaining).toBe(3);
+    expect(branchItem(d, "ศาลาแดง", rice.id, day).remaining).toEqual(
+      Quantity.of(3, "ชิ้น"),
+    );
     expect(
       stockLines(d, day).find((line) => line.sku === "ING-0001")!.at,
-    ).toMatchObject({ central: 17, ศาลาแดง: 3 });
+    ).toMatchObject({
+      central: Quantity.of(17, "ชิ้น"),
+      ศาลาแดง: Quantity.of(3, "ชิ้น"),
+    });
     // A removed row's code is never given again.
     const removed = mutate(
       d,
@@ -2151,7 +2202,10 @@ describe("figures (V2-CAL)", () => {
   });
 
   it("CAL-14: gift boxes are a figure of their own and leave the P&L alone", () => {
-    expect(giftBoxes(built, "2026-09")).toEqual({ boxes: 2, value: 338 });
+    expect(giftBoxes(built, "2026-09")).toEqual({
+      boxes: Quantity.of(2, "กล่อง"),
+      value: 338,
+    });
     const more = mutate(
       built,
       saladaeng,
@@ -2160,7 +2214,10 @@ describe("figures (V2-CAL)", () => {
       "",
       "2026-09-14",
     );
-    expect(giftBoxes(more, "2026-09")).toEqual({ boxes: 10, value: 1690 });
+    expect(giftBoxes(more, "2026-09")).toEqual({
+      boxes: Quantity.of(10, "กล่อง"),
+      value: 1690,
+    });
     expect(monthPl(more, "2026-09")).toEqual(monthPl(built, "2026-09"));
   });
 });
@@ -2622,7 +2679,11 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       branch: "ศาลาแดง",
     });
     expect(finance(d)).toMatchObject([
-      { item: "กล่องบรรจุ", qty: 10, project: "Nerdnuea x LINE MAN" },
+      {
+        item: "กล่องบรรจุ",
+        qty: Quantity.of(10),
+        project: "Nerdnuea x LINE MAN",
+      },
     ]);
     expect(projectAssets(d)).toEqual([]);
   });
@@ -2726,7 +2787,7 @@ describe("Inventory: what the project owns", () => {
       {
         type: "วัสดุบรรจุภัณฑ์",
         // The material of Settings: its SKU.
-        rows: [{ sku: "MAT-0001", qty: 80, paid: 800, times: 2 }],
+        rows: [{ sku: "MAT-0001", qty: Quantity.of(80), paid: 800, times: 2 }],
       },
     ]);
     expect(projectAssets(d)).toHaveLength(1);
@@ -2792,15 +2853,23 @@ describe("central warehouse: stock per place", () => {
       sku: box,
       name: "กล่องบรรจุ",
       materialId: "m1",
-      at: { central: 3, ศาลาแดง: 0, มีนบุรี: 2 },
-      inTransit: 0,
+      at: {
+        central: Quantity.of(3, "กล่อง"),
+        ศาลาแดง: Quantity.of(0, "กล่อง"),
+        มีนบุรี: Quantity.of(2, "กล่อง"),
+      },
+      inTransit: Quantity.of(0, "กล่อง"),
     });
     // Every Settings material is a line, bought or not.
     expect(stockLines(seed, day)).toHaveLength(23);
     expect(line(seed, "MAT-0001")).toMatchObject({
       name: "กล่องบรรจุ",
       materialId: "m1",
-      at: { central: 0, ศาลาแดง: 0, มีนบุรี: 0 },
+      at: {
+        central: Quantity.of(0, "กล่อง"),
+        ศาลาแดง: Quantity.of(0, "กล่อง"),
+        มีนบุรี: Quantity.of(0, "กล่อง"),
+      },
     });
   });
 
@@ -2808,19 +2877,24 @@ describe("central warehouse: stock per place", () => {
     let d = buy(seed, { item: "กล่องบรรจุ", qty: "3" });
     const id = last(d).id;
     d = edit(d, id, { qty: "5" });
-    expect(line(d, box).at.central).toBe(5);
+    expect(line(d, box).at.central).toEqual(Quantity.of(5, "กล่อง"));
     // Into a branch it goes by a transfer: the entry's branch is fixed when it is saved.
     expect(() => edit(d, id, { warehouse: "มีนบุรี" })).toThrow(
       "แก้เป็นคลังของสาขาอื่นไม่ได้",
     );
     // A cancelled or deleted one bought nothing.
-    expect(line(edit(d, id, { status: "cancelled" }), box).at.central).toBe(0);
+    expect(line(edit(d, id, { status: "cancelled" }), box).at.central).toEqual(
+      Quantity.of(0, "กล่อง"),
+    );
     d = mutate(d, owner, "void", { targetId: id }, "", day);
-    expect(line(d, box).at.central).toBe(0);
+    expect(line(d, box).at.central).toEqual(Quantity.of(0, "กล่อง"));
     // One bought into a branch may be edited back to the central warehouse.
     d = buy(seed, { item: "กล่องบรรจุ", qty: "2", warehouse: "มีนบุรี" });
     d = edit(d, last(d).id, { warehouse: "central" });
-    expect(line(d, box).at).toMatchObject({ central: 2, มีนบุรี: 0 });
+    expect(line(d, box).at).toMatchObject({
+      central: Quantity.of(2, "กล่อง"),
+      มีนบุรี: Quantity.of(0, "กล่อง"),
+    });
   });
 
   it("a transfer arrives at once, or when the branch confirms; more than the place holds is refused", () => {
@@ -2837,7 +2911,11 @@ describe("central warehouse: stock per place", () => {
         to: "ศาลาแดง",
       },
     });
-    expect(line(d, box).at).toEqual({ central: 6, ศาลาแดง: 1, มีนบุรี: 0 });
+    expect(line(d, box).at).toEqual({
+      central: Quantity.of(6, "กล่อง"),
+      ศาลาแดง: Quantity.of(1, "กล่อง"),
+      มีนบุรี: Quantity.of(0, "กล่อง"),
+    });
     // A balance never goes below zero (2026-12-18).
     expect(() =>
       send(d, { item: "กล่องบรรจุ", to: "มีนบุรี", qty: "7" }),
@@ -2851,8 +2929,12 @@ describe("central warehouse: stock per place", () => {
     });
     const sent = last(d).id;
     expect(line(d, box)).toMatchObject({
-      at: { central: 2, ศาลาแดง: 1, มีนบุรี: 0 },
-      inTransit: 4,
+      at: {
+        central: Quantity.of(2, "กล่อง"),
+        ศาลาแดง: Quantity.of(1, "กล่อง"),
+        มีนบุรี: Quantity.of(0, "กล่อง"),
+      },
+      inTransit: Quantity.of(4, "กล่อง"),
     });
     expect(pendingTransfers(d, "มีนบุรี").map((e) => e.id)).toEqual([sent]);
     expect(pendingTransfers(d, "ศาลาแดง")).toEqual([]);
@@ -2866,8 +2948,12 @@ describe("central warehouse: stock per place", () => {
     const got = receive(d, minburi, sent);
     expect(last(got)).toMatchObject({ role: "branch", branch: "มีนบุรี" });
     expect(line(got, box)).toMatchObject({
-      at: { central: 2, ศาลาแดง: 1, มีนบุรี: 4 },
-      inTransit: 0,
+      at: {
+        central: Quantity.of(2, "กล่อง"),
+        ศาลาแดง: Quantity.of(1, "กล่อง"),
+        มีนบุรี: Quantity.of(4, "กล่อง"),
+      },
+      inTransit: Quantity.of(0, "กล่อง"),
     });
     expect(pendingTransfers(got, "มีนบุรี")).toEqual([]);
     expect(() => receive(got, minburi, sent)).toThrow("รายการนี้ยืนยันรับแล้ว");
@@ -2894,8 +2980,8 @@ describe("central warehouse: stock per place", () => {
     ).toBe("x");
     const back = mutate(got, minburi, "void", receipt, "", day);
     expect(line(back, box)).toMatchObject({
-      at: { มีนบุรี: 0 },
-      inTransit: 4,
+      at: { มีนบุรี: Quantity.of(0, "กล่อง") },
+      inTransit: Quantity.of(4, "กล่อง"),
     });
     expect(pendingTransfers(back, "มีนบุรี").map((e) => e.id)).toEqual([sent]);
     // Branch to branch, and back to the central warehouse (there at once, whatever is asked).
@@ -2919,13 +3005,22 @@ describe("central warehouse: stock per place", () => {
     );
     expect(last(d).values.receive).toBeUndefined();
     expect(line(d, box)).toMatchObject({
-      at: { central: 4, ศาลาแดง: 0, มีนบุรี: 3 },
-      inTransit: 0,
+      at: {
+        central: Quantity.of(4, "กล่อง"),
+        ศาลาแดง: Quantity.of(0, "กล่อง"),
+        มีนบุรี: Quantity.of(3, "กล่อง"),
+      },
+      inTransit: Quantity.of(0, "กล่อง"),
     });
     // The Owner edits and deletes one.
-    expect(line(edit(d, last(d).id, { qty: "3" }), box).at.central).toBe(5);
+    expect(line(edit(d, last(d).id, { qty: "3" }), box).at.central).toEqual(
+      Quantity.of(5, "กล่อง"),
+    );
     const gone = mutate(d, owner, "void", { targetId: last(d).id }, "", day);
-    expect(line(gone, box).at).toMatchObject({ central: 2, มีนบุรี: 5 });
+    expect(line(gone, box).at).toMatchObject({
+      central: Quantity.of(2, "กล่อง"),
+      มีนบุรี: Quantity.of(5, "กล่อง"),
+    });
   });
 
   it("a material's transfers come in by themselves on its sheet, a waiting one on the day the branch confirms", () => {
@@ -2944,9 +3039,9 @@ describe("central warehouse: stock per place", () => {
     );
     d = send(d, { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "40" }, "2026-09-02");
     expect(m1(d, "2026-09-02")).toMatchObject({
-      opening: 10,
-      autoReceived: 40,
-      remaining: 50,
+      opening: Quantity.of(10, "กล่อง"),
+      autoReceived: Quantity.of(40, "กล่อง"),
+      remaining: Quantity.of(50, "กล่อง"),
     });
     d = mutate(
       d,
@@ -2956,7 +3051,7 @@ describe("central warehouse: stock per place", () => {
       "",
       "2026-09-03",
     );
-    expect(m1(d).remaining).toBe(45);
+    expect(m1(d).remaining).toEqual(Quantity.of(45, "กล่อง"));
     // Sent back to the central warehouse: out of the branch that day.
     d = send(
       d,
@@ -2964,9 +3059,9 @@ describe("central warehouse: stock per place", () => {
       "2026-09-04",
     );
     expect(m1(d, "2026-09-04")).toMatchObject({
-      opening: 45,
-      autoReceived: -5,
-      remaining: 40,
+      opening: Quantity.of(45, "กล่อง"),
+      autoReceived: Quantity.of(-5, "กล่อง"),
+      remaining: Quantity.of(40, "กล่อง"),
     });
     d = buy(
       d,
@@ -2979,22 +3074,28 @@ describe("central warehouse: stock per place", () => {
       { item: "กล่องบรรจุ", to: "ศาลาแดง", qty: "7", receive: "confirm" },
       "2026-09-05",
     );
-    expect(m1(d, "2026-09-05").autoReceived).toBe(20);
-    expect(m1(d).remaining).toBe(60);
+    expect(m1(d, "2026-09-05").autoReceived).toEqual(Quantity.of(20, "กล่อง"));
+    expect(m1(d).remaining).toEqual(Quantity.of(60, "กล่อง"));
     expect(line(d, "MAT-0001")).toMatchObject({
       materialId: "m1",
-      at: { central: 58, ศาลาแดง: 60, มีนบุรี: 0 },
-      inTransit: 7,
+      at: {
+        central: Quantity.of(58, "กล่อง"),
+        ศาลาแดง: Quantity.of(60, "กล่อง"),
+        มีนบุรี: Quantity.of(0, "กล่อง"),
+      },
+      inTransit: Quantity.of(7, "กล่อง"),
     });
     // Confirmed (the receipt is dated the 4th): it comes in on the receipt's day.
     const got = receive(d, saladaeng, pendingTransfers(d, "ศาลาแดง")[0].id);
-    expect(m1(got, "2026-09-04").autoReceived).toBe(2);
-    expect(m1(got).remaining).toBe(67);
+    expect(m1(got, "2026-09-04").autoReceived).toEqual(Quantity.of(2, "กล่อง"));
+    expect(m1(got).remaining).toEqual(Quantity.of(67, "กล่อง"));
     expect(line(got, "MAT-0001")).toMatchObject({
-      at: { ศาลาแดง: 67 },
-      inTransit: 0,
+      at: { ศาลาแดง: Quantity.of(67, "กล่อง") },
+      inTransit: Quantity.of(0, "กล่อง"),
     });
-    expect(branchItem(d, "มีนบุรี", "m1", day).remaining).toBe(0);
+    expect(branchItem(d, "มีนบุรี", "m1", day).remaining).toEqual(
+      Quantity.of(0, "กล่อง"),
+    );
   });
 
   it("mutate refuses a place that is not there, the same place twice, and the wrong account", () => {
@@ -3103,14 +3204,14 @@ describe("central warehouse: stock per place", () => {
         .filter((row) => row.sku === box || row.sku === "MAT-0002")
         .map((row) => [row.name, row.at["มีนบุรี"], row.inTransit]);
     expect(own(copy)).toEqual([
-      ["กล่องบรรจุ", 1, 2],
-      ["ซองเนื้อ", 4, 0],
+      ["กล่องบรรจุ", Quantity.of(1, "กล่อง"), Quantity.of(2, "กล่อง")],
+      ["ซองเนื้อ", Quantity.of(4, "ซอง"), Quantity.of(0, "ซอง")],
     ]);
     expect(own(d)).toEqual(own(copy));
     expect(pendingTransfers(copy, "มีนบุรี")).toHaveLength(1);
     // Its receipt is checked on its copy.
     const got = receive(copy, minburi, pendingTransfers(copy, "มีนบุรี")[0].id);
-    expect(line(got, box).at["มีนบุรี"]).toBe(3);
+    expect(line(got, box).at["มีนบุรี"]).toEqual(Quantity.of(3, "กล่อง"));
   });
 });
 
@@ -3195,7 +3296,7 @@ describe("Old lots", () => {
     expect(ids(d)).toEqual([old[0], po, old[1], lot]);
     const meat = (from: Database) =>
       branchItem(from, "ศาลาแดง", "meat", day).remaining;
-    expect(meat(d)).toBe(20);
+    expect(meat(d)).toEqual(Weight.of(20));
 
     const flagged: Database = {
       ...d,
@@ -3205,13 +3306,15 @@ describe("Old lots", () => {
     };
     // The Stock page: only the new PO เนื้อ (40 kg at the seller) and PO รมควัน (20 kg).
     const stock = meatStock(flagged);
-    expect(stock.held.map((row) => [row.lot.id, row.kg])).toEqual([[po, 40]]);
+    expect(stock.held.map((row) => [row.lot.id, row.kg])).toEqual([
+      [po, Weight.of(40)],
+    ]);
     expect(stock.central.map((info) => [info.lot.id, info.centralKg])).toEqual([
-      [lot, 20],
+      [lot, Weight.of(20)],
     ]);
     // A receipt of the old lot adds nothing to the branch; the scoped copy says the same.
-    expect(meat(flagged)).toBe(10);
-    expect(meat(scopeDatabase(flagged, ["ศาลาแดง"]))).toBe(10);
+    expect(meat(flagged)).toEqual(Weight.of(10));
+    expect(meat(scopeDatabase(flagged, ["ศาลาแดง"]))).toEqual(Weight.of(10));
     // Cost and money read the same figures as before.
     for (const id of old) {
       expect(poInfo(flagged, id)).toEqual(poInfo(d, id));
@@ -3221,11 +3324,11 @@ describe("Old lots", () => {
       });
     }
     expect(lotInfo(flagged, old[1])).toMatchObject({
-      backKg: 30,
-      centralKg: 20,
+      backKg: Weight.of(30),
+      centralKg: Weight.of(20),
       costPerKg: 1200,
     });
-    expect(poInfo(flagged, old[0]).heldKg).toBe(40);
+    expect(poInfo(flagged, old[0]).heldKg).toEqual(Weight.of(40));
     expect(boxCost(flagged)).toEqual(boxCost(d));
     expect(supplierBalances(flagged)).toEqual(supplierBalances(d));
     expect(monthPl(flagged, day.slice(0, 7))).toEqual(
@@ -3490,7 +3593,7 @@ describe("Stock: จัดสรร smoked meat from Foodiva to a branch", () =>
     mutate(d, owner, "transfer", values, lot.lot.id, day);
 
   it("leaves Foodiva at once and reaches the branch now or when it confirms", () => {
-    expect(lot.centralKg).toBe(14);
+    expect(lot.centralKg).toEqual(Weight.of(14));
     let d = send(db, { to: "ศาลาแดง", qty: "5", receive: "now" });
     expect(last(d)).toMatchObject({
       lotId: lot.lot.id,
@@ -3500,17 +3603,17 @@ describe("Stock: จัดสรร smoked meat from Foodiva to a branch", () =>
         itemName: `เนื้อรมควัน ${lot.lot.poId}`,
       },
     });
-    expect(lotInfo(d, lot.lot.id).centralKg).toBe(9);
-    expect(meat(d, "ศาลาแดง")).toBe(meat(db, "ศาลาแดง") + 5);
+    expect(lotInfo(d, lot.lot.id).centralKg).toEqual(Weight.of(9));
+    expect(meat(d, "ศาลาแดง")).toEqual(meat(db, "ศาลาแดง").plus(Weight.of(5)));
     // No SKU: no warehouse's balance moves.
     expect(stockLines(d, day)).toEqual(stockLines(db, day));
     d = send(d, { to: "มีนบุรี", qty: "4", receive: "confirm" });
     const id = last(d).id;
-    expect(lotInfo(d, lot.lot.id).centralKg).toBe(5);
-    expect(meat(d, "มีนบุรี")).toBe(meat(db, "มีนบุรี"));
+    expect(lotInfo(d, lot.lot.id).centralKg).toEqual(Weight.of(5));
+    expect(meat(d, "มีนบุรี")).toEqual(meat(db, "มีนบุรี"));
     expect(pendingTransfers(d, "มีนบุรี").map((e) => e.id)).toEqual([id]);
     d = mutate(d, minburi, "transferReceive", { transferId: id }, "", day);
-    expect(meat(d, "มีนบุรี")).toBe(meat(db, "มีนบุรี") + 4);
+    expect(meat(d, "มีนบุรี")).toEqual(meat(db, "มีนบุรี").plus(Weight.of(4)));
     // Only a branch: the central warehouse is no place for smoked meat.
     expect(() => send(db, { to: "central", qty: "1" })).toThrow();
   });
@@ -3537,14 +3640,14 @@ describe("PO เนื้อ: เนื้อสไลด์ and the Waste of sl
   it("sends what was sliced and counts what the saw took", () => {
     // 1100 bought, 900 sliced, 100 waiting for the Owner → 100 lost.
     expect(info(buy({ slicedKg: "900" }))).toMatchObject({
-      heldKg: 900,
-      slicedKg: 900,
-      lossKg: 100,
-      wasteKg: 100,
+      heldKg: Weight.of(900),
+      slicedKg: Weight.of(900),
+      lossKg: Weight.of(100),
+      wasteKg: Weight.of(100),
     });
     // Not typed: as before, all but the waiting meat, nothing lost.
     expect(info(buy({}))).toMatchObject({
-      heldKg: 1000,
+      heldKg: Weight.of(1000),
       slicedKg: null,
       lossKg: null,
     });
@@ -3589,7 +3692,9 @@ describe("Stock: a round waits for its after-smoking note", () => {
     expect(meatStock(d).central).toEqual([]);
     d = mutate(d, owner, "smoked", { dispatchId, smokedKg: "60" }, lot, day);
     expect(meatStock(d).waiting).toEqual([]);
-    expect(meatStock(d).central.map((info) => info.centralKg)).toEqual([60]);
+    expect(meatStock(d).central.map((info) => info.centralKg)).toEqual([
+      Weight.of(60),
+    ]);
   });
 });
 
@@ -3653,7 +3758,7 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
 
   it("sends only PO เนื้อ of the Lot's kind to the smoker", () => {
     expect(() => send(beef)).toThrow("ไม่พบ PO เนื้อที่เลือก");
-    expect(poInfo(send(wagyu), wagyu).sentKg).toBe(50);
+    expect(poInfo(send(wagyu), wagyu).sentKg).toEqual(Weight.of(50));
   });
 
   it("stocks a branch per kind, and a product's meat is costed per kind", () => {
@@ -3666,12 +3771,18 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
       "meat",
       "meat-wagyu",
     ]);
-    expect(branchItem(s, "มีนบุรี", "meat-wagyu", day).remaining).toBe(20);
-    expect(branchItem(s, "มีนบุรี", "meat", day).remaining).toBe(5);
+    expect(branchItem(s, "มีนบุรี", "meat-wagyu", day).remaining).toEqual(
+      Weight.of(20),
+    );
+    expect(branchItem(s, "มีนบุรี", "meat", day).remaining).toEqual(
+      Weight.of(5),
+    );
     // A branch's copy keeps the list and the Lot's kind.
     const scoped = scopeDatabase(s, ["มีนบุรี"]);
     expect(scoped.config.meatTypes).toBe(s.config.meatTypes);
-    expect(branchItem(scoped, "มีนบุรี", "meat-wagyu", day).remaining).toBe(20);
+    expect(branchItem(scoped, "มีนบุรี", "meat-wagyu", day).remaining).toEqual(
+      Weight.of(20),
+    );
   });
 
   it("keeps `meat` first in the list", () => {
@@ -3723,23 +3834,26 @@ describe("สรุปยอดขายสาขา", () => {
       {
         key: "2026-09-02",
         branch: "ศาลาแดง",
-        counts: { [box]: 4 },
+        counts: { [box]: Quantity.of(4, "กล่อง") },
         money: 400,
       },
       {
         key: "2026-09-01",
         branch: "ศาลาแดง",
-        counts: { [box]: 3 },
+        counts: { [box]: Quantity.of(3, "กล่อง") },
         money: 300,
       },
       {
         key: "2026-09-01",
         branch: "มีนบุรี",
-        counts: { [box]: 3 },
+        counts: { [box]: Quantity.of(3, "กล่อง") },
         money: 300,
       },
     ]);
-    expect(days.total).toMatchObject({ counts: { [box]: 10 }, money: 1000 });
+    expect(days.total).toMatchObject({
+      counts: { [box]: Quantity.of(10, "กล่อง") },
+      money: 1000,
+    });
 
     const year = branchSalesSummary(d, "2026", "month");
     expect(year.rows.map((r) => [r.key, r.branch, r.money])).toEqual([
@@ -3795,7 +3909,9 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     }).find((f) => f.key === "meatType");
     expect(field?.options?.map((o) => o.value)).toEqual(["meat", wagyu.id]);
     expect(meatTypes(d.config)[1]).toMatchObject({ ...wagyu, removed: "1" });
-    expect(branchItem(d, "มีนบุรี", wagyu.id, day).remaining).toBe(5);
+    expect(branchItem(d, "มีนบุรี", wagyu.id, day).remaining).toEqual(
+      Weight.of(5),
+    );
     // Its code stays its own.
     expect(meatTypes(d.config)[1].code).toBe("RM-0002");
   });
@@ -3817,7 +3933,7 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     });
     expect(keys(d, "sale")).not.toContain("product.p1");
     expect(keys(d, "sale", { "product.p1": "5" })).toContain("product.p1");
-    expect(plBetween(d, day, day).boxes).toBe(8);
+    expect(plBetween(d, day, day).boxes).toEqual(Quantity.of(8, "ชิ้น"));
     expect(products(d.config)[1]).toMatchObject({
       name: tube.name,
       removed: true,
@@ -4473,25 +4589,28 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
       "L2",
     ]);
     expect(poTerms(built, po)).toMatchObject({
-      meatKg: 150,
+      meatKg: Weight.of(150),
       amount: 100000,
       priced: true,
     });
-    expect(poTerms(built, po, "L2")).toMatchObject({ meatKg: 50, price: 1000 });
+    expect(poTerms(built, po, "L2")).toMatchObject({
+      meatKg: Weight.of(50),
+      price: 1000,
+    });
     const info = poInfo(built, po);
     expect(info.lines.map((l) => [l.meatType, l.sentKg, l.heldKg])).toEqual([
-      ["meat", 60, 30],
-      ["meat-wagyu", 40, 10],
+      ["meat", Weight.of(60), Weight.of(30)],
+      ["meat-wagyu", Weight.of(40), Weight.of(10)],
     ]);
-    expect(info.heldKg).toBe(40);
+    expect(info.heldKg).toEqual(Weight.of(40));
     expect(
       meatStock(built).held.map((h) => [h.lineId, h.meatType, h.kg]),
     ).toEqual([
-      ["L1", "meat", 30],
-      ["L2", "meat-wagyu", 10],
+      ["L1", "meat", Weight.of(30)],
+      ["L2", "meat-wagyu", Weight.of(10)],
     ]);
     expect(ledgerRows(built).find((row) => row.id === po)).toMatchObject({
-      qty: 150,
+      qty: Weight.of(150),
       poAmount: 100000,
     });
   });
@@ -4512,7 +4631,11 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
       "L2",
     ]);
     const info = lotInfo(built, so);
-    expect(info).toMatchObject({ capacityKg: 120, sentKg: 100, backKg: 50 });
+    expect(info).toMatchObject({
+      capacityKg: Weight.of(120),
+      sentKg: Weight.of(100),
+      backKg: Weight.of(50),
+    });
     expect(
       info.lines.map((l) => [
         l.id,
@@ -4522,12 +4645,12 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
         l.costPerKg,
       ]),
     ).toEqual([
-      ["L1", 60, 30000, 6000, 1200],
-      ["L2", 40, 40000, 4000, 2200],
+      ["L1", Weight.of(60), 30000, 6000, 1200],
+      ["L2", Weight.of(40), 40000, 4000, 2200],
     ]);
-    expect(remainingKg(built, so, undefined, "L1")).toBe(20);
-    expect(remainingKg(built, so, undefined, "L2")).toBe(0);
-    expect(remainingKg(built, so)).toBe(20);
+    expect(remainingKg(built, so, undefined, "L1")).toEqual(Weight.of(20));
+    expect(remainingKg(built, so, undefined, "L2")).toEqual(Weight.of(0));
+    expect(remainingKg(built, so)).toEqual(Weight.of(20));
     // The box holds meat-cooked: costed from line 1.
     expect(boxCost(built)).toMatchObject({ lotId: so, meat: 144 });
     // A branch picks the line it receives; with two lines it must.
@@ -4541,13 +4664,18 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
       { kg: "10", lineId: "L2" },
       so,
     );
-    expect(branchItem(got, "ศาลาแดง", "meat-wagyu-cooked", day).remaining).toBe(
-      10,
+    expect(
+      branchItem(got, "ศาลาแดง", "meat-wagyu-cooked", day).remaining,
+    ).toEqual(Weight.of(10));
+    expect(branchItem(got, "ศาลาแดง", "meat-cooked", day).remaining).toEqual(
+      Weight.of(0),
     );
-    expect(branchItem(got, "ศาลาแดง", "meat-cooked", day).remaining).toBe(0);
-    expect(lotInfo(got, so).lines.map((l) => l.centralKg)).toEqual([30, 10]);
-    expect(centralMeatStock(got, "meat-wagyu-cooked")).toBe(10);
-    expect(centralMeatStock(got, "meat-cooked")).toBe(30);
+    expect(lotInfo(got, so).lines.map((l) => l.centralKg)).toEqual([
+      Weight.of(30),
+      Weight.of(10),
+    ]);
+    expect(centralMeatStock(got, "meat-wagyu-cooked")).toEqual(Weight.of(10));
+    expect(centralMeatStock(got, "meat-cooked")).toEqual(Weight.of(30));
     // The round's PO เนื้อ line must be of the raw kind the line sends.
     expect(() => send(built, "L1", "L2", "5")).toThrow(
       "เลือก PO เนื้อชนิดเดียวกับเนื้อดิบใน PO รมควัน",
@@ -4661,10 +4789,10 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
     expect(roundsOf(old, oldSo)[0].lineId).toBe("L1");
     expect(lotInfo(old, oldSo).lines[0]).toMatchObject({
       id: "L1",
-      sentKg: 60,
-      centralKg: 20,
+      sentKg: Weight.of(60),
+      centralKg: Weight.of(20),
     });
-    expect(poInfo(old, oldPo).lines[0].sentKg).toBe(60);
+    expect(poInfo(old, oldPo).lines[0].sentKg).toEqual(Weight.of(60));
     // The PO รมควัน gets a second line; the old round stays on L1.
     const order = entries(old, "smokeOrder", oldSo)[0];
     const grown = step(old, owner, "entryEdit", {
@@ -4678,10 +4806,12 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
     });
     const info = lotInfo(grown, oldSo);
     expect(info.lines.map((l) => [l.id, l.capacityKg, l.sentKg])).toEqual([
-      ["L1", 60, 60],
-      ["L2", 20, 0],
+      ["L1", Weight.of(60), Weight.of(60)],
+      ["L2", Weight.of(20), Weight.of(0)],
     ]);
-    expect(branchItem(grown, "ศาลาแดง", "meat-cooked", day).remaining).toBe(10);
+    expect(branchItem(grown, "ศาลาแดง", "meat-cooked", day).remaining).toEqual(
+      Weight.of(10),
+    );
     // The old round edited now: it stays on L1 and nothing reads as not jotted.
     for (const [kind, by] of [
       ["dispatch", owner],

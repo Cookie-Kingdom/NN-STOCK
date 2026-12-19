@@ -6,12 +6,15 @@ import {
   deleteLot,
   directMeatStock,
   editMeatStock,
+  isUnlinkedDispatch,
+  lotInfo,
   mutate,
   seed,
   type Actor,
   type Database,
 } from "@/lib/store";
 import { scopeDatabase } from "@/lib/role-scope";
+import { Weight } from "@/lib/units";
 
 const owner: Actor = { role: "owner" };
 const day = "2026-09-09";
@@ -50,8 +53,10 @@ describe("no weight or stock balance goes below zero", () => {
 
   it("saves an allocation within what the place holds, to the last gram", () => {
     const db = move(add(fresh(), "10.5"), "10.5");
-    expect(centralMeatStock(db, "meat-cooked")).toBe(0);
-    expect(branchItem(db, "ศาลาแดง", "meat-cooked", day).remaining).toBe(10.5);
+    expect(centralMeatStock(db, "meat-cooked")).toEqual(Weight.of(0));
+    expect(branchItem(db, "ศาลาแดง", "meat-cooked", day).remaining).toEqual(
+      Weight.of(10.5),
+    );
   });
 
   it("refuses an edit that takes more than there is, and a delete of meat later stock came from", () => {
@@ -74,7 +79,9 @@ describe("no weight or stock balance goes below zero", () => {
     ).toThrow("สาขาศาลาแดงมี เนื้อรมควัน ไม่พอ (มี 5 กก. ณ 9 ก.ย. 2569)");
     // Deleting what went out is fine: the balance only grows.
     const back = mutate(db, owner, "void", { targetId: last(db).id }, "", day);
-    expect(branchItem(back, "ศาลาแดง", "meat-cooked", day).remaining).toBe(20);
+    expect(branchItem(back, "ศาลาแดง", "meat-cooked", day).remaining).toEqual(
+      Weight.of(20),
+    );
   });
 
   it("refuses a dispatch of more raw meat than its PO เนื้อ holds at the seller", () => {
@@ -107,11 +114,52 @@ describe("no weight or stock balance goes below zero", () => {
     expect(() => dispatch(100)).not.toThrow();
   });
 
+  it("takes a dispatch's lines a few grams off what was sent, and refuses 10 g", () => {
+    let db = fresh();
+    const buy = () => {
+      db = mutate(
+        db,
+        owner,
+        "purchase",
+        { supplier: "Foodiva", orderedKg: "100", price: "500" },
+        "",
+        day,
+      );
+      return last(db).lotId;
+    };
+    const pos = [buy(), buy(), buy()];
+    db = mutate(db, owner, "smokeOrder", { rawKg: "100" }, "", day);
+    const so = last(db).lotId;
+    const dispatch = (kgs: number[]) =>
+      mutate(
+        db,
+        owner,
+        "dispatch",
+        {
+          dispatchKg: "100",
+          poLines: JSON.stringify(
+            kgs.map((kg, i) => ({ poLotId: pos[i], kg })),
+          ),
+        },
+        so,
+        day,
+      );
+    expect(() => dispatch([33.33, 33.33, 33.33])).toThrow(
+      "น้ำหนักจาก PO เนื้อรวม 99.99 กก. ไม่เท่าน้ำหนักที่ส่ง 100 กก.",
+    );
+    const saved = dispatch([33.333, 33.333, 33.333]);
+    // Linked: the meat it took is costed.
+    expect(isUnlinkedDispatch(saved, last(saved))).toBe(false);
+    expect(lotInfo(saved, so).meatCost).toBeCloseTo(49999.5);
+    // Text in the payload, never a Quantity.
+    expect(JSON.parse(last(saved).values.poLines)[0].kg).toBe("33.333");
+  });
+
   it("lets old data already below zero stand: an unrelated note saves, and only a further drop is refused", () => {
     // Saved before the guard: คลังกลาง at −10.
     const db = add(fresh(), "10");
     last(db).values.qty = "-10";
-    expect(centralMeatStock(db, "meat-cooked")).toBe(-10);
+    expect(centralMeatStock(db, "meat-cooked")).toEqual(Weight.of(-10));
     const paid = mutate(
       db,
       owner,
@@ -122,7 +170,9 @@ describe("no weight or stock balance goes below zero", () => {
     );
     expect(last(paid).kind).toBe("expense");
     // Up from −10 is no drop.
-    expect(centralMeatStock(add(db, "5"), "meat-cooked")).toBe(-5);
+    expect(centralMeatStock(add(db, "5"), "meat-cooked")).toEqual(
+      Weight.of(-5),
+    );
     expect(() => move(db, "1")).toThrow(
       "คลังกลางมี เนื้อรมควัน ไม่พอ (มี 0 กก. ณ 9 ก.ย. 2569)",
     );
@@ -178,7 +228,9 @@ describe("no weight or stock balance goes below zero", () => {
       "2026-09-02",
     );
     db = to(db, "20", "2026-09-03");
-    expect(branchItem(db, "ศาลาแดง", "meat-cooked", day).remaining).toBe(22);
+    expect(branchItem(db, "ศาลาแดง", "meat-cooked", day).remaining).toEqual(
+      Weight.of(22),
+    );
     // Without the 10 of the 1st, the 2nd ends on −8: refused though today would hold 12.
     expect(() =>
       mutate(db, owner, "void", { targetId: first }, "", day),
@@ -271,7 +323,7 @@ describe("no weight or stock balance goes below zero", () => {
       day,
     );
     expect(last(set).values.qty).toBe("9.9");
-    expect(centralMeatStock(set, type)).toBe(10.1);
+    expect(centralMeatStock(set, type)).toEqual(Weight.of(10.1));
   });
 
   it("lets an edit keep a stored figure saved before the rules, and holds a changed one to them", () => {
@@ -342,7 +394,7 @@ describe("no weight or stock balance goes below zero", () => {
     db = to(db, "20", "2026-09-04");
     expect(
       branchItem(db, "ศาลาแดง", "meat-cooked", "2026-09-04").remaining,
-    ).toBe(15);
+    ).toEqual(Weight.of(15));
     // The 5th goes from 15 to −2: refused, though −5 on the 3rd is still the lowest day.
     expect(() => to(db, "17", "2026-09-05", "ศาลาแดง", "มีนบุรี")).toThrow(
       "สาขาศาลาแดงมี เนื้อรมควัน ไม่พอ (มี 15 กก. ณ 5 ก.ย. 2569)",
@@ -355,9 +407,9 @@ describe("no weight or stock balance goes below zero", () => {
   it("deleting a PO รมควัน keeps คลังกลาง the same on a day before the PO's first note", () => {
     const type = "meat-cooked";
     const on = (d: Database, date: string) =>
-      centralMeatStock(d, type) -
-      directMeatStock(d, type) +
-      directMeatStock(d, type, date);
+      centralMeatStock(d, type)
+        .minus(directMeatStock(d, type))
+        .plus(directMeatStock(d, type, date));
     let db = mutate(
       fresh(),
       owner,
@@ -407,8 +459,8 @@ describe("no weight or stock balance goes below zero", () => {
     );
     const gone = deleteLot(db, owner, so, day).db;
     for (const date of ["2026-09-01", "2026-09-02", day])
-      expect(on(gone, date), date).toBe(on(db, date));
-    expect(centralMeatStock(gone, type)).toBe(15);
+      expect(on(gone, date), date).toEqual(on(db, date));
+    expect(centralMeatStock(gone, type)).toEqual(Weight.of(15));
   });
 
   it("refuses a typed balance past 3 decimals instead of rounding it", () => {
@@ -599,7 +651,9 @@ describe("no weight or stock balance goes below zero", () => {
       "",
       day,
     );
-    expect(branchItem(copy, "ศาลาแดง", "meat-cooked", day).remaining).toBe(5);
+    expect(branchItem(copy, "ศาลาแดง", "meat-cooked", day).remaining).toEqual(
+      Weight.of(5),
+    );
     expect(() =>
       mutate(copy, branch, "sale", { boxes: "2" }, "", day),
     ).not.toThrow();
@@ -633,9 +687,9 @@ describe("no weight or stock balance goes below zero", () => {
       day,
     );
     db = mutate(db, owner, "smoked", { smokedKg: "60" }, so, day);
-    expect(centralMeatStock(db, "meat")).toBe(60);
+    expect(centralMeatStock(db, "meat")).toEqual(Weight.of(60));
     const gone = deleteLot(db, owner, so, day).db;
-    expect(centralMeatStock(gone, "meat")).toBe(60);
+    expect(centralMeatStock(gone, "meat")).toEqual(Weight.of(60));
     // Dated on the first day there is: PO meat counted on every day.
     expect(
       gone.entries.filter((e) => e.kind === "meatStock").at(-1)?.date,

@@ -41,5 +41,5 @@
     ".next/e2e-3103/types/**/*.ts",
     ".next/e2e-3103/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "artifacts"]
 }

@@ -44,8 +44,8 @@ import type {
 } from "@/components/organisms/workspace/useWorkspace";
 import { attachmentsOf } from "@/lib/attachment-name";
 import { saveAttachment } from "@/lib/attachment-store";
-import { baht, qty, thaiDay } from "@/lib/format";
-import { Weight } from "@/lib/units";
+import { baht, plainNumber, thaiDay } from "@/lib/format";
+import { Quantity, Weight, kgUnit } from "@/lib/units";
 import { attachmentFolder, defaults, fields, type Field } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
@@ -53,6 +53,8 @@ import {
   branches,
   branchItem,
   capacityWarning,
+  kgSlack,
+  sameKg,
   centralMeatStock,
   centralPlace,
   foodivaPlace,
@@ -94,10 +96,6 @@ import {
 } from "@/lib/store";
 import { ledgerStatuses } from "@/lib/store/ledger";
 import { cn } from "@/lib/utils";
-
-/** A kg the web works out, as typed into a field: at most two decimals. */
-const kgValue = (x: number) => String(Math.round(x * 100) / 100);
-const kgText = (x: number) => `${qty(x)} กก.`;
 
 /** The workspace's dialogs, floating over the page so it stays where it was: the note being
  *  jotted, and the confirm a 「ลบ」 opens. */
@@ -289,20 +287,20 @@ function NoteForm({
         lineId ||
         (lines.length > 1
           ? (
-              lines.find(
-                (l) => remainingKg(db, lot, target?.id, l.id) > 0.005,
+              lines.find((l) =>
+                remainingKg(db, lot, target?.id, l.id).gt(kgSlack),
               ) ?? lines[0]
             ).id
           : undefined);
       const left = remainingKg(db, lot, target?.id, line);
       return {
         ...(line && { lineId: line }),
-        ...(left > 0 && { dispatchKg: kgValue(left) }),
+        ...(left.isPositive() && { dispatchKg: String(left.value) }),
       };
     }
     if (kind === "ownerWasteReceive") {
       const waste = poTerms(db, lot).wasteKg;
-      return waste > 0 ? { receivedKg: kgValue(waste) } : {};
+      return waste.isPositive() ? { receivedKg: String(waste.value) } : {};
     }
     return {};
   };
@@ -323,7 +321,9 @@ function NoteForm({
       v.item = skuName(db, v.sku, v.item);
     // A dispatch saved with one PO เนื้อ (poLotId) opens as one line.
     if (kind === "dispatch" && !v.poLines && v.poLotId)
-      v.poLines = JSON.stringify(dispatchLines(v));
+      v.poLines = JSON.stringify(
+        dispatchLines(v).map((line) => ({ ...line, kg: line.kg.value })),
+      );
     return v;
   });
   /** A dispatch keeps only the PO เนื้อ rows whose line is of the raw kind its PO รมควัน line
@@ -398,7 +398,7 @@ function NoteForm({
       // Another line of the PO รมควัน: the kg it has left, and PO เนื้อ of its raw kind.
       if (!typed.current.has("dispatchKg")) {
         const left = remainingKg(db, lotId, target?.id, value || undefined);
-        v.dispatchKg = left > 0 ? kgValue(left) : "";
+        v.dispatchKg = left.isPositive() ? String(left.value) : "";
       }
       return keepRaw(v, lotId);
     });
@@ -666,10 +666,13 @@ function giftFigures(rows: Values[], list: Product[]): Figures {
   const fees = rows.reduce((a, row) => a + (Number(row.shippingFee) || 0), 0);
   return {
     rows: [
-      { label: "จำนวนคน", value: `${qty(rows.length)} คน` },
+      { label: "จำนวนคน", value: `${plainNumber(rows.length)} คน` },
       ...list.map((product) => ({
         label: list.length > 1 ? product.name : "กล่องที่แจก",
-        value: `${qty(rows.reduce((a, row) => a + productQty(product, row), 0))} ${product.unit}`,
+        value: Quantity.sum(
+          rows.map((row) => Quantity.of(productQty(product, row))),
+          product.unit,
+        ).format(),
       })),
       { label: "ค่าส่ง", value: baht(fees), rule: true },
     ],
@@ -803,7 +806,6 @@ function SaleRowsControl({
   const none = !counts.some((f) => values[f.key]);
   const grid =
     "grid grid-cols-[minmax(0,1fr)_6rem_2.75rem_auto] gap-2 max-md:grid-cols-[minmax(0,1fr)_4.5rem_2.5rem_auto]";
-  const signed = (x: number) => `${x < 0 ? "−" : ""}${qty(Math.abs(x))}`;
   return (
     <div className={fieldClassName(true, "flex flex-col gap-2")}>
       {/* The controls name themselves; these head the columns for the eye. */}
@@ -890,15 +892,16 @@ function SaleRowsControl({
                 ) : (
                   <>
                     <span className="text-right text-text-secondary">
-                      ตัด {qty(line.take)} {line.unit}
+                      ตัด {line.take.format()}
                     </span>
                     <span
                       className={cn(
                         "text-right font-medium",
-                        line.left < 0 && "text-danger",
+                        line.left.isNegative() && "text-danger",
                       )}
                     >
-                      เหลือ {signed(line.left)} {line.unit}
+                      เหลือ {line.left.isNegative() && "−"}
+                      {line.left.abs().format()}
                     </span>
                   </>
                 )}
@@ -931,19 +934,20 @@ function formLines(json = ""): Line[] {
  *  An empty dispatchKg becomes the lines' total (mutate fills it in). */
 function lineCheck(values: Values) {
   const rows = formLines(values.poLines);
-  const total = rows.reduce((a, row) => a + (Number(row.kg) || 0), 0);
-  const target = Number(values.dispatchKg) || 0;
-  const left = target - total;
-  const even = !target || Math.abs(left) < 0.005;
+  const total = Quantity.sum(
+    rows.map((row) => Weight.of(Number(row.kg))),
+    kgUnit,
+  );
+  const target = Weight.of(Number(values.dispatchKg));
+  const left = target.minus(total);
+  const even = target.isZero() || sameKg(total, target);
   const gap = !rows.length
     ? "ยังไม่ได้เลือก PO เนื้อ"
     : even
       ? rows.every((row) => row.poLotId && row.kg.trim())
         ? ""
         : "บรรทัด PO เนื้อยังไม่ครบ"
-      : left > 0
-        ? `ขาด ${kgText(left)}`
-        : `เกิน ${kgText(-left)}`;
+      : `${left.isPositive() ? "ขาด" : "เกิน"} ${left.abs().format()}`;
   return { total, target, gap };
 }
 
@@ -971,11 +975,10 @@ function noteFigures(
           { label: "คงเหลือตอนนี้", value: "—" },
           { label: "หลังจัดสรร", value: "—" },
         ];
-      const now = Weight.of(
+      const now =
         at === centralPlace
           ? centralMeatStock(rest, v.meatType)
-          : branchItem(rest, at, v.meatType, date).remaining,
-      );
+          : branchItem(rest, at, v.meatType, date).remaining;
       const after = kg && (sign > 0 ? now.plus(kg) : now.minus(kg));
       return [
         // Blue for what is held now; red where it drops, green where it grows.
@@ -1018,10 +1021,14 @@ function noteFigures(
     const kg = lines.target;
     const line = v.lineId || undefined;
     const room = lotId ? remainingKg(db, lotId, target?.id, line) : null;
+    const after = room?.minus(kg);
     return {
       rows: [
-        { label: "น้ำหนักรวมจาก PO เนื้อ", value: kgText(lines.total) },
-        { label: "น้ำหนักที่ส่ง", value: kg ? kgText(kg) : "—" },
+        { label: "น้ำหนักรวมจาก PO เนื้อ", value: lines.total.format() },
+        {
+          label: "น้ำหนักที่ส่ง",
+          value: kg.isZero() ? "—" : kg.format(),
+        },
         {
           label: "ส่วนต่าง",
           value: lines.gap || "ครบ",
@@ -1029,13 +1036,13 @@ function noteFigures(
         },
         {
           label: "PO รมควันรับได้อีก",
-          value: room === null ? "—" : kgText(room),
+          value: room?.format({ signed: true }) ?? "—",
           rule: true,
         },
         {
           label: "คงเหลือหลังส่งรอบนี้",
-          value: room === null ? "—" : kgText(room - kg),
-          tone: room !== null && room - kg < 0 ? "warning" : undefined,
+          value: after?.format({ signed: true }) ?? "—",
+          tone: after?.isNegative() ? "warning" : undefined,
         },
       ],
       note:
@@ -1052,22 +1059,21 @@ function noteFigures(
     if (!round)
       return { rows: [], note: "ตัวเลขจะขึ้นเมื่อเลือกรอบส่งไปรมควัน" };
     if (kind === "cmReceive") {
-      const got = typed("receivedKg") ? Number(v.receivedKg) : null;
-      const diff = got === null ? 0 : got - round.sentKg;
-      const same = Math.abs(diff) < 0.005;
+      const got = typed("receivedKg") ? Weight.of(Number(v.receivedKg)) : null;
+      const diff = got?.minus(round.sentKg);
+      const same = got && sameKg(got, round.sentKg);
       return {
         rows: [
-          { label: "น้ำหนักที่ส่งรอบนี้", value: kgText(round.sentKg) },
-          { label: "น้ำหนักรับจริง", value: got === null ? "—" : kgText(got) },
+          { label: "น้ำหนักที่ส่งรอบนี้", value: round.sentKg.format() },
+          { label: "น้ำหนักรับจริง", value: got?.format() ?? "—" },
           {
             label: "ส่วนต่างจากที่ส่ง",
-            value:
-              got === null
-                ? "—"
-                : same
-                  ? "ตรงกัน"
-                  : `${diff > 0 ? "+" : "−"}${kgText(Math.abs(diff))}`,
-            tone: got === null ? undefined : same ? "success" : "warning",
+            value: !diff
+              ? "—"
+              : same
+                ? "ตรงกัน"
+                : `${diff.isPositive() ? "+" : "−"}${diff.abs().format()}`,
+            tone: !diff ? undefined : same ? "success" : "warning",
             rule: true,
           },
         ],
@@ -1075,31 +1081,31 @@ function noteFigures(
     }
     // The base: what Chef House received this round, else what was sent.
     const base = round.received ? round.receivedKg : round.sentKg;
-    const smoked = typed("smokedKg") ? Number(v.smokedKg) : null;
-    const waste = smoked === null ? 0 : base - smoked;
+    const smoked = typed("smokedKg") ? Weight.of(Number(v.smokedKg)) : null;
+    const waste = smoked && base.minus(smoked);
     return {
       rows: [
         {
           label: round.received
             ? "น้ำหนักที่ Chef House รับ"
             : "น้ำหนักที่ส่งรอบนี้",
-          value: kgText(base),
+          value: base.format(),
         },
         {
           label: "น้ำหนักหลังรมควัน",
-          value: smoked === null ? "—" : kgText(smoked),
+          value: smoked?.format() ?? "—",
         },
         {
           label: "Waste",
-          value: smoked === null ? "—" : kgText(waste),
+          value: waste?.format({ signed: true }) ?? "—",
           rule: true,
         },
         {
           label: "Waste %",
           value:
-            smoked === null || base <= 0
-              ? "—"
-              : `${qty((waste / base) * 100)}%`,
+            waste && base.isPositive()
+              ? `${plainNumber((waste.value / base.value) * 100)}%`
+              : "—",
         },
       ],
     };
@@ -1201,7 +1207,7 @@ function PoLinesControl({
     row.poLotId ? choiceOf(row.poLotId, row.poLineId) : "";
   const held = (poLotId: string, poLineId = "L1") =>
     poInfo(db, poLotId, exceptId).lines.find((line) => line.id === poLineId)
-      ?.heldKg ?? 0;
+      ?.heldKg ?? Weight.zero;
   // The PO lines of the raw kind the PO รมควัน line sends (every kind with no PO รมควัน) with
   // meat left, unless a row already names one.
   const raw = lotId ? orderLine(db, lotId, values.lineId)?.meatType : undefined;
@@ -1215,14 +1221,14 @@ function PoLinesControl({
         label: [
           lotLabel(db, lot.id),
           lines.length > 1 && meatTypeName(db.config, line.meatType),
-          `${qty(held(lot.id, line.id))} กก.`,
+          held(lot.id, line.id).format(),
         ]
           .filter(Boolean)
           .join(" · "),
         offered:
           !archived.has(lot.id) &&
           (!raw || line.meatType === raw) &&
-          held(lot.id, line.id) > 0.005,
+          held(lot.id, line.id).gt(kgSlack),
       }));
     })
     .filter(
@@ -1232,15 +1238,15 @@ function PoLinesControl({
   const pick = (index: number, choice: string) => {
     const [poLotId = "", poLineId] = choice ? choice.split("|") : [];
     const kg = poLotId
-      ? kgValue(
+      ? String(
           prefillLineKg(
             db,
             poLotId,
             rows.filter((_, i) => i !== index),
-            Number(values.dispatchKg) || null,
+            Weight.of(Number(values.dispatchKg)),
             exceptId,
             poLineId,
-          ),
+          ).value,
         )
       : "";
     write(

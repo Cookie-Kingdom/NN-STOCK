@@ -34,7 +34,7 @@ import { useNoteEdit } from "@/components/organisms/shared/useEntryActions";
 import { type RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, fmt, qty } from "@/lib/format";
+import { baht, dateLabel, fmt, plainNumber } from "@/lib/format";
 import { attachmentsOf } from "@/lib/attachment-name";
 import { latestDatabase } from "@/lib/persistence";
 import {
@@ -47,6 +47,7 @@ import {
   ledgerRows,
   lineMeatType,
   lotInfo,
+  sameKg,
   lotLines,
   meatTypeName,
   missingKeys,
@@ -66,6 +67,7 @@ import {
   type RoundKind,
   type Values,
 } from "@/lib/store";
+import { Quantity, Weight } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 /** A figure the web cannot work out until more is jotted. */
@@ -86,9 +88,11 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
   </div>
 );
 
-/** A weight; a negative one is red. */
-const Kg = ({ value }: { value: number }) => (
-  <span className={cn(value < 0 && "text-danger")}>{qty(value)} กก.</span>
+/** A weight; a negative one is red. `signed`: a difference, which says how far below zero. */
+const Kg = ({ value, signed }: { value: Quantity; signed?: boolean }) => (
+  <span className={cn(value.isNegative() && "text-danger")}>
+    {value.format({ signed })}
+  </span>
 );
 
 /** The page's props, plus what this page lets the account jot. */
@@ -306,7 +310,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       <>
         {empty
           ? `${missingText} ${empty} ช่อง`
-          : `ฝากไว้ ${qty(info.heldKg)} กก.`}
+          : `ฝากไว้ ${info.heldKg.format()}`}
         {info.wastePending && (
           <span
             className="size-2 rounded-full bg-warning"
@@ -323,9 +327,8 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       lot,
       yellow > 0,
       <>
-        {remainingKg < 0
-          ? `เกิน ${qty(-remainingKg)} กก.`
-          : `เหลือ ${qty(remainingKg)} กก.`}
+        {remainingKg.isNegative() ? "เกิน" : "เหลือ"}{" "}
+        {remainingKg.abs().format()}
       </>,
       yellow > 0 && (
         <CountPill aria-label={`${missingText} ${yellow} อย่าง`}>
@@ -696,13 +699,13 @@ const invoiceSpots: Spot[] = [
 ];
 
 /** "ตรง" when the weight received is the weight sent, else how far off. */
-const diffBadge = (diff: number) =>
-  Math.abs(diff) < 0.005 ? (
+const diffBadge = (diff: Quantity) =>
+  sameKg(diff, Weight.zero) ? (
     <Badge tone="success">ตรง</Badge>
   ) : (
     <Badge tone="warning">
-      {diff < 0 ? "−" : "+"}
-      {qty(Math.abs(diff))} กก.
+      {diff.isNegative() ? "−" : "+"}
+      {diff.abs().format()}
     </Badge>
   );
 
@@ -794,7 +797,7 @@ function RoundCard({
         </Button>
       </div>
       <p className="m-0 text-body-sm tabular-nums">
-        ส่ง <strong>{qty(round.sentKg)} กก.</strong>
+        ส่ง <strong>{round.sentKg.format()}</strong>
         {lines.length > 0 && (
           <span className="text-text-secondary">
             {" "}
@@ -802,7 +805,7 @@ function RoundCard({
             {lines
               .map(
                 (line) =>
-                  `${lotLabel(db, line.poLotId)}${poLine(line.poLotId, line.poLineId)} ${qty(line.kg)} กก.`,
+                  `${lotLabel(db, line.poLotId)}${poLine(line.poLotId, line.poLineId)} ${line.kg.format()}`,
               )
               .join(", ")}
           </span>
@@ -832,7 +835,8 @@ function RoundCard({
           "cmReceive",
           round.received ? (
             <>
-              {qty(round.receivedKg)} กก. {diffBadge(round.receiveDiffKg ?? 0)}
+              {round.receivedKg.format()}{" "}
+              {round.receiveDiffKg && diffBadge(round.receiveDiffKg)}
             </>
           ) : (
             <MissingMark />
@@ -844,11 +848,12 @@ function RoundCard({
             <MissingMark />
           ) : (
             <>
-              {qty(round.smokedKg)} กก.
-              {round.boxes > 0 && ` · ${qty(round.boxes)} กล่อง`}
+              {round.smokedKg.format()}
+              {round.boxes.isPositive() && ` · ${round.boxes.format()}`}
               <span>
-                Waste {qty(round.wasteKg)} กก.
-                {round.wastePct !== null && ` (${qty(round.wastePct)}%)`}
+                Waste {round.wasteKg.format({ signed: true })}
+                {round.wastePct !== null &&
+                  ` (${plainNumber(round.wastePct)}%)`}
               </span>
             </>
           ),
@@ -856,7 +861,7 @@ function RoundCard({
         {step(
           "return",
           <>
-            {qty(round.returnKg)} กก. · ค่าขนส่ง {baht(round.shippingFee)}
+            {round.returnKg.format()} · ค่าขนส่ง {baht(round.shippingFee)}
           </>,
         )}
       </div>
@@ -982,11 +987,13 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
   const of = (kind: Parameters<typeof entries>[1]) => entries(db, kind, lot.id);
   const order = of("smokeOrder").at(-1);
   const invoice = invoiceOf(db, lot.id);
-  const over = info.remainingKg < 0;
-  const share = info.capacityKg ? info.sentKg / info.capacityKg : 0;
+  const over = info.remainingKg.isNegative();
+  const share = info.capacityKg.isZero()
+    ? 0
+    : info.sentKg.value / info.capacityKg.value;
   // The waste % over the rounds weighed so far.
   const weighed = info.rounds.filter((round) => round.wasteKg !== null);
-  const base = weighed.reduce((a, round) => a + round.wasteBaseKg, 0);
+  const base = Quantity.sum(weighed.map((round) => round.wasteBaseKg));
   const documents = [
     ...of("smokeOrder").map((e) => (
       <DocumentPrintButton
@@ -1055,10 +1062,10 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
             id: line.id,
             cells: [
               smokeLineName(db.config, line.line),
-              `${qty(line.capacityKg)} กก.`,
-              `${qty(line.sentKg)} กก.`,
-              <Kg key="left" value={line.remainingKg} />,
-              `${qty(line.backKg)} กก.`,
+              line.capacityKg.format(),
+              line.sentKg.format(),
+              <Kg key="left" value={line.remainingKg} signed />,
+              line.backKg.format(),
               <Kg key="central" value={line.centralKg} />,
               info.fee ? baht(line.feeShare) : unknown,
               line.costPerKg === null ? unknown : `฿${fmt(line.costPerKg)}`,
@@ -1080,22 +1087,22 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
       )}
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-body-sm tabular-nums">
-          ส่งแล้ว <strong>{qty(info.sentKg)}</strong> / {qty(info.capacityKg)}{" "}
-          กก. ·{" "}
+          ส่งแล้ว <strong>{info.sentKg.digits()}</strong> /{" "}
+          {info.capacityKg.format()} ·{" "}
           {over ? (
             <strong className="text-warning">
-              เกิน {qty(-info.remainingKg)} กก.
+              เกิน {info.remainingKg.abs().format()}
             </strong>
           ) : (
-            <>เหลือ {qty(info.remainingKg)} กก.</>
+            <>เหลือ {info.remainingKg.format()}</>
           )}
         </p>
         <div
           role="progressbar"
           aria-label="น้ำหนักที่ส่งไปรมแล้ว"
           aria-valuemin={0}
-          aria-valuemax={info.capacityKg}
-          aria-valuenow={info.sentKg}
+          aria-valuemax={info.capacityKg.value}
+          aria-valuenow={info.sentKg.value}
           className="h-2 overflow-hidden rounded-full bg-surface-sunken"
         >
           <div
@@ -1159,17 +1166,18 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
       )}
       <h3 className={section}>สรุปทั้ง PO</h3>
       <dl className={facts}>
-        <Fact label="น้ำหนักรับที่ Chef House">{qty(info.receivedKg)} กก.</Fact>
+        <Fact label="น้ำหนักรับที่ Chef House">{info.receivedKg.format()}</Fact>
         <Fact label="น้ำหนักหลังรมควัน">
-          {qty(info.backKg)} กก. <Small>{qty(info.boxes)} กล่องรมควัน</Small>
+          {info.backKg.format()}{" "}
+          <Small>{info.boxes.digits()} กล่องรมควัน</Small>
         </Fact>
         <Fact label="Waste">
-          {base
-            ? `${qty(info.wasteKg)} กก. (${qty((info.wasteKg / base) * 100)}%)`
-            : unknown}
+          {base.isZero()
+            ? unknown
+            : `${info.wasteKg.format({ signed: true })} (${plainNumber((info.wasteKg.value / base.value) * 100)}%)`}
         </Fact>
         <Fact label="Yield">
-          {info.yield === null ? unknown : `${qty(info.yield * 100)}%`}
+          {info.yield === null ? unknown : `${plainNumber(info.yield * 100)}%`}
         </Fact>
         <Fact label="ค่าเนื้อ">
           {info.linked ? baht(info.meatCost) : unknown}
@@ -1257,18 +1265,14 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
       </div>
       <dl className={facts}>
         <Fact label="เนื้อ">
-          {many || typed("orderedKg") ? `${qty(terms.meatKg)} กก.` : none}{" "}
+          {many || typed("orderedKg") ? terms.meatKg.format() : none}{" "}
           {byInvoice("orderedKg")}
         </Fact>
         <Fact label="เนื้อสไลด์">
-          {info.slicedKg === null ? (
-            <Small>ยังไม่ได้ระบุ</Small>
-          ) : (
-            `${qty(info.slicedKg)} กก.`
-          )}
+          {info.slicedKg?.format() ?? <Small>ยังไม่ได้ระบุ</Small>}
         </Fact>
         <Fact label="เนื้อรอรับ">
-          {qty(terms.wasteKg)} กก. {byInvoice("wasteKg")}
+          {terms.wasteKg.format()} {byInvoice("wasteKg")}
         </Fact>
         {/* Lost to the saw: bought − sliced − waiting. Red below zero (typed more than bought). */}
         <Fact label="Waste จากการสไลด์">
@@ -1276,9 +1280,13 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
             <Small>ยังไม่ได้ระบุเนื้อสไลด์</Small>
           ) : (
             <>
-              <Kg value={info.lossKg} />
-              {terms.meatKg > 0 && (
-                <Small> ({qty((info.lossKg / terms.meatKg) * 100)}%)</Small>
+              <Kg value={info.lossKg} signed />
+              {terms.meatKg.isPositive() && (
+                <Small>
+                  {" "}
+                  ({plainNumber((info.lossKg.value / terms.meatKg.value) * 100)}
+                  %)
+                </Small>
               )}
             </>
           )}
@@ -1290,11 +1298,11 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
           </Fact>
         )}
         <Fact label="มูลค่า">
-          {(many ? terms.priced : terms.meatKg && terms.price)
+          {(many ? terms.priced : !terms.meatKg.isZero() && terms.price)
             ? baht(terms.amount)
             : unknown}
         </Fact>
-        <Fact label="น้ำหนักที่ส่งไปรมแล้ว">{qty(info.sentKg)} กก.</Fact>
+        <Fact label="น้ำหนักที่ส่งไปรมแล้ว">{info.sentKg.format()}</Fact>
         <Fact label="เนื้อที่ฝากไว้กับผู้ขาย">
           <Kg value={info.heldKg} />
         </Fact>
@@ -1320,14 +1328,14 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
             cells: [
               meatTypeName(db.config, line.meatType),
               <>
-                {qty(line.orderedKg)} กก. {byInvoice("orderedKg", line.id)}
+                {line.orderedKg.format()} {byInvoice("orderedKg", line.id)}
               </>,
               <>
                 {line.price ? baht(line.price) : none}{" "}
                 {byInvoice("price", line.id)}
               </>,
               line.amount ? baht(line.amount) : unknown,
-              `${qty(line.sentKg)} กก.`,
+              line.sentKg.format(),
               <Kg key="held" value={line.heldKg} />,
             ],
           }))}
@@ -1345,7 +1353,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
                   ws.jot({
                     kind: "ownerWasteReceive",
                     lotId: po.id,
-                    values: { receivedKg: String(info.wasteKg) },
+                    values: { receivedKg: String(info.wasteKg.value) },
                   })
                 }
               >
@@ -1355,7 +1363,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
           }
         >
           <strong className="tabular-nums">
-            เนื้อรอรับ {qty(info.wasteKg)} กก.
+            เนื้อรอรับ {info.wasteKg.format()}
           </strong>
         </Notice>
       ) : (
@@ -1374,7 +1382,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
               },
             ]}
           >
-            รับเนื้อรอรับแล้ว {qty(info.wasteReceivedKg)} กก. ·{" "}
+            รับเนื้อรอรับแล้ว {info.wasteReceivedKg.format()} ·{" "}
             {dateLabel(received.date)}
           </InlineNote>
         )

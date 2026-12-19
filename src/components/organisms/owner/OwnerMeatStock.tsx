@@ -13,8 +13,9 @@ import { EditCell } from "@/components/molecules/EditCell";
 import { Cell, StockTable } from "@/components/organisms/branch/BranchStock";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { qty, thaiDay } from "@/lib/format";
+import { thaiDay } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
+import { Quantity, Weight, kgUnit } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import {
   branchItem,
@@ -24,6 +25,7 @@ import {
   editMeatStock,
   ingredientList,
   isMeatItem,
+  kgSlack,
   lotMeatType,
   meatStock,
   meatTypes,
@@ -59,6 +61,8 @@ import {
 
 const none = <Muted as="span">—</Muted>;
 const under = "block text-caption font-normal";
+/** Below zero by 5 g or more: the few grams a split weight loses are no shortage. */
+const isShort = (q: Quantity) => !q.plus(kgSlack).isPositive();
 
 /** Each branch's day on `sheet`: saved (and by whom) or waiting. */
 export function SheetStatus({
@@ -109,8 +113,8 @@ export function SheetCells({
   );
   const wasted = (
     <>
-      {qty(waste)} {item.unit}
-      {waste > 0 && (
+      {waste.format()}
+      {waste.isPositive() && (
         <span className={`${under} whitespace-normal`}>
           {reason || <MissingMark>ยังไม่ได้จดสาเหตุ</MissingMark>}
         </span>
@@ -119,10 +123,12 @@ export function SheetCells({
   );
   return (
     <>
-      <Cell right tone={remaining <= -0.005 ? "danger" : undefined}>
-        {qty(remaining)} {item.unit}
+      <Cell right tone={isShort(remaining) ? "danger" : undefined}>
+        {remaining.format()}
         {!saved && <span className={under}>ยังไม่บันทึกวันนี้</span>}
-        {stacked && waste > 0 && <span className={under}>Waste {wasted}</span>}
+        {stacked && waste.isPositive() && (
+          <span className={under}>Waste {wasted}</span>
+        )}
       </Cell>
       {!stacked && <Cell right>{saved ? wasted : none}</Cell>}
     </>
@@ -150,7 +156,12 @@ export function WasteWeekCard({
   const items = new Map<
     string,
     Material & {
-      lines: { date: string; branch: string; waste: number; reason: string }[];
+      lines: {
+        date: string;
+        branch: string;
+        waste: Quantity;
+        reason: string;
+      }[];
     }
   >();
   for (const { branch, items: list } of weeks)
@@ -182,8 +193,7 @@ export function WasteWeekCard({
                   รวม 7 วัน
                 </Cell>
                 <Cell right className="font-semibold">
-                  {qty(item.lines.reduce((a, line) => a + line.waste, 0))}{" "}
-                  {item.unit}
+                  {Quantity.sum(item.lines.map((line) => line.waste)).format()}
                 </Cell>
                 <Cell />
               </tr>
@@ -196,9 +206,7 @@ export function WasteWeekCard({
                       {thaiDay(line.date)}
                     </Cell>
                     <Cell className="whitespace-nowrap">สาขา{line.branch}</Cell>
-                    <Cell right>
-                      {qty(line.waste)} {item.unit}
-                    </Cell>
+                    <Cell right>{line.waste.format()}</Cell>
                     <Cell>
                       {line.reason || (
                         <MissingMark>ยังไม่ได้จดสาเหตุ</MissingMark>
@@ -266,7 +274,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   const { waiting, held, whereOf, legacyHeld, heldKg, centralKg } =
     useMemo(() => {
       const { waiting } = meatStock(db);
-      // Each PO line apart. Over-dispatches remain visible as negative raw stock, too.
+      // Each PO line apart, one sent past what it held (old data) too.
       const held = purchaseLots(db)
         .filter((lot) => !lot.old)
         .flatMap((lot) =>
@@ -277,7 +285,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
             meatType: line.meatType,
           })),
         )
-        .filter(({ kg }) => kg !== 0);
+        .filter(({ kg }) => !kg.isZero());
       const lines = new Map(
         stockLines(db, today).map((line) => [line.sku, line]),
       );
@@ -288,23 +296,27 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       const whereOf = (item: Material) => {
         if (!isMeatItem(item.id)) {
           const line = lines.get(item.sku);
+          const zero = Quantity.zero(item.unit);
           return {
             code: item.sku,
-            central: line?.at[centralPlace] ?? 0,
-            transit: line?.inTransit ?? 0,
+            central: line?.at[centralPlace] ?? zero,
+            transit: line?.inTransit ?? zero,
           };
         }
         return {
           code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
           central: centralMeatStock(db, item.id),
-          transit: sent
-            .filter(
-              (e) =>
-                (e.lotId
-                  ? lotMeatType(db, e.lotId, e.values.lineId)
-                  : e.values.meatType) === item.id,
-            )
-            .reduce((a, e) => a + Number(e.values.qty || 0), 0),
+          transit: Quantity.sum(
+            sent
+              .filter(
+                (e) =>
+                  (e.lotId
+                    ? lotMeatType(db, e.lotId, e.values.lineId)
+                    : e.values.meatType) === item.id,
+              )
+              .map((e) => Weight.of(Number(e.values.qty))),
+            kgUnit,
+          ),
         };
       };
       /** Whether any kind of meat still holds an old (unsplit) figure somewhere. */
@@ -313,24 +325,26 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           id: type.id,
           sku: type.code,
           name: type.name,
-          unit: "กก.",
+          unit: kgUnit,
         });
         return (
-          stock.central !== 0 ||
-          stock.transit !== 0 ||
+          !stock.central.isZero() ||
+          !stock.transit.isZero() ||
           branches.some(
-            (branch) => branchItem(db, branch, type.id, today).remaining !== 0,
+            (branch) =>
+              !branchItem(db, branch, type.id, today).remaining.isZero(),
           )
         );
       });
       // The head's figures: the เนื้อดิบ table's ฝากผู้ขาย and the cooked table's คลังกลาง, summed.
       const raw = new Set(rawMeatTypes(db.config).map((type) => type.id));
-      const heldKg = held
-        .filter((po) => raw.has(po.meatType))
-        .reduce((a, po) => a + po.kg, 0);
-      const centralKg = cookedMeatTypes(db.config).reduce(
-        (a, type) => a + centralMeatStock(db, type.id),
-        0,
+      const heldKg = Quantity.sum(
+        held.filter((po) => raw.has(po.meatType)).map((po) => po.kg),
+        kgUnit,
+      );
+      const centralKg = Quantity.sum(
+        cookedMeatTypes(db.config).map((type) => centralMeatStock(db, type.id)),
+        kgUnit,
       );
       return { waiting, held, whereOf, legacyHeld, heldKg, centralKg };
     }, [db, today]);
@@ -338,7 +352,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   const meatEdit = (
     id: string,
     name: string,
-    kg: number,
+    kg: Quantity,
     scope: "direct" | "central",
   ) => {
     const key = `${scope}:${id}`;
@@ -375,14 +389,14 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           disabled={!!types.find((type) => type.id === id)?.removed}
           start={() => ({
             name,
-            kg: String(+kg.toFixed(2)),
+            kg: String(kg.value),
             previousName: name,
-            previousKg: String(+kg.toFixed(2)),
+            previousKg: String(kg.value),
             ...(scope === "central"
               ? Object.fromEntries(
                   branches.flatMap((branch) => {
                     const balance = String(
-                      +branchItem(db, branch, id, today).remaining.toFixed(2),
+                      branchItem(db, branch, id, today).remaining.value,
                     );
                     return [
                       [branch, balance],
@@ -405,12 +419,12 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       >
         <Stat
           label="เนื้อดิบฝากผู้ขาย"
-          value={`${qty(heldKg)} กก.`}
+          value={heldKg.format()}
           note="ยอดฝากผู้ขายรวมจาก PO เนื้อ"
         />
         <Stat
           label="เนื้อรมควันที่คลังกลาง"
-          value={`${qty(centralKg)} กก.`}
+          value={centralKg.format()}
           note="เนื้อปรุงสุกที่คลังกลาง รวมทุกรหัส"
         />
         {/* The page's jot buttons, a tile each: two tracks of the row, the row's gap between. */}
@@ -466,14 +480,17 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
               ({ lot, round }) =>
                 orderLine(db, lot.id, round.lineId)?.meatType === type.id,
             );
-            const kg = pos.reduce((sum, po) => sum + po.kg, 0);
+            const kg = Quantity.sum(
+              pos.map((po) => po.kg),
+              kgUnit,
+            );
             if (type.removed && !pos.length && !processing.length) return null;
             return (
               <tr key={type.id}>
                 <Cell className="font-mono text-accent">{type.code}</Cell>
                 <Cell className="font-semibold">{type.name}</Cell>
-                <Cell right tone={kg <= -0.005 ? "danger" : undefined}>
-                  {qty(kg)} กก.
+                <Cell right tone={isShort(kg) ? "danger" : undefined}>
+                  {kg.format()}
                 </Cell>
                 <Cell>
                   {pos.length || processing.length ? (
@@ -485,7 +502,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                         {pos.map(({ lot, kg, lineId }) => (
                           <span key={`${lot.id}:${lineId}`}>
                             {lot.poId} · {lot.values.supplier} · ฝากผู้ขาย{" "}
-                            {qty(kg)} กก.
+                            {kg.format()}
                           </span>
                         ))}
                         {processing.map(({ lot, round }) => (
@@ -495,7 +512,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                           >
                             <span>
                               {lot.poId} · {round.number} · Chef House · ส่ง{" "}
-                              {qty(round.sentKg)} กก. · รอจดหลังรมควัน
+                              {round.sentKg.format()} · รอจดหลังรมควัน
                             </span>
                             <Button
                               variant="table-secondary"
@@ -556,7 +573,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     id: type.id,
                     sku: type.code,
                     name: type.name,
-                    unit: "กก.",
+                    unit: kgUnit,
                     removed: type.removed,
                   }))
                 : sheetItems(db, "meat").filter((item) => !isMeatItem(item.id))
@@ -567,17 +584,19 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                 );
                 if (
                   group.legacy &&
-                  !central &&
-                  !transit &&
-                  sheets.every((sheet) => !sheet.remaining)
+                  central.isZero() &&
+                  transit.isZero() &&
+                  sheets.every((sheet) => sheet.remaining.isZero())
                 )
                   return null;
-                const total =
-                  central +
-                  transit +
-                  sheets.reduce((a, sheet) => a + sheet.remaining, 0);
+                const total = Quantity.sum([
+                  central,
+                  transit,
+                  ...sheets.map((sheet) => sheet.remaining),
+                ]);
                 // Never set at a branch and nothing anywhere: no figure yet, grey (as Inventory).
-                const unset = sheets.every((sheet) => !sheet.set) && !total;
+                const unset =
+                  sheets.every((sheet) => !sheet.set) && total.isZero();
                 // A row deleted in Settings only while it has a figure.
                 if (item.removed && unset) return null;
                 // A kind of meat: its name and central balance. An ingredient: its balances.
@@ -607,9 +626,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     ) : (
                       <Cell
                         right
-                        tone={central <= -0.005 ? "danger" : undefined}
+                        tone={isShort(central) ? "danger" : undefined}
                       >
-                        {qty(central)} {item.unit}
+                        {central.format()}
                       </Cell>
                     )}
                     {branches.map((branch) =>
@@ -626,13 +645,19 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                         />
                       ),
                     )}
-                    <Cell right>{transit ? qty(transit) : none}</Cell>
-                    <Cell right tone={total <= -0.005 ? "danger" : undefined}>
-                      {qty(total)} {item.unit}
+                    <Cell right>
+                      {transit.isZero() ? none : transit.digits()}
+                    </Cell>
+                    <Cell right tone={isShort(total) ? "danger" : undefined}>
+                      {total.format()}
                     </Cell>
                     <Cell
                       tone={
-                        unset ? undefined : total <= 0 ? "danger" : "success"
+                        unset
+                          ? undefined
+                          : total.isPositive()
+                            ? "success"
+                            : "danger"
                       }
                       className={cn(
                         "whitespace-nowrap",
@@ -641,9 +666,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     >
                       {unset
                         ? "ยังไม่ตั้งยอด"
-                        : total <= 0
-                          ? "หมด"
-                          : "พร้อมใช้"}
+                        : total.isPositive()
+                          ? "พร้อมใช้"
+                          : "หมด"}
                     </Cell>
                     <Cell right className="py-1.5">
                       {group.legacy ? null : meat ? (

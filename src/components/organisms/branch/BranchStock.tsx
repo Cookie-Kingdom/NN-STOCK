@@ -11,7 +11,7 @@ import { grid, td, th } from "@/components/organisms/shared/tableCell";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { dateLabel, qty as fmt, thaiDay } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   isItemCode,
@@ -22,6 +22,7 @@ import {
   titles,
   type Entry,
 } from "@/lib/store";
+import { Quantity, kgUnit } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { DailySheet } from "./DailySheet";
 
@@ -103,91 +104,15 @@ export function StockTable({
 }
 
 /** What is left: red below zero. */
-export const Left = ({ n }: { n: number }) => (
-  <Cell right tone={n < 0 ? "danger" : undefined}>
-    {fmt(n)}
+export const Left = ({ n }: { n: Quantity }) => (
+  <Cell right tone={n.isNegative() ? "danger" : undefined}>
+    {n.digits()}
   </Cell>
 );
 
-/** What is left at one place and its last count. */
-export type Held = { qty: number; countedOn: string; stale: boolean };
-
-/** One place's cell of a row: the figure, and under it the last count. Red with nothing
- *  left, yellow with a late count; no cell at all (a dash) where the item cannot be. */
-export function HeldCell({ held, today }: { held?: Held; today: string }) {
-  if (!held)
-    return (
-      <Cell right>
-        <Muted as="span">—</Muted>
-      </Cell>
-    );
-  const { qty, countedOn, stale } = held;
-  return (
-    <Cell right tone={qty <= 0 ? "danger" : stale ? "warning" : undefined}>
-      {fmt(qty)}
-      <span className="block text-caption font-normal">
-        {!countedOn
-          ? "ยังไม่เคยนับ"
-          : countedOn === today
-            ? "นับวันนี้"
-            : `นับ ${thaiDay(countedOn)}${stale ? " · เกิน 7 วัน" : ""}`}
-      </span>
-    </Cell>
-  );
-}
-
-/** A row's status: out, a late count (`late` says it, and where), or ready. */
-export function StatusCell({
-  total,
-  late,
-  className,
-}: {
-  total: number;
-  late?: string;
-  className?: string;
-}) {
-  return (
-    <Cell
-      tone={total <= 0 ? "danger" : late ? "warning" : "success"}
-      className={cn("whitespace-nowrap", className)}
-    >
-      {total <= 0 ? "หมด" : late || "พร้อมใช้"}
-    </Cell>
-  );
-}
-
-/** A row's total and status over `places`. `extra` is what the row holds where nothing is
- *  counted (the central warehouse, in transit): in the total, never late. */
-export function StatusCells({
-  at,
-  places,
-  extra = 0,
-  className,
-}: {
-  at: Record<string, Held>;
-  places: string[];
-  extra?: number;
-  /** Of the status cell. */
-  className?: string;
-}) {
-  const total = places.reduce(
-    (sum, place) => sum + (at[place]?.qty ?? 0),
-    extra,
-  );
-  const late = places.filter((place) => at[place]?.stale);
-  return (
-    <>
-      <Cell right tone={total < 0 ? "danger" : undefined}>
-        {fmt(total)}
-      </Cell>
-      <StatusCell
-        total={total}
-        late={late.length ? `ยังไม่ได้นับ: ${late.join(", ")}` : undefined}
-        className={className}
-      />
-    </>
-  );
-}
+/** What a transfer sent: smoked meat in kg, a SKU by its own count. */
+const sentQty = ({ lotId, values: v }: Entry) =>
+  Quantity.of(Number(v.qty), lotId || v.meatType ? kgUnit : "");
 
 /** A branch's Stock: the smoked meat sent to it waiting to be confirmed (a transfer on a PO
  *  รมควัน, only while there is any), then the daily sheet of its meat, its raw rice (a branch
@@ -211,21 +136,21 @@ export function BranchMeatStock({ ws }: { ws: Workspace }) {
 function PendingTransfers({ ws, rows }: { ws: Workspace; rows: Entry[] }) {
   const { account, today } = ws;
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
-  const receive = async ({ id, values: v }: Entry) => {
+  const receive = async (e: Entry) => {
     setError("");
     const next = await run(() =>
       mutate(
         latestDatabase(),
         account,
         "transferReceive",
-        { transferId: id },
+        { transferId: e.id },
         "",
         today,
       ),
     );
     if (next)
       ws.setToast(
-        `จดแล้ว: ${titles.transferReceive} · ${v.itemName} ${fmt(Number(v.qty))}`,
+        `จดแล้ว: ${titles.transferReceive} · ${e.values.itemName} ${sentQty(e).digits()}`,
       );
   };
   return (
@@ -256,10 +181,7 @@ function PendingTransfers({ ws, rows }: { ws: Workspace; rows: Entry[] }) {
                 </span>
               )}
             </Cell>
-            <Cell right>
-              {fmt(Number(e.values.qty))}
-              {(e.lotId || e.values.meatType) && " กก."}
-            </Cell>
+            <Cell right>{sentQty(e).format()}</Cell>
             <Cell className="whitespace-nowrap max-md:hidden">
               {placeLabel(e.values.from)}
             </Cell>
@@ -298,7 +220,7 @@ export function BranchStock({ ws }: { ws: Workspace }) {
   const others = stockLines(db, today).filter(
     (line) =>
       !line.materialId &&
-      (line.at[branch] ?? 0) !== 0 &&
+      line.at[branch]?.isZero() === false &&
       (!word ||
         line.name.toLowerCase().includes(word) ||
         line.sku.toLowerCase().includes(word)),

@@ -105,6 +105,8 @@ export class Money {
   }
 }
 
+type DigitOptions = { signed?: boolean; places?: number; fixed?: boolean };
+
 /** A quantity of one unit ("กก." or a stock item's own), held in thousandths: a daily sheet
  *  takes 3 decimals, a page prints 2. As a balance it is never below 0. */
 export class Quantity {
@@ -156,6 +158,12 @@ export class Quantity {
   isNegative() {
     return this.milli < 0;
   }
+  isPositive() {
+    return this.milli > 0;
+  }
+  abs() {
+    return new Quantity(Math.abs(this.milli), this.unit);
+  }
   compare(other: Quantity) {
     return Math.sign(this.milli - other.milli);
   }
@@ -165,16 +173,18 @@ export class Quantity {
   lt(other: Quantity) {
     return this.milli < other.milli;
   }
-  /** Two decimals at most, no trailing zeros, grouped ("1,234.5"). Below 0 prints 0 (old
-   *  data), unless `signed`: a change, "-5". */
-  digits({ signed = false } = {}) {
+  /** Two decimals at most (`places`), no trailing zeros unless `fixed` (a document),
+   *  grouped ("1,234.5"). Below 0 prints 0 (old data), unless `signed`: a change, "-5". */
+  digits({ signed = false, places = 2, fixed = false }: DigitOptions = {}) {
     const milli = signed ? this.milli : Math.max(0, this.milli);
-    // To hundredths from the integer, so 1.005 prints 1.01 (the float 1.005 is 1.00499…).
-    const centi = toMinor(milli / 10, 1);
-    return (centi / 100).toLocaleString("th-TH", { maximumFractionDigits: 2 });
+    // Rounded from the integer, so 1.005 prints 1.01 (the float 1.005 is 1.00499…).
+    return roundTo(milli / 1000, places).toLocaleString("th-TH", {
+      minimumFractionDigits: fixed ? places : 0,
+      maximumFractionDigits: places,
+    });
   }
   /** "17.9 กก.", "3 ชิ้น"; just the digits when it has no unit. */
-  format(options?: { signed?: boolean }) {
+  format(options?: DigitOptions) {
     const digits = this.digits(options);
     return this.unit ? `${digits} ${this.unit}` : digits;
   }

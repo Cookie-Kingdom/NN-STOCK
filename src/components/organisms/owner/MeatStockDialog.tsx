@@ -11,7 +11,7 @@ import { Dialog } from "@/components/molecules/Dialog";
 import { FormField } from "@/components/molecules/FormField";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { qty } from "@/lib/format";
+
 import { newId } from "@/lib/id";
 import { latestDatabase } from "@/lib/persistence";
 import {
@@ -130,7 +130,7 @@ export function MeatStockDialog({
               />
             </FormField>
           )}
-          <Caption>คงเหลือคลังกลางรวมวันนี้ {qty(balance)} กก.</Caption>
+          <Caption>คงเหลือคลังกลางรวมวันนี้ {balance.format()}</Caption>
           <FormField
             label="วันที่"
             hint="บันทึกย้อนหลังได้ ยอดนับตามวันที่รับเข้า"

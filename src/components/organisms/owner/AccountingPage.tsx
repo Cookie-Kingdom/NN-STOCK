@@ -30,7 +30,7 @@ import { AttachmentList } from "@/components/organisms/shared/AttachmentList";
 import { grid, td, tf, th } from "@/components/organisms/shared/tableCell";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, qty } from "@/lib/format";
+import { baht, dateLabel, plainNumber } from "@/lib/format";
 import { periodName, rangeBuckets, shiftKey, stepName } from "@/lib/period";
 import {
   advances,
@@ -91,7 +91,7 @@ const versus = (now: number, before: number, none: string) => {
   return change === null
     ? none
     : change
-      ? `${change > 0 ? "มากกว่า" : "น้อยกว่า"}เดือนก่อน ${qty(Math.round(Math.abs(change) * 10) / 10)}%`
+      ? `${change > 0 ? "มากกว่า" : "น้อยกว่า"}เดือนก่อน ${plainNumber(Math.round(Math.abs(change) * 10) / 10)}%`
       : "เท่ากับเดือนก่อน";
 };
 const sourceColumn = "ที่มา / ประเภทบิล";
@@ -138,7 +138,7 @@ const columns: Column[] = [
     values: (row) => [row.purposeLabel ?? ledgerPurposes[row.purpose]],
   },
   { name: "Project", filter: "pick", values: (row) => [projectOf(row)] },
-  { name: "จำนวนซื้อ", filter: "min", figure: (row) => row.qty },
+  { name: "จำนวนซื้อ", filter: "min", figure: (row) => row.qty?.value ?? null },
   {
     name: "ยอดตาม PO (งบที่กันไว้)",
     filter: "min",
@@ -186,7 +186,7 @@ const sheet = (rows: LedgerRow[]) => [
     row.vendor,
     row.purposeLabel ?? ledgerPurposes[row.purpose],
     projectOf(row),
-    row.qty,
+    row.qty?.value ?? null,
     row.unit,
     row.poAmount,
     row.paid,
@@ -366,11 +366,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             <Muted as="span">{central}</Muted>
           )}
         </td>
-        <Num>
-          {row.qty === null
-            ? none
-            : `${qty(row.qty)}${row.unit && ` ${row.unit}`}`}
-        </Num>
+        <Num>{row.qty?.format() ?? none}</Num>
         <Num>{row.poAmount === null ? none : baht(row.poAmount)}</Num>
         {/* Green once the money is in; one still awaited keeps its sign, not the colour. */}
         <Num tone={moneyIn && row.status === "paid" ? "in" : undefined}>

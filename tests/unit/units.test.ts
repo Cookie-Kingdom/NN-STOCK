@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Money, Quantity, Weight } from "@/lib/units";
-import { baht, fmt, qty } from "@/lib/format";
+import { baht, fmt, plainNumber } from "@/lib/format";
 
 describe("Money", () => {
   it("adds exactly: 0.1 + 0.2 is 0.3, and -0 cannot occur", () => {
@@ -79,16 +79,23 @@ describe("Quantity", () => {
     expect(Weight.of(-3).format({ signed: true })).toBe("-3 กก.");
     expect(Quantity.sum([Weight.of(1), Weight.of(2)]).format()).toBe("3 กก.");
   });
+
+  it("prints to the gram or with its trailing zeros when asked", () => {
+    expect(Weight.of(1.005).digits({ places: 3 })).toBe("1.005");
+    expect(Weight.of(100).format({ fixed: true })).toBe("100.00 กก.");
+    expect(Weight.of(-0.001).abs().format({ places: 3 })).toBe("0.001 กก.");
+    expect(Weight.zero.isPositive()).toBe(false);
+  });
 });
 
 describe("format.ts goes through them", () => {
   it("never prints -0 from float residue", () => {
-    expect(qty(-0.0000001)).toBe("0");
-    expect(qty(17.9)).toBe("17.9");
+    expect(plainNumber(-0.0000001)).toBe("0");
+    expect(plainNumber(17.9)).toBe("17.9");
     // Rounded once, to the hundredth it prints.
-    expect(qty(1.0046)).toBe("1");
+    expect(plainNumber(1.0046)).toBe("1");
     // Signed as it comes: a change, a chart's axis.
-    expect(qty(-5)).toBe("-5");
+    expect(plainNumber(-5)).toBe("-5");
     expect(fmt(-0.001)).toBe("0.00");
     expect(baht(-0.004)).toBe("฿0.00");
     expect(baht(24000)).toBe("฿24,000.00");

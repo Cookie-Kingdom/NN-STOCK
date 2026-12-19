@@ -22,6 +22,7 @@ import {
 } from "@/lib/store";
 import { scopeDatabase } from "@/lib/role-scope";
 import { lastCode, productMeatKg } from "@/lib/store/model";
+import { Weight } from "@/lib/units";
 
 const owner: Actor = { role: "owner" };
 const branch: Actor = { role: "branch", branch: "ศาลาแดง" };
@@ -168,9 +169,11 @@ describe("raw and cooked meat", () => {
       day,
     );
     d = mutate(d, branch, "receive", { kg: "5" }, second.so, day);
-    expect(centralMeatStock(d, cooked)).toBe(105);
-    expect(centralMeatStock(d, "meat")).toBe(0);
-    expect(branchItem(d, branch.branch!, cooked, day).remaining).toBe(15);
+    expect(centralMeatStock(d, cooked)).toEqual(Weight.of(105));
+    expect(centralMeatStock(d, "meat")).toEqual(Weight.of(0));
+    expect(branchItem(d, branch.branch!, cooked, day).remaining).toEqual(
+      Weight.of(15),
+    );
     expect(rawMeatTypeOf(d.lots.find((lot) => lot.id === second.so))).toBe(
       "meat-other",
     );
@@ -181,7 +184,9 @@ describe("raw and cooked meat", () => {
     expect(
       scoped.lots.find((lot) => lot.id === second.so)?.values.outputMeatType,
     ).toBe(cooked);
-    expect(branchItem(scoped, branch.branch!, cooked, day).remaining).toBe(15);
+    expect(branchItem(scoped, branch.branch!, cooked, day).remaining).toEqual(
+      Weight.of(15),
+    );
   });
 
   it("rejects new raw manual stock and cooked PO input, but keeps legacy balances and edits", () => {
@@ -224,7 +229,9 @@ describe("raw and cooked meat", () => {
     expect(
       edited.lots.find((lot) => lot.id === old.so)?.values.outputMeatType,
     ).toBeUndefined();
-    expect(branchItem(edited, branch.branch!, "meat", day).remaining).toBe(7);
+    expect(branchItem(edited, branch.branch!, "meat", day).remaining).toEqual(
+      Weight.of(7),
+    );
     expect(sheetItems(edited, "meat").map((row) => row.id)).toContain("meat");
   });
 
@@ -261,6 +268,6 @@ describe("raw and cooked meat", () => {
       "",
       "2026-09-10",
     );
-    expect(centralMeatStock(adjusted, cooked)).toBe(65);
+    expect(centralMeatStock(adjusted, cooked)).toEqual(Weight.of(65));
   });
 });

@@ -9,6 +9,7 @@ import {
   purchaseLots,
   renameLot,
   roundsOf,
+  seed,
   shipments,
   type Database,
   type NoteKind,
@@ -89,17 +90,25 @@ export const documentsDb: Database = (() => {
 })();
 
 const owner = { role: "owner" as const };
-/** The sample's PO เนื้อ 2 (150 kg, 100 sent): what a new round draws its 50 kg from. */
-const po2 = () => purchaseLots(sampleDb)[1].id;
-/** `db` with a new round of `kg` on `lotId`, drawn from PO เนื้อ 2; and its id. */
+/** `db` with a new round of `kg` on `lotId`, drawn from a PO เนื้อ bought for it (the sample's
+ *  two hold too little); and its id. */
 function round(db: Database, lotId: string, kg: number) {
+  db = mutate(
+    db,
+    owner,
+    "purchase",
+    { supplier: "Foodiva", orderedKg: String(kg), price: "700" },
+    "",
+    today(),
+  );
+  const poLotId = db.entries.at(-1)!.lotId;
   db = mutate(
     db,
     owner,
     "dispatch",
     {
       dispatchKg: String(kg),
-      poLines: JSON.stringify([{ poLotId: po2(), kg: String(kg) }]),
+      poLines: JSON.stringify([{ poLotId, kg: String(kg) }]),
     },
     lotId,
     today(),
@@ -224,8 +233,9 @@ export const meatTypesDb: Database = (() => {
     "config",
     {
       meatTypes: JSON.stringify([
-        { id: "meat", name: "เนื้อ" },
-        { id: "meat-wagyu", name: "วากิว · ใบพาย" },
+        ...meatTypes(sampleDb.config),
+        { id: "meat-wagyu", name: "วากิว · ใบพาย", stage: "raw" },
+        { id: "meat-wagyu-cooked", name: "วากิวรมควัน", stage: "cooked" },
       ]),
     },
     "",
@@ -248,7 +258,11 @@ export const meatTypesDb: Database = (() => {
     db,
     owner,
     "smokeOrder",
-    { rawKg: "300", meatType: "meat-wagyu" },
+    {
+      rawKg: "300",
+      meatType: "meat-wagyu",
+      outputMeatType: "meat-wagyu-cooked",
+    },
     "",
     today(),
   );
@@ -362,7 +376,8 @@ export const multiLineDb: Database = (() => {
     "config",
     {
       meatTypes: JSON.stringify([
-        ...meatTypes(sampleDb.config),
+        // The sample has no cooked kind: the seed's เนื้อ and เนื้อรมควัน.
+        ...meatTypes(seed.config),
         { id: "meat-wagyu", name: "วากิว", stage: "raw" },
         { id: "meat-wagyu-cooked", name: "วากิวรมควัน", stage: "cooked" },
       ]),

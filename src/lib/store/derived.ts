@@ -1,5 +1,6 @@
 /** Figures recomputed from the entry log (stock, cost, yield, money); nothing here is stored.
  *  `today` is always a parameter (`YYYY-MM-DD`, Bangkok), so every function stays pure. */
+import { Quantity, Weight, kgUnit } from "../units";
 import {
   branches,
   canChange,
@@ -25,6 +26,8 @@ import {
   live,
   pieces,
   productMeatKg,
+  productUnit,
+  pieceUnit,
   productMoney,
   productQty,
   products,
@@ -49,6 +52,11 @@ const num = (v: Values, key: string) => Number(v[key] || 0);
 export const n = num;
 export const sum = (items: Entry[], key: string) =>
   items.reduce((a, e) => a + num(e.values, key), 0);
+/** The weight `key` of a note holds; 0 while it is not typed. */
+const kgOf = (v: Values, key: string) => Weight.of(num(v, key));
+const sumKg = (items: Entry[], key: string) =>
+  totalKg(items.map((e) => kgOf(e.values, key)));
+const totalKg = (list: Quantity[]) => Quantity.sum(list, kgUnit);
 /** A typed plain decimal ("12", "12.5", ".5") as a number, else NaN. `Number()` alone
  *  also takes "0x10", "1e3" and "Infinity", which no form means. */
 export const decimal = (value = "") =>
@@ -128,12 +136,7 @@ export function entries(
  *  Lots page's lists, the lot pickers and the bell. No figure reads it. */
 export const archivedLots = (db: Database) =>
   new Map(entries(db, "archive").map((e) => [e.values.targetLotId, e.id]));
-/** Box weights typed one per line or comma-separated. Bad tokens stay NaN so `mutate` can reject them. */
-export const packWeights = (packs = "") =>
-  packs
-    .split(/[\s,]+/)
-    .filter(Boolean)
-    .map(Number);
+
 /** Every live entry in log order: a deleted one is none, an edited one is where the edit put
  *  it, and an edit or a delete is no entry of its own. */
 export const liveEntries = (db: Database) => entryIndex(db).live;
@@ -242,7 +245,7 @@ type Pl = {
   income: number;
   /** Pieces sold, of every product (boxes while the box is the only one), as the branches
    *  jotted them: no longer money, the revenue is the receipts. */
-  boxes: number;
+  boxes: Quantity;
   /** The sales receipts received per the channel they name (`channel`, already after its GP;
    *  one naming none is in no key). They add up to `sales` when every receipt names one. */
   byChannel: Record<string, number>;
@@ -301,13 +304,13 @@ export function plBetween(
   project?: string,
 ): Pl {
   const within = (date: string) => date >= from && date <= to;
-  let boxes = 0;
   const byBranch: Record<string, number> = {};
   const sold = products(db.config);
+  let boxes = Quantity.zero(pieceUnit(sold));
   const shops = project === undefined || project === shopProject;
   for (const sale of entries(db, "sale"))
     if (within(sale.date)) {
-      boxes += pieces(sold, sale.values);
+      boxes = boxes.plus(pieces(sold, sale.values));
       if (shops)
         byBranch[sale.branch] =
           (byBranch[sale.branch] ?? 0) + saleMoney(db.config, sale).sales;
@@ -377,7 +380,7 @@ type SalesSummaryRow = {
   /** "": a sale with no branch (`noBranch`), and the totals. */
   branch: string;
   /** Pieces sold per product id, of every product (`off` too); a zero is left out. */
-  counts: Record<string, number>;
+  counts: Record<string, Quantity>;
   /** As `byBranch` of `plBetween` reads it: `saleMoney`, before the channels' GP. */
   money: number;
 };
@@ -395,8 +398,9 @@ export function branchSalesSummary(
   const total: SalesSummaryRow = { key: "", branch: "", counts: {}, money: 0 };
   const add = (row: SalesSummaryRow, sale: Entry) => {
     for (const product of list) {
-      const qty = productQty(product, sale.values);
-      if (qty) row.counts[product.id] = (row.counts[product.id] ?? 0) + qty;
+      const qty = Quantity.of(productQty(product, sale.values), product.unit);
+      if (!qty.isZero())
+        row.counts[product.id] = row.counts[product.id]?.plus(qty) ?? qty;
     }
     row.money += saleMoney(db.config, sale).sales;
   };
@@ -422,7 +426,7 @@ export function branchSalesSummary(
 }
 /** One PO เนื้อ a dispatch draws meat from (`poLines`). `poLineId`: the line of that PO it draws
  *  (absent: `"L1"`, as every dispatch saved before multi-line POs). */
-export type PoLine = { poLotId: string; kg: number; poLineId?: string };
+export type PoLine = { poLotId: string; kg: Quantity; poLineId?: string };
 /** Lines stored as JSON `[{ poLotId, kg, poLineId? }]`; `kg` "" reads as 0. Anything unreadable
  *  is no line. */
 export function poLines(json = ""): PoLine[] {
@@ -435,7 +439,7 @@ export function poLines(json = ""): PoLine[] {
         .filter((row) => row && typeof row.poLotId === "string")
         .map((row) => ({
           poLotId: row.poLotId,
-          kg: Number(row.kg) || 0,
+          kg: kgOf(row, "kg"),
           ...(typeof row.poLineId === "string" &&
             row.poLineId && { poLineId: row.poLineId }),
         }))
@@ -447,7 +451,7 @@ export const dispatchLines = (v: Values): PoLine[] =>
   v.poLines
     ? poLines(v.poLines)
     : v.poLotId
-      ? [{ poLotId: v.poLotId, kg: num(v, "dispatchKg") }]
+      ? [{ poLotId: v.poLotId, kg: kgOf(v, "dispatchKg") }]
       : [];
 /** What one line of a PO holds besides its `id`, per kind: a PO เนื้อ line (`purchase`) and a
  *  PO รมควัน line (`smokeOrder`). The keys are the ones the single-line PO kept top-level. No
@@ -611,15 +615,15 @@ export function poTerms(db: Database, poLotId: string, lineId?: string) {
         : lines.length === 1 && typed(invoice, key)
           ? invoice
           : line;
-    const meatKg = num(from("orderedKg"), "orderedKg");
+    const meatKg = kgOf(from("orderedKg"), "orderedKg");
     const price = num(from("price"), "price");
     return {
       meatKg,
-      wasteKg: num(from("wasteKg"), "wasteKg"),
+      wasteKg: kgOf(from("wasteKg"), "wasteKg"),
       price,
       /** Null while not typed: then all but the waiting meat is there to smoke, none lost. */
-      slicedKg: typed(line, "slicedKg") ? num(line, "slicedKg") : null,
-      amount: meatKg * price,
+      slicedKg: typed(line, "slicedKg") ? kgOf(line, "slicedKg") : null,
+      amount: meatKg.value * price,
       priced:
         typed(from("orderedKg"), "orderedKg") && typed(from("price"), "price"),
     };
@@ -629,8 +633,8 @@ export function poTerms(db: Database, poLotId: string, lineId?: string) {
     return line
       ? ofLine(line)
       : {
-          meatKg: 0,
-          wasteKg: 0,
+          meatKg: Weight.zero,
+          wasteKg: Weight.zero,
           price: 0,
           slicedKg: null,
           amount: 0,
@@ -639,17 +643,15 @@ export function poTerms(db: Database, poLotId: string, lineId?: string) {
   }
   const all = lines.map(ofLine);
   if (all.length === 1) return all[0];
-  const total = (key: "meatKg" | "wasteKg" | "amount") =>
-    all.reduce((a, line) => a + line[key], 0);
-  const meatKg = total("meatKg");
+  const meatKg = totalKg(all.map((line) => line.meatKg));
+  const sliced = all.flatMap((line) => line.slicedKg ?? []);
+  const amount = all.reduce((a, line) => a + line.amount, 0);
   return {
     meatKg,
-    wasteKg: total("wasteKg"),
-    price: meatKg ? total("amount") / meatKg : 0,
-    slicedKg: all.every((line) => line.slicedKg !== null)
-      ? all.reduce((a, line) => a + line.slicedKg!, 0)
-      : null,
-    amount: total("amount"),
+    wasteKg: totalKg(all.map((line) => line.wasteKg)),
+    price: meatKg.isZero() ? 0 : amount / meatKg.value,
+    slicedKg: sliced.length === all.length ? totalKg(sliced) : null,
+    amount,
     priced: all.every((line) => line.priced),
   };
 }
@@ -660,12 +662,16 @@ function isLinked(pos: Set<string>, e: Entry) {
   const lines = dispatchLines(e.values);
   if (!lines.length || lines.some((line) => !pos.has(line.poLotId)))
     return false;
-  const total = lines.reduce((a, line) => a + line.kg, 0);
   return (
     !typed(e.values, "dispatchKg") ||
-    Math.abs(total - num(e.values, "dispatchKg")) < 0.005
+    sameKg(totalKg(lines.map((line) => line.kg)), kgOf(e.values, "dispatchKg"))
   );
 }
+/** Two weights under 5 g apart are the same one: a weight split over PO lines loses a few
+ *  grams (3 × 33.333 against 100), and dispatches are saved that way. */
+export const kgSlack = Weight.of(0.005);
+export const sameKg = (a: Quantity, b: Quantity) =>
+  a.minus(b).abs().lt(kgSlack);
 /** Whether a dispatch is not fully linked to live POs เนื้อ (V2-LOT-03). */
 export const isUnlinkedDispatch = (db: Database, e: Entry) =>
   e.kind === "dispatch" &&
@@ -675,22 +681,22 @@ export type Round = {
   dispatch: Entry;
   /** TR-YYYY-NNNN */
   number: string;
-  sentKg: number;
+  sentKg: Quantity;
   /** Σ cmReceive.receivedKg, and whether one with a weight is jotted. */
-  receivedKg: number;
+  receivedKg: Quantity;
   received: boolean;
   /** receivedKg − sentKg once received (0 = "ตรงกับตอนส่ง"), else null. */
-  receiveDiffKg: number | null;
+  receiveDiffKg: Quantity | null;
   /** Σ smoked.smokedKg, Σ smoked.boxes. */
-  smokedKg: number;
-  boxes: number;
+  smokedKg: Quantity;
+  boxes: Quantity;
   /** The waste base: receivedKg when received, else sentKg. */
-  wasteBaseKg: number;
+  wasteBaseKg: Quantity;
   /** wasteBaseKg − smokedKg once a smoked weight is jotted, else null; and as % of the base. */
-  wasteKg: number | null;
+  wasteKg: Quantity | null;
   wastePct: number | null;
   /** Σ return.returnKg, Σ return.shippingFee (a round trip, both legs). */
-  returnKg: number;
+  returnKg: Quantity;
   shippingFee: number;
   /** The round's steps with no live entry. */
   missing: RoundKind[];
@@ -706,15 +712,15 @@ export function roundsOf(db: Database, lotId: string): Round[] {
       entries(db, kind, lotId).filter(
         (e) => e.values.dispatchId === dispatch.id,
       );
-    const sentKg = num(dispatch.values, "dispatchKg");
+    const sentKg = kgOf(dispatch.values, "dispatchKg");
     const receives = of("cmReceive");
     const received = receives.some((e) => typed(e.values, "receivedKg"));
-    const receivedKg = sum(receives, "receivedKg");
+    const receivedKg = sumKg(receives, "receivedKg");
     const smoked = of("smoked");
-    const smokedKg = sum(smoked, "smokedKg");
+    const smokedKg = sumKg(smoked, "smokedKg");
     const wasteBaseKg = received ? receivedKg : sentKg;
     const weighed = smoked.some((e) => typed(e.values, "smokedKg"));
-    const wasteKg = weighed ? wasteBaseKg - smokedKg : null;
+    const wasteKg = weighed ? wasteBaseKg.minus(smokedKg) : null;
     const returns = of("return");
     return {
       dispatch,
@@ -722,16 +728,16 @@ export function roundsOf(db: Database, lotId: string): Round[] {
       sentKg,
       receivedKg,
       received,
-      receiveDiffKg: received ? receivedKg - sentKg : null,
+      receiveDiffKg: received ? receivedKg.minus(sentKg) : null,
       smokedKg,
-      boxes: sum(smoked, "boxes"),
+      boxes: Quantity.of(sum(smoked, "boxes"), productUnit(boxProduct)),
       wasteBaseKg,
       wasteKg,
       wastePct:
-        wasteKg !== null && wasteBaseKg > 0
-          ? (wasteKg / wasteBaseKg) * 100
+        wasteKg !== null && wasteBaseKg.isPositive()
+          ? (wasteKg.value / wasteBaseKg.value) * 100
           : null,
-      returnKg: sum(returns, "returnKg"),
+      returnKg: sumKg(returns, "returnKg"),
       shippingFee: sum(returns, "shippingFee"),
       missing: roundKinds.filter((kind) => !of(kind).length),
       lineId: dispatch.values.lineId || "L1",
@@ -749,16 +755,16 @@ export function defaultRound(db: Database, lotId: string, kind: RoundKind) {
 /** The figures of a set of rounds of one PO รมควัน (the whole PO, or one line of it). */
 type RoundFigures = {
   /** Σ smokeOrder rawKg: the smoking bought (of the line, or every line). */
-  capacityKg: number;
+  capacityKg: Quantity;
   /** Σ dispatchKg over the rounds, and capacityKg − that (below 0 when sent past it). */
-  sentKg: number;
-  remainingKg: number;
+  sentKg: Quantity;
+  remainingKg: Quantity;
   rounds: Round[];
   /** Totals over the rounds. backKg = Σ smokedKg: what yield, cost and the central stock use. */
-  receivedKg: number;
-  backKg: number;
-  wasteKg: number;
-  boxes: number;
+  receivedKg: Quantity;
+  backKg: Quantity;
+  wasteKg: Quantity;
+  boxes: Quantity;
   shippingFee: number;
   /** Σ over the dispatches' lines of kg × that PO เนื้อ line's price (poTerms; live POs only). */
   meatCost: number;
@@ -766,7 +772,7 @@ type RoundFigures = {
   linked: boolean;
   yield: number | null;
   /** backKg less what the branches received of it and what the Owner sent them. */
-  centralKg: number;
+  centralKg: Quantity;
 };
 /** One line of a PO รมควัน with its own figures (V2-CAL-03..08 per line). */
 export type LotLineInfo = RoundFigures & {
@@ -834,43 +840,45 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
   const receives = entries(db, "receive", lotId);
   const transfers = entries(db, "transfer", lotId);
   const figures = (
-    capacityKg: number,
+    capacityKg: Quantity,
     of: (e: Entry) => boolean,
   ): RoundFigures => {
     const sent = dispatches.filter(of);
     const ofRounds = rounds.filter((round) => of(round.dispatch));
-    const total = (key: "receivedKg" | "smokedKg" | "boxes" | "shippingFee") =>
-      ofRounds.reduce((a, round) => a + round[key], 0);
-    const sentKg = sum(sent, "dispatchKg");
-    const backKg = total("smokedKg");
+    const sentKg = sumKg(sent, "dispatchKg");
+    const backKg = totalKg(ofRounds.map((round) => round.smokedKg));
     let meatCost = 0;
     for (const e of sent)
       for (const line of dispatchLines(e.values))
         if (pos.has(line.poLotId))
           meatCost +=
-            line.kg * poTerms(db, line.poLotId, line.poLineId ?? "L1").price;
+            line.kg.value *
+            poTerms(db, line.poLotId, line.poLineId ?? "L1").price;
     return {
       capacityKg,
       sentKg,
-      remainingKg: capacityKg - sentKg,
+      remainingKg: capacityKg.minus(sentKg),
       rounds: ofRounds,
-      receivedKg: total("receivedKg"),
+      receivedKg: totalKg(ofRounds.map((round) => round.receivedKg)),
       backKg,
-      wasteKg: ofRounds.reduce((a, round) => a + (round.wasteKg ?? 0), 0),
-      boxes: total("boxes"),
-      shippingFee: total("shippingFee"),
+      wasteKg: totalKg(ofRounds.flatMap((round) => round.wasteKg ?? [])),
+      boxes: Quantity.sum(
+        ofRounds.map((round) => round.boxes),
+        productUnit(boxProduct),
+      ),
+      shippingFee: ofRounds.reduce((a, round) => a + round.shippingFee, 0),
       meatCost,
       linked: sent.length > 0 && sent.every((e) => isLinked(pos, e)),
-      yield: sentKg && backKg ? backKg / sentKg : null,
+      yield:
+        sentKg.isZero() || backKg.isZero() ? null : backKg.value / sentKg.value,
       // A transfer leaves on its date, confirmed by the branch or not.
-      centralKg:
-        backKg -
-        sum(receives.filter(of), "kg") -
-        sum(transfers.filter(of), "qty"),
+      centralKg: backKg
+        .minus(sumKg(receives.filter(of), "kg"))
+        .minus(sumKg(transfers.filter(of), "qty")),
     };
   };
   const whole = figures(
-    lines.reduce((a, line) => a + num(line, "rawKg"), 0),
+    totalKg(lines.map((line) => kgOf(line, "rawKg"))),
     () => true,
   );
   const fee = num(invoiceOf(db, lotId)?.values ?? {}, "netPayable");
@@ -894,8 +902,8 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
    *  box at `type` (no meat of it in the box, 0 kg: no cost from it, so boxCost looks on). */
   const costs = (f: RoundFigures, share: number, type: string) => {
     const costPerKg =
-      f.linked && f.backKg > 0 && fee > 0
-        ? (f.meatCost + share + f.shippingFee) / f.backKg
+      f.linked && f.backKg.isPositive() && fee > 0
+        ? (f.meatCost + share + f.shippingFee) / f.backKg.value
         : null;
     const boxKg = box ? productMeatKg(db.config, box, type) : 0;
     const meatPerBox = costPerKg === null || !boxKg ? null : costPerKg * boxKg;
@@ -907,12 +915,12 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
   };
   const perLine = lines.map((line) => ({
     line,
-    f: figures(num(line, "rawKg"), (e) => lineOf(e) === line.id),
+    f: figures(kgOf(line, "rawKg"), (e) => lineOf(e) === line.id),
   }));
-  const anySent = perLine.some(({ f }) => f.sentKg > 0);
+  const anySent = perLine.some(({ f }) => f.sentKg.isPositive());
   const shares = spreadFee(
     fee,
-    perLine.map(({ line, f }) => (anySent ? f.sentKg : num(line, "rawKg"))),
+    perLine.map(({ f }) => (anySent ? f.sentKg : f.capacityKg).value),
   );
   const lot = db.lots.find((lot) => lot.id === lotId)!;
   return {
@@ -944,16 +952,17 @@ export function remainingKg(
   lineId?: string,
 ) {
   const of = (id: string) => lineId === undefined || id === (lineId || "L1");
-  return (
+  return totalKg(
     lotLines(db, lotId)
       .filter((line) => of(line.id))
-      .reduce((a, line) => a + num(line, "rawKg"), 0) -
-    sum(
+      .map((line) => kgOf(line, "rawKg")),
+  ).minus(
+    sumKg(
       entries(db, "dispatch", lotId).filter(
         (e) => e.id !== exceptId && of(e.values.lineId || "L1"),
       ),
       "dispatchKg",
-    )
+    ),
   );
 }
 /** The warning a dispatch form shows (never a refusal): "" while `kg` fits what the PO
@@ -961,17 +970,15 @@ export function remainingKg(
 export function capacityWarning(
   db: Database,
   lotId: string,
-  kg: number,
+  kg: Quantity,
   exceptId?: string,
   lineId?: string,
 ) {
   const left = remainingKg(db, lotId, exceptId, lineId);
-  return kg > left + 0.005
-    ? `เกินน้ำหนักของ PO รมควัน ${fmtKg(kg - left)} กก. (เหลือ ${fmtKg(Math.max(0, left))} กก.) แต่ยังบันทึกได้`
+  return kg.minus(left).gt(kgSlack)
+    ? `เกินน้ำหนักของ PO รมควัน ${kg.minus(left).format()} (เหลือ ${left.format()}) แต่ยังบันทึกได้`
     : "";
 }
-const fmtKg = (x: number) =>
-  x.toLocaleString("th-TH", { maximumFractionDigits: 2 });
 /** Every line of every PO รมควัน with its figures, oldest PO first, each PO's lines in order. */
 const allLotLines = (db: Database) =>
   shipments(db).flatMap((lot) =>
@@ -1036,7 +1043,7 @@ export function productCosts(db: Database) {
 export function poInfo(db: Database, poLotId: string, exceptId?: string) {
   const terms = poTerms(db, poLotId);
   const lines = orderLines(purchaseOf(db, poLotId)?.values, "purchase");
-  const sent = new Map(lines.map((line) => [line.id, 0]));
+  const sent = new Map(lines.map((line) => [line.id, Weight.zero]));
   const lotIds = new Set<string>();
   for (const e of entries(db, "dispatch")) {
     if (e.id === exceptId) continue;
@@ -1045,7 +1052,7 @@ export function poInfo(db: Database, poLotId: string, exceptId?: string) {
         const id = sent.has(line.poLineId ?? "L1")
           ? (line.poLineId ?? "L1")
           : lines[0].id;
-        sent.set(id, sent.get(id)! + line.kg);
+        sent.set(id, sent.get(id)!.plus(line.kg));
         lotIds.add(e.lotId);
       }
   }
@@ -1060,28 +1067,29 @@ export function poInfo(db: Database, poLotId: string, exceptId?: string) {
       price: t.price,
       amount: t.amount,
       sentKg,
-      heldKg: (t.slicedKg ?? t.meatKg - t.wasteKg) - sentKg,
+      heldKg: (t.slicedKg ?? t.meatKg.minus(t.wasteKg)).minus(sentKg),
       slicedKg: t.slicedKg,
-      lossKg: t.slicedKg === null ? null : t.meatKg - t.slicedKg - t.wasteKg,
+      lossKg:
+        t.slicedKg === null
+          ? null
+          : t.meatKg.minus(t.slicedKg).minus(t.wasteKg),
       wasteKg: t.wasteKg,
     };
   });
-  const losses = perLine.filter((line) => line.lossKg !== null);
+  const losses = perLine.flatMap((line) => line.lossKg ?? []);
   const received = entries(db, "ownerWasteReceive", poLotId);
   return {
     orderedKg: terms.meatKg,
     price: terms.price,
-    sentKg: perLine.reduce((a, line) => a + line.sentKg, 0),
-    heldKg: perLine.reduce((a, line) => a + line.heldKg, 0),
+    sentKg: totalKg(perLine.map((line) => line.sentKg)),
+    heldKg: totalKg(perLine.map((line) => line.heldKg)),
     slicedKg: terms.slicedKg,
-    lossKg: losses.length
-      ? losses.reduce((a, line) => a + line.lossKg!, 0)
-      : null,
+    lossKg: losses.length ? totalKg(losses) : null,
     lines: perLine,
     lotIds: [...lotIds],
     wasteKg: terms.wasteKg,
-    wasteReceivedKg: sum(received, "receivedKg"),
-    wastePending: terms.wasteKg > 0 && !received.length,
+    wasteReceivedKg: sumKg(received, "receivedKg"),
+    wastePending: terms.wasteKg.isPositive() && !received.length,
     invoice: entries(db, "meatInvoice", poLotId).at(-1),
   };
 }
@@ -1103,11 +1111,11 @@ export function meatStock(db: Database) {
           meatType: line.meatType,
         })),
       )
-      .filter((po) => po.kg > 0),
+      .filter((po) => po.kg.isPositive()),
     central: shipments(db)
       .filter((lot) => !lot.old)
       .map((lot) => lotInfo(db, lot.id))
-      .filter((info) => info.backKg > 0),
+      .filter((info) => info.backKg.isPositive()),
     waiting: shipments(db)
       .filter((lot) => !lot.old)
       .flatMap((lot) =>
@@ -1127,35 +1135,37 @@ export function directMeatStock(
   const moves = entries(db, "transfer").filter(
     (e) => !e.lotId && e.values.meatType === meatType && e.date <= date,
   );
-  return (
-    sum(
-      entries(db, "meatStock").filter(
-        (e) => e.values.meatType === meatType && e.date <= date,
+  return sumKg(
+    entries(db, "meatStock").filter(
+      (e) => e.values.meatType === meatType && e.date <= date,
+    ),
+    "qty",
+  )
+    .minus(
+      sumKg(
+        moves.filter((e) =>
+          [centralPlace, foodivaPlace, "", undefined].includes(e.values.from),
+        ),
+        "qty",
       ),
-      "qty",
-    ) -
-    sum(
-      moves.filter((e) =>
-        [centralPlace, foodivaPlace, "", undefined].includes(e.values.from),
-      ),
-      "qty",
-    ) +
-    sum(
-      moves.filter((e) => e.values.to === centralPlace),
-      "qty",
     )
-  );
+    .plus(
+      sumKg(
+        moves.filter((e) => e.values.to === centralPlace),
+        "qty",
+      ),
+    );
 }
 /** All meat ready to allocate in the central warehouse, from POs (each line of its kind) and
  *  direct notes. */
 export function centralMeatStock(db: Database, meatType: string) {
-  return (
-    directMeatStock(db, meatType) +
-    meatStock(db)
+  return totalKg([
+    directMeatStock(db, meatType),
+    ...meatStock(db)
       .central.flatMap((info) => info.lines)
       .filter((line) => line.outputMeatType === meatType)
-      .reduce((total, line) => total + line.centralKg, 0)
-  );
+      .map((line) => line.centralKg),
+  ]);
 }
 /** The kg a dispatch form prefills for a PO เนื้อ (its line `poLineId`, else the whole PO) just
  *  added to its lines: what it still holds (without the dispatch being edited, `exceptId`),
@@ -1165,32 +1175,36 @@ export function centralMeatStock(db: Database, meatType: string) {
 export function prefillLineKg(
   db: Database,
   poLotId: string,
-  lines: { poLotId: string; kg: number | string; poLineId?: string }[],
-  targetKg?: number | null,
+  lines: { poLotId: string; kg: string; poLineId?: string }[],
+  targetKg?: Quantity,
   exceptId?: string,
   poLineId?: string,
-): number {
+): Quantity {
   const info = poInfo(db, poLotId, exceptId);
   const held =
     poLineId === undefined
       ? info.heldKg
       : (info.lines.find((line) => line.id === (poLineId || "L1"))?.heldKg ??
-        0);
-  if (!targetKg || !(targetKg > 0)) return Math.max(0, held);
-  const others = lines
-    .filter(
+        Weight.zero);
+  let free = held;
+  if (targetKg?.isPositive()) {
+    const others = lines.filter(
       (line) =>
         line.poLotId !== poLotId ||
         (poLineId !== undefined &&
           (line.poLineId || "L1") !== (poLineId || "L1")),
-    )
-    .reduce((a, line) => a + (Number(line.kg) || 0), 0);
-  return Math.max(0, Math.min(held, targetKg - others));
+    );
+    const lacking = targetKg.minus(
+      totalKg(others.map((line) => kgOf(line, "kg"))),
+    );
+    if (lacking.lt(held)) free = lacking;
+  }
+  return free.isNegative() ? Weight.zero : free;
 }
 /** The smoke service rate per kg for `kg` (Settings tiers): from 1,500 kg, from 1,000, below. */
-export function smokeServiceRate(config: Values, kg: number) {
-  if (kg >= 1500) return num(config, "smokeRate1500");
-  if (kg >= 1000) return num(config, "smokeRate1000");
+export function smokeServiceRate(config: Values, kg: Quantity) {
+  if (kg.value >= 1500) return num(config, "smokeRate1500");
+  if (kg.value >= 1000) return num(config, "smokeRate1000");
   return num(config, "smokeRate");
 }
 /** The number the next document of `kind` gets, as `mutate` issues it on `date`: PO เนื้อ
@@ -1247,7 +1261,7 @@ export const pendingTransfers = (db: Database, branch: string) =>
 type StockMove = {
   sku: string;
   place: string;
-  qty: number;
+  qty: Quantity;
   date: string;
   at: string;
   /** A `stockAdjust`: `qty` is the balance the place holds at the end of `date`, not a change. */
@@ -1294,7 +1308,7 @@ function walkStockMoves(db: Database) {
       moves.push({
         sku: v.sku,
         place,
-        qty: sign * num(v, "qty"),
+        qty: Quantity.of(sign * num(v, "qty")),
         date: on.date,
         at: on.at,
         set,
@@ -1335,24 +1349,35 @@ export function skuBalance(
 ) {
   return skuDays(db, sku, place)
     .filter((d) => d.date <= date)
-    .reduce((_, d) => d.qty, 0);
+    .reduce((_, d) => d.qty, Quantity.zero(skuUnit(db, sku)));
 }
+/** The unit SKU `sku` is counted in: a kind of meat's, a material's or an ingredient's; ""
+ *  for a code that names nothing. */
+export const skuUnit = (db: Database, sku: string) =>
+  meatTypes(db.config).some((type) => type.code === sku)
+    ? kgUnit
+    : ([...materialList(db), ...ingredientList(db.config)].find(
+        (m) => m.sku === sku,
+      )?.unit ?? "");
+/** A balance on the days it moves, oldest first: what each ends on. */
+type DayEnd = { date: string; qty: Quantity };
 /** A balance by day: the one each day it moves ends on (oldest first), and `base` before the
  *  first. */
-export type DayEnds = { base: number; ends: { date: string; qty: number }[] };
+export type DayEnds = { base: Quantity; ends: DayEnd[] };
 /** SKU `sku` at `place` by day (`skuBalance`). */
 export const skuEnds = (db: Database, sku: string, place: string): DayEnds => ({
-  base: 0,
+  base: Quantity.zero(skuUnit(db, sku)),
   ends: skuDays(db, sku, place),
 });
 /** Each day SKU `sku` moves at `place`, with the balance it ends on. */
 function skuDays(db: Database, sku: string, place: string) {
-  const days: { date: string; qty: number }[] = [];
-  let at = 0;
+  const days: DayEnd[] = [];
+  let at = Quantity.zero(skuUnit(db, sku));
   for (const m of stockMoves(db)
     .moves.filter((m) => m.sku === sku && m.place === place)
     .sort(byMoveOrder)) {
-    at = m.set ? m.qty : at + m.qty;
+    // A set balance is the difference that ends on it.
+    at = at.plus(m.set ? m.qty.minus(at) : m.qty);
     if (days.at(-1)?.date === m.date) days.at(-1)!.qty = at;
     else days.push({ date: m.date, qty: at });
   }
@@ -1363,16 +1388,21 @@ export const branchEnds = (
   db: Database,
   branch: string,
   itemId: string,
-): DayEnds => ({ base: 0, ends: branchWalk(db, branch, itemId).ends });
+): DayEnds => {
+  const { unit, ends } = branchWalk(db, branch, itemId);
+  return { base: Quantity.zero(unit), ends };
+};
 /** A cooked kind at คลังกลาง by day: its direct notes on every day they move
  *  (`directMeatStock`) beside what the POs hold now (theirs carry no day). */
 export function centralMeatEnds(db: Database, meatType: string): DayEnds {
-  const lots = centralMeatStock(db, meatType) - directMeatStock(db, meatType);
+  const lots = centralMeatStock(db, meatType).minus(
+    directMeatStock(db, meatType),
+  );
   return {
     base: lots,
     ends: directMeatDates(db, meatType).map((date) => ({
       date,
-      qty: lots + directMeatStock(db, meatType, date),
+      qty: lots.plus(directMeatStock(db, meatType, date)),
     })),
   };
 }
@@ -1444,7 +1474,7 @@ export function sheetItems(db: Database, sheet: Sheet): Material[] {
         id: type.id,
         sku: "",
         name: type.name,
-        unit: "กก.",
+        unit: kgUnit,
         removed: type.removed,
       })),
     ...ingredientList(db.config),
@@ -1473,15 +1503,24 @@ function sheetDays(db: Database, kind: "daily", branch: string, sheet: Sheet) {
 }
 /** What a `sale` or an `influencerBox` note of these `values` takes of an item by itself
  *  (V2-CAL-10): over every product, its count × the product's quantity of the item, and for
- *  the chili the `chiliAddons` of a note saved when tubes sold apart had their own field. */
-export const noteTakes = (list: Product[], itemId: string, values: Values) =>
-  // Divided last: 27 boxes of 120 g are 3.24 kg, not 27 × 0.12.
-  list.reduce(
-    (a, p) => a + productQty(p, values) * (p.items.get(itemId) ?? 0),
-    0,
-  ) /
-    (isGramItem(itemId) ? 1000 : 1) +
-  (itemId === "chili" ? Number(values.chiliAddons) || 0 : 0);
+ *  the chili the `chiliAddons` of a note saved when tubes sold apart had their own field. In
+ *  the item's `unit`, rounded once, over the whole note. */
+export const noteTakes = (
+  list: Product[],
+  itemId: string,
+  values: Values,
+  unit = "",
+) =>
+  Quantity.of(
+    // Divided last: 27 boxes of 120 g are 3.24 kg, not 27 × 0.12.
+    list.reduce(
+      (a, p) => a + productQty(p, values) * (p.items.get(itemId) ?? 0),
+      0,
+    ) /
+      (isGramItem(itemId) ? 1000 : 1) +
+      (itemId === "chili" ? Number(values.chiliAddons) || 0 : 0),
+    unit,
+  );
 /** One item of a branch's stock on `date`, as its daily sheet reads (V2-CAL-10):
  *  `remaining = opening + autoReceived + received − used − sold + adjusted`.
  *  - `opening` ("ยกมา"): the balance at the start of the day, the day before's remaining
@@ -1517,28 +1556,29 @@ export function branchItem(
   itemId: string,
   date: string,
 ) {
-  const { key, daily, taken, weighed, sets, figures, days } = branchWalk(
+  const { unit, key, daily, taken, weighed, sets, figures, days } = branchWalk(
     db,
     branch,
     itemId,
   );
-  let opening = 0;
+  let opening = Quantity.zero(unit);
   let set = false;
   for (const day of days) {
     if (day > date) break;
     const { left, ...moved } = figures(day, opening);
-    set ||= sets.has(day) || Object.values(moved).some(Boolean);
+    set ||=
+      sets.has(day) || Object.values(moved).some((figure) => !figure.isZero());
     if (day === date) break;
-    opening = left + moved.adjusted;
+    opening = left.plus(moved.adjusted);
   }
   const now = daily.get(date);
   const { left, ...today } = figures(date, opening);
   return {
     opening,
     ...today,
-    waste: num(now ?? {}, key("waste")),
+    waste: Quantity.of(num(now ?? {}, key("waste")), unit),
     reason: now?.[key("reason")] ?? "",
-    remaining: left + today.adjusted,
+    remaining: left.plus(today.adjusted),
     saved: !!now,
     set,
     weigh: weighed && taken.has(date),
@@ -1549,11 +1589,24 @@ export function branchItem(
 function branchWalk(db: Database, branch: string, itemId: string) {
   const sheet = sheetOf(itemId);
   const key = (figure: string) => `${figure}.${itemId}`;
-  const auto = new Map<string, number>();
-  const add = (day: string, qty: number) =>
-    auto.set(day, (auto.get(day) ?? 0) + qty);
+  const item = (
+    isIngredientItem(itemId)
+      ? ingredientList(db.config)
+      : sheet === "materials"
+        ? materialList(db)
+        : meatTypes(db.config).map((type) => ({
+            id: type.id,
+            sku: type.code,
+            unit: kgUnit,
+          }))
+  ).find((m) => m.id === itemId);
+  const unit = item?.unit ?? "";
+  const zero = Quantity.zero(unit);
+  const auto = new Map<string, Quantity>();
+  const add = (day: string, qty: Quantity) =>
+    auto.set(day, (auto.get(day) ?? zero).plus(qty));
   /** The Owner's set balance of a day at the branch (`stockAdjust`), the latest saved. */
-  const sets = new Map<string, { qty: number; at: string }>();
+  const sets = new Map<string, { qty: Quantity; at: string }>();
   if (isMeatItem(itemId)) {
     const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
     const old = (lotId: string) => !!lots.get(lotId)?.old;
@@ -1564,7 +1617,7 @@ function branchWalk(db: Database, branch: string, itemId: string) {
         ? lotMeatType(db, e.lotId, e.values.lineId)
         : e.values.meatType || meatItem) === itemId;
     for (const e of entries(db, "receive", undefined, branch))
-      if (!old(e.lotId) && ofKind(e)) add(e.date, num(e.values, "kg"));
+      if (!old(e.lotId) && ofKind(e)) add(e.date, kgOf(e.values, "kg"));
     // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the day it arrived.
     for (const e of entries(db, "transfer"))
       if (
@@ -1574,7 +1627,7 @@ function branchWalk(db: Database, branch: string, itemId: string) {
         ofKind(e)
       ) {
         const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
-        if (arrived) add(arrived.date, num(e.values, "qty"));
+        if (arrived) add(arrived.date, kgOf(e.values, "qty"));
       }
     // Meat the Owner sent from the branch elsewhere leaves on the day it was sent.
     for (const e of entries(db, "transfer"))
@@ -1584,31 +1637,25 @@ function branchWalk(db: Database, branch: string, itemId: string) {
         e.values.from === branch &&
         ofKind(e)
       )
-        add(e.date, -num(e.values, "qty"));
+        add(e.date, Weight.of(-num(e.values, "qty")));
   }
   for (const e of entries(db, "pay", undefined, branch))
-    if (e.values.item === itemId) add(e.date, num(e.values, "qty"));
-  const sku = (
-    isIngredientItem(itemId)
-      ? ingredientList(db.config)
-      : sheet === "materials"
-        ? materialList(db)
-        : meatTypes(db.config).map((type) => ({ id: type.id, sku: type.code }))
-  ).find((m) => m.id === itemId)?.sku;
-  if (sku)
+    if (e.values.item === itemId)
+      add(e.date, Quantity.of(num(e.values, "qty")));
+  if (item?.sku)
     for (const move of stockMoves(db).moves)
-      if (move.sku !== sku || move.place !== branch) continue;
+      if (move.sku !== item.sku || move.place !== branch) continue;
       else if (!move.set) add(move.date, move.qty);
       else if ((sets.get(move.date)?.at ?? "") <= move.at)
         sets.set(move.date, move);
   // Meat (every kind) is weighed and never comes out as the recipe says: the branch types what it used.
   const weighed = isMeatItem(itemId);
   const list = products(db.config);
-  const taken = new Map<string, number>();
+  const taken = new Map<string, Quantity>();
   for (const kind of ["sale", "influencerBox"] as const)
     for (const e of entries(db, kind, undefined, branch)) {
-      const qty = noteTakes(list, itemId, e.values);
-      if (qty) taken.set(e.date, (taken.get(e.date) ?? 0) + qty);
+      const qty = noteTakes(list, itemId, e.values, unit);
+      if (!qty.isZero()) taken.set(e.date, taken.get(e.date)?.plus(qty) ?? qty);
     }
   const daily = sheetDays(db, "daily", branch, sheet);
   const days = new Set([
@@ -1620,28 +1667,45 @@ function branchWalk(db: Database, branch: string, itemId: string) {
   /** A day's own figures after `opening`: in by itself, typed in, typed out, taken by the
    *  boxes, and what the Owner's set balance of the day changed (`adjusted`: it is what the
    *  day ends with, whatever else the day holds). */
-  const figures = (day: string, opening: number) => {
+  const figures = (day: string, opening: Quantity) => {
     const noted = daily.get(day) ?? {};
     const moved = {
-      autoReceived: auto.get(day) ?? 0,
-      received: num(noted, key("received")),
-      used: num(noted, key("used")),
-      sold: weighed ? 0 : (taken.get(day) ?? 0),
+      autoReceived: auto.get(day) ?? zero,
+      received: Quantity.of(num(noted, key("received")), unit),
+      used: Quantity.of(num(noted, key("used")), unit),
+      sold: weighed ? zero : (taken.get(day) ?? zero),
     };
-    const left =
-      opening + moved.autoReceived + moved.received - moved.used - moved.sold;
+    const left = opening
+      .plus(moved.autoReceived)
+      .plus(moved.received)
+      .minus(moved.used)
+      .minus(moved.sold);
     const target = sets.get(day);
-    return { ...moved, adjusted: target ? target.qty - left : 0, left };
+    return {
+      ...moved,
+      adjusted: target ? zero.plus(target.qty).minus(left) : zero,
+      left,
+    };
   };
   const sorted = [...days].sort();
-  const ends: { date: string; qty: number }[] = [];
-  let opening = 0;
+  const ends: DayEnd[] = [];
+  let opening = zero;
   for (const day of sorted) {
     const { left, adjusted } = figures(day, opening);
-    opening = left + adjusted;
+    opening = left.plus(adjusted);
     ends.push({ date: day, qty: opening });
   }
-  return { key, daily, taken, weighed, sets, figures, days: sorted, ends };
+  return {
+    unit,
+    key,
+    daily,
+    taken,
+    weighed,
+    sets,
+    figures,
+    days: sorted,
+    ends,
+  };
 }
 /** The sale form's preview (V2-BR-13): what a sale of these `values` takes from the branch's
  *  stock and what is left of each item on `date` once it is saved, a line per item of the
@@ -1659,17 +1723,18 @@ export function salePreview(
   return sheets
     .flatMap((sheet) => sheetItems(db, sheet))
     .flatMap((item) => {
-      const take = noteTakes(list, item.id, values);
-      if (!take) return [];
-      const line = { id: item.id, name: item.name, unit: item.unit, take };
+      const take = noteTakes(list, item.id, values, item.unit);
+      if (take.isZero()) return [];
+      const line = { id: item.id, name: item.name, take };
       // The meat is not taken (branchItem): the branch weighs what it used.
-      if (isMeatItem(item.id)) return [{ ...line, left: 0, weigh: true }];
-      const own =
+      if (isMeatItem(item.id))
+        return [{ ...line, left: Weight.zero, weigh: true }];
+      const now = branchItem(db, branch, item.id, date).remaining;
+      const before =
         saved && saved.date <= date
-          ? noteTakes(list, item.id, saved.values)
-          : 0;
-      const left = branchItem(db, branch, item.id, date).remaining + own - take;
-      return [{ ...line, left, weigh: false }];
+          ? now.plus(noteTakes(list, item.id, saved.values))
+          : now;
+      return [{ ...line, left: before.minus(take), weigh: false }];
     });
 }
 /** For the Owner's Overview: a branch's waste over the 7 days ending on `date`. `saved`: how
@@ -1678,8 +1743,8 @@ export function salePreview(
 export function wasteWeek(db: Database, branch: string, date: string) {
   const saved = { meat: 0, materials: 0 };
   const items: (Material & {
-    total: number;
-    days: { date: string; waste: number; reason: string }[];
+    total: Quantity;
+    days: { date: string; waste: Quantity; reason: string }[];
   })[] = [];
   for (const sheet of sheets) {
     const daily = sheetDays(db, "daily", branch, sheet);
@@ -1691,14 +1756,17 @@ export function wasteWeek(db: Database, branch: string, date: string) {
       const days = week
         .map((day) => ({
           date: day,
-          waste: num(daily.get(day)!, `waste.${item.id}`),
+          waste: Quantity.of(
+            num(daily.get(day)!, `waste.${item.id}`),
+            item.unit,
+          ),
           reason: daily.get(day)![`reason.${item.id}`] ?? "",
         }))
-        .filter((line) => line.waste > 0);
+        .filter((line) => line.waste.isPositive());
       if (days.length)
         items.push({
           ...item,
-          total: days.reduce((a, line) => a + line.waste, 0),
+          total: Quantity.sum(days.map((line) => line.waste)),
           days,
         });
     }
@@ -1913,11 +1981,11 @@ export function giftBoxes(db: Database, month: string) {
   );
   const list = products(db.config);
   const costs = productCosts(db);
-  let boxes = 0;
+  let boxes = Quantity.zero(pieceUnit(list));
   let value: number | null = 0;
   for (const [at, product] of list.entries()) {
     const qty = gifts.reduce((a, e) => a + productQty(product, e.values), 0);
-    boxes += qty;
+    boxes = boxes.plus(Quantity.of(qty));
     const cost = costs[at].total;
     // The box's cost is asked for even with none given, as before the list.
     if (cost === null && (qty || product.id === boxProduct)) value = null;

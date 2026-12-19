@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/molecules/EmptyState";
 import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
 import { NoteRow } from "@/components/organisms/shared/NoteRow";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, qty, thaiDay } from "@/lib/format";
+import { baht, thaiDay } from "@/lib/format";
 import {
   giftBoxes,
   plBetween,
@@ -48,13 +48,13 @@ export function BranchSales({ ws }: { ws: Workspace }) {
         <h2 className="m-0 text-h3">วันนี้</h2>
         <ReadRow
           label={boxes ? "กล่องที่ขาย" : `สินค้าที่ขาย (${unit})`}
-          value={qty(sold.boxes)}
+          value={sold.boxes.digits()}
         />
         <ReadRow label="ยอดขาย" value={baht(sales)} />
         {/* The helper takes a date prefix: a whole date is that one day. */}
         <ReadRow
           label={boxes ? "กล่องแจก" : `สินค้าแจก (${unit})`}
-          value={qty(giftBoxes(db, today).boxes)}
+          value={giftBoxes(db, today).boxes.digits()}
         />
       </Panel>
       {dates.length === 0 && <EmptyState text="ยังไม่มียอดขายหรือกล่องแจก" />}

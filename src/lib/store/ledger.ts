@@ -2,6 +2,7 @@
  *  money-out line of Finance (V2-LED-18) as a row worked out from the log, plus the `expense`
  *  notes jotted by hand and, as money in, the `income` notes (V2-LED-19). Nothing here is
  *  stored. */
+import { Quantity, kgUnit } from "../units";
 import { importedAccounting } from "./imported-accounting";
 import {
   branches,
@@ -33,6 +34,7 @@ import {
   shipments,
   stockMoves,
   byMoveOrder,
+  skuUnit,
 } from "./derived";
 
 /** The sources a note is jotted with: the `expense` and the `pay` forms offer the same ones. */
@@ -114,7 +116,7 @@ export type LedgerRow = {
   /** An imported blank is distinct from the native project/company calculation scope. */
   purposeLabel?: string;
   project: string;
-  qty: number | null;
+  qty: Quantity | null;
   unit: string;
   /** What the PO holds the budget for; null on a hand-jotted row. */
   poAmount: number | null;
@@ -126,6 +128,15 @@ export type LedgerRow = {
 
 const numberOr = (v: Values, key: string) =>
   (v[key] ?? "") === "" ? null : Number(v[key]);
+const qtyOr = (v: Values, key: string, unit = "") => {
+  const typed = numberOr(v, key);
+  return typed === null ? null : Quantity.of(typed, unit);
+};
+/** The typed kg of `key` over a PO's lines, added up; null when no line has one. */
+const linesKg = (lines: Values[], key: string) => {
+  const typed = lines.flatMap((line) => qtyOr(line, key, kgUnit) ?? []);
+  return typed.length ? Quantity.sum(typed) : null;
+};
 /** An item name as matched: trimmed, case-insensitive. */
 const norm = (name = "") => name.trim().toLowerCase();
 
@@ -254,7 +265,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
     item: string,
     detail: string,
     vendor: string,
-    qty: number | null,
+    qty: Quantity | null,
     amount: number | null,
     sourceLabel: string,
   ): (typeof rows)[number] => ({
@@ -275,7 +286,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
     purpose: "project",
     project: shopProject,
     qty,
-    unit: "กก.",
+    unit: kgUnit,
     poAmount: amount,
     paid: 0,
     status: "pending",
@@ -296,7 +307,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       : terms.priced
         ? terms.amount
         : null;
-    const kgs = lines.map((line) => numberOr(line, "orderedKg"));
+
     const joined = (texts: string[]) =>
       [...new Set(texts.filter(Boolean))].join(", ");
     rows.push(
@@ -311,9 +322,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
           ),
         ),
         v.supplier,
-        kgs.some((kg) => kg !== null)
-          ? kgs.reduce<number>((a, kg) => a + (kg ?? 0), 0)
-          : null,
+        linesKg(lines, "orderedKg"),
         amount,
         "PO เนื้อ",
       ),
@@ -338,13 +347,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
         "ค่ารมควัน",
         invoice?.invoiceNumber ? `Invoice ${invoice.invoiceNumber}` : "",
         v.smoker || "Chef House",
-        orderLines(v, "smokeOrder").reduce<number | null>(
-          (a, line) =>
-            numberOr(line, "rawKg") === null
-              ? a
-              : (a ?? 0) + numberOr(line, "rawKg")!,
-          null,
-        ),
+        linesKg(orderLines(v, "smokeOrder"), "rawKg"),
         amount,
         "PO รมควัน",
       ),
@@ -415,7 +418,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       // Finance is the shop project's book: every line of it is the project's.
       purpose: "project",
       project: shopProject,
-      qty: pay ? numberOr(v, "qty") : null,
+      qty: pay ? qtyOr(v, "qty") : null,
       unit: "",
       poAmount: null,
       paid: left,
@@ -452,7 +455,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       vendor: v.vendor ?? "",
       purpose: v.purpose === "project" ? "project" : "company",
       project: v.purpose === "project" ? (v.project ?? "") : "",
-      qty: numberOr(v, "qty"),
+      qty: qtyOr(v, "qty"),
       unit: "",
       poAmount: null,
       paid: numberOr(v, "amount"),
@@ -525,7 +528,7 @@ export type ProjectAsset = {
   vendor: string;
   lastDate: string;
   /** Every purchase's quantity; null when none has one. */
-  qty: number | null;
+  qty: Quantity | null;
   /** What was paid for it so far. */
   paid: number;
   times: number;
@@ -563,7 +566,7 @@ export function projectAssets(db: Database, project = shopProject) {
       times: 0,
     };
     items.set(key, asset);
-    if (row.qty !== null) asset.qty = (asset.qty ?? 0) + row.qty;
+    if (row.qty) asset.qty = asset.qty?.plus(row.qty) ?? row.qty;
     asset.paid += row.paid ?? 0;
     asset.times += 1;
   }
@@ -578,9 +581,9 @@ export type StockLine = {
   /** The Settings material's or ingredient's id when the SKU is one, else "". */
   materialId: string;
   /** Balance per place: "central" and every branch name. */
-  at: Record<string, number>;
+  at: Record<string, Quantity>;
   /** Sent with "confirm" and not yet received. */
-  inTransit: number;
+  inTransit: Quantity;
 };
 /** The stock of every SKU that an expense of the shop project or a transfer ever moved, plus
  *  every Settings material and ingredient with a SKU: what came in less what went out, per
@@ -592,12 +595,15 @@ export function stockLines(db: Database, today: string): StockLine[] {
   const names = new Map(skuCatalogue(db).map((item) => [item.sku, item.name]));
   const lines = new Map<string, StockLine>();
   const line = (sku: string, materialId = "") => {
-    const made = lines.get(sku) ?? {
+    const held = lines.get(sku);
+    if (held) return held;
+    const zero = Quantity.zero(skuUnit(db, sku));
+    const made: StockLine = {
       sku,
       name: names.get(sku) ?? "",
       materialId,
-      at: Object.fromEntries(places.map((place) => [place, 0])),
-      inTransit: 0,
+      at: Object.fromEntries(places.map((place) => [place, zero])),
+      inTransit: zero,
     };
     lines.set(sku, made);
     return made;
@@ -610,10 +616,17 @@ export function stockLines(db: Database, today: string): StockLine[] {
   const transit = sent.filter((e) => isItemCode(db, e.values.sku));
   // In date order, a day's set balance (`stockAdjust`) after its other moves: it holds.
   for (const move of moves.sort(byMoveOrder)) {
-    const at = line(move.sku).at;
-    at[move.place] = move.set ? move.qty : (at[move.place] ?? 0) + move.qty;
+    const { at, inTransit } = line(move.sku);
+    // From a zero of the item's unit, which a move does not know.
+    const before = at[move.place] ?? Quantity.zero(inTransit.unit);
+    at[move.place] = before.plus(move.set ? move.qty.minus(before) : move.qty);
   }
-  for (const e of transit) line(e.values.sku).inTransit += Number(e.values.qty);
+  for (const e of transit) {
+    const made = line(e.values.sku);
+    made.inTransit = made.inTransit.plus(
+      Quantity.of(Number(e.values.qty) || 0),
+    );
+  }
   for (const made of lines.values())
     if (made.materialId)
       for (const branch of branches)

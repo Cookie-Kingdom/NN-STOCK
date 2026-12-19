@@ -41,6 +41,7 @@ import {
   visibleNotes,
   type Values,
 } from "@/lib/store";
+import { Quantity, Weight } from "@/lib/units";
 
 const documentTitle = {
   purchase: "Purchase Order",
@@ -107,7 +108,7 @@ export function PoDocumentDialog({
   const [dirty, setDirty] = useState(false);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const lines = orderLines(values, kind);
-  const kg = lines.reduce((a, line) => a + (Number(line.rawKg) || 0), 0);
+  const kg = Quantity.sum(lines.map((line) => Weight.of(Number(line.rawKg))));
   // A price per kg past 1,000 baht is most likely a slip of the keyboard: asked once more.
   const price =
     kind === "purchase"
@@ -149,7 +150,8 @@ export function PoDocumentDialog({
     "—";
   // The rate tier of the whole PO's kg (2026-12-13).
   const rate =
-    values.serviceRate || (kg ? String(smokeServiceRate(db.config, kg)) : "");
+    values.serviceRate ||
+    (kg.isZero() ? "" : String(smokeServiceRate(db.config, kg)));
   const note = clean
     ? saved
     : {
@@ -160,7 +162,8 @@ export function PoDocumentDialog({
             : {
                 ...values,
                 serviceRate: rate,
-                estimatedCost: kg && rate ? String(kg * Number(rate)) : "",
+                estimatedCost:
+                  kg.isZero() || !rate ? "" : String(kg.value * Number(rate)),
                 orderNumber: number,
               },
       };

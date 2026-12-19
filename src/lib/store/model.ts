@@ -1,4 +1,5 @@
 /** The domain's shapes and fixed tables: types, entry kinds, titles, edit rules, settings, the seed. */
+import { Quantity } from "../units";
 export type Role = "owner" | "foodiva" | "cm" | "branch";
 /** Who can sign in and act: Foodiva and Chef House are stamps on old entries only. */
 export type ActingRole = "owner" | "branch";
@@ -755,7 +756,10 @@ export const productQty = (product: Product, values: Values) =>
 /** The pieces of a `sale` or an `influencerBox` note, over every product of `list` (a product
  *  deleted in Settings included: it is still in the list, `removed`). */
 export const pieces = (list: Product[], values: Values) =>
-  list.reduce((a, product) => a + productQty(product, values), 0);
+  Quantity.of(
+    list.reduce((a, product) => a + productQty(product, values), 0),
+    pieceUnit(list),
+  );
 /** The word pieces are counted in: the product's own unit while it is the only one. */
 export const pieceUnit = (list: Product[]) =>
   list.length > 1 ? "ชิ้น" : (list[0]?.unit ?? "กล่อง");

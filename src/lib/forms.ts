@@ -30,6 +30,7 @@ import {
   type Values,
 } from "./store/model";
 import { dateLabel, fmt } from "./format";
+import { Weight } from "./units";
 import {
   advances,
   entries,
@@ -249,8 +250,7 @@ const truck: Field[] = [
   text("driverName", "ชื่อคนขับ"),
   { key: "driverPhone", label: "เบอร์คนขับ", type: "tel" },
 ];
-const kg = (x: number) =>
-  x.toLocaleString("th-TH", { maximumFractionDigits: 2 });
+
 /** The names of the sellers 「รายชื่อผู้ขาย」 still offers. */
 const liveSuppliers = (config: Values) =>
   live(suppliers(config)).map((row) => row.name);
@@ -397,7 +397,7 @@ const poLinesField = (
               ? [meatTypeName(db.config, line.meatType)]
               : []),
             supplier,
-            `${kg(line.heldKg)} กก.`,
+            line.heldKg.format(),
           ].join(" · "),
         }));
     }),
@@ -487,7 +487,7 @@ const roundField = (db: Database, lotId?: string): Field => ({
     value: e.id,
     label: [
       e.values.transferNumber,
-      e.values.dispatchKg && `${kg(Number(e.values.dispatchKg))} กก.`,
+      e.values.dispatchKg && Weight.of(Number(e.values.dispatchKg)).format(),
       dateLabel(e.date),
     ]
       .filter(Boolean)

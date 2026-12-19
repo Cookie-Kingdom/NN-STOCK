@@ -12,7 +12,7 @@ import {
 } from "@/components/molecules/TablePagination";
 import { TableFilter } from "@/components/molecules/TableFilter";
 import { td, tf, th } from "@/components/organisms/shared/tableCell";
-import { dateLabel, qty } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import { periodName } from "@/lib/period";
 import {
   branchSalesSummary,
@@ -20,6 +20,7 @@ import {
   products,
   type Database,
 } from "@/lib/store";
+import { Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { FigureCard, FigureTable, Num } from "./PlTable";
 
@@ -44,7 +45,7 @@ export function BranchSalesSummary({
   // One row per product a day's branch sold, in the products' order.
   const sales = branchSalesSummary(db, period, by).rows.flatMap((row) =>
     list
-      .filter((p) => row.counts[p.id])
+      .filter((p) => row.counts[p.id]?.isZero() === false)
       .map((p) => ({
         key: row.key,
         branch: row.branch || noBranch,
@@ -177,9 +178,7 @@ export function BranchSalesSummary({
                   </td>
                   <td className={cn(td, "whitespace-nowrap")}>{row.branch}</td>
                   <td className={td}>{row.product.name}</td>
-                  <Num>
-                    {qty(row.count)} {row.product.unit}
-                  </Num>
+                  <Num>{row.count.format()}</Num>
                 </tr>
               ))}
             </tbody>
@@ -189,11 +188,13 @@ export function BranchSalesSummary({
                   รวม
                 </td>
                 <Num className={tf}>
-                  {qty(rows.reduce((a, r) => a + r.count, 0))}
-                  {/* A unit only when every row counts the same product. */}
-                  {rows.every((r) => r.product === rows[0].product)
-                    ? ` ${rows[0].product.unit}`
-                    : ""}
+                  {Quantity.sum(
+                    rows.map((r) => r.count),
+                    // A unit only when every row counts the same product.
+                    rows.every((r) => r.product === rows[0].product)
+                      ? rows[0].product.unit
+                      : "",
+                  ).format()}
                 </Num>
               </tr>
             </tfoot>

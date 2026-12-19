@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { withOldNote } from "../../../../.storybook/fixtures";
 import {
   WithWorkspace,
   phone,
@@ -298,14 +299,17 @@ export const WasteWithReason: Story = {
   },
 };
 
-/** ใช้ไปมากกว่าที่มี: ช่องกล่องบรรจุของมีนบุรีติดลบ เป็นสีแดง ตัวกรองสถานะ「ติดลบ」เหลือแถวนี้ */
+/** ข้อมูลเก่าที่ใช้ไปมากกว่าที่มี: ช่องกล่องบรรจุของมีนบุรีเป็น 0 สีแดง ตัวกรองสถานะ「ติดลบ」เหลือแถวนี้ */
 export const NegativeRemaining: Story = {
   parameters: {
-    db: withNotes(sampleDb, [
-      "minburi",
-      "daily",
-      { "used.m1": "9000", reporter: "พี่เอ" },
-    ]),
+    // Old data: such a sheet is refused now.
+    db: withOldNote(sampleDb, {
+      kind: "daily",
+      role: "branch",
+      branch: "มีนบุรี",
+      date: today(),
+      values: { sheet: "materials", "used.m1": "9000", reporter: "พี่เอ" },
+    }),
   },
 };
 

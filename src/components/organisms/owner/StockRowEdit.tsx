@@ -59,10 +59,13 @@ export function setMeatBalances(ws: Workspace, id: string, draft: Values) {
 export const balancesOf = (ws: Workspace, sku: string): Values => {
   const at = stockLines(ws.db, ws.today).find((l) => l.sku === sku)?.at ?? {};
   return Object.fromEntries(
-    places.flatMap((p) => [
-      [p, String(at[p] ?? 0)],
-      [`previous.${p}`, String(at[p] ?? 0)],
-    ]),
+    places.flatMap((p) => {
+      const balance = String(at[p]?.value ?? 0);
+      return [
+        [p, balance],
+        [`previous.${p}`, balance],
+      ];
+    }),
   );
 };
 

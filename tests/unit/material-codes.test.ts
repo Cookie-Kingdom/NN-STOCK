@@ -8,6 +8,7 @@ import {
   type Actor,
   type Database,
 } from "@/lib/store";
+import { Quantity } from "@/lib/units";
 
 /* Production's material rows hold their code under `code` (MAT-0001 up), not `sku`. */
 const owner: Actor = { role: "owner" };
@@ -38,7 +39,10 @@ describe("a material's MAT- code stored under `code`", () => {
     expect(d.entries.at(-1)!.values.sku).toBe("MAT-0001");
     expect(
       stockLines(d, day).find((line) => line.sku === "MAT-0001"),
-    ).toMatchObject({ materialId: "m1", at: { central: 5 } });
+    ).toMatchObject({
+      materialId: "m1",
+      at: { central: Quantity.of(5, "กล่อง") },
+    });
     const saved = mutate(
       d,
       owner,

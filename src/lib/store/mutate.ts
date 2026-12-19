@@ -92,6 +92,7 @@ import {
   poInfo,
   poLines,
   purchaseLots,
+  sameKg,
   shipments,
   smokeServiceRate,
 } from "./derived";
@@ -370,9 +371,10 @@ function lineUsed(
 }
 /** The kg of a saved `poLines` value, added up. */
 const linesKg = (value = "") =>
-  poLines(value).reduce((total, line) => total + line.kg, 0);
-const kgText = (x: number) =>
-  x.toLocaleString("th-TH", { maximumFractionDigits: 2 });
+  Quantity.sum(
+    poLines(value).map((line) => line.kg),
+    kgUnit,
+  );
 /** What a refused choice is called, per select. */
 const selectError: Record<string, string> = {
   poLotId: "ไม่พบ PO เนื้อที่เลือก",
@@ -414,7 +416,7 @@ function noteValues(
   // The waste received starts at what the PO เนื้อ (or its invoice) says.
   if (kind === "ownerWasteReceive" && !input.receivedKg?.trim() && lotId) {
     const waste = poInfo(db, lotId).wasteKg;
-    if (waste) input = { ...input, receivedKg: String(Weight.of(waste).value) };
+    if (!waste.isZero()) input = { ...input, receivedKg: String(waste.value) };
   }
   // A dispatch saved with one `poLotId` (before several POs) is edited as one line.
   if (kind === "dispatch" && input.poLines === undefined && input.poLotId)
@@ -537,8 +539,9 @@ function noteValues(
     );
   if (kind === "dispatch") {
     // A dispatchKg left empty is the lines' kg added up.
-    if (!v.dispatchKg && linesKg(v.poLines)) {
-      v.dispatchKg = String(Weight.of(linesKg(v.poLines)).value);
+    const total = linesKg(v.poLines);
+    if (!v.dispatchKg && !total.isZero()) {
+      v.dispatchKg = String(total.value);
       missing.splice(missing.indexOf("dispatchKg"), 1);
     }
     // V2-LOT-03: the meat is from POs เนื้อ that add up to the weight sent, every kg typed.
@@ -557,10 +560,10 @@ function noteValues(
       rows.every((row) => row.kg !== ""),
       "ใส่น้ำหนัก (กก.) ของ PO เนื้อให้ครบทุกบรรทัด",
     );
-    const total = linesKg(v.poLines);
+    const sent = Weight.of(Number(v.dispatchKg) || 0);
     assert(
-      Math.abs(total - Number(v.dispatchKg)) < 0.005,
-      `น้ำหนักจาก PO เนื้อรวม ${kgText(total)} กก. ไม่เท่าน้ำหนักที่ส่ง ${kgText(Number(v.dispatchKg))} กก.`,
+      sameKg(total, sent),
+      `น้ำหนักจาก PO เนื้อรวม ${total.format()} ไม่เท่าน้ำหนักที่ส่ง ${sent.format()}`,
     );
   }
   if (kind === "daily") assert(v.sheet, "เลือกใบสต๊อก");
@@ -689,15 +692,16 @@ function noteValues(
   if (kind === "smokeOrder") {
     // The rate by the Settings tiers (of the whole PO's kg) unless one is typed; the estimate
     // is kg × rate.
-    const kg = orderLines(v, "smokeOrder").reduce(
-      (a, line) => a + Number(line.rawKg || 0),
-      0,
+    const kg = Quantity.sum(
+      orderLines(v, "smokeOrder").map((line) =>
+        Weight.of(Number(line.rawKg || 0)),
+      ),
     );
-    if (!v.serviceRate && kg)
+    if (!v.serviceRate && !kg.isZero())
       v.serviceRate = String(smokeServiceRate(db.config, kg));
     v.estimatedCost =
-      kg && v.serviceRate
-        ? String(Money.of(kg * Number(v.serviceRate)).baht)
+      !kg.isZero() && v.serviceRate
+        ? String(Money.of(kg.value * Number(v.serviceRate)).baht)
         : "";
   }
   // A round trip's shipping, both legs: the Settings default unless one is typed (0 is typed).
@@ -1069,8 +1073,7 @@ function withCodes(
 type Balance = {
   place: string;
   item: string;
-  unit: string;
-  read: (db: Database, date: string) => number;
+  read: (db: Database, date: string) => Quantity;
   byDay?: (db: Database) => DayEnds;
   /** Moved through a PO's meat, which counts on every day: checked from the first day. */
   fromStart?: boolean;
@@ -1107,11 +1110,10 @@ function balancesOf(
         fromStart: fromStart || out.get(`central ${type}`)?.fromStart,
         place: placeLabel(centralPlace),
         item: types.find((t) => t.id === type)?.name ?? type,
-        unit: kgUnit,
         read: (db, date) =>
-          centralMeatStock(db, type) -
-          directMeatStock(db, type) +
-          directMeatStock(db, type, date),
+          centralMeatStock(db, type)
+            .minus(directMeatStock(db, type))
+            .plus(directMeatStock(db, type, date)),
         byDay: (db) => centralMeatEnds(db, type),
       });
   };
@@ -1121,7 +1123,6 @@ function balancesOf(
       out.set(`branch ${branch} ${id}`, {
         place: placeLabel(branch),
         item: item.name,
-        unit: item.unit,
         read: (db, date) => branchItem(db, branch, id, date).remaining,
         byDay: (db) => branchEnds(db, branch, id),
       });
@@ -1134,7 +1135,6 @@ function balancesOf(
       out.set(`sku ${sku}`, {
         place: placeLabel(centralPlace),
         item: item?.name ?? sku,
-        unit: item?.unit ?? "",
         read: (db, date) => skuBalance(db, sku, centralPlace, date),
         byDay: (db) => skuEnds(db, sku, centralPlace),
       });
@@ -1151,13 +1151,11 @@ function balancesOf(
       out.set(`lot ${lot.id} ${line.id}`, {
         place: `PO รมควัน ${lot.poId}`,
         item: types.find((t) => t.id === lineMeatType(line))?.name ?? "",
-        unit: kgUnit,
         // A deleted PO holds nothing anywhere (its figures leave every page).
         read: (db) =>
-          (shipments(db).some((l) => l.id === lot.id) &&
-            lotInfo(db, lot.id).lines.find((l) => l.id === line.id)
-              ?.centralKg) ||
-          0,
+          (shipments(db).some((l) => l.id === lot.id)
+            ? lotInfo(db, lot.id).lines.find((l) => l.id === line.id)?.centralKg
+            : undefined) ?? Weight.zero,
       });
       central(lineMeatType(line), true);
     }
@@ -1194,7 +1192,8 @@ function balancesOf(
     const list = products(db.config);
     const ids = new Set(list.flatMap((p) => [...p.items.keys()]));
     if (v.chiliAddons) ids.add("chili");
-    for (const id of ids) if (noteTakes(list, id, v)) atBranch(e.branch, id);
+    for (const id of ids)
+      if (!noteTakes(list, id, v).isZero()) atBranch(e.branch, id);
   }
 }
 /** A PO เนื้อ line's meat held at the seller (`poInfo`; a line it no longer has is its first). */
@@ -1211,12 +1210,11 @@ function held(
   out.set(`held ${poLotId} ${line.id}`, {
     place: `PO เนื้อ ${lot.poId}`,
     item: meatTypes(db.config).find((t) => t.id === line.meatType)?.name ?? "",
-    unit: kgUnit,
     // A deleted PO holds nothing: its dispatches are left unlinked.
     read: (db) =>
-      (purchaseLots(db).some((l) => l.id === poLotId) &&
-        poInfo(db, poLotId).lines.find((l) => l.id === line.id)?.heldKg) ||
-      0,
+      (purchaseLots(db).some((l) => l.id === poLotId)
+        ? poInfo(db, poLotId).lines.find((l) => l.id === line.id)?.heldKg
+        : undefined) ?? Weight.zero,
   });
 }
 /** Why a write is refused, or "": no weight or stock balance it moves may go below 0, nor one
@@ -1246,11 +1244,11 @@ function balanceBlock(
         if (receipt) touch(receipt.date);
       }
     }
-  const kg = (balance: Balance, qty: number) => Quantity.of(qty, balance.unit);
+
   for (const balance of balances.values()) {
     if (!balance.byDay) {
-      const was = kg(balance, balance.read(before, today()));
-      const now = kg(balance, balance.read(after, today()));
+      const was = balance.read(before, today());
+      const now = balance.read(after, today());
       if (now.isNegative() && now.lt(was))
         return `${balance.place}มี ${balance.item} ไม่พอ (มี ${was.format()})`;
       continue;
@@ -1265,8 +1263,8 @@ function balanceBlock(
       .filter((date) => date >= start)
       .sort();
     for (const day of days) {
-      const held = kg(balance, onDay(was, day));
-      const left = kg(balance, onDay(now, day));
+      const held = onDay(was, day);
+      const left = onDay(now, day);
       if (left.isNegative() && left.lt(held))
         return `${balance.place}มี ${balance.item} ไม่พอ (มี ${held.format()}${
           day !== today() ? ` ณ ${dateLabel(day)}` : ""
@@ -1784,11 +1782,9 @@ export function editMeatStock(
     const typed = Weight.parse(input.kg, { label: "ยอดคงเหลือ" });
     if (typeof typed === "string") throw new Error(typed);
     delta = typed.minus(
-      Weight.of(
-        input.scope === "direct"
-          ? directMeatStock(db, meatType)
-          : centralMeatStock(db, meatType),
-      ),
+      input.scope === "direct"
+        ? directMeatStock(db, meatType)
+        : centralMeatStock(db, meatType),
     );
   }
   assert(renamed || !delta.isZero(), "ไม่มีข้อมูลเปลี่ยนแปลง");
@@ -1882,40 +1878,43 @@ export const renameLot = (
  *  meat added to คลังกลาง and sent on the same day, so every balance reads as before. */
 function carryOvers(db: Database, lot: Lot) {
   const note = `ยกยอดจาก PO ${lot.poId} ที่ถูกลบ`;
-  const kg = (x: number) => String(Weight.of(x).value);
   const notes: { kind: NoteKind; input: Values; date: string }[] = [];
   // As `centralMeatStock` counts a PO: only one that got some back.
   const info = lotInfo(db, lot.id);
-  const central = new Map<string, number>();
-  if (info.backKg > 0)
+  const central = new Map<string, Quantity>();
+  if (info.backKg.isPositive())
     for (const line of info.lines) {
       // The key `centralMeatStock` counts it under (a legacy line: its raw kind).
       const type = line.outputMeatType;
-      central.set(type, (central.get(type) ?? 0) + line.centralKg);
+      central.set(
+        type,
+        (central.get(type) ?? Weight.zero).plus(line.centralKg),
+      );
     }
   for (const [meatType, qty] of central)
-    if (!Weight.of(qty).isZero())
+    if (!qty.isZero())
       notes.push({
         kind: "meatStock",
-        input: { meatType, qty: kg(qty), note },
+        input: { meatType, qty: String(qty.value), note },
         // PO meat counted on every day: so does this, from the first day there is.
         date: firstDay,
       });
   const arrive = (
     meatType: string,
-    qty: number,
+    kg: Quantity,
     to: string,
     date: string,
     receive = "now",
   ) => {
-    if (!(qty > 0)) return;
+    if (!kg.isPositive()) return;
+    const qty = String(kg.value);
     notes.push(
-      { kind: "meatStock", input: { meatType, qty: kg(qty), note }, date },
+      { kind: "meatStock", input: { meatType, qty, note }, date },
       {
         kind: "transfer",
         input: {
           meatType,
-          qty: kg(qty),
+          qty,
           from: centralPlace,
           to,
           receive,
@@ -1928,7 +1927,7 @@ function carryOvers(db: Database, lot: Lot) {
   for (const e of entries(db, "receive", lot.id))
     arrive(
       lotMeatType(db, lot.id, e.values.lineId),
-      Number(e.values.kg) || 0,
+      Weight.of(Number(e.values.kg)),
       e.branch,
       e.date,
     );
@@ -1939,7 +1938,7 @@ function carryOvers(db: Database, lot: Lot) {
     );
     arrive(
       lotMeatType(db, lot.id, e.values.lineId),
-      Number(e.values.qty) || 0,
+      Weight.of(Number(e.values.qty)),
       e.values.to,
       receipt?.date ?? e.date,
       confirm && !receipt ? "confirm" : "now",

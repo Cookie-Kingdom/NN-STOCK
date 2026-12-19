@@ -1,16 +1,14 @@
-import { Money, Quantity, roundTo } from "./units";
+import { Money, roundTo } from "./units";
 
 /** Two decimals with grouping ("1,234.50", "-12.00"), never "-0.00": `Money.digits`.
  *  shortcut: takes a bare number until phase 2 moves the callers to `Money`. */
 export const fmt = (x: number) => Money.of(x).digits();
 
-/** A quantity as the v2 pages print it: two decimals at most, no trailing zeros ("104",
- *  "17.9"), never "-0" (`Quantity.digits`). Signed as it comes, since some callers print a
- *  change or a chart's axis. shortcut: takes a bare number until phase 2 moves the callers to
- *  `Quantity`, whose balances print 0 below 0. */
-export const qty = (x: number) =>
-  // Rounded once, to what it prints: 1.0046 is "1", not 1.005 and then "1.01".
-  Quantity.of(roundTo(x, 2)).digits({ signed: true });
+/** A plain number, of no unit of ours: a percentage, a count of rows or people, a chart's
+ *  axis. Two decimals at most, no trailing zeros, never "-0". A weight or a stock quantity is
+ *  a `Quantity`, money a `Money`. */
+export const plainNumber = (x: number) =>
+  roundTo(x, 2).toLocaleString("th-TH", { maximumFractionDigits: 2 });
 
 /** Baht to the satang: "฿24,000.00", "−฿150.50" (`Money.format`). */
 export const baht = (x: number) => Money.of(x).format();

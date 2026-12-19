@@ -4,7 +4,7 @@ import { Panel } from "@/components/atoms/Panel";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption } from "@/components/atoms/Text";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, fmt, qty, thaiDay } from "@/lib/format";
+import { baht, dateLabel, fmt, thaiDay } from "@/lib/format";
 import { rangeBuckets, stepName } from "@/lib/period";
 import {
   branches,
@@ -225,14 +225,14 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
         />
         <Stat
           label={several ? "สินค้าที่ขาย" : "กล่องที่ขาย"}
-          value={`${qty(now.boxes)} ${piece}`}
-          note={`เฉลี่ย${piece}ละ ${now.boxes ? perBox(now.sales / now.boxes) : "—"} · ขายเฉลี่ยวันละ ${baht(now.sales / period.days)}`}
+          value={now.boxes.format()}
+          note={`เฉลี่ย${piece}ละ ${now.boxes.isZero() ? "—" : perBox(now.sales / now.boxes.value)} · ขายเฉลี่ยวันละ ${baht(now.sales / period.days)}`}
         />
         <Stat
           label={`${several ? "สินค้าแจก" : "กล่องแจก"}${current ? `${span}นี้` : ` ${period.name}`}`}
           value={
             <>
-              {qty(gifts.boxes)} {piece}
+              {gifts.boxes.format()}
               <small className={hint}>
                 {gifts.value !== null && `ต้นทุนประมาณ ${baht(gifts.value)} `}
                 ไม่นับในกำไร–ขาดทุน

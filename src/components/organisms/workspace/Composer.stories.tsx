@@ -21,7 +21,13 @@ import {
 } from "@/lib/store";
 import { multiLineDb } from "@/components/organisms/owner/LotsPage.fixtures";
 import { Composer } from "./Composer";
-import { WithWorkspace, dbFor, phone, sampleDb } from "./storyWorkspace";
+import {
+  WithWorkspace,
+  dbFor,
+  phone,
+  sampleDb,
+  stockedSample,
+} from "./storyWorkspace";
 import type { Draft, Workspace } from "./useWorkspace";
 
 /** A row's 「ลบ」 on the first live note of `kind` the account jotted, pressed once on load. */
@@ -129,7 +135,7 @@ const productsDb = (() => {
   const items = (...rows: [string, string][]) =>
     rows.map(([id, qty]) => ({ id, qty }));
   const db = mutate(
-    sampleDb,
+    stockedSample("minburi", { [`received.${bag}`]: "2500" }),
     accountById("owner")!,
     "config",
     {

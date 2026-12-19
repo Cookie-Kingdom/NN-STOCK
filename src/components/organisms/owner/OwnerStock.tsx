@@ -22,7 +22,7 @@ import {
 import { td, tf } from "@/components/organisms/shared/tableCell";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, qty } from "@/lib/format";
+import { baht, dateLabel, plainNumber } from "@/lib/format";
 import {
   branchItem,
   branches,
@@ -38,6 +38,7 @@ import {
   type Material,
   type ProjectAsset,
 } from "@/lib/store";
+import { Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { SheetCells, SheetStatus, WasteWeekCard } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
@@ -66,8 +67,8 @@ const statuses = ["พร้อมใช้", "หมด", unset, negative];
 const none = <Muted as="span">—</Muted>;
 const blank = <Cell right>{none}</Cell>;
 /** What was sent and waits for the branch to confirm: a dash with nothing on its way. */
-const Transit = ({ n }: { n: number }) => (
-  <Cell right>{n ? qty(n) : none}</Cell>
+const Transit = ({ n }: { n: Quantity }) => (
+  <Cell right>{n.isZero() ? none : n.digits()}</Cell>
 );
 
 /** A row of the table: what was bought under its SKU (`times` 0: never), its ประเภทสินค้า,
@@ -78,7 +79,7 @@ const Transit = ({ n }: { n: number }) => (
 type Row = ProjectAsset & {
   type: string;
   material?: Material;
-  held: Record<string, number>;
+  held: Record<string, Quantity>;
   unset: boolean;
 };
 
@@ -120,7 +121,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         if (row) {
           row.paid += asset.paid;
           row.times += asset.times;
-          if (asset.qty !== null) row.qty = (row.qty ?? 0) + asset.qty;
+          if (asset.qty) row.qty = row.qty?.plus(asset.qty) ?? asset.qty;
         } else
           bought.set(asset.key, {
             ...asset,
@@ -162,14 +163,15 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
             ? branches.map((b) => [b, branchItem(db, b, material.id, today)])
             : [],
         );
-        const held = {
+        const zero = Quantity.zero(material?.unit);
+        const held: Row["held"] = {
           ...Object.fromEntries(
             places.map((p) => [
               placeLabel(p),
-              sheets.get(p)?.remaining ?? line?.at[p] ?? 0,
+              sheets.get(p)?.remaining ?? line?.at[p] ?? zero,
             ]),
           ),
-          [transit]: line?.inTransit ?? 0,
+          [transit]: line?.inTransit ?? zero,
         };
         return {
           ...row,
@@ -177,7 +179,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           unset:
             !!material &&
             [...sheets.values()].every((sheet) => !sheet.set) &&
-            Object.values(held).every((n) => n === 0),
+            Object.values(held).every((n) => n.isZero()),
         };
       })
       // A material deleted in Settings only while it has a figure or a purchase.
@@ -189,17 +191,16 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     (e.kind === "transfer" || e.kind === "stockAdjust") &&
     !!e.values.sku &&
     !ingredients.has(e.values.sku);
-  const totalOf = (row: Row) =>
-    Object.values(row.held).reduce((a, n) => a + n, 0);
+  const totalOf = (row: Row) => Quantity.sum(Object.values(row.held));
   /** A material's status; "" for anything else. */
   const statusOf = (row: Row) =>
     !row.material
       ? ""
       : row.unset
         ? unset
-        : totalOf(row) <= 0
-          ? "หมด"
-          : "พร้อมใช้";
+        : totalOf(row).isPositive()
+          ? "พร้อมใช้"
+          : "หมด";
   const types = [...new Set(rows.map((row) => row.type))];
   const word = search.trim().toLowerCase();
   const shown = rows.filter(
@@ -207,9 +208,9 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       (!type || row.type === type) &&
       (!status ||
         (status === negative
-          ? Object.values(row.held).some((n) => n < 0)
+          ? Object.values(row.held).some((n) => n.isNegative())
           : statusOf(row) === status)) &&
-      (!place || row.held[place] !== 0) &&
+      (!place || !row.held[place].isZero()) &&
       (!word ||
         [row.item, row.sku, row.detail, row.vendor].some((text) =>
           text.toLowerCase().includes(word),
@@ -236,8 +237,8 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         />
         <Stat
           label="วัสดุบรรจุภัณฑ์ที่ซื้อ"
-          value={`${qty(bought.size)} รายการ`}
-          note={`${qty(new Set([...bought.values()].map((row) => row.type)).size)} ประเภท`}
+          value={`${plainNumber(bought.size)} รายการ`}
+          note={`${plainNumber(new Set([...bought.values()].map((row) => row.type)).size)} ประเภท`}
         />
         {/* The page's jot button (the shell draws none here): a tile of the row, so it is
             as easy to find as the figures. */}
@@ -390,9 +391,9 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                       tone={
                         row.unset
                           ? undefined
-                          : totalOf(row) <= 0
-                            ? "danger"
-                            : "success"
+                          : totalOf(row).isPositive()
+                            ? "success"
+                            : "danger"
                       }
                       className={cn(
                         "whitespace-nowrap",
@@ -422,7 +423,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                   )}
                 </Cell>
                 <Cell right className="max-md:hidden">
-                  {row.qty === null ? none : qty(row.qty)}
+                  {row.qty?.digits() ?? none}
                 </Cell>
                 <Cell right className="py-1.5">
                   {row.sku ? (

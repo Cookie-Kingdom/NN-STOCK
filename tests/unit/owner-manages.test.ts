@@ -25,7 +25,7 @@ import { scopeDatabase } from "@/lib/role-scope";
 import { sampleData } from "@/lib/store/demo";
 import { liveLots } from "@/lib/store/derived";
 import { noteLine } from "@/components/organisms/shared/noteText";
-import { Weight } from "@/lib/units";
+import { Quantity } from "@/lib/units";
 
 /* 2026-11-29: the Owner manages every figure: a PO's number and the whole PO, a balance of an
  * item at one place, a SKU deleted. */
@@ -84,11 +84,10 @@ describe("a whole PO deleted", () => {
   /** Every kind of meat at คลังกลาง and at each branch, on a few days and today. */
   const stock = (db: Database) =>
     meatTypes(db.config).flatMap((type) => [
-      Weight.of(centralMeatStock(db, type.id)).milli,
+      centralMeatStock(db, type.id).milli,
       ...branches.flatMap((branch) =>
         ["2026-10-08", "2026-10-15", "2026-10-31"].map(
-          (date) =>
-            Weight.of(branchItem(db, branch, type.id, date).remaining).milli,
+          (date) => branchItem(db, branch, type.id, date).remaining.milli,
         ),
       ),
     ]);
@@ -167,7 +166,7 @@ describe("a balance of an item at one place", () => {
       { sku: "MAT-0001", place: "central", qty: "5", note: "นับจริง" },
       day,
     );
-    expect(at(d).central).toBe(5);
+    expect(at(d).central).toEqual(Quantity.of(5, "กล่อง"));
     d = adjustStock(
       d,
       owner,
@@ -175,7 +174,7 @@ describe("a balance of an item at one place", () => {
       day,
     );
     expect(last(d).values).toMatchObject({ qty: "2", warehouse: "central" });
-    expect(at(d).central).toBe(2);
+    expect(at(d).central).toEqual(Quantity.of(2, "กล่อง"));
     d = adjustStock(
       d,
       owner,
@@ -183,7 +182,9 @@ describe("a balance of an item at one place", () => {
       day,
     );
     expect(last(d)).toMatchObject({ kind: "stockAdjust", branch: "ศาลาแดง" });
-    expect(branchItem(d, "ศาลาแดง", "m1", day).remaining).toBe(7);
+    expect(branchItem(d, "ศาลาแดง", "m1", day).remaining).toEqual(
+      Quantity.of(7, "กล่อง"),
+    );
     // The branch receives it as a stock line, on its own copy the same figure.
     const copy = scopeDatabase(d, ["ศาลาแดง"]);
     expect(copy.entries.at(-1)?.values).toEqual({
@@ -192,7 +193,9 @@ describe("a balance of an item at one place", () => {
       warehouse: "ศาลาแดง",
       qty: "7",
     });
-    expect(branchItem(copy, "ศาลาแดง", "m1", day).remaining).toBe(7);
+    expect(branchItem(copy, "ศาลาแดง", "m1", day).remaining).toEqual(
+      Quantity.of(7, "กล่อง"),
+    );
     expect(scopeDatabase(d, ["มีนบุรี"]).entries).toEqual([]);
     expect(logRows(d, owner, "branch")[0].entry.kind).toBe("stockAdjust");
     expect(() =>
@@ -263,32 +266,41 @@ describe("a set balance", () => {
 
   it("holds at the central warehouse when an earlier day is set later", () => {
     let d = buy(structuredClone(seed), "794", "2026-09-01");
-    expect(central(d)).toBe(794);
+    expect(central(d)).toEqual(Quantity.of(794, "กล่อง"));
     d = set(d, "central", "5000", "2026-09-09");
-    expect(central(d)).toBe(5000);
+    expect(central(d)).toEqual(Quantity.of(5000, "กล่อง"));
     d = set(d, "central", "4000", "2026-09-05");
-    expect(central(d)).toBe(5000);
+    expect(central(d)).toEqual(Quantity.of(5000, "กล่อง"));
     // What moved between the two days counts after the earlier one, before the later.
     d = buy(d, "10", "2026-09-06");
-    expect(central(d)).toBe(5000);
-    expect(central(set(d, "central", "3", "2026-09-09"))).toBe(3);
+    expect(central(d)).toEqual(Quantity.of(5000, "กล่อง"));
+    expect(central(set(d, "central", "3", "2026-09-09"))).toEqual(
+      Quantity.of(3, "กล่อง"),
+    );
     // A move after the last set balance counts on it; one on its day is in it.
-    expect(central(buy(d, "10", "2026-09-09"))).toBe(5000);
+    expect(central(buy(d, "10", "2026-09-09"))).toEqual(
+      Quantity.of(5000, "กล่อง"),
+    );
   });
 
   it("holds on a branch's sheet, shown as its own figure", () => {
     let d = set(structuredClone(seed), "ศาลาแดง", "50", "2026-09-09");
     d = set(d, "ศาลาแดง", "40", "2026-09-05");
     const at = (date: string) => branchItem(d, "ศาลาแดง", "m1", date);
-    expect(at("2026-09-05")).toMatchObject({ adjusted: 40, remaining: 40 });
+    expect(at("2026-09-05")).toMatchObject({
+      adjusted: Quantity.of(40, "กล่อง"),
+      remaining: Quantity.of(40, "กล่อง"),
+    });
     expect(at("2026-09-09")).toMatchObject({
-      opening: 40,
-      adjusted: 10,
-      remaining: 50,
-      autoReceived: 0,
+      opening: Quantity.of(40, "กล่อง"),
+      adjusted: Quantity.of(10, "กล่อง"),
+      remaining: Quantity.of(50, "กล่อง"),
+      autoReceived: Quantity.of(0, "กล่อง"),
     });
     const copy = scopeDatabase(d, ["ศาลาแดง"]);
-    expect(branchItem(copy, "ศาลาแดง", "m1", "2026-09-09").remaining).toBe(50);
+    expect(branchItem(copy, "ศาลาแดง", "m1", "2026-09-09").remaining).toEqual(
+      Quantity.of(50, "กล่อง"),
+    );
   });
 });
 

@@ -12,8 +12,9 @@ import {
 } from "@/components/organisms/shared/documentRows";
 import { addressParts, addressPieces } from "@/lib/address";
 import { useLogoSrc } from "@/lib/attachment-store";
-import { bahtText, dateLabel, fmt, qty } from "@/lib/format";
+import { bahtText, dateLabel, fmt } from "@/lib/format";
 import { receiptTotals, type ReceiptLine } from "@/lib/store";
+import { Quantity } from "@/lib/units";
 
 const escape = (value: string) =>
   value.replace(
@@ -23,6 +24,9 @@ const escape = (value: string) =>
         char
       ] || char,
   );
+
+/** A line's จำนวน on a paper; its unit has a column of its own. */
+const quantity = (x: number) => Quantity.of(x).digits({ signed: true });
 
 /** A stored address on a paper: its text as typed, each line break kept (`<br>`); one saved
  *  in parts, each part (with its prefix) one unit (`.gr-addr`) the line breaks only between, so
@@ -158,7 +162,7 @@ export function receiptPaperHtml({
   };
   const lines = r.items.map(
     (item, i) =>
-      `<tr><td>${i + 1}</td><td>${e(item.name)}</td><td>${e(item.unit)}</td><td>${number(item.qty, qty)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
+      `<tr><td>${i + 1}</td><td>${e(item.name)}</td><td>${e(item.unit)}</td><td>${number(item.qty, quantity)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
   );
   const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
   const sign = (who: string) =>
@@ -217,7 +221,7 @@ export function quotationPaperHtml({
   };
   const lines = q.items.map(
     (item, i) =>
-      `<tr><td>${i + 1}</td><td>${e(item.name)}${item.detail?.trim() ? `<span class="qt-detail">${escape(item.detail.trim())}</span>` : ""}</td><td>${e(item.unit)}</td><td>${number(item.qty, qty)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
+      `<tr><td>${i + 1}</td><td>${e(item.name)}${item.detail?.trim() ? `<span class="qt-detail">${escape(item.detail.trim())}</span>` : ""}</td><td>${e(item.unit)}</td><td>${number(item.qty, quantity)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
   );
   const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
   const signer = q.signer.trim();

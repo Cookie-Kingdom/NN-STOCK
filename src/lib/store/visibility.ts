@@ -362,11 +362,11 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
       const po = poInfo(db, lot.id);
       if (po.wastePending)
         list.push({
-          text: `เนื้อรอรับ ${lot.poId} ${po.wasteKg.toLocaleString("th-TH", { maximumFractionDigits: 2 })} กก.`,
+          text: `เนื้อรอรับ ${lot.poId} ${po.wasteKg.format()}`,
           kind: "ownerWasteReceive",
           lotId: lot.id,
         });
-      if (po.sentKg > 0 && !po.invoice)
+      if (po.sentKg.isPositive() && !po.invoice)
         list.push({
           text: `${lot.poId}: ยังไม่ได้จด Invoice Foodiva`,
           kind: "meatInvoice",

@@ -142,11 +142,11 @@ try {
         stock: types.map((t) => ({
           id: t.id,
           code: t.code,
-          central: store.centralMeatStock(before, t.id),
+          central: store.centralMeatStock(before, t.id).value,
           branches: store.branches.map((branch) => ({
             branch,
             remaining: store.branchItem(before, branch, t.id, auditDate)
-              .remaining,
+              .remaining.value,
           })),
         })),
         implicitRawBoxRecipe:
@@ -392,14 +392,17 @@ try {
           "Stock changed",
         );
       close(
-        types.reduce((n, t) => n + store.centralMeatStock(next, t.id), 0),
-        types.reduce((n, t) => n + store.centralMeatStock(before, t.id), 0),
+        types.reduce((n, t) => n + store.centralMeatStock(next, t.id).value, 0),
+        types.reduce(
+          (n, t) => n + store.centralMeatStock(before, t.id).value,
+          0,
+        ),
       );
       if (mapDefaultBox)
         for (const type of types)
           close(
-            store.centralMeatStock(next, type.id),
-            store.centralMeatStock(before, type.id),
+            store.centralMeatStock(next, type.id).value,
+            store.centralMeatStock(before, type.id).value,
           );
       const dates = new Set([
         ...before.entries.map((e) => e.date),
@@ -420,7 +423,8 @@ try {
           ]) {
             const total = (db) =>
               types.reduce(
-                (n, t) => n + store.branchItem(db, branch, t.id, date)[key],
+                (n, t) =>
+                  n + store.branchItem(db, branch, t.id, date)[key].value,
                 0,
               );
             close(total(next), total(before));

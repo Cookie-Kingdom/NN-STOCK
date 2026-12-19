@@ -1,7 +1,7 @@
 "use client";
 
 import { td, th } from "@/components/organisms/shared/tableCell";
-import { baht, qty } from "@/lib/format";
+import { baht, plainNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ChartTable, Num } from "./PlTable";
 import { useChartPointer } from "./useChartPointer";
@@ -135,7 +135,7 @@ export function RevenueChart({
               key={value}
               className="flex h-0 items-center justify-end text-caption text-text-secondary"
             >
-              {qty(value)}
+              {plainNumber(value)}
             </span>
           ))}
         </div>

@@ -29,16 +29,17 @@ import {
   type Sheet,
   type Values,
 } from "@/lib/store";
+import { Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 // A cycle with the page that draws this sheet: both sides use the other at render only.
 import { Cell, StockTable } from "./BranchStock";
 
-/** A sheet figure: three decimals at most, as its inputs take. */
-const n3 = (x: number) =>
-  x.toLocaleString("th-TH", { maximumFractionDigits: 3 });
-/** What a figure's input holds, as a number: empty or unreadable is 0 (`mutate` words the
- *  refusal of a bad one on save). */
-const num = (text = "") => Number(text) || 0;
+/** How a sheet figure prints: three decimals at most, as its inputs take, and below zero as
+ *  it is: what is left moves as the branch types, so it says by how much it is short. */
+const shown3 = { places: 3, signed: true };
+/** What a figure's input holds: empty or unreadable is 0 (`mutate` words the refusal of a bad
+ *  one on save). */
+const typedQty = (text = "", unit?: string) => Quantity.of(Number(text), unit);
 
 /** A card whose table has a line between its columns, as the page's other tables have. */
 const lined = "[&_:is(td,th)+:is(td,th)]:border-l";
@@ -67,7 +68,7 @@ function Figure({
     <Cell right className={cn("w-28", className)}>
       {locked ? (
         value ? (
-          n3(num(value))
+          typedQty(value).digits(shown3)
         ) : (
           <Muted as="span">—</Muted>
         )
@@ -193,7 +194,7 @@ function DailyForm({
           // A reason belongs to a Waste: none left behind once the Waste is cleared.
           [
             `reason.${id}`,
-            num(at(`waste.${id}`)) > 0 ? at(`reason.${id}`) : "",
+            typedQty(at(`waste.${id}`)).isPositive() ? at(`reason.${id}`) : "",
           ],
         ]),
       ),
@@ -307,13 +308,12 @@ function DailyForm({
           {shown.map((item) => {
             const { id, name, unit } = item;
             const info = branchItem(db, branch, id, date);
-            const left =
-              info.opening +
-              info.autoReceived +
-              num(at(`received.${id}`)) -
-              num(at(`used.${id}`)) -
-              info.sold +
-              info.adjusted;
+            const left = info.opening
+              .plus(info.autoReceived)
+              .plus(typedQty(at(`received.${id}`), unit))
+              .minus(typedQty(at(`used.${id}`), unit))
+              .minus(info.sold)
+              .plus(info.adjusted);
             const reason = at(`reason.${id}`).trim();
             return (
               <tr key={id}>
@@ -332,21 +332,25 @@ function DailyForm({
                 <Cell
                   right
                   aria-label={`คงเหลือ ${name}`}
-                  tone={left < 0 ? "danger" : undefined}
+                  tone={left.isNegative() ? "danger" : undefined}
                   className="text-num-md font-semibold"
                 >
-                  {n3(left)} <Caption as="span">{unit}</Caption>
+                  {left.digits(shown3)} <Caption as="span">{unit}</Caption>
                   {/* The Owner set the day's balance (stockAdjust): the change it made. */}
-                  {info.adjusted !== 0 && (
+                  {!info.adjusted.isZero() && (
                     <Caption className="mt-1 block font-normal">
-                      ปรับยอดโดย Owner {info.adjusted > 0 ? "+" : ""}
-                      {n3(info.adjusted)}
+                      ปรับยอดโดย Owner {info.adjusted.isPositive() ? "+" : ""}
+                      {info.adjusted.digits(shown3)}
                     </Caption>
                   )}
                 </Cell>
                 {soldColumn && (
                   <Cell right aria-label={`ตัดจากยอดขาย ${name}`}>
-                    {info.sold ? n3(info.sold) : <Muted as="span">—</Muted>}
+                    {info.sold.isZero() ? (
+                      <Muted as="span">—</Muted>
+                    ) : (
+                      info.sold.digits(shown3)
+                    )}
                   </Cell>
                 )}
                 <Figure
@@ -357,9 +361,9 @@ function DailyForm({
                   onChange={set(`received.${id}`)}
                 >
                   {/* A transfer, a payment with a quantity, the meat received: already in. */}
-                  {info.autoReceived !== 0 && (
+                  {!info.autoReceived.isZero() && (
                     <Caption className="mt-1 block font-normal">
-                      รับเข้าอัตโนมัติ {n3(info.autoReceived)}
+                      รับเข้าอัตโนมัติ {info.autoReceived.digits(shown3)}
                     </Caption>
                   )}
                 </Figure>
@@ -371,12 +375,12 @@ function DailyForm({
                   onChange={set(`used.${id}`)}
                 >
                   {/* The day's sales and gift boxes: taken already, beside what is typed. */}
-                  {!soldColumn && info.sold !== 0 && (
+                  {!soldColumn && !info.sold.isZero() && (
                     <Caption
                       aria-label={`ตัดจากยอดขาย ${name}`}
                       className="mt-1 block font-normal"
                     >
-                      ตัดจากยอดขาย {n3(info.sold)}
+                      ตัดจากยอดขาย {info.sold.digits(shown3)}
                     </Caption>
                   )}
                   {/* The meat the day's sales held is not taken: the branch weighs it. */}
@@ -398,7 +402,7 @@ function DailyForm({
                   value={at(`waste.${id}`)}
                   onChange={set(`waste.${id}`)}
                 >
-                  {num(at(`waste.${id}`)) > 0 && (
+                  {typedQty(at(`waste.${id}`)).isPositive() && (
                     <span className="mt-1.5 block font-normal whitespace-normal">
                       {locked ? (
                         reason && <Caption as="span">สาเหตุ: {reason}</Caption>
@@ -586,7 +590,12 @@ export function DailySheet({
   const items = sheetItems(db, sheet).filter(
     (item) =>
       !item.removed ||
-      branchItem(db, ws.account.branch ?? "", item.id, today).remaining !== 0,
+      !branchItem(
+        db,
+        ws.account.branch ?? "",
+        item.id,
+        today,
+      ).remaining.isZero(),
   );
   const shown = items.filter(
     (item) =>

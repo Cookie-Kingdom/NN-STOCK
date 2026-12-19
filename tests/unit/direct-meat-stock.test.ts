@@ -24,6 +24,7 @@ import {
   replaceState,
   saveState,
 } from "@/lib/local-db.server";
+import { Weight } from "@/lib/units";
 
 const owner: Actor = { role: "owner" };
 const branch: Actor = { role: "branch", branch: "ศาลาแดง" };
@@ -110,7 +111,7 @@ describe("direct meat stock", () => {
       expect(
         branchItem(persisted.payload, branch.branch!, "meat-cooked", day)
           .remaining,
-      ).toBe(20);
+      ).toEqual(Weight.of(20));
       expect(() =>
         appendState(
           local,
@@ -127,12 +128,14 @@ describe("direct meat stock", () => {
 
   it("adds and reduces stock without a PO, money or changes to PO stock", () => {
     const db = add(add(fresh()), "-12.5");
-    expect(directMeatStock(db, "meat-cooked")).toBe(87.5);
+    expect(directMeatStock(db, "meat-cooked")).toEqual(Weight.of(87.5));
     expect(db.lots).toEqual([]);
     expect(ledgerRows(db)).toEqual([]);
     expect(meatStock(db)).toEqual(meatStock(fresh()));
-    expect(directMeatStock(db, "meat-cooked", "2026-09-08")).toBe(0);
-    expect(directMeatStock(db, "meat-cut")).toBe(0);
+    expect(directMeatStock(db, "meat-cooked", "2026-09-08")).toEqual(
+      Weight.of(0),
+    );
+    expect(directMeatStock(db, "meat-cut")).toEqual(Weight.of(0));
   });
 
   it("applies edits, deletes and restores through append-only history", () => {
@@ -146,9 +149,9 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(directMeatStock(edited, "meat-cooked")).toBe(80);
+    expect(directMeatStock(edited, "meat-cooked")).toEqual(Weight.of(80));
     const deleted = mutate(edited, owner, "void", { targetId: id }, "", day);
-    expect(directMeatStock(deleted, "meat-cooked")).toBe(0);
+    expect(directMeatStock(deleted, "meat-cooked")).toEqual(Weight.of(0));
     const restored = mutate(
       deleted,
       owner,
@@ -157,7 +160,7 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(directMeatStock(restored, "meat-cooked")).toBe(80);
+    expect(directMeatStock(restored, "meat-cooked")).toEqual(Weight.of(80));
     expect(restored.entries[0].values.qty).toBe("100");
   });
 
@@ -191,24 +194,24 @@ describe("direct meat stock", () => {
 
   it("moves direct stock immediately and preserves branch scoping", () => {
     const db = send(add(fresh()));
-    expect(directMeatStock(db, "meat-cooked")).toBe(80);
-    expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
-      20,
-    );
+    expect(directMeatStock(db, "meat-cooked")).toEqual(Weight.of(80));
+    expect(
+      branchItem(db, branch.branch!, "meat-cooked", day).remaining,
+    ).toEqual(Weight.of(20));
     const scoped = scopeDatabase(db, [branch.branch!]);
     expect(entries(scoped, "meatStock")).toHaveLength(0);
     expect(entries(scoped, "transfer")[0].values.meatType).toBe("meat-cooked");
     expect(
       branchItem(scoped, branch.branch!, "meat-cooked", day).remaining,
-    ).toBe(20);
+    ).toEqual(Weight.of(20));
   });
 
   it("waits for confirmation and applies on the receipt date", () => {
     const db = send(add(fresh()), "confirm");
-    expect(directMeatStock(db, "meat-cooked")).toBe(80);
-    expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
-      0,
-    );
+    expect(directMeatStock(db, "meat-cooked")).toEqual(Weight.of(80));
+    expect(
+      branchItem(db, branch.branch!, "meat-cooked", day).remaining,
+    ).toEqual(Weight.of(0));
     expect(pendingTransfers(db, branch.branch!)).toHaveLength(1);
     const received = mutate(
       db,
@@ -220,11 +223,11 @@ describe("direct meat stock", () => {
     );
     expect(
       branchItem(received, branch.branch!, "meat-cooked", day).remaining,
-    ).toBe(0);
+    ).toEqual(Weight.of(0));
     expect(
       branchItem(received, branch.branch!, "meat-cooked", "2026-09-10")
         .remaining,
-    ).toBe(20);
+    ).toEqual(Weight.of(20));
     expect(
       branchItem(
         scopeDatabase(received, [branch.branch!]),
@@ -232,7 +235,7 @@ describe("direct meat stock", () => {
         "meat-cooked",
         "2026-09-10",
       ).remaining,
-    ).toBe(20);
+    ).toEqual(Weight.of(20));
     expect(pendingTransfers(received, branch.branch!)).toHaveLength(0);
   });
 
@@ -271,8 +274,8 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(directMeatStock(renamed, "meat-cooked")).toBe(100);
-    expect(directMeatStock(renamed, "meat-cut")).toBe(30);
+    expect(directMeatStock(renamed, "meat-cooked")).toEqual(Weight.of(100));
+    expect(directMeatStock(renamed, "meat-cut")).toEqual(Weight.of(30));
     const sent = mutate(
       renamed,
       owner,
@@ -281,12 +284,12 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(branchItem(sent, branch.branch!, "meat-cut", day).remaining).toBe(
-      10,
+    expect(branchItem(sent, branch.branch!, "meat-cut", day).remaining).toEqual(
+      Weight.of(10),
     );
-    expect(branchItem(sent, branch.branch!, "meat-cooked", day).remaining).toBe(
-      0,
-    );
+    expect(
+      branchItem(sent, branch.branch!, "meat-cooked", day).remaining,
+    ).toEqual(Weight.of(0));
   });
 
   it("moves meat from a branch back to the central warehouse", () => {
@@ -303,10 +306,10 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(directMeatStock(db, "meat-cooked")).toBe(85);
-    expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
-      15,
-    );
+    expect(directMeatStock(db, "meat-cooked")).toEqual(Weight.of(85));
+    expect(
+      branchItem(db, branch.branch!, "meat-cooked", day).remaining,
+    ).toEqual(Weight.of(15));
   });
 
   it("moves meat between branches: leaves at once, arrives on receipt", () => {
@@ -325,11 +328,13 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(directMeatStock(db, "meat-cooked")).toBe(80);
-    expect(branchItem(db, branch.branch!, "meat-cooked", day).remaining).toBe(
-      12,
+    expect(directMeatStock(db, "meat-cooked")).toEqual(Weight.of(80));
+    expect(
+      branchItem(db, branch.branch!, "meat-cooked", day).remaining,
+    ).toEqual(Weight.of(12));
+    expect(branchItem(db, other, "meat-cooked", day).remaining).toEqual(
+      Weight.of(0),
     );
-    expect(branchItem(db, other, "meat-cooked", day).remaining).toBe(0);
     const received = mutate(
       db,
       { role: "branch", branch: other },
@@ -340,11 +345,11 @@ describe("direct meat stock", () => {
     );
     expect(
       branchItem(received, other, "meat-cooked", "2026-09-10").remaining,
-    ).toBe(8);
+    ).toEqual(Weight.of(8));
     expect(
       branchItem(received, branch.branch!, "meat-cooked", "2026-09-10")
         .remaining,
-    ).toBe(12);
+    ).toEqual(Weight.of(12));
   });
 
   it("stores central as the source and reads an old Foodiva source as central", () => {
@@ -352,7 +357,7 @@ describe("direct meat stock", () => {
     expect(last(db).values.from).toBe("central");
     const legacy = structuredClone(db);
     last(legacy).values.from = "foodiva";
-    expect(directMeatStock(legacy, "meat-cooked")).toBe(80);
+    expect(directMeatStock(legacy, "meat-cooked")).toEqual(Weight.of(80));
     const edited = mutate(
       legacy,
       owner,
@@ -361,7 +366,7 @@ describe("direct meat stock", () => {
       "",
       day,
     );
-    expect(directMeatStock(edited, "meat-cooked")).toBe(90);
+    expect(directMeatStock(edited, "meat-cooked")).toEqual(Weight.of(90));
     expect(entries(edited, "transfer")[0].values.from).toBe("central");
   });
 
@@ -412,11 +417,11 @@ const rowInput = (
   changes: Partial<Parameters<typeof editMeatStock>[3]> = {},
 ) => ({
   name: meatTypes(db.config).find((type) => type.id === "meat-cooked")!.name,
-  kg: String(centralMeatStock(db, "meat-cooked")),
+  kg: String(centralMeatStock(db, "meat-cooked").value),
   note: "",
   previousName: meatTypes(db.config).find((type) => type.id === "meat-cooked")!
     .name,
-  previousKg: String(centralMeatStock(db, "meat-cooked")),
+  previousKg: String(centralMeatStock(db, "meat-cooked").value),
   ...changes,
 });
 
@@ -429,7 +434,7 @@ describe("edit a meat stock row", () => {
     expect(
       meatTypes(changed.config).find((type) => type.id === "meat-cooked")!.name,
     ).toBe("เนื้อชื่อใหม่");
-    expect(centralMeatStock(changed, "meat-cooked")).toBe(120);
+    expect(centralMeatStock(changed, "meat-cooked")).toEqual(Weight.of(120));
     expect(
       changed.entries.slice(latest.entries.length).map((entry) => entry.kind),
     ).toEqual(["config"]);
@@ -445,7 +450,7 @@ describe("edit a meat stock row", () => {
       rowInput(opened, { kg: "80", note: "นับจริง" }),
       day,
     );
-    expect(centralMeatStock(changed, "meat-cooked")).toBe(80);
+    expect(centralMeatStock(changed, "meat-cooked")).toEqual(Weight.of(80));
     expect(changed.config).toEqual(latest.config);
     expect(
       changed.entries.slice(latest.entries.length).map((entry) => entry.kind),
@@ -467,7 +472,7 @@ describe("edit a meat stock row", () => {
     expect(
       meatTypes(changed.config).find((type) => type.id === "meat-cooked")!.name,
     ).toBe("ชื่อใหม่");
-    expect(centralMeatStock(changed, "meat-cooked")).toBe(0);
+    expect(centralMeatStock(changed, "meat-cooked")).toEqual(Weight.of(0));
     expect(
       changed.entries.slice(db.entries.length).map((entry) => entry.kind),
     ).toEqual(["config", "meatStock"]);
@@ -476,8 +481,10 @@ describe("edit a meat stock row", () => {
   it("adjusts the aggregate of PO and direct stock without changing PO quantities or costs", () => {
     const db = add(cookedSample(), "10");
     expect(
-      centralMeatStock(db, "meat-cooked") - directMeatStock(db, "meat-cooked"),
-    ).toBeGreaterThan(0);
+      centralMeatStock(db, "meat-cooked")
+        .minus(directMeatStock(db, "meat-cooked"))
+        .isPositive(),
+    ).toBe(true);
     const before = meatStock(db);
     const changed = editMeatStock(
       db,
@@ -486,16 +493,17 @@ describe("edit a meat stock row", () => {
       rowInput(db, { kg: "5", note: "ตรวจนับ" }),
       day,
     );
-    expect(centralMeatStock(changed, "meat-cooked")).toBeCloseTo(5);
+    expect(centralMeatStock(changed, "meat-cooked")).toEqual(Weight.of(5));
     expect(meatStock(changed)).toEqual(before);
     expect(ledgerRows(changed)).toEqual(ledgerRows(db));
   });
 
   it("adjusts the direct row alone while keeping the separate PO balance intact", () => {
     const db = add(cookedSample(), "10");
-    const poKg =
-      centralMeatStock(db, "meat-cooked") - directMeatStock(db, "meat-cooked");
-    expect(poKg).toBeGreaterThan(0);
+    const poKg = centralMeatStock(db, "meat-cooked").minus(
+      directMeatStock(db, "meat-cooked"),
+    );
+    expect(poKg.isPositive()).toBe(true);
     const before = meatStock(db);
     const changed = editMeatStock(
       db,
@@ -509,8 +517,10 @@ describe("edit a meat stock row", () => {
       }),
       day,
     );
-    expect(directMeatStock(changed, "meat-cooked")).toBe(5);
-    expect(centralMeatStock(changed, "meat-cooked")).toBeCloseTo(poKg + 5);
+    expect(directMeatStock(changed, "meat-cooked")).toEqual(Weight.of(5));
+    expect(centralMeatStock(changed, "meat-cooked")).toEqual(
+      poKg.plus(Weight.of(5)),
+    );
     expect(meatStock(changed)).toEqual(before);
   });
 
@@ -528,7 +538,7 @@ describe("edit a meat stock row", () => {
       }),
       day,
     );
-    expect(directMeatStock(changed, "meat-cooked")).toBe(-10);
+    expect(directMeatStock(changed, "meat-cooked")).toEqual(Weight.of(-10));
     expect(
       changed.entries.slice(db.entries.length).map((entry) => entry.kind),
     ).toEqual(["config"]);
@@ -650,7 +660,7 @@ describe("edit a meat stock row", () => {
       "",
       day,
     );
-    expect(centralMeatStock(changed, "meat-new")).toBe(30);
+    expect(centralMeatStock(changed, "meat-new")).toEqual(Weight.of(30));
     expect(
       meatTypes(changed.config).find((type) => type.id === "meat-new")?.code,
     ).toBeTruthy();
