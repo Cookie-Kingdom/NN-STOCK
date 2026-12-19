@@ -3,7 +3,7 @@
  *  override each line of it (V2-PO-03). */
 import { addressText } from "@/lib/address";
 import { attachmentsOf } from "@/lib/attachment-name";
-import { dateLabel, fmt } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import {
   dispatchLines,
   entries,
@@ -16,7 +16,7 @@ import {
   suppliers,
   type Values,
 } from "@/lib/store";
-import { Quantity, Weight } from "@/lib/units";
+import { Money, Quantity, Weight } from "@/lib/units";
 import { linesText } from "./noteText";
 
 type DocumentRows = [string, string][];
@@ -29,7 +29,7 @@ const kg = (value: string | Quantity = "") =>
         fixed: true,
       })
     : "—";
-const money = (value = "") => (value ? `฿${fmt(Number(value))}` : "—");
+const money = (value = "") => (value ? Money.of(Number(value)).format() : "—");
 
 /** One row of a PO paper's table, its cells as shown: the item, its details (a grey label over
  *  each value) over its pack size, the kg, the price per kg and the amount. */
@@ -113,7 +113,7 @@ export function purchaseOrderRows(db: Database, purchase: Note): DocumentRows {
     price: money(line.price),
     amount:
       line.orderedKg && line.price
-        ? `฿${fmt(Number(line.orderedKg) * Number(line.price))}`
+        ? Money.of(Number(line.orderedKg) * Number(line.price)).format()
         : "—",
   }));
   return [
@@ -133,7 +133,7 @@ export function purchaseOrderRows(db: Database, purchase: Note): DocumentRows {
     // The whole PO: kg and amount added up; one price only while there is one line.
     ["จำนวน", kg(total(lines, "orderedKg"))],
     ["ราคา / กก.", lines.length === 1 ? paper[0].price : "—"],
-    ["ยอดรวมก่อน VAT", priced ? `฿${fmt(amount)}` : "—"],
+    ["ยอดรวมก่อน VAT", priced ? Money.of(amount).format() : "—"],
     ["อ้างอิงผู้ขาย", v.reference || "—"],
     ["หมายเหตุ", v.note || "—"],
   ];

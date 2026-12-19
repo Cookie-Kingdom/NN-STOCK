@@ -1,26 +1,30 @@
 import type { ReactNode } from "react";
 import { Stat } from "@/components/atoms/Stat";
-import { baht } from "@/lib/format";
+import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 /** Money with its sign and tone: green and "+" in, red and "−" out, a plain zero. */
-export const signedBaht = (x: number) =>
-  Math.round(x) > 0 ? (
-    <span className="text-success">+{baht(x)}</span>
-  ) : Math.round(x) < 0 ? (
-    <span className="text-danger">{baht(x)}</span>
+export const signedBaht = (x: Money) =>
+  x.isPositive() ? (
+    <span className="text-success">+{x.format()}</span>
+  ) : x.isNegative() ? (
+    <span className="text-danger">{x.format()}</span>
   ) : (
-    baht(0)
+    x.format()
   );
 /** Money out, red and with its minus; nothing out is a plain zero. */
-const outBaht = (x: number) =>
-  Math.round(x) ? <span className="text-danger">{baht(-x)}</span> : baht(0);
+export const outBaht = (x: Money) =>
+  x.isZero() ? (
+    x.format()
+  ) : (
+    <span className="text-danger">{x.negate().format()}</span>
+  );
 /** A figure still open: amber while there is any. */
-const openBaht = (x: number) => (
-  <span className={cn(Math.round(x) > 0 && "text-warning")}>{baht(x)}</span>
+const openBaht = (x: Money) => (
+  <span className={cn(x.isPositive() && "text-warning")}>{x.format()}</span>
 );
 
-type Figure = { amount: number; note: ReactNode };
+type Figure = { amount: Money; note: ReactNode };
 
 /** The money cards of Accounting and Finance, worded the same on both: what was left before
  *  the period (ยอดยกมา), what came in and went out in it, and what is left of the three
@@ -37,7 +41,7 @@ export function MoneySummary({
 }: {
   /** The period the first four cards count, as a name: "พ.ย. 2569". */
   period: string;
-  carried: number;
+  carried: Money;
   received: Figure;
   paid: Figure;
   /** `value` replaces the figure when it is not known (ยังไม่ได้จด). */
@@ -45,7 +49,7 @@ export function MoneySummary({
   toPay: Figure;
 }) {
   const head = "m-0 mb-3 text-label text-text-secondary";
-  const left = carried + received.amount - paid.amount;
+  const left = carried.plus(received.amount).minus(paid.amount);
   return (
     <section className="grid gap-x-4 gap-y-5 xl:grid-cols-6">
       <section

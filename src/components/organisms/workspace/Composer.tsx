@@ -44,8 +44,8 @@ import type {
 } from "@/components/organisms/workspace/useWorkspace";
 import { attachmentsOf } from "@/lib/attachment-name";
 import { saveAttachment } from "@/lib/attachment-store";
-import { baht, plainNumber, thaiDay } from "@/lib/format";
-import { Quantity, Weight, kgUnit } from "@/lib/units";
+import { plainNumber, thaiDay } from "@/lib/format";
+import { Money, Quantity, Weight, kgUnit } from "@/lib/units";
 import { attachmentFolder, defaults, fields, type Field } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
@@ -663,7 +663,7 @@ const isGiftKey = (key: string) =>
 
 /** 「ตัวเลขสรุป」 of a gift-box form: the people typed so far and what they get in all. */
 function giftFigures(rows: Values[], list: Product[]): Figures {
-  const fees = rows.reduce((a, row) => a + (Number(row.shippingFee) || 0), 0);
+  const fees = Money.sum(rows.map((row) => Money.of(Number(row.shippingFee))));
   return {
     rows: [
       { label: "จำนวนคน", value: `${plainNumber(rows.length)} คน` },
@@ -674,7 +674,7 @@ function giftFigures(rows: Values[], list: Product[]): Figures {
           product.unit,
         ).format(),
       })),
-      { label: "ค่าส่ง", value: baht(fees), rule: true },
+      { label: "ค่าส่ง", value: fees.format(), rule: true },
     ],
   };
 }
@@ -1117,10 +1117,10 @@ function noteFigures(
       target?.values,
       v.itemType === ingredientType,
     );
-    const amount = Number(v.amount) || 0;
+    const amount = Money.of(Number(v.amount));
     // As the ledger reads a row: a status typed, else paid once it has an amount.
     const status = (v.status ||
-      (amount ? "paid" : "pending")) as keyof typeof ledgerStatuses;
+      (amount.isZero() ? "pending" : "paid")) as keyof typeof ledgerStatuses;
     return {
       rows: [
         // Only an item with a code (a material, an ingredient); a ledger item has none.
@@ -1137,15 +1137,20 @@ function noteFigures(
         },
         {
           label: "ยอดค้างจ่าย",
-          value: baht(status === "pending" ? amount : 0),
-          tone: status === "pending" && amount ? "warning" : undefined,
+          value: (status === "pending" ? amount : Money.zero).format(),
+          tone:
+            status === "pending" && !amount.isZero() ? "warning" : undefined,
         },
       ],
     };
   }
   if (kind === "pay") {
-    const amount = Number(v.amount) || 0;
-    const rows: Figure[] = [{ label: "ยอดจ่ายครั้งนี้", value: baht(amount) }];
+    const money = (values: Values | undefined, key: string) =>
+      Money.of(Number(values?.[key]));
+    const amount = money(v, "amount");
+    const rows: Figure[] = [
+      { label: "ยอดจ่ายครั้งนี้", value: amount.format() },
+    ];
     if (!v.supplier)
       return { rows, note: "ยอดค้างจ่ายก่อนและหลังจ่ายจะขึ้นเมื่อใส่ผู้ขาย" };
     const balance = supplierBalances(db).find((b) => b.supplier === v.supplier);
@@ -1153,23 +1158,26 @@ function noteFigures(
     // saved one back out before laying what is typed over it.
     const own =
       balance && target?.values.supplier === v.supplier
-        ? (Number(target.values.amount) || 0) -
-          (Number(target.values.fullAmount) || 0)
-        : 0;
-    const before = (balance?.left ?? 0) + own + (Number(v.fullAmount) || 0);
-    const after = before - amount;
+        ? money(target?.values, "amount").minus(
+            money(target?.values, "fullAmount"),
+          )
+        : Money.zero;
+    const before = (balance?.left ?? Money.zero)
+      .plus(own)
+      .plus(money(v, "fullAmount"));
+    const after = before.minus(amount);
     return {
       rows: [
         ...rows,
         {
           label: `ยอดค้างจ่าย ${v.supplier} ก่อนจ่าย`,
-          value: baht(before),
+          value: before.format(),
           rule: true,
         },
         {
           label: "ยอดค้างจ่ายหลังจ่าย",
-          value: baht(after),
-          tone: after > 0 ? "warning" : "success",
+          value: after.format(),
+          tone: after.isPositive() ? "warning" : "success",
         },
       ],
     };

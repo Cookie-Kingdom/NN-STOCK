@@ -12,9 +12,9 @@ import {
 } from "@/components/organisms/shared/documentRows";
 import { addressParts, addressPieces } from "@/lib/address";
 import { useLogoSrc } from "@/lib/attachment-store";
-import { bahtText, dateLabel, fmt } from "@/lib/format";
+import { bahtText, dateLabel } from "@/lib/format";
 import { receiptTotals, type ReceiptLine } from "@/lib/store";
-import { Quantity } from "@/lib/units";
+import { Money, Quantity } from "@/lib/units";
 
 const escape = (value: string) =>
   value.replace(
@@ -133,6 +133,7 @@ export type GoodsReceipt = {
 
 /** A typed figure, or NaN when it is empty or not a number. */
 const figure = (text: string) => (text.trim() ? Number(text) : NaN);
+const unitPrice = (x: number) => Money.of(x).digits();
 
 /** Item lines on one A4 ใบรับสินค้า; past it the receipt runs onto another page. */
 export const RECEIPT_LINES_PER_PAGE = 10;
@@ -155,14 +156,14 @@ export function receiptPaperHtml({
   const { amounts, priced, sum, rate, vat, total } = receiptTotals(r.items, {
     vatRate: r.vatRate,
   });
-  const money = (x: number) => (priced ? fmt(x) : "—");
+  const money = (x: Money) => (priced ? x.digits() : "—");
   const number = (text: string, show: (x: number) => string) => {
     const x = figure(text);
     return Number.isFinite(x) ? show(x) : e(text);
   };
   const lines = r.items.map(
     (item, i) =>
-      `<tr><td>${i + 1}</td><td>${e(item.name)}</td><td>${e(item.unit)}</td><td>${number(item.qty, quantity)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
+      `<tr><td>${i + 1}</td><td>${e(item.name)}</td><td>${e(item.unit)}</td><td>${number(item.qty, quantity)}</td><td>${number(item.price, unitPrice)}</td><td>${amounts[i]?.digits() ?? "—"}</td></tr>`,
   );
   const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
   const sign = (who: string) =>
@@ -214,14 +215,14 @@ export function quotationPaperHtml({
   const { amounts, priced, sum, rate, vat, total } = receiptTotals(q.items, {
     vatRate: q.vatRate,
   });
-  const money = (x: number) => (priced ? fmt(x) : "—");
+  const money = (x: Money) => (priced ? x.digits() : "—");
   const number = (text: string, show: (x: number) => string) => {
     const x = figure(text);
     return Number.isFinite(x) ? show(x) : e(text);
   };
   const lines = q.items.map(
     (item, i) =>
-      `<tr><td>${i + 1}</td><td>${e(item.name)}${item.detail?.trim() ? `<span class="qt-detail">${escape(item.detail.trim())}</span>` : ""}</td><td>${e(item.unit)}</td><td>${number(item.qty, quantity)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
+      `<tr><td>${i + 1}</td><td>${e(item.name)}${item.detail?.trim() ? `<span class="qt-detail">${escape(item.detail.trim())}</span>` : ""}</td><td>${e(item.unit)}</td><td>${number(item.qty, quantity)}</td><td>${number(item.price, unitPrice)}</td><td>${amounts[i]?.digits() ?? "—"}</td></tr>`,
   );
   const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
   const signer = q.signer.trim();

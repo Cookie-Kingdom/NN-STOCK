@@ -1,6 +1,6 @@
 /** Figures recomputed from the entry log (stock, cost, yield, money); nothing here is stored.
  *  `today` is always a parameter (`YYYY-MM-DD`, Bangkok), so every function stays pure. */
-import { Quantity, Weight, kgUnit } from "../units";
+import { Money, Quantity, Weight, kgUnit } from "../units";
 import {
   branches,
   canChange,
@@ -57,6 +57,14 @@ const kgOf = (v: Values, key: string) => Weight.of(num(v, key));
 const sumKg = (items: Entry[], key: string) =>
   totalKg(items.map((e) => kgOf(e.values, key)));
 const totalKg = (list: Quantity[]) => Quantity.sum(list, kgUnit);
+/** The money `key` of a note holds; 0 while it is not typed. */
+const moneyOf = (v: Values, key: string) => Money.of(num(v, key));
+const sumMoney = (items: Entry[], key: string) =>
+  Money.sum(items.map((e) => moneyOf(e.values, key)));
+/** `by[key]` with `amount` added to it. */
+const addTo = (by: Record<string, Money>, key: string, amount: Money) => {
+  by[key] = by[key]?.plus(amount) ?? amount;
+};
 /** A typed plain decimal ("12", "12.5", ".5") as a number, else NaN. `Number()` alone
  *  also takes "0x10", "1e3" and "Infinity", which no form means. */
 export const decimal = (value = "") =>
@@ -156,24 +164,33 @@ export const byDateAt = (
   a: { date: string; at: string },
   b: { date: string; at: string },
 ) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at);
-/** V2-CAL-01: a sale's money in over every channel, and the GP the channels take from it.
+/** V2-CAL-01: a sale's money in over every channel.
  *  Money from the old books (`legacySale`) is already after GP: counted whole, GP 0. The
  *  day's total (`saleTotal`), typed, is the money instead of the channels it breaks down. */
-export function saleMoney(config: Values, sale: Entry) {
-  let sales = num(sale.values, legacySale.key),
-    gp = 0;
-  for (const channel of salesChannels(config)) {
-    sales += num(sale.values, channel.key);
-    gp += (num(sale.values, channel.key) * channel.gp) / 100;
-  }
-  if (typed(sale.values, saleTotal.key))
-    sales = num(sale.values, saleTotal.key);
-  return { sales, gp };
-}
+const salesOf = (config: Values, sale: Entry) =>
+  typed(sale.values, saleTotal.key)
+    ? moneyOf(sale.values, saleTotal.key)
+    : Money.sum(
+        [legacySale, ...salesChannels(config)].map((channel) =>
+          moneyOf(sale.values, channel.key),
+        ),
+      );
+/** The GP the channels take from a sale, in baht before rounding: a sum of many is rounded
+ *  once, at its end. */
+const gpOf = (config: Values, sale: Entry) =>
+  salesChannels(config).reduce(
+    (a, channel) => a + (num(sale.values, channel.key) * channel.gp) / 100,
+    0,
+  );
+/** A sale's money in (`salesOf`) and the GP the channels take from it (`gpOf`). */
+export const saleMoney = (config: Values, sale: Entry) => ({
+  sales: salesOf(config, sale),
+  gp: Money.of(gpOf(config, sale)),
+});
 type Outflow = {
   date: string;
   category: string;
-  amount: number;
+  amount: Money;
   payer: string;
   branch: string;
   entryId: string;
@@ -187,7 +204,7 @@ export function outflows(db: Database): Outflow[] {
       out.push({
         date: e.date,
         category,
-        amount: num(e.values, key),
+        amount: moneyOf(e.values, key),
         payer,
         branch: e.branch,
         entryId: e.id,
@@ -209,7 +226,7 @@ type Inflow = {
   channel: string;
   purpose: "company" | "project";
   project: string;
-  amount: number;
+  amount: Money;
   /** In hand (status รับแล้ว); false while it is still awaited (รอรับ). */
   received: boolean;
   entryId: string;
@@ -227,7 +244,7 @@ export function inflows(db: Database): Inflow[] {
       channel: v.incomeType === "sales" ? (v.channel ?? "") : "",
       purpose: v.purpose === "project" ? "project" : "company",
       project: v.purpose === "project" ? (v.project ?? "") : "",
-      amount: num(v, "amount"),
+      amount: moneyOf(v, "amount"),
       received: v.status !== "pending",
       entryId: id,
     }));
@@ -235,28 +252,28 @@ export function inflows(db: Database): Inflow[] {
 type Pl = {
   /** The sales receipts received (V2-PAY-09 `รับเงินค่าขาย`): what the channels paid, already
    *  after their GP. */
-  sales: number;
+  sales: Money;
   /** 0: a receipt is the money after GP. Kept so `income − gp` reads the same everywhere. */
-  gp: number;
+  gp: Money;
   /** Other income received (V2-PAY-09), and the same money per `item` ("": none typed). */
-  otherIncome: number;
-  byIncome: Record<string, number>;
+  otherIncome: Money;
+  byIncome: Record<string, Money>;
   /** All revenue: `sales + otherIncome`. */
-  income: number;
+  income: Money;
   /** Pieces sold, of every product (boxes while the box is the only one), as the branches
    *  jotted them: no longer money, the revenue is the receipts. */
   boxes: Quantity;
   /** The sales receipts received per the channel they name (`channel`, already after its GP;
    *  one naming none is in no key). They add up to `sales` when every receipt names one. */
-  byChannel: Record<string, number>;
+  byChannel: Record<string, Money>;
   /** A share indicator, not money: the branches' live `sale` notes per branch ("": a sale
    *  with no branch, `noBranch`), before the channels' GP (`saleMoney`). Only of the shop
    *  project (no `project`, or `shopProject`): the branches sell for it alone. */
-  byBranch: Record<string, number>;
-  byCategory: Record<string, number>;
-  opex: number;
-  profit: number;
-  capex: number;
+  byBranch: Record<string, Money>;
+  byCategory: Record<string, Money>;
+  opex: Money;
+  profit: Money;
+  capex: Money;
 };
 /** An `expense` note's ประเภทสินค้า as a pay category: the four the ledger shares
  *  (`categoryTypes` of ledger.ts), a pay category of that name, else the type itself. */
@@ -285,7 +302,7 @@ export function expensesPaid(db: Database, project?: string) {
         expenseTypes[v.itemType] ??
         names.get(v.itemType) ??
         (v.itemType || "other"),
-      amount: num(v, "amount"),
+      amount: moneyOf(v, "amount"),
       advanced: v.source === "advance",
     }));
 }
@@ -304,30 +321,27 @@ export function plBetween(
   project?: string,
 ): Pl {
   const within = (date: string) => date >= from && date <= to;
-  const byBranch: Record<string, number> = {};
+  const byBranch: Record<string, Money> = {};
   const sold = products(db.config);
   let boxes = Quantity.zero(pieceUnit(sold));
   const shops = project === undefined || project === shopProject;
   for (const sale of entries(db, "sale"))
     if (within(sale.date)) {
       boxes = boxes.plus(pieces(sold, sale.values));
-      if (shops)
-        byBranch[sale.branch] =
-          (byBranch[sale.branch] ?? 0) + saleMoney(db.config, sale).sales;
+      if (shops) addTo(byBranch, sale.branch, salesOf(db.config, sale));
     }
   // A category deleted in Settings is a line only while money went out under it.
-  const byCategory: Record<string, number> = Object.fromEntries(
-    live(payCategories(db.config)).map((c) => [c.id, 0]),
+  const byCategory: Record<string, Money> = Object.fromEntries(
+    live(payCategories(db.config)).map((c) => [c.id, Money.zero]),
   );
   for (const o of [...outflows(db), ...expensesPaid(db, project)])
-    if (within(o.date))
-      byCategory[o.category] = (byCategory[o.category] ?? 0) + o.amount;
-  const capex = byCategory[capexCategory] ?? 0;
-  const opex = Object.values(byCategory).reduce((a, b) => a + b, 0) - capex;
-  let sales = 0,
-    otherIncome = 0;
-  const byIncome: Record<string, number> = {};
-  const byChannel: Record<string, number> = {};
+    if (within(o.date)) addTo(byCategory, o.category, o.amount);
+  const capex = byCategory[capexCategory] ?? Money.zero;
+  const opex = Money.sum(Object.values(byCategory)).minus(capex);
+  let sales = Money.zero,
+    otherIncome = Money.zero;
+  const byIncome: Record<string, Money> = {};
+  const byChannel: Record<string, Money> = {};
   for (const i of inflows(db))
     if (
       i.received &&
@@ -336,26 +350,26 @@ export function plBetween(
         (i.purpose === "project" && i.project === project))
     ) {
       if (i.type === "sales") {
-        sales += i.amount;
-        if (i.channel)
-          byChannel[i.channel] = (byChannel[i.channel] ?? 0) + i.amount;
+        sales = sales.plus(i.amount);
+        if (i.channel) addTo(byChannel, i.channel, i.amount);
       } else {
-        otherIncome += i.amount;
-        byIncome[i.item] = (byIncome[i.item] ?? 0) + i.amount;
+        otherIncome = otherIncome.plus(i.amount);
+        addTo(byIncome, i.item, i.amount);
       }
     }
+  const income = sales.plus(otherIncome);
   return {
     sales,
-    gp: 0,
+    gp: Money.zero,
     otherIncome,
     byIncome,
-    income: sales + otherIncome,
+    income,
     boxes,
     byChannel,
     byBranch,
     byCategory,
     opex,
-    profit: sales + otherIncome - opex,
+    profit: income.minus(opex),
     capex,
   };
 }
@@ -366,13 +380,17 @@ export const monthPl = (db: Database, month: string, project?: string) =>
  *  (`saleMoney`) per branch ("": a sale with no branch), over the entries dated `from`..`to`.
  *  The revenue is the receipts (`plBetween`), which name no branch. */
 export function netSalesByBranch(db: Database, from: string, to: string) {
+  // Unrounded until the end: a GP share of each sale is not whole satang.
   const net: Record<string, number> = {};
   for (const sale of entries(db, "sale"))
-    if (sale.date >= from && sale.date <= to) {
-      const money = saleMoney(db.config, sale);
-      net[sale.branch] = (net[sale.branch] ?? 0) + money.sales - money.gp;
-    }
-  return net;
+    if (sale.date >= from && sale.date <= to)
+      net[sale.branch] =
+        (net[sale.branch] ?? 0) +
+        salesOf(db.config, sale).baht -
+        gpOf(db.config, sale);
+  return Object.fromEntries(
+    Object.entries(net).map(([branch, baht]) => [branch, Money.of(baht)]),
+  );
 }
 type SalesSummaryRow = {
   /** The day (`YYYY-MM-DD`) or the month (`YYYY-MM`); "" on the totals. */
@@ -382,7 +400,7 @@ type SalesSummaryRow = {
   /** Pieces sold per product id, of every product (`off` too); a zero is left out. */
   counts: Record<string, Quantity>;
   /** As `byBranch` of `plBetween` reads it: `saleMoney`, before the channels' GP. */
-  money: number;
+  money: Money;
 };
 /** สรุปยอดขายสาขา: the branches' live `sale` notes dated under `period` (a `YYYY-MM` or a
  *  `YYYY` prefix), one row per day or per month and branch, newest first, then in the order
@@ -395,21 +413,31 @@ export function branchSalesSummary(
 ) {
   const list = products(db.config);
   const rows = new Map<string, SalesSummaryRow>();
-  const total: SalesSummaryRow = { key: "", branch: "", counts: {}, money: 0 };
+  const total: SalesSummaryRow = {
+    key: "",
+    branch: "",
+    counts: {},
+    money: Money.zero,
+  };
   const add = (row: SalesSummaryRow, sale: Entry) => {
     for (const product of list) {
       const qty = Quantity.of(productQty(product, sale.values), product.unit);
       if (!qty.isZero())
         row.counts[product.id] = row.counts[product.id]?.plus(qty) ?? qty;
     }
-    row.money += saleMoney(db.config, sale).sales;
+    row.money = row.money.plus(salesOf(db.config, sale));
   };
   for (const sale of entries(db, "sale"))
     if (sale.date.startsWith(period)) {
       const key = sale.date.slice(0, by === "day" ? 10 : 7);
       const id = `${key} ${sale.branch}`;
       if (!rows.has(id))
-        rows.set(id, { key, branch: sale.branch, counts: {}, money: 0 });
+        rows.set(id, {
+          key,
+          branch: sale.branch,
+          counts: {},
+          money: Money.zero,
+        });
       add(rows.get(id)!, sale);
       add(total, sale);
     }
@@ -564,19 +592,15 @@ export function receiptTotals(
 ) {
   const figure = (text: string) => (text.trim() ? Number(text) : NaN);
   const amounts = items.map((item) => {
-    const amount =
-      Math.round(figure(item.qty) * figure(item.price) * 100) / 100;
-    return Number.isFinite(amount) ? amount : null;
+    const amount = figure(item.qty) * figure(item.price);
+    return Number.isFinite(amount) ? Money.of(amount) : null;
   });
   const priced = amounts.some((amount) => amount !== null);
-  const sum = amounts.reduce<number>(
-    (total, amount) => total + (amount ?? 0),
-    0,
-  );
+  const sum = Money.sum(amounts.flatMap((amount) => amount ?? []));
   const typed = Number(v.vatRate?.trim() || (v.vat === "1" ? 7 : 0));
   const rate = Number.isFinite(typed) && typed > 0 ? typed : 0;
-  const tax = Math.round(sum * rate) / 100;
-  return { amounts, priced, sum, rate, vat: tax, total: sum + tax };
+  const vat = sum.times(rate / 100);
+  return { amounts, priced, sum, rate, vat, total: sum.plus(vat) };
 }
 /** The live `purchase` entry of a PO lot. */
 const purchaseOf = (db: Database, poLotId: string) =>
@@ -623,7 +647,7 @@ export function poTerms(db: Database, poLotId: string, lineId?: string) {
       price,
       /** Null while not typed: then all but the waiting meat is there to smoke, none lost. */
       slicedKg: typed(line, "slicedKg") ? kgOf(line, "slicedKg") : null,
-      amount: meatKg.value * price,
+      amount: Money.of(meatKg.value * price),
       priced:
         typed(from("orderedKg"), "orderedKg") && typed(from("price"), "price"),
     };
@@ -637,7 +661,7 @@ export function poTerms(db: Database, poLotId: string, lineId?: string) {
           wasteKg: Weight.zero,
           price: 0,
           slicedKg: null,
-          amount: 0,
+          amount: Money.zero,
           priced: false,
         };
   }
@@ -645,13 +669,14 @@ export function poTerms(db: Database, poLotId: string, lineId?: string) {
   if (all.length === 1) return all[0];
   const meatKg = totalKg(all.map((line) => line.meatKg));
   const sliced = all.flatMap((line) => line.slicedKg ?? []);
-  const amount = all.reduce((a, line) => a + line.amount, 0);
+  // Rounded once, over the lines.
+  const baht = all.reduce((a, line) => a + line.meatKg.value * line.price, 0);
   return {
     meatKg,
     wasteKg: totalKg(all.map((line) => line.wasteKg)),
-    price: meatKg.isZero() ? 0 : amount / meatKg.value,
+    price: meatKg.isZero() ? 0 : baht / meatKg.value,
     slicedKg: sliced.length === all.length ? totalKg(sliced) : null,
-    amount,
+    amount: Money.of(baht),
     priced: all.every((line) => line.priced),
   };
 }
@@ -697,7 +722,7 @@ export type Round = {
   wastePct: number | null;
   /** Σ return.returnKg, Σ return.shippingFee (a round trip, both legs). */
   returnKg: Quantity;
-  shippingFee: number;
+  shippingFee: Money;
   /** The round's steps with no live entry. */
   missing: RoundKind[];
   /** The PO รมควัน line the round takes from (the dispatch's `lineId`; none named: `"L1"`). */
@@ -738,7 +763,7 @@ export function roundsOf(db: Database, lotId: string): Round[] {
           ? (wasteKg.value / wasteBaseKg.value) * 100
           : null,
       returnKg: sumKg(returns, "returnKg"),
-      shippingFee: sum(returns, "shippingFee"),
+      shippingFee: sumMoney(returns, "shippingFee"),
       missing: roundKinds.filter((kind) => !of(kind).length),
       lineId: dispatch.values.lineId || "L1",
     };
@@ -765,9 +790,9 @@ type RoundFigures = {
   backKg: Quantity;
   wasteKg: Quantity;
   boxes: Quantity;
-  shippingFee: number;
+  shippingFee: Money;
   /** Σ over the dispatches' lines of kg × that PO เนื้อ line's price (poTerms; live POs only). */
-  meatCost: number;
+  meatCost: Money;
   /** Every dispatch fully linked (V2-LOT-03), and at least one. */
   linked: boolean;
   yield: number | null;
@@ -784,8 +809,9 @@ export type LotLineInfo = RoundFigures & {
   /** The line's part of the Chef House invoice: by kg sent to smoke on each line (by rawKg
    *  while nothing is sent), rounded to the satang, the last line taking the remainder, so the
    *  parts add up to `fee` exactly. */
-  feeShare: number;
-  /** (meatCost + feeShare + shippingFee) ÷ backKg, once linked, back and invoiced. */
+  feeShare: Money;
+  /** (meatCost + feeShare + shippingFee) ÷ backKg, once linked, back and invoiced: a rate,
+   *  so a number until it is printed, like the two per box. */
   costPerKg: number | null;
   meatPerBox: number | null;
   costPerBox: number | null;
@@ -793,7 +819,7 @@ export type LotLineInfo = RoundFigures & {
 type LotInfo = RoundFigures & {
   lot: Lot;
   /** The PO รมควัน's one Chef House invoice: its netPayable. */
-  fee: number;
+  fee: Money;
   /** The steps not done (V2-LOT-01): `dispatch` with no round; a round kind when there is
    *  no round or a round lacks it; `smokingInvoice` with no invoice. */
   missing: CoreLotKind[];
@@ -810,23 +836,18 @@ type LotInfo = RoundFigures & {
   /** Each line of the PO รมควัน, in its order (one, `"L1"`, on a PO saved before lines). */
   lines: LotLineInfo[];
 };
-/** `total` split over `weights` to the satang, the last part taking the remainder: the parts
- *  add up to `total` (to the satang). No weight at all: even parts. One weight: `total` whole. */
-export function spreadFee(total: number, weights: number[]): number[] {
-  // One line takes the fee as it is: an old PO costs exactly as before lines.
-  if (weights.length === 1) return [total];
-  const satang = Math.round(total * 100);
+/** `total` split over `weights`, the last part taking the remainder: the parts add up to
+ *  `total` exactly. No weight at all: even parts. */
+export function spreadFee(total: Money, weights: number[]): Money[] {
   const all = weights.reduce((a, w) => a + w, 0);
-  let given = 0;
+  let left = total;
   return weights.map((w, at) => {
     const part =
       at === weights.length - 1
-        ? satang - given
-        : Math.round(
-            (satang * (all > 0 ? w : 1)) / (all > 0 ? all : weights.length),
-          );
-    given += part;
-    return part / 100;
+        ? left
+        : total.times(all > 0 ? w / all : 1 / weights.length);
+    left = left.minus(part);
+    return part;
   });
 }
 /** V2-CAL-03..06, 08, 16, 17 and the PO รมควัน's status (V2-LOT-01..03), for the whole PO and
@@ -839,22 +860,20 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
   const lineOf = (e: Entry) => e.values.lineId || "L1";
   const receives = entries(db, "receive", lotId);
   const transfers = entries(db, "transfer", lotId);
-  const figures = (
-    capacityKg: Quantity,
-    of: (e: Entry) => boolean,
-  ): RoundFigures => {
+  const figures = (capacityKg: Quantity, of: (e: Entry) => boolean) => {
     const sent = dispatches.filter(of);
     const ofRounds = rounds.filter((round) => of(round.dispatch));
     const sentKg = sumKg(sent, "dispatchKg");
     const backKg = totalKg(ofRounds.map((round) => round.smokedKg));
-    let meatCost = 0;
+    // In baht, unrounded: the cost per kg divides it.
+    let meat = 0;
     for (const e of sent)
       for (const line of dispatchLines(e.values))
         if (pos.has(line.poLotId))
-          meatCost +=
+          meat +=
             line.kg.value *
             poTerms(db, line.poLotId, line.poLineId ?? "L1").price;
-    return {
+    const f: RoundFigures = {
       capacityKg,
       sentKg,
       remainingKg: capacityKg.minus(sentKg),
@@ -866,8 +885,8 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
         ofRounds.map((round) => round.boxes),
         productUnit(boxProduct),
       ),
-      shippingFee: ofRounds.reduce((a, round) => a + round.shippingFee, 0),
-      meatCost,
+      shippingFee: Money.sum(ofRounds.map((round) => round.shippingFee)),
+      meatCost: Money.of(meat),
       linked: sent.length > 0 && sent.every((e) => isLinked(pos, e)),
       yield:
         sentKg.isZero() || backKg.isZero() ? null : backKg.value / sentKg.value,
@@ -876,12 +895,13 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
         .minus(sumKg(receives.filter(of), "kg"))
         .minus(sumKg(transfers.filter(of), "qty")),
     };
+    return { f, meat };
   };
   const whole = figures(
     totalKg(lines.map((line) => kgOf(line, "rawKg"))),
     () => true,
   );
-  const fee = num(invoiceOf(db, lotId)?.values ?? {}, "netPayable");
+  const fee = moneyOf(invoiceOf(db, lotId)?.values ?? {}, "netPayable");
   const unlinked = dispatches.find((e) => !isLinked(pos, e));
   const missing = coreLotKinds.filter((kind) =>
     kind === "dispatch"
@@ -895,15 +915,19 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
   const yellow =
     missing.length +
     Math.max(0, roundGaps - missing.filter(isRoundKind).length) +
-    (dispatches.length && !whole.linked ? 1 : 0);
+    (dispatches.length && !whole.f.linked ? 1 : 0);
   const box = products(db.config).find((p) => p.id === boxProduct);
   const pack = productMoney(db.config, boxProduct).cost ?? 0;
   /** V2-CAL-05: (meat + the Chef House invoice + shipping) ÷ the weight after smoking, and per
    *  box at `type` (no meat of it in the box, 0 kg: no cost from it, so boxCost looks on). */
-  const costs = (f: RoundFigures, share: number, type: string) => {
+  const costs = (
+    { f, meat }: ReturnType<typeof figures>,
+    share: Money,
+    type: string,
+  ) => {
     const costPerKg =
-      f.linked && f.backKg.isPositive() && fee > 0
-        ? (f.meatCost + share + f.shippingFee) / f.backKg.value
+      f.linked && f.backKg.isPositive() && fee.isPositive()
+        ? (meat + share.plus(f.shippingFee).baht) / f.backKg.value
         : null;
     const boxKg = box ? productMeatKg(db.config, box, type) : 0;
     const meatPerBox = costPerKg === null || !boxKg ? null : costPerKg * boxKg;
@@ -915,31 +939,31 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
   };
   const perLine = lines.map((line) => ({
     line,
-    f: figures(kgOf(line, "rawKg"), (e) => lineOf(e) === line.id),
+    of: figures(kgOf(line, "rawKg"), (e) => lineOf(e) === line.id),
   }));
-  const anySent = perLine.some(({ f }) => f.sentKg.isPositive());
+  const anySent = perLine.some(({ of }) => of.f.sentKg.isPositive());
   const shares = spreadFee(
     fee,
-    perLine.map(({ f }) => (anySent ? f.sentKg : f.capacityKg).value),
+    perLine.map(({ of: { f } }) => (anySent ? f.sentKg : f.capacityKg).value),
   );
   const lot = db.lots.find((lot) => lot.id === lotId)!;
   return {
     lot,
-    ...whole,
+    ...whole.f,
     fee,
     missing,
     unlinked,
     yellow,
     complete: yellow === 0,
     ...costs(whole, fee, lineMeatType(lines[0])),
-    lines: perLine.map(({ line, f }, at) => ({
-      ...f,
+    lines: perLine.map(({ line, of }, at) => ({
+      ...of.f,
       line,
       id: line.id,
       meatType: line.meatType,
       outputMeatType: lineMeatType(line),
       feeShare: shares[at],
-      ...costs(f, shares[at], lineMeatType(line)),
+      ...costs(of, shares[at], lineMeatType(line)),
     })),
   };
 }
@@ -984,7 +1008,8 @@ const allLotLines = (db: Database) =>
   shipments(db).flatMap((lot) =>
     lotInfo(db, lot.id).lines.map((line) => ({ lot, line })),
   );
-/** The cost of one standard box sold, from the newest PO รมควัน line that has one (V2-CAL-06). */
+/** The cost of one standard box sold, from the newest PO รมควัน line that has one (V2-CAL-06).
+ *  `meat` and `pack` are rates (unrounded), `total` the two as money. */
 export function boxCost(db: Database) {
   const found = allLotLines(db).findLast(
     ({ line }) => line.meatPerBox !== null,
@@ -994,13 +1019,14 @@ export function boxCost(db: Database) {
         lotId: found.lot.id,
         meat: found.line.meatPerBox!,
         pack: productMoney(db.config, boxProduct).cost ?? 0,
-        total: found.line.costPerBox!,
+        total: Money.of(found.line.costPerBox!),
       }
     : null;
 }
 /** V2-CAL-06 per product of 「รายการสินค้า」: its price, and the cost of one piece: its meat
  *  (`productMeatKg`), each kind at the cost per kg of the newest PO รมควัน line of that kind
  *  that has one (`lotId`: the first kind's lot), and its own other cost (0 while none is set).
+ *  `meat` and `other` are rates (unrounded: a count multiplies them), `total` the two as money.
  *  `meat` and `total` are null while a kind of meat it holds has no such line to cost it from. */
 export function productCosts(db: Database) {
   const lines = allLotLines(db);
@@ -1026,7 +1052,7 @@ export function productCosts(db: Database) {
       price,
       meat,
       other,
-      total: meat === null ? null : meat + other,
+      total: meat === null ? null : Money.of(meat + other),
       lotId,
     };
   });
@@ -1775,17 +1801,18 @@ export function wasteWeek(db: Database, branch: string, date: string) {
 }
 type SupplierBalance = {
   supplier: string;
-  billed: number;
-  paid: number;
-  left: number;
+  billed: Money;
+  paid: Money;
+  left: Money;
 };
 /** V2-CAL-13: per supplier, the bills (a PO เนื้อ's Invoice Foodiva, a PO รมควัน's Chef House invoice, a payment's
  *  "ยอดเต็มจำนวน") less the payments naming it. Only suppliers with a bill are listed. */
 export function supplierBalances(db: Database): SupplierBalance[] {
-  const all = new Map<string, { billed: number; paid: number; on: boolean }>();
+  // `billed` in baht, unrounded: kg × price of several POs is rounded once, at the end.
+  const all = new Map<string, { billed: number; paid: Money; on: boolean }>();
   const of = (supplier: string) => {
     if (!all.has(supplier))
-      all.set(supplier, { billed: 0, paid: 0, on: false });
+      all.set(supplier, { billed: 0, paid: Money.zero, on: false });
     return all.get(supplier)!;
   };
   const bill = (supplier: string, amount: number) => {
@@ -1800,7 +1827,7 @@ export function supplierBalances(db: Database): SupplierBalance[] {
     const amount = invoice
       ? typed(invoice.values, "netPayable")
         ? num(invoice.values, "netPayable")
-        : terms.amount
+        : terms.meatKg.value * terms.price
       : num(e.values, "invoiceAmount");
     if (e.values.supplier && (invoice || typed(e.values, "invoiceAmount")))
       bill(e.values.supplier, amount);
@@ -1812,7 +1839,8 @@ export function supplierBalances(db: Database): SupplierBalance[] {
     );
   for (const e of entries(db, "pay")) {
     if (!e.values.supplier) continue;
-    of(e.values.supplier).paid += num(e.values, "amount");
+    const balance = of(e.values.supplier);
+    balance.paid = balance.paid.plus(moneyOf(e.values, "amount"));
     if (typed(e.values, "fullAmount"))
       bill(e.values.supplier, num(e.values, "fullAmount"));
   }
@@ -1820,9 +1848,9 @@ export function supplierBalances(db: Database): SupplierBalance[] {
     .filter(([, balance]) => balance.on)
     .map(([supplier, { billed, paid }]) => ({
       supplier,
-      billed,
+      billed: Money.of(billed),
       paid,
-      left: billed - paid,
+      left: Money.of(billed).minus(paid),
     }));
 }
 /** A money-out line a person paid out of pocket, not the company (V2-PAY-07). */
@@ -1830,15 +1858,18 @@ const isAdvance = (o: Outflow) => !!o.payer && o.payer !== companyPayer;
 /** V2-PAY-07: per person, what they paid out of pocket over every money-out line, what the
  *  shop paid back (`reimburse`) and what it still owes them. */
 export function advances(db: Database, project?: string) {
-  const by = new Map<string, { advanced: number; repaid: number }>();
+  const by = new Map<string, { advanced: Money; repaid: Money }>();
   const of = (payer: string) => {
-    if (!by.has(payer)) by.set(payer, { advanced: 0, repaid: 0 });
+    if (!by.has(payer))
+      by.set(payer, { advanced: Money.zero, repaid: Money.zero });
     return by.get(payer)!;
   };
+  const add = (payer: string, key: "advanced" | "repaid", amount: Money) =>
+    addTo(of(payer), key, amount);
   for (const o of project === undefined || project === shopProject
     ? outflows(db)
     : [])
-    if (isAdvance(o)) of(o.payer).advanced += o.amount;
+    if (isAdvance(o)) add(o.payer, "advanced", o.amount);
   for (const e of entries(db, "expense")) {
     const v = e.values;
     if (
@@ -1848,16 +1879,17 @@ export function advances(db: Database, project?: string) {
       (project === undefined ||
         (v.purpose === "project" && v.project === project))
     )
-      of(v.payer || "").advanced += num(v, "amount");
+      add(v.payer || "", "advanced", moneyOf(v, "amount"));
   }
   for (const e of project === undefined || project === shopProject
     ? entries(db, "reimburse")
     : [])
-    if (e.values.payer) of(e.values.payer).repaid += num(e.values, "amount");
+    if (e.values.payer)
+      add(e.values.payer, "repaid", moneyOf(e.values, "amount"));
   return [...by].map(([payer, x]) => ({
     payer,
     ...x,
-    left: x.advanced - x.repaid,
+    left: x.advanced.minus(x.repaid),
   }));
 }
 /** V2-PAY-08: the money of the entries dated `from`..`to` (text bounds, as `plBetween`), by
@@ -1876,25 +1908,23 @@ export function cashBetween(
   project?: string,
 ) {
   const within = (date: string) => date >= from && date <= to;
-  let company = 0,
-    advanced = 0;
+  let company = Money.zero,
+    advanced = Money.zero;
+  const spend = (amount: Money, byPerson: boolean) => {
+    if (byPerson) advanced = advanced.plus(amount);
+    else company = company.plus(amount);
+  };
   for (const o of outflows(db))
-    if (within(o.date)) {
-      if (isAdvance(o)) advanced += o.amount;
-      else company += o.amount;
-    }
+    if (within(o.date)) spend(o.amount, isAdvance(o));
   // An expense a staff member advanced (พนักงานสำรองจ่าย) left their pocket, not the shop's.
   for (const x of expensesPaid(db, project))
-    if (within(x.date)) {
-      if (x.advanced) advanced += x.amount;
-      else company += x.amount;
-    }
-  const repaid = sum(
+    if (within(x.date)) spend(x.amount, x.advanced);
+  const repaid = sumMoney(
     entries(db, "reimburse").filter((e) => within(e.date)),
     "amount",
   );
-  let salesReceived = 0,
-    otherReceived = 0;
+  let salesReceived = Money.zero,
+    otherReceived = Money.zero;
   for (const i of inflows(db))
     if (
       i.received &&
@@ -1902,13 +1932,13 @@ export function cashBetween(
       (project === undefined ||
         (i.purpose === "project" && i.project === project))
     ) {
-      if (i.type === "sales") salesReceived += i.amount;
-      else otherReceived += i.amount;
+      if (i.type === "sales") salesReceived = salesReceived.plus(i.amount);
+      else otherReceived = otherReceived.plus(i.amount);
     }
-  const received = salesReceived + otherReceived;
-  const out = company + repaid;
+  const received = salesReceived.plus(otherReceived);
+  const out = company.plus(repaid);
   return {
-    paid: company + advanced,
+    paid: company.plus(advanced),
     company,
     advanced,
     repaid,
@@ -1916,7 +1946,7 @@ export function cashBetween(
     salesReceived,
     otherReceived,
     received,
-    net: received - out,
+    net: received.minus(out),
   };
 }
 /** V2-CAL-25: what the sales channels still owe, and the income still awaited. `channels`: a
@@ -1937,39 +1967,42 @@ export function receivables(db: Database) {
         i.type === "sales" && (keys.has(i.channel) ? i.channel : "") === key,
     );
     // The last row holds the old books' sales: their receipts name no channel.
-    const sold = sales.reduce(
-      (a, e) =>
-        a +
-        (key
-          ? num(e.values, key) * (1 - gp / 100)
-          : num(e.values, legacySale.key)),
-      0,
+    // Rounded once, over every sale: the GP share of one is not whole satang.
+    const sold = Money.of(
+      sales.reduce(
+        (a, e) =>
+          a +
+          (key
+            ? num(e.values, key) * (1 - gp / 100)
+            : num(e.values, legacySale.key)),
+        0,
+      ),
     );
-    const received = receipts
-      .filter((i) => i.received)
-      .reduce((a, i) => a + i.amount, 0);
+    const received = Money.sum(
+      receipts.filter((i) => i.received).map((i) => i.amount),
+    );
     return {
       key,
       name,
       sold,
       received,
-      // To the satang: a GP share leaves float dust, and the form starts on this figure.
-      left: Math.round((sold - received) * 100) / 100,
+      left: sold.minus(received),
       jotted: receipts.length > 0,
     };
   };
   // A channel deleted in Settings is a row only while anything was sold or jotted on it.
   const channels = settings.flatMap((c) => {
     const made = row(c.key, c.name, c.gp);
-    return !c.removed || made.sold || made.jotted ? [made] : [];
+    return !c.removed || !made.sold.isZero() || made.jotted ? [made] : [];
   });
   const none = row("", "ไม่ระบุช่องทาง", 0);
   const waiting = all.filter((i) => !i.received);
   return {
-    channels: none.jotted || none.sold ? [...channels, none] : channels,
+    channels:
+      none.jotted || !none.sold.isZero() ? [...channels, none] : channels,
     pending: {
       count: waiting.length,
-      amount: waiting.reduce((a, i) => a + i.amount, 0),
+      amount: Money.sum(waiting.map((i) => i.amount)),
     },
   };
 }
@@ -1982,16 +2015,17 @@ export function giftBoxes(db: Database, month: string) {
   const list = products(db.config);
   const costs = productCosts(db);
   let boxes = Quantity.zero(pieceUnit(list));
+  // In baht, unrounded until every product is in.
   let value: number | null = 0;
   for (const [at, product] of list.entries()) {
     const qty = gifts.reduce((a, e) => a + productQty(product, e.values), 0);
     boxes = boxes.plus(Quantity.of(qty));
-    const cost = costs[at].total;
+    const { meat, other } = costs[at];
     // The box's cost is asked for even with none given, as before the list.
-    if (cost === null && (qty || product.id === boxProduct)) value = null;
-    else if (value !== null) value += qty * (cost ?? 0);
+    if (meat === null && (qty || product.id === boxProduct)) value = null;
+    else if (value !== null) value += meat === null ? 0 : qty * (meat + other);
   }
-  return { boxes, value };
+  return { boxes, value: value === null ? null : Money.of(value) };
 }
 /** V2-PG-01: a day is green once the branch has a sale on it. */
 export const hasSale = (db: Database, branch: string, date: string) =>

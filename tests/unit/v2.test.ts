@@ -82,7 +82,7 @@ import {
 import { scopeDatabase } from "@/lib/role-scope";
 import { sampleData } from "@/lib/store/demo";
 import { outflows } from "@/lib/store/derived";
-import { Quantity, Weight } from "@/lib/units";
+import { Money, Quantity, Weight } from "@/lib/units";
 
 // Smoke checks of the domain on the approved sample. The figures do not depend on the date.
 const day = "2026-09-09";
@@ -126,9 +126,9 @@ describe("sample: Lots", () => {
       sentKg: Weight.of(200),
       backKg: Weight.of(104),
       yield: 0.52,
-      meatCost: 140000,
-      fee: 24000,
-      shippingFee: 6000,
+      meatCost: Money.of(140000),
+      fee: Money.of(24000),
+      shippingFee: Money.of(6000),
       centralKg: Weight.of(14),
       complete: true,
     });
@@ -155,9 +155,24 @@ describe("sample: Lots", () => {
 
 it("sample: balance per supplier", () => {
   expect(supplierBalances(db)).toEqual([
-    { supplier: "Foodiva", billed: 140000, paid: 70000, left: 70000 },
-    { supplier: "Chef House", billed: 24000, paid: 24000, left: 0 },
-    { supplier: "โรงพิมพ์กล่อง", billed: 149400, paid: 103750, left: 45650 },
+    {
+      supplier: "Foodiva",
+      billed: Money.of(140000),
+      paid: Money.of(70000),
+      left: Money.of(70000),
+    },
+    {
+      supplier: "Chef House",
+      billed: Money.of(24000),
+      paid: Money.of(24000),
+      left: Money.zero,
+    },
+    {
+      supplier: "โรงพิมพ์กล่อง",
+      billed: Money.of(149400),
+      paid: Money.of(103750),
+      left: Money.of(45650),
+    },
   ]);
 });
 
@@ -906,7 +921,10 @@ describe("figures (V2-CAL)", () => {
   const built = withTubes(d, { [sale.id]: "4", [gift.id]: "3" });
 
   it("CAL-01: GP is each channel's sales × its GP %", () => {
-    expect(saleMoney(built.config, sale)).toEqual({ sales: 1500, gp: 250 });
+    expect(saleMoney(built.config, sale)).toEqual({
+      sales: Money.of(1500),
+      gp: Money.of(250),
+    });
   });
 
   it("CAL-01: the day's total is the sale's money, with or without channels in Settings", () => {
@@ -928,14 +946,17 @@ describe("figures (V2-CAL)", () => {
       ),
     );
     expect(total.values.missing).toBeFalsy();
-    expect(saleMoney(noChannels.config, total)).toEqual({ sales: 4200, gp: 0 });
+    expect(saleMoney(noChannels.config, total)).toEqual({
+      sales: Money.of(4200),
+      gp: Money.zero,
+    });
     // Typed with the channels, the total wins; the channels still take their GP.
     expect(
       saleMoney(built.config, {
         ...sale,
         values: { ...sale.values, salesTotal: "2000" },
       }),
-    ).toEqual({ sales: 2000, gp: 250 });
+    ).toEqual({ sales: Money.of(2000), gp: Money.of(250) });
     // Neither typed: nothing is not jotted, the total is no longer asked for (2026-11-25).
     const none = last(
       mutate(noChannels, saladaeng, "sale", { boxes: "1" }, "", day),
@@ -960,20 +981,23 @@ describe("figures (V2-CAL)", () => {
     const none = old("old-none", "", "900");
     const own = old("old-own", "ศาลาแดง", "100");
     const withOld = { ...built, entries: [...built.entries, none, own] };
-    expect(saleMoney(built.config, none)).toEqual({ sales: 900, gp: 0 });
+    expect(saleMoney(built.config, none)).toEqual({
+      sales: Money.of(900),
+      gp: Money.zero,
+    });
     // 2026-10-14: a sale is no money of the P&L (the sales receipts are), only its boxes and
     // its branch's share.
     expect(monthPl(withOld, "2026-08")).toMatchObject({
-      sales: 0,
-      gp: 0,
+      sales: Money.zero,
+      gp: Money.zero,
       boxes: Quantity.of(4, "กล่อง"),
-      byBranch: { "": 900, ศาลาแดง: 100 },
+      byBranch: { "": Money.of(900), ศาลาแดง: Money.of(100) },
       byChannel: {},
     });
     expect(monthPl(withOld, "2026-08", "อื่น").byBranch).toEqual({});
     expect(netSalesByBranch(withOld, "2026-08", "2026-08~")).toEqual({
-      "": 900,
-      ศาลาแดง: 100,
+      "": Money.of(900),
+      ศาลาแดง: Money.of(100),
     });
     // The form's `sales.legacy` is dropped from a new note; a branch's edit keeps the money
     // and does not list the channel's as missing.
@@ -1005,38 +1029,43 @@ describe("figures (V2-CAL)", () => {
 
   it("CAL-02: a month's P&L counts payments by their date, capex apart", () => {
     expect(monthPl(built, "2026-09")).toMatchObject({
-      sales: 0,
-      gp: 0,
+      sales: Money.zero,
+      gp: Money.zero,
       byCategory: {
-        meat: 20000,
-        packaging: 900,
-        ingredient: 200,
-        rent: 2000,
-        marketing: 50, // V2-PAY-06: the gift's shipping fee
-        other: 100, // V2-PAY-06: the sale's branch expense
-        capex: 5000,
-        payroll: 0,
+        meat: Money.of(20000),
+        packaging: Money.of(900),
+        ingredient: Money.of(200),
+        rent: Money.of(2000),
+        marketing: Money.of(50), // V2-PAY-06: the gift's shipping fee
+        other: Money.of(100), // V2-PAY-06: the sale's branch expense
+        capex: Money.of(5000),
+        payroll: Money.zero,
       },
-      opex: 23250,
-      profit: -23250,
-      capex: 5000,
+      opex: Money.of(23250),
+      profit: Money.of(-23250),
+      capex: Money.of(5000),
     });
     expect(monthPl(built, "2026-08")).toMatchObject({
-      sales: 0,
-      opex: 300,
-      profit: -300,
-      capex: 0,
+      sales: Money.zero,
+      opex: Money.of(300),
+      profit: Money.of(-300),
+      capex: Money.zero,
     });
     // A year is a prefix as a month is; a span of days counts its two ends.
-    expect(monthPl(built, "2026").opex).toBe(23550);
+    expect(monthPl(built, "2026").opex).toEqual(Money.of(23550));
     expect(plBetween(built, sale.date, sale.date)).toMatchObject({
-      sales: 0,
+      sales: Money.zero,
       boxes: Quantity.of(Number(sale.values.boxes || 0), "กล่อง"),
     });
-    expect(plBetween(built, "2026-09", "2026-08~").sales).toBe(0);
+    expect(plBetween(built, "2026-09", "2026-08~").sales).toEqual(Money.zero);
     // V2-PAY-07: out of pocket, over payments and the sale's expense; the company is no advance.
     expect(advances(built)).toEqual([
-      { payer: "น้องฝน", advanced: 400, repaid: 0, left: 400 },
+      {
+        payer: "น้องฝน",
+        advanced: Money.of(400),
+        repaid: Money.zero,
+        left: Money.of(400),
+      },
     ]);
   });
 
@@ -1044,15 +1073,15 @@ describe("figures (V2-CAL)", () => {
     // September: ฿28,250 paid in all, ฿100 of it out of น้องฝน's pocket (the sale's expense).
     const before = cashBetween(built, "2026-09", "2026-09~");
     expect(before).toEqual({
-      paid: 28250,
-      company: 28150,
-      advanced: 100,
-      repaid: 0,
-      out: 28150,
-      salesReceived: 0,
-      otherReceived: 0,
-      received: 0,
-      net: -28150,
+      paid: Money.of(28250),
+      company: Money.of(28150),
+      advanced: Money.of(100),
+      repaid: Money.zero,
+      out: Money.of(28150),
+      salesReceived: Money.zero,
+      otherReceived: Money.zero,
+      received: Money.zero,
+      net: Money.of(-28150),
     });
     const repaid = mutate(
       built,
@@ -1063,23 +1092,30 @@ describe("figures (V2-CAL)", () => {
       "2026-09-20",
     );
     expect(advances(repaid)).toEqual([
-      { payer: "น้องฝน", advanced: 400, repaid: 150, left: 250 },
+      {
+        payer: "น้องฝน",
+        advanced: Money.of(400),
+        repaid: Money.of(150),
+        left: Money.of(250),
+      },
     ]);
     expect(cashBetween(repaid, "2026-09", "2026-09~")).toEqual({
       ...before,
-      repaid: 150,
-      out: 28300,
-      net: -28300,
+      repaid: Money.of(150),
+      out: Money.of(28300),
+      net: Money.of(-28300),
     });
     // The P&L counted the expense when she paid: it does not move.
     expect(monthPl(repaid, "2026-09")).toEqual(monthPl(built, "2026-09"));
-    expect(cashBetween(repaid, "2026-08", "2026-08~").repaid).toBe(0);
+    expect(cashBetween(repaid, "2026-08", "2026-08~").repaid).toEqual(
+      Money.zero,
+    );
   });
 
   it("CAL-03..06, 08: a Lot's yield, meat cost, cost per box and central stock", () => {
     expect(lotInfo(built, lot)).toMatchObject({
       yield: 0.5, // 30 / 60
-      meatCost: 30000, // 60 กก. × 500
+      meatCost: Money.of(30000), // 60 กก. × 500
       costPerKg: 1200, // (30000 + 6000) / 30
       meatPerBox: 144, // × 0.12
       costPerBox: 169, // + 25
@@ -1090,7 +1126,7 @@ describe("figures (V2-CAL)", () => {
       lotId: lot,
       meat: 144,
       pack: 25,
-      total: 169,
+      total: Money.of(169),
     });
     // V2-LOT-03: a dispatch's PO เนื้อ lines are required and add up to what was sent.
     const dispatch = entries(built, "dispatch", lot)[0];
@@ -1564,25 +1600,36 @@ describe("figures (V2-CAL)", () => {
         price: 350,
         meat: 144,
         other: 25,
-        total: 169,
+        total: Money.of(169),
         lotId: lot,
       },
     ]);
     // Components with no meat among them: the box still falls back to packKg.
     expect(
       productCosts(withProducts(built, [{ ...box, items: [["m1", "1"]] }]))[0],
-    ).toMatchObject({ meat: 144, other: 25, total: 169 });
+    ).toMatchObject({ meat: 144, other: 25, total: Money.of(169) });
     // Its own meat (200 g) and its own money; a product with no meat costs its other cost.
     expect(productCosts(two)).toMatchObject([
-      { id: "box", price: 400, meat: 240, other: 30, total: 270 },
-      { id: "p1", price: 30, meat: 0, other: 12, total: 12, lotId: null },
+      { id: "box", price: 400, meat: 240, other: 30, total: Money.of(270) },
+      {
+        id: "p1",
+        price: 30,
+        meat: 0,
+        other: 12,
+        total: Money.of(12),
+        lotId: null,
+      },
     ]);
     // The Lots page's cost per box and boxCost stay about the box.
     expect(lotInfo(two, lot)).toMatchObject({
       meatPerBox: 240,
       costPerBox: 270,
     });
-    expect(boxCost(two)).toMatchObject({ meat: 240, pack: 30, total: 270 });
+    expect(boxCost(two)).toMatchObject({
+      meat: 240,
+      pack: 30,
+      total: Money.of(270),
+    });
     // A price or a cost left empty is not set: no price, and no other cost.
     const bare = withProducts(
       two,
@@ -1592,13 +1639,13 @@ describe("figures (V2-CAL)", () => {
     expect(productCosts(bare)[1]).toMatchObject({
       price: null,
       other: 0,
-      total: 0,
+      total: Money.zero,
     });
     // With no PO รมควัน to cost the meat from, a product with meat has no cost.
     const none = withProducts(seed, [box, tube]);
     expect(productCosts(none)).toMatchObject([
       { id: "box", meat: null, total: null },
-      { id: "p1", meat: 0, total: 0 },
+      { id: "p1", meat: 0, total: Money.zero },
     ]);
   });
 
@@ -1614,7 +1661,7 @@ describe("figures (V2-CAL)", () => {
     // The 2 boxes already given and this one at ฿270, the 4 tubes at ฿12.
     expect(giftBoxes(given, "2026-09")).toEqual({
       boxes: Quantity.of(7, "ชิ้น"),
-      value: 858,
+      value: Money.of(858),
     });
     expect(giftBoxes(seed, "2026-09")).toEqual({
       boxes: Quantity.of(0, "กล่อง"),
@@ -2195,16 +2242,31 @@ describe("figures (V2-CAL)", () => {
 
   it("CAL-13: a supplier's balance is its bills less what was paid to it", () => {
     expect(supplierBalances(built)).toEqual([
-      { supplier: "Foodiva", billed: 50000, paid: 20000, left: 30000 },
-      { supplier: "Chef House", billed: 6000, paid: 0, left: 6000 },
-      { supplier: "โรงพิมพ์", billed: 3000, paid: 900, left: 2100 },
+      {
+        supplier: "Foodiva",
+        billed: Money.of(50000),
+        paid: Money.of(20000),
+        left: Money.of(30000),
+      },
+      {
+        supplier: "Chef House",
+        billed: Money.of(6000),
+        paid: Money.zero,
+        left: Money.of(6000),
+      },
+      {
+        supplier: "โรงพิมพ์",
+        billed: Money.of(3000),
+        paid: Money.of(900),
+        left: Money.of(2100),
+      },
     ]);
   });
 
   it("CAL-14: gift boxes are a figure of their own and leave the P&L alone", () => {
     expect(giftBoxes(built, "2026-09")).toEqual({
       boxes: Quantity.of(2, "กล่อง"),
-      value: 338,
+      value: Money.of(338),
     });
     const more = mutate(
       built,
@@ -2216,7 +2278,7 @@ describe("figures (V2-CAL)", () => {
     );
     expect(giftBoxes(more, "2026-09")).toEqual({
       boxes: Quantity.of(10, "กล่อง"),
-      value: 1690,
+      value: Money.of(1690),
     });
     expect(monthPl(more, "2026-09")).toEqual(monthPl(built, "2026-09"));
   });
@@ -2484,17 +2546,27 @@ describe("ledger: PO rows", () => {
     const [po1] = purchaseLots(db);
     const [lot1] = shipments(db);
     // The Foodiva invoice; the Chef House invoice.
-    expect(rows.find((row) => row.lotId === po1.id)!.poAmount).toBe(140000);
-    expect(rows.find((row) => row.lotId === lot1.id)!.poAmount).toBe(24000);
+    expect(rows.find((row) => row.lotId === po1.id)!.poAmount).toEqual(
+      Money.of(140000),
+    );
+    expect(rows.find((row) => row.lotId === lot1.id)!.poAmount).toEqual(
+      Money.of(24000),
+    );
   });
 
   it("spreads a supplier's payments over its POs oldest first", () => {
     const [po1, po2] = purchaseLots(db);
     const [lot1] = shipments(db);
     const row = (id: string) => rows.find((r) => r.lotId === id)!;
-    expect(row(lot1.id)).toMatchObject({ paid: 24000, status: "paid" });
-    expect(row(po1.id)).toMatchObject({ paid: 70000, status: "pending" });
-    expect(row(po2.id)).toMatchObject({ paid: 0, status: "pending" });
+    expect(row(lot1.id)).toMatchObject({
+      paid: Money.of(24000),
+      status: "paid",
+    });
+    expect(row(po1.id)).toMatchObject({
+      paid: Money.of(70000),
+      status: "pending",
+    });
+    expect(row(po2.id)).toMatchObject({ paid: Money.zero, status: "pending" });
     // Paying the rest and more: the first fills up, the second gets what is over.
     const d = mutate(
       db,
@@ -2505,8 +2577,14 @@ describe("ledger: PO rows", () => {
       day,
     );
     const after = (id: string) => ledgerRows(d).find((r) => r.lotId === id)!;
-    expect(after(po1.id)).toMatchObject({ paid: 140000, status: "paid" });
-    expect(after(po2.id)).toMatchObject({ paid: 10000, status: "pending" });
+    expect(after(po1.id)).toMatchObject({
+      paid: Money.of(140000),
+      status: "paid",
+    });
+    expect(after(po2.id)).toMatchObject({
+      paid: Money.of(10000),
+      status: "pending",
+    });
     // Each PO keeps the payments it took (their receipts show on the PO).
     const payment = d.entries.at(-1)!;
     expect(after(po1.id).payNotes).toContainEqual(payment);
@@ -2527,16 +2605,18 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     ledgerRows(d).filter((row) => row.origin === "finance");
   /** What the PO rows and the Finance rows say was paid, against the money out. */
   const paid = (d: Database) =>
-    ledgerRows(d)
-      .filter((row) => row.origin !== "manual")
-      .reduce((a, row) => a + row.paid!, 0);
-  const out = (d: Database) => outflows(d).reduce((a, o) => a + o.amount, 0);
+    Money.sum(
+      ledgerRows(d)
+        .filter((row) => row.origin !== "manual")
+        .map((row) => row.paid!),
+    );
+  const out = (d: Database) => Money.sum(outflows(d).map((o) => o.amount));
   const pay = (d: Database, values: Record<string, string>, by = owner) =>
     mutate(d, by, "pay", values, "", day);
 
   it("puts every money-out line on a row, none of it twice", () => {
     expect(finance(db).length).toBeGreaterThan(0);
-    expect(paid(db)).toBe(out(db));
+    expect(paid(db)).toEqual(out(db));
     expect(
       finance(db).every((row) => !row.entry && row.status === "paid"),
     ).toBe(true);
@@ -2554,10 +2634,15 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       "",
       day,
     );
-    expect(paid(d)).toBe(out(d));
+    expect(paid(d)).toEqual(out(d));
     expect(finance(d).slice(0, 2)).toMatchObject([
-      { item: "ค่าส่งกล่องแจก", itemType: "การตลาด", paid: 60 },
-      { itemType: "อื่นๆ", paid: 40, purpose: "project", detail: "ศาลาแดง" },
+      { item: "ค่าส่งกล่องแจก", itemType: "การตลาด", paid: Money.of(60) },
+      {
+        itemType: "อื่นๆ",
+        paid: Money.of(40),
+        purpose: "project",
+        detail: "ศาลาแดง",
+      },
     ]);
   });
 
@@ -2577,24 +2662,29 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     d = pay(d, { category: "meat", amount: "50", supplier: "ร้านอื่น" });
     d = pay(d, { category: "rent", amount: "20", detail: "ค่าไฟ" });
     expect(ledgerRows(d).find((row) => row.source === "po")).toMatchObject({
-      paid: 1000,
+      paid: Money.of(1000),
       status: "paid",
     });
     expect(finance(d)).toMatchObject([
-      { paid: 20, item: "ค่าเช่า/น้ำไฟ", detail: "ค่าไฟ", purpose: "project" },
-      { paid: 50, vendor: "ร้านอื่น", detail: "" },
-      { paid: 300, vendor: "Foodiva", itemType: "เนื้อ" },
+      {
+        paid: Money.of(20),
+        item: "ค่าเช่า/น้ำไฟ",
+        detail: "ค่าไฟ",
+        purpose: "project",
+      },
+      { paid: Money.of(50), vendor: "ร้านอื่น", detail: "" },
+      { paid: Money.of(300), vendor: "Foodiva", itemType: "เนื้อ" },
     ]);
     expect(finance(d)[2].detail).toContain("700");
-    expect(paid(d)).toBe(out(d));
+    expect(paid(d)).toEqual(out(d));
     expect(ledgerSummary(ledgerRows(d), day.slice(0, 7))).toEqual({
-      reserved: 0,
+      reserved: Money.zero,
       waiting: 0,
-      paid: 1370,
-      paidBefore: 0,
-      received: 0,
-      receivedBefore: 0,
-      pendingIn: { count: 0, amount: 0 },
+      paid: Money.of(1370),
+      paidBefore: Money.zero,
+      received: Money.zero,
+      receivedBefore: Money.zero,
+      pendingIn: { count: 0, amount: Money.zero },
     });
   });
 
@@ -2656,10 +2746,10 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     expect(
       finance(d).map((row) => [row.paid, row.source, row.sourceLabel]),
     ).toEqual([
-      [4, "transfer", "เงินโอน"],
-      [3, "transfer", "เงินโอน"],
-      [2, "advance", "พนักงานสำรองจ่าย"],
-      [1, "credit", "บัตรเครดิต"],
+      [Money.of(4), "transfer", "เงินโอน"],
+      [Money.of(3), "transfer", "เงินโอน"],
+      [Money.of(2), "advance", "พนักงานสำรองจ่าย"],
+      [Money.of(1), "credit", "บัตรเครดิต"],
     ]);
     expect(
       finance(d).every(
@@ -2698,8 +2788,19 @@ describe("ledger: summary", () => {
     expect(waiting.length).toBeGreaterThan(0);
     expect(ledgerSummary(rows, "2026-09")).toMatchObject({
       waiting: waiting.length,
-      reserved: 322000 - 70000,
+      reserved: Money.of(322000 - 70000),
     });
+
+    // Two POs of ฿1.005 (kg × price) hold ฿2.01: rounded once, not ฿1.01 each.
+    const po = { supplier: "Foodiva", orderedKg: "1.005", price: "1" };
+    const two = [1, 2].reduce(
+      (x) => mutate(x, owner, "purchase", po, "", day),
+      seed,
+    );
+    expect(ledgerRows(two)[0].poAmount).toEqual(Money.of(1.01));
+    expect(ledgerSummary(ledgerRows(two), "2026-09").reserved).toEqual(
+      Money.of(2.01),
+    );
 
     const jot = (d: Database, date: string, values: Record<string, string>) =>
       mutate(d, owner, "expense", { item: "x", ...values }, "", date);
@@ -2708,13 +2809,13 @@ describe("ledger: summary", () => {
     d = jot(d, "2026-01-06", { amount: "900", status: "cancelled" });
     // The month before January is December of the year before.
     expect(ledgerSummary(ledgerRows(d), "2026-01")).toEqual({
-      reserved: 0,
+      reserved: Money.zero,
       waiting: 0,
-      paid: 100,
-      paidBefore: 50,
-      received: 0,
-      receivedBefore: 0,
-      pendingIn: { count: 0, amount: 0 },
+      paid: Money.of(100),
+      paidBefore: Money.of(50),
+      received: Money.zero,
+      receivedBefore: Money.zero,
+      pendingIn: { count: 0, amount: Money.zero },
     });
   });
 
@@ -2787,16 +2888,23 @@ describe("Inventory: what the project owns", () => {
       {
         type: "วัสดุบรรจุภัณฑ์",
         // The material of Settings: its SKU.
-        rows: [{ sku: "MAT-0001", qty: Quantity.of(80), paid: 800, times: 2 }],
+        rows: [
+          {
+            sku: "MAT-0001",
+            qty: Quantity.of(80),
+            paid: Money.of(800),
+            times: 2,
+          },
+        ],
       },
     ]);
     expect(projectAssets(d)).toHaveLength(1);
     expect(ledgerRows(d)).toEqual(accounting);
     expect(ledgerSummary(ledgerRows(d), "2026-01")).toMatchObject({
-      paid: 10500,
+      paid: Money.of(10500),
     });
     expect(accounting.find((row) => row.item === "ตู้เย็น")).toMatchObject({
-      paid: 9000,
+      paid: Money.of(9000),
     });
     expect(
       accounting.filter((row) => row.item.startsWith("expense-")),
@@ -3362,16 +3470,16 @@ describe("income (V2-PAY-09)", () => {
     const d = income({ item: "ค่าสปอนเซอร์", amount: "500" });
     expect(monthPl(d, month)).toEqual({
       ...before,
-      otherIncome: 500,
-      byIncome: { ค่าสปอนเซอร์: 500 },
-      income: 500,
-      profit: before.profit + 500,
+      otherIncome: Money.of(500),
+      byIncome: { ค่าสปอนเซอร์: Money.of(500) },
+      income: Money.of(500),
+      profit: before.profit.plus(Money.of(500)),
     });
     expect(cashBetween(d, ...span)).toMatchObject({
-      salesReceived: 0,
-      otherReceived: 500,
-      received: 500,
-      net: 500,
+      salesReceived: Money.zero,
+      otherReceived: Money.of(500),
+      received: Money.of(500),
+      net: Money.of(500),
     });
   });
 
@@ -3379,9 +3487,9 @@ describe("income (V2-PAY-09)", () => {
     expect(lineMan(sold)).toEqual({
       key: "lineMan",
       name: "LINE MAN",
-      sold: 900,
-      received: 0,
-      left: 900,
+      sold: Money.of(900),
+      received: Money.zero,
+      left: Money.of(900),
       jotted: false,
     });
     const d = income({
@@ -3394,19 +3502,19 @@ describe("income (V2-PAY-09)", () => {
     const before = monthPl(sold, month);
     expect(monthPl(d, month)).toEqual({
       ...before,
-      sales: 600,
-      income: 600,
-      byChannel: { lineMan: 600 },
-      profit: before.profit + 600,
+      sales: Money.of(600),
+      income: Money.of(600),
+      byChannel: { lineMan: Money.of(600) },
+      profit: before.profit.plus(Money.of(600)),
     });
     expect(cashBetween(d, ...span)).toMatchObject({
-      salesReceived: 600,
-      otherReceived: 0,
-      received: 600,
+      salesReceived: Money.of(600),
+      otherReceived: Money.zero,
+      received: Money.of(600),
     });
     expect(lineMan(d)).toMatchObject({
-      received: 600,
-      left: 300,
+      received: Money.of(600),
+      left: Money.of(300),
       jotted: true,
     });
     expect(receivables(d).channels).toHaveLength(1);
@@ -3416,9 +3524,9 @@ describe("income (V2-PAY-09)", () => {
     expect(receivables(loose).channels[1]).toEqual({
       key: "",
       name: "ไม่ระบุช่องทาง",
-      sold: 0,
-      received: 50,
-      left: -50,
+      sold: Money.zero,
+      received: Money.of(50),
+      left: Money.of(-50),
       jotted: true,
     });
     // The old books' sales, already after GP, are what that row sold.
@@ -3433,8 +3541,11 @@ describe("income (V2-PAY-09)", () => {
         },
       ],
     };
-    expect(receivables(old).channels[1]).toMatchObject({ sold: 50, left: 0 });
-    expect(lineMan(old).sold).toBe(900);
+    expect(receivables(old).channels[1]).toMatchObject({
+      sold: Money.of(50),
+      left: Money.zero,
+    });
+    expect(lineMan(old).sold).toEqual(Money.of(900));
   });
 
   it("a pending one is only awaited, a cancelled one counts nowhere", () => {
@@ -3454,8 +3565,12 @@ describe("income (V2-PAY-09)", () => {
     expect(last(d).values.missing).toBe("amount");
     expect(monthPl(d, month)).toEqual(monthPl(sold, month));
     expect(cashBetween(d, ...span)).toEqual(cashBetween(sold, ...span));
-    expect(receivables(d).pending).toEqual({ count: 2, amount: 100 });
-    expect(lineMan(d)).toMatchObject({ received: 0, left: 900, jotted: true });
+    expect(receivables(d).pending).toEqual({ count: 2, amount: Money.of(100) });
+    expect(lineMan(d)).toMatchObject({
+      received: Money.zero,
+      left: Money.of(900),
+      jotted: true,
+    });
   });
 
   it("a project's P&L leaves out the office's income", () => {
@@ -3468,12 +3583,12 @@ describe("income (V2-PAY-09)", () => {
       { item: "x", amount: "7", purpose: "project", project: "อื่น" },
       d,
     );
-    expect(monthPl(d, month).otherIncome).toBe(547);
+    expect(monthPl(d, month).otherIncome).toEqual(Money.of(547));
     expect(monthPl(d, month, shopProject)).toMatchObject({
-      sales: 0,
-      otherIncome: 500,
-      byIncome: { x: 500 },
-      income: 500,
+      sales: Money.zero,
+      otherIncome: Money.of(500),
+      byIncome: { x: Money.of(500) },
+      income: Money.of(500),
     });
   });
 
@@ -3494,18 +3609,25 @@ describe("income (V2-PAY-09)", () => {
     d = expense({ ...project, amount: "999", status: "pending" }, d);
     d = expense({ ...project, amount: "888", status: "cancelled" }, d);
     expect(monthPl(d, month, shopProject)).toMatchObject({
-      byCategory: { packaging: 300, capex: 1000, payroll: 50 },
-      opex: 350,
-      capex: 1000,
-      profit: -350,
+      byCategory: {
+        packaging: Money.of(300),
+        capex: Money.of(1000),
+        payroll: Money.of(50),
+      },
+      opex: Money.of(350),
+      capex: Money.of(1000),
+      profit: Money.of(-350),
     });
-    expect(monthPl(d, month)).toMatchObject({ opex: 420, profit: -420 });
+    expect(monthPl(d, month)).toMatchObject({
+      opex: Money.of(420),
+      profit: Money.of(-420),
+    });
     expect(cashBetween(d, ...span, shopProject)).toMatchObject({
-      company: 1300,
-      advanced: 50,
-      out: 1300,
+      company: Money.of(1300),
+      advanced: Money.of(50),
+      out: Money.of(1300),
     });
-    expect(cashBetween(d, ...span).company).toBe(1370);
+    expect(cashBetween(d, ...span).company).toEqual(Money.of(1370));
   });
 
   it("a project's cash counts only the money in jotted for it, sales receipts too", () => {
@@ -3522,13 +3644,16 @@ describe("income (V2-PAY-09)", () => {
     );
     d = income({ incomeType: "sales", channel: "lineMan", amount: "90" }, d);
     d = mutate(d, owner, "pay", { amount: "30" }, "", day);
-    expect(cashBetween(d, ...span)).toMatchObject({ received: 1237, out: 30 });
+    expect(cashBetween(d, ...span)).toMatchObject({
+      received: Money.of(1237),
+      out: Money.of(30),
+    });
     expect(cashBetween(d, ...span, shopProject)).toMatchObject({
-      salesReceived: 600,
-      otherReceived: 500,
-      received: 1100,
-      out: 30,
-      net: 1070,
+      salesReceived: Money.of(600),
+      otherReceived: Money.of(500),
+      received: Money.of(1100),
+      out: Money.of(30),
+      net: Money.of(1070),
     });
   });
 
@@ -3548,13 +3673,17 @@ describe("income (V2-PAY-09)", () => {
     const rows = ledgerRows(d);
     expect(rows.filter((row) => row.direction === "in")).toMatchObject([
       { item: "รอ", status: "pending", statusLabel: "รอรับ" },
-      { itemType: "ค่าขาย (หลังหัก GP)", item: "LINE MAN", paid: 600 },
+      {
+        itemType: "ค่าขาย (หลังหัก GP)",
+        item: "LINE MAN",
+        paid: Money.of(600),
+      },
       {
         origin: "manual",
         itemType: "รายได้อื่น",
         item: "ค่าสปอนเซอร์",
         vendor: "ช้าง",
-        paid: 500,
+        paid: Money.of(500),
         statusLabel: "รับแล้ว",
         purpose: "company",
       },
@@ -3565,10 +3694,10 @@ describe("income (V2-PAY-09)", () => {
       statusLabel: "จ่ายแล้ว",
     });
     expect(ledgerSummary(rows, month)).toMatchObject({
-      paid: 80,
-      received: 1100,
-      receivedBefore: 5,
-      pendingIn: { count: 1, amount: 70 },
+      paid: Money.of(80),
+      received: Money.of(1100),
+      receivedBefore: Money.of(5),
+      pendingIn: { count: 1, amount: Money.of(70) },
     });
     expect(projectAssets(d)).toEqual([]);
   });
@@ -3577,11 +3706,16 @@ describe("income (V2-PAY-09)", () => {
     const { channels, pending } = receivables(db);
     expect(channels).toHaveLength(1);
     expect(channels[0].jotted).toBe(true);
-    expect(channels[0].received).toBeCloseTo(469917, 0);
-    expect(channels[0].left).toBeCloseTo(103701.6, 1);
-    expect(pending).toEqual({ count: 1, amount: 2400 });
-    expect(plBetween(db, "2026", "2026~").otherIncome).toBeCloseTo(32262.35, 2);
-    expect(plBetween(db, "2026", "2026~", shopProject).otherIncome).toBe(31850);
+    expect(channels[0].received.baht).toBeCloseTo(469917, 0);
+    expect(channels[0].left.baht).toBeCloseTo(103701.6, 1);
+    expect(pending).toEqual({ count: 1, amount: Money.of(2400) });
+    expect(plBetween(db, "2026", "2026~").otherIncome.baht).toBeCloseTo(
+      32262.35,
+      2,
+    );
+    expect(plBetween(db, "2026", "2026~", shopProject).otherIncome).toEqual(
+      Money.of(31850),
+    );
   });
 });
 
@@ -3835,36 +3969,34 @@ describe("สรุปยอดขายสาขา", () => {
         key: "2026-09-02",
         branch: "ศาลาแดง",
         counts: { [box]: Quantity.of(4, "กล่อง") },
-        money: 400,
+        money: Money.of(400),
       },
       {
         key: "2026-09-01",
         branch: "ศาลาแดง",
         counts: { [box]: Quantity.of(3, "กล่อง") },
-        money: 300,
+        money: Money.of(300),
       },
       {
         key: "2026-09-01",
         branch: "มีนบุรี",
         counts: { [box]: Quantity.of(3, "กล่อง") },
-        money: 300,
+        money: Money.of(300),
       },
     ]);
     expect(days.total).toMatchObject({
       counts: { [box]: Quantity.of(10, "กล่อง") },
-      money: 1000,
+      money: Money.of(1000),
     });
 
     const year = branchSalesSummary(d, "2026", "month");
     expect(year.rows.map((r) => [r.key, r.branch, r.money])).toEqual([
-      ["2026-09", "ศาลาแดง", 700],
-      ["2026-09", "มีนบุรี", 300],
-      ["2026-08", "ศาลาแดง", 900],
+      ["2026-09", "ศาลาแดง", Money.of(700)],
+      ["2026-09", "มีนบุรี", Money.of(300)],
+      ["2026-08", "ศาลาแดง", Money.of(900)],
     ]);
     const byBranch = monthPl(d, "2026", shopProject).byBranch;
-    expect(year.total.money).toBe(
-      Object.values(byBranch).reduce((a, b) => a + b, 0),
-    );
+    expect(year.total.money).toEqual(Money.sum(Object.values(byBranch)));
     expect(branchSalesSummary(d, "2026-10", "day").rows).toEqual([]);
   });
 
@@ -3873,10 +4005,8 @@ describe("สรุปยอดขายสาขา", () => {
     const byBranch = monthPl(db, month, shopProject).byBranch;
     const { rows, total } = branchSalesSummary(db, month, "month");
     expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) expect(row.money).toBe(byBranch[row.branch]);
-    expect(total.money).toBe(
-      Object.values(byBranch).reduce((a, b) => a + b, 0),
-    );
+    for (const row of rows) expect(row.money).toEqual(byBranch[row.branch]);
+    expect(total.money).toEqual(Money.sum(Object.values(byBranch)));
   });
 });
 
@@ -3955,7 +4085,10 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     });
     expect(keys(d, "sale")).not.toContain(grab.key);
     expect(keys(d, "sale", { [grab.key]: "100" })).toContain(grab.key);
-    expect(saleMoney(d.config, sale)).toEqual({ sales: 100, gp: 30 });
+    expect(saleMoney(d.config, sale)).toEqual({
+      sales: Money.of(100),
+      gp: Money.of(30),
+    });
     const category = fields("pay", d, owner).find((f) => f.key === "category");
     expect(category?.options?.map((o) => o.value)).not.toContain("c1");
   });
@@ -3988,7 +4121,7 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     // Old notes still count: the box's `boxes`, LINE MAN's money.
     expect(
       saleMoney(d.config, { values: { lineMan: "100" } } as never).sales,
-    ).toBe(100);
+    ).toEqual(Money.of(100));
     for (const [rows, error] of [
       [
         { meatTypes: '[{"id":"meat-a","name":"วากิว"}]' },
@@ -4325,16 +4458,16 @@ describe("ใบรับสินค้า (goodsReceipt): a document only", ()
     const lines = [{ name: "x", unit: "", qty: "10", price: "120" }];
     expect(receiptTotals(lines, { vat: "1" })).toMatchObject({
       rate: 7,
-      vat: 84,
-      total: 1284,
+      vat: Money.of(84),
+      total: Money.of(1284),
     });
     expect(receiptTotals(lines, { vat: "" })).toMatchObject({
       rate: 0,
-      vat: 0,
+      vat: Money.zero,
     });
     expect(receiptTotals(lines, { vatRate: "7.5" })).toMatchObject({
       rate: 7.5,
-      vat: 90,
+      vat: Money.of(90),
     });
     // A receipt saved before the rate keeps its `vat` and still reads 7%.
     const old = last(receipt(db));
@@ -4590,7 +4723,7 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
     ]);
     expect(poTerms(built, po)).toMatchObject({
       meatKg: Weight.of(150),
-      amount: 100000,
+      amount: Money.of(100000),
       priced: true,
     });
     expect(poTerms(built, po, "L2")).toMatchObject({
@@ -4611,7 +4744,7 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
     ]);
     expect(ledgerRows(built).find((row) => row.id === po)).toMatchObject({
       qty: Weight.of(150),
-      poAmount: 100000,
+      poAmount: Money.of(100000),
     });
   });
 
@@ -4645,8 +4778,8 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
         l.costPerKg,
       ]),
     ).toEqual([
-      ["L1", Weight.of(60), 30000, 6000, 1200],
-      ["L2", Weight.of(40), 40000, 4000, 2200],
+      ["L1", Weight.of(60), Money.of(30000), Money.of(6000), 1200],
+      ["L2", Weight.of(40), Money.of(40000), Money.of(4000), 2200],
     ]);
     expect(remainingKg(built, so, undefined, "L1")).toEqual(Weight.of(20));
     expect(remainingKg(built, so, undefined, "L2")).toEqual(Weight.of(0));
@@ -4683,16 +4816,28 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
   });
 
   it("spreads the Chef House invoice to the satang, the parts adding up to it", () => {
-    const parts = spreadFee(10000, [1, 1, 1]);
-    expect(parts).toEqual([3333.33, 3333.33, 3333.34]);
-    expect(Math.round(parts.reduce((a, b) => a + b, 0) * 100)).toBe(1000000);
+    const parts = spreadFee(Money.of(10000), [1, 1, 1]);
+    expect(parts).toEqual([
+      Money.of(3333.33),
+      Money.of(3333.33),
+      Money.of(3333.34),
+    ]);
+    expect(Money.sum(parts)).toEqual(Money.of(10000));
+    for (const [total, weights] of [
+      [0.01, [1, 1, 1]],
+      [0.02, [0, 0, 0]],
+      [10000.01, [39.117, 27.3, 7.777]],
+    ] as [number, number[]][])
+      expect(Money.sum(spreadFee(Money.of(total), weights))).toEqual(
+        Money.of(total),
+      );
     const odd = step(built, owner, "entryEdit", {
       targetId: entries(built, "smokingInvoice", so)[0].id,
       values: JSON.stringify({ netPayable: "10000.01" }),
     });
     const shares = lotInfo(odd, so).lines.map((l) => l.feeShare);
-    expect(shares).toEqual([6000.01, 4000]);
-    expect(Math.round((shares[0] + shares[1]) * 100)).toBe(1000001);
+    expect(shares).toEqual([Money.of(6000.01), Money.of(4000)]);
+    expect(shares[0].plus(shares[1])).toEqual(Money.of(10000.01));
   });
 
   it("takes a Foodiva invoice's kg and price per line, a blank line the PO's", () => {
@@ -4708,11 +4853,11 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
     );
     expect(poTerms(invoiced, po, "L1").price).toBe(500);
     expect(poTerms(invoiced, po, "L2").price).toBe(900);
-    expect(poTerms(invoiced, po).amount).toBe(95000);
+    expect(poTerms(invoiced, po).amount).toEqual(Money.of(95000));
     expect(
       supplierBalances(invoiced).find((b) => b.supplier === "Foodiva")?.billed,
-    ).toBe(95000);
-    expect(lotInfo(invoiced, so).lines[1].meatCost).toBe(36000);
+    ).toEqual(Money.of(95000));
+    expect(lotInfo(invoiced, so).lines[1].meatCost).toEqual(Money.of(36000));
     expect(() =>
       step(
         built,
@@ -4829,7 +4974,7 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
   });
 
   it("gives a one-line PO รมควัน the whole fee, unrounded, as before lines", () => {
-    expect(spreadFee(1000.005, [7])).toEqual([1000.005]);
+    expect(spreadFee(Money.of(1000.005), [7])).toEqual([Money.of(1000.005)]);
     let one = step(listed, owner, "purchase", {
       supplier: "Foodiva",
       orderedKg: "100",
@@ -4855,7 +5000,7 @@ describe("multi-line PO เนื้อ and PO รมควัน (values.items)
     ).toThrow("ยอดค่ารม: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง");
     one = step(one, owner, "smokingInvoice", { netPayable: "1000.05" }, oneSo);
     const info = lotInfo(one, oneSo);
-    expect(info.lines[0].feeShare).toBe(1000.05);
+    expect(info.lines[0].feeShare).toEqual(Money.of(1000.05));
     expect(info.lines[0].costPerKg).toBe(info.costPerKg);
     expect(info.costPerKg).toBe((30000 + 1000.05) / 30);
   });

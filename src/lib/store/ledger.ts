@@ -2,7 +2,7 @@
  *  money-out line of Finance (V2-LED-18) as a row worked out from the log, plus the `expense`
  *  notes jotted by hand and, as money in, the `income` notes (V2-LED-19). Nothing here is
  *  stored. */
-import { Quantity, kgUnit } from "../units";
+import { Money, Quantity, kgUnit } from "../units";
 import { importedAccounting } from "./imported-accounting";
 import {
   branches,
@@ -119,8 +119,11 @@ export type LedgerRow = {
   qty: Quantity | null;
   unit: string;
   /** What the PO holds the budget for; null on a hand-jotted row. */
-  poAmount: number | null;
-  paid: number | null;
+  poAmount: Money | null;
+  /** `poAmount` in baht before rounding (kg × price): POs are added up from it, so that a
+   *  total is rounded once. */
+  poExact?: number | null;
+  paid: Money | null;
   status: LedgerStatus;
   /** The status as the table names it: `ledgerStatuses` out, `incomeStatuses` in. */
   statusLabel: string;
@@ -128,6 +131,10 @@ export type LedgerRow = {
 
 const numberOr = (v: Values, key: string) =>
   (v[key] ?? "") === "" ? null : Number(v[key]);
+const moneyOr = (v: Values, key: string) => {
+  const typed = numberOr(v, key);
+  return typed === null ? null : Money.of(typed);
+};
 const qtyOr = (v: Values, key: string, unit = "") => {
   const typed = numberOr(v, key);
   return typed === null ? null : Quantity.of(typed, unit);
@@ -287,8 +294,9 @@ export function ledgerRows(db: Database): LedgerRow[] {
     project: shopProject,
     qty,
     unit: kgUnit,
-    poAmount: amount,
-    paid: 0,
+    poAmount: amount === null ? null : Money.of(amount),
+    poExact: amount,
+    paid: Money.zero,
     status: "pending",
   });
   // A deleted PO is gone from the ledger with it (liveLots).
@@ -305,7 +313,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
     const amount = invoice?.netPayable
       ? Number(invoice.netPayable)
       : terms.priced
-        ? terms.amount
+        ? terms.meatKg.value * terms.price
         : null;
 
     const joined = (texts: string[]) =>
@@ -374,14 +382,15 @@ export function ledgerRows(db: Database): LedgerRow[] {
     if (pay && v.supplier)
       for (const row of pos) {
         if (row.vendor !== v.supplier || row.date > e.date) continue;
-        const paid = row.paid ?? 0;
-        const part = Math.max(0, Math.min(left, (row.poAmount ?? 0) - paid));
-        row.paid = paid + part;
-        left -= part;
-        if (part > 0) (row.payNotes ??= []).push(e);
+        const paid = row.paid ?? Money.zero;
+        const owed = (row.poAmount ?? Money.zero).minus(paid);
+        const part = owed.lt(left) ? owed : left;
+        if (!part.isPositive()) continue;
+        row.paid = paid.plus(part);
+        left = left.minus(part);
+        (row.payNotes ??= []).push(e);
       }
-    // Under half a satang: nothing is left (float dust of the subtraction).
-    if (Math.abs(left) < 0.005) continue;
+    if (left.isZero()) continue;
     const category = categories.get(o.category) ?? o.category;
     // A `pay` note with no source (an old one), a sale's expense, a shipping fee: เงินโอน.
     const source =
@@ -409,8 +418,8 @@ export function ledgerRows(db: Database): LedgerRow[] {
       detail: [
         pay ? v.detail : v.influencer,
         o.branch,
-        left !== o.amount &&
-          `ส่วนที่ PO ไม่ได้ตัด จากยอดจ่าย ${o.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`,
+        left.lt(o.amount) &&
+          `ส่วนที่ PO ไม่ได้ตัด จากยอดจ่าย ${o.amount.digits()} บาท`,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -427,8 +436,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
   }
   for (const row of pos)
     row.status =
-      // Within half a satang: kg × price leaves float dust (499.29 × 295 = 147290.55000000002).
-      row.poAmount && (row.paid ?? 0) > row.poAmount - 0.005
+      row.poAmount?.isPositive() && !row.poAmount.gt(row.paid ?? Money.zero)
         ? "paid"
         : "pending";
   const names = new Map(skuCatalogue(db).map((item) => [item.sku, item.name]));
@@ -458,7 +466,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       qty: qtyOr(v, "qty"),
       unit: "",
       poAmount: null,
-      paid: numberOr(v, "amount"),
+      paid: moneyOr(v, "amount"),
       status: expenseStatus(v),
     });
   }
@@ -491,7 +499,7 @@ export function ledgerRows(db: Database): LedgerRow[] {
       qty: null,
       unit: "",
       poAmount: null,
-      paid: numberOr(v, "amount"),
+      paid: moneyOr(v, "amount"),
       status: expenseStatus(v),
     });
   }
@@ -530,7 +538,7 @@ export type ProjectAsset = {
   /** Every purchase's quantity; null when none has one. */
   qty: Quantity | null;
   /** What was paid for it so far. */
-  paid: number;
+  paid: Money;
   times: number;
 };
 
@@ -562,12 +570,12 @@ export function projectAssets(db: Database, project = shopProject) {
       vendor: row.vendor,
       lastDate: row.date,
       qty: null,
-      paid: 0,
+      paid: Money.zero,
       times: 0,
     };
     items.set(key, asset);
     if (row.qty) asset.qty = asset.qty?.plus(row.qty) ?? row.qty;
-    asset.paid += row.paid ?? 0;
+    if (row.paid) asset.paid = asset.paid.plus(row.paid);
     asset.times += 1;
   }
   return [...groups]
@@ -654,7 +662,7 @@ export function ledgerSummary(rows: LedgerRow[], month: string) {
    * not of each `pay` note: ledgerRows spreads a supplier's payments over its POs without
    * their dates. Carry the pay dates on the row if the month has to be exact. */
   const money = (list: LedgerRow[]) =>
-    list.reduce((a, row) => a + (row.paid ?? 0), 0);
+    Money.sum(list.flatMap((row) => row.paid ?? []));
   const paidIn = (m: string) =>
     money(
       rows.filter(
@@ -678,9 +686,11 @@ export function ledgerSummary(rows: LedgerRow[], month: string) {
   );
   return {
     // A partly paid PO holds only what is still owed.
-    reserved: waiting.reduce(
-      (a, row) => a + Math.max(0, (row.poAmount ?? 0) - (row.paid ?? 0)),
-      0,
+    reserved: Money.of(
+      waiting.reduce(
+        (a, row) => a + Math.max(0, (row.poExact ?? 0) - (row.paid?.baht ?? 0)),
+        0,
+      ),
     ),
     waiting: waiting.length,
     paid: paidIn(month),
@@ -698,5 +708,5 @@ export function broughtForward(rows: LedgerRow[], month: string) {
     rows.filter((row) => row.date < `${month}-01`),
     "",
   );
-  return received - paid;
+  return received.minus(paid);
 }

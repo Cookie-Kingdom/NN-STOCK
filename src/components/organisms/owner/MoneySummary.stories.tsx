@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Panel } from "@/components/atoms/Panel";
 import { phone } from "@/components/organisms/workspace/storyWorkspace";
+import { Money } from "@/lib/units";
 import { MoneySummary } from "./MoneySummary";
 
 const meta = {
@@ -8,11 +9,11 @@ const meta = {
   component: MoneySummary,
   args: {
     period: "พ.ย. 2569",
-    carried: 52400,
-    received: { amount: 31800, note: "มากกว่าเดือนก่อน 12.5%" },
-    paid: { amount: 24650, note: "น้อยกว่าเดือนก่อน 3%" },
-    toReceive: { amount: 1850, note: "รอรับ 2 รายการ" },
-    toPay: { amount: 127000, note: "PO รอจ่าย 3 รายการ" },
+    carried: Money.of(52400),
+    received: { amount: Money.of(31800), note: "มากกว่าเดือนก่อน 12.5%" },
+    paid: { amount: Money.of(24650), note: "น้อยกว่าเดือนก่อน 3%" },
+    toReceive: { amount: Money.of(1850), note: "รอรับ 2 รายการ" },
+    toPay: { amount: Money.of(127000), note: "PO รอจ่าย 3 รายการ" },
   },
   decorators: [
     (Story) => (
@@ -33,10 +34,10 @@ export const Default: Story = {};
 /** เงินออกมากกว่าที่มี: ยอดยกมาและเงินคงเหลือติดลบเป็นสีแดง ไม่มีอะไรค้าง */
 export const Negative: Story = {
   args: {
-    carried: -8200,
-    received: { amount: 0, note: "เดือนก่อนไม่มีเงินเข้า" },
-    toReceive: { amount: 0, note: "รอรับ 0 รายการ" },
-    toPay: { amount: 0, note: "PO รอจ่าย 0 รายการ" },
+    carried: Money.of(-8200),
+    received: { amount: Money.zero, note: "เดือนก่อนไม่มีเงินเข้า" },
+    toReceive: { amount: Money.zero, note: "รอรับ 0 รายการ" },
+    toPay: { amount: Money.zero, note: "PO รอจ่าย 0 รายการ" },
   },
 };
 
@@ -44,9 +45,9 @@ export const Negative: Story = {
 export const UnevenNotes: Story = {
   args: {
     period: "พฤศจิกายน 2569",
-    carried: -20500,
+    carried: Money.of(-20500),
     received: {
-      amount: 502179,
+      amount: Money.of(502179),
       note: (
         <>
           รายได้หลังหัก GP
@@ -55,12 +56,12 @@ export const UnevenNotes: Story = {
       ),
     },
     paid: {
-      amount: 326690,
+      amount: Money.of(326690),
       note: "รวมพนักงานสำรองจ่าย ฿2,560 · คืนเงินไม่หักซ้ำ",
     },
-    toReceive: { amount: 2400, note: "รอรับ 1 รายการ" },
+    toReceive: { amount: Money.of(2400), note: "รอรับ 1 รายการ" },
     toPay: {
-      amount: 324260,
+      amount: Money.of(324260),
       note: "PO รอจ่าย 4 รายการ · ค้างคืนพนักงาน ฿2,260",
     },
   },

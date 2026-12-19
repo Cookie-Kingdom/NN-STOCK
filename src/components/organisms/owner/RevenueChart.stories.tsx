@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Panel } from "@/components/atoms/Panel";
 import { phone } from "@/components/organisms/workspace/storyWorkspace";
+import { Money } from "@/lib/units";
 import { RevenueChart, type ChartBar } from "./RevenueChart";
 
 /** A month of days up to the 24th: weekends sell more, the month before a little less. */
@@ -9,8 +10,8 @@ const days: ChartBar[] = Array.from({ length: 31 }, (_, i) => {
   return {
     label: String(i + 1),
     title: `${i + 1} ตุลาคม`,
-    value: i < 24 ? value : null,
-    mark: i < 24 && i < 30 ? value * (0.82 + (i % 4) * 0.07) : null,
+    value: i < 24 ? Money.of(value) : null,
+    mark: i < 24 && i < 30 ? Money.of(value * (0.82 + (i % 4) * 0.07)) : null,
   };
 });
 
@@ -19,8 +20,8 @@ const names = "ม.ค. ก.พ. มี.ค. เม.ย. พ.ค. มิ.ย. �
 const months: ChartBar[] = names.split(" ").map((label, i) => ({
   label,
   title: label,
-  value: i < 10 ? 180000 + i * 42000 : null,
-  mark: i < 10 ? -60000 + i * 31000 : null,
+  value: i < 10 ? Money.of(180000 + i * 42000) : null,
+  mark: i < 10 ? Money.of(-60000 + i * 31000) : null,
 }));
 
 const meta = {
@@ -67,7 +68,11 @@ export const OtherIncome: Story = {
     partName: "รายได้อื่น",
     bars: days.map((bar, i) =>
       bar.value !== null && [5, 14, 17].includes(i)
-        ? { ...bar, value: bar.value + 9000, part: 9000 }
+        ? {
+            ...bar,
+            value: bar.value.plus(Money.of(9000)),
+            part: Money.of(9000),
+          }
         : bar,
     ),
   },

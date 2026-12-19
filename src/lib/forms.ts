@@ -29,7 +29,7 @@ import {
   type Product,
   type Values,
 } from "./store/model";
-import { dateLabel, fmt } from "./format";
+import { dateLabel } from "./format";
 import { Weight } from "./units";
 import {
   advances,
@@ -884,7 +884,7 @@ export function fields(
           // Whoever paid out of pocket, with what is still owed to each.
           options: advances(db).map((x) => ({
             value: x.payer,
-            label: `${x.payer} · ค้างคืน ${fmt(x.left)} บาท`,
+            label: `${x.payer} · ค้างคืน ${x.left.digits()} บาท`,
           })),
         }),
         core(number("amount", "ยอดที่คืน", "บาท")),

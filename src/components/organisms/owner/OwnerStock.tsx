@@ -22,7 +22,7 @@ import {
 import { td, tf } from "@/components/organisms/shared/tableCell";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, plainNumber } from "@/lib/format";
+import { dateLabel, plainNumber } from "@/lib/format";
 import {
   branchItem,
   branches,
@@ -38,7 +38,7 @@ import {
   type Material,
   type ProjectAsset,
 } from "@/lib/store";
-import { Quantity } from "@/lib/units";
+import { Money, Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { SheetCells, SheetStatus, WasteWeekCard } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
@@ -119,7 +119,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         const row = bought.get(asset.key);
         // One row per item: bought under a second ประเภท, it adds to the first.
         if (row) {
-          row.paid += asset.paid;
+          row.paid = row.paid.plus(asset.paid);
           row.times += asset.times;
           if (asset.qty) row.qty = row.qty?.plus(asset.qty) ?? asset.qty;
         } else
@@ -140,7 +140,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           vendor: "",
           lastDate: "",
           qty: null,
-          paid: 0,
+          paid: Money.zero,
           times: 0,
           type: "วัสดุ",
         }),
@@ -220,8 +220,6 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     shown.length,
     [type, status, place, word].join("|"),
   );
-  const sum = (list: { paid: number }[]) =>
-    list.reduce((a, row) => a + row.paid, 0);
   const columns = [...what, ...where, ...cost, action];
   // A phone keeps the name and where it is.
   const wideOnly = ["SKU", "รายละเอียด / สเปก", ...cost];
@@ -232,7 +230,9 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       <Panel className={figureGrid} aria-label="สรุปวัสดุบรรจุภัณฑ์ของ Project">
         <Stat
           label={`มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า ${shopProject}`}
-          value={baht(sum([...bought.values()]))}
+          value={Money.sum(
+            [...bought.values()].map((row) => row.paid),
+          ).format()}
           note="ยอดจ่ายจริงเฉพาะวัสดุบรรจุภัณฑ์จาก Accounting ไม่รวมรายการที่ยกเลิก"
         />
         <Stat

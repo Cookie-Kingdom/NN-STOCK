@@ -1,17 +1,10 @@
-import { Money, roundTo } from "./units";
-
-/** Two decimals with grouping ("1,234.50", "-12.00"), never "-0.00": `Money.digits`.
- *  shortcut: takes a bare number until phase 2 moves the callers to `Money`. */
-export const fmt = (x: number) => Money.of(x).digits();
+import { roundTo, type Money } from "./units";
 
 /** A plain number, of no unit of ours: a percentage, a count of rows or people, a chart's
  *  axis. Two decimals at most, no trailing zeros, never "-0". A weight or a stock quantity is
  *  a `Quantity`, money a `Money`. */
 export const plainNumber = (x: number) =>
   roundTo(x, 2).toLocaleString("th-TH", { maximumFractionDigits: 2 });
-
-/** Baht to the satang: "฿24,000.00", "−฿150.50" (`Money.format`). */
-export const baht = (x: number) => Money.of(x).format();
 
 /** `YYYY-MM-DD` as a Thai date in the given shape; day and short month ("2 ต.ค.") by default. */
 export const thaiDay = (
@@ -75,14 +68,14 @@ const thaiNumber = (n: number): string =>
     : thaiGroup(n, false);
 
 /** Baht in Thai words, as a receipt writes it: 1200 → "หนึ่งพันสองร้อยบาทถ้วน",
- *  101.5 → "หนึ่งร้อยเอ็ดบาทห้าสิบสตางค์". Rounded to the satang. */
-export function bahtText(x: number) {
-  const satang = Math.round(Math.abs(x) * 100);
+ *  101.5 → "หนึ่งร้อยเอ็ดบาทห้าสิบสตางค์". */
+export function bahtText(x: Money) {
+  const satang = Math.abs(x.satang);
   const whole = Math.floor(satang / 100);
   const part = satang % 100;
   if (!satang) return "ศูนย์บาทถ้วน";
   return (
-    (x < 0 ? "ลบ" : "") +
+    (x.isNegative() ? "ลบ" : "") +
     (whole ? `${thaiNumber(whole)}บาท` : "") +
     (part ? `${thaiNumber(part)}สตางค์` : "ถ้วน")
   );

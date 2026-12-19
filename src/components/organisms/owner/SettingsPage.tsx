@@ -45,7 +45,6 @@ import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { addressText } from "@/lib/address";
 import { logoAccept, saveLogo, useLogoSrc } from "@/lib/attachment-store";
-import { fmt } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   ingredientList,
@@ -68,6 +67,7 @@ import {
   type Database,
   type Values,
 } from "@/lib/store";
+import { Money } from "@/lib/units";
 
 type Section =
   | "numbers"
@@ -735,7 +735,7 @@ export function SettingsPage({
                 ? "—"
                 : f.address
                   ? addressText(db.config[f.key])
-                  : `${f.unit === "บาท" ? fmt(Number(db.config[f.key])) : db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`}
+                  : `${f.unit === "บาท" ? Money.of(Number(db.config[f.key])).digits() : db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`}
             </dd>
           </div>
         ))}
@@ -929,7 +929,7 @@ export function SettingsPage({
                 onChange={(value) => rowEdit.set("amount", value)}
               >
                 <ReadOnlyValue>
-                  {row.amount ? fmt(Number(row.amount)) : "—"}
+                  {row.amount ? Money.of(Number(row.amount)).digits() : "—"}
                 </ReadOnlyValue>
               </EditCell>
             </Cell>
@@ -1197,7 +1197,7 @@ export function SettingsPage({
                         </Cell>
                         <Cell right>
                           {row.price
-                            ? `${fmt(Number(row.price))} บาท/${row.unit}`
+                            ? `${Money.of(Number(row.price)).digits()} บาท/${row.unit}`
                             : "—"}
                           {/* Only the channels priced apart from the base price. */}
                           {live(salesChannels(db.config))
@@ -1215,13 +1215,16 @@ export function SettingsPage({
                                 className="block text-caption"
                               >
                                 {channel.name}{" "}
-                                {fmt(Number(row.prices[channel.key]))} บาท
+                                {Money.of(
+                                  Number(row.prices[channel.key]),
+                                ).digits()}{" "}
+                                บาท
                               </Muted>
                             ))}
                         </Cell>
                         <Cell right>
                           {row.cost
-                            ? `${fmt(Number(row.cost))} บาท/${row.unit}`
+                            ? `${Money.of(Number(row.cost)).digits()} บาท/${row.unit}`
                             : "—"}
                         </Cell>
                         <Cell right className="py-0 whitespace-nowrap">

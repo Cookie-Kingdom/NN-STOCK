@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Money } from "@/lib/units";
 import {
   advances,
   cashBetween,
@@ -47,25 +48,27 @@ const add = (
 const close = (db: Database, period: string) => {
   const before = cashBetween(db, "", period);
   const cash = cashBetween(db, period, `${period}~`);
-  return (
-    before.received -
-    before.paid +
-    cashOpening(db, `${period}~`) +
-    cash.received -
-    cash.paid
-  );
+  return before.received
+    .minus(before.paid)
+    .plus(cashOpening(db, `${period}~`))
+    .plus(cash.received)
+    .minus(cash.paid);
 };
 
 describe("native opening cash", () => {
   it("starts on its effective date and rolls into later months/year exactly once without revenue", () => {
     let db = configure([opening]);
-    expect(cashOpening(db, "2026-09-30")).toBe(0);
-    expect(cashOpening(db, "2026-10-01", project)).toBe(1000);
-    expect(cashOpening(db, "2026-12-31", "Nerdnuea x Paragon")).toBe(0);
-    expect(cashOpening(scopeDatabase(db, ["ศาลาแดง"]), "2026-12-31")).toBe(0);
+    expect(cashOpening(db, "2026-09-30")).toEqual(Money.zero);
+    expect(cashOpening(db, "2026-10-01", project)).toEqual(Money.of(1000));
+    expect(cashOpening(db, "2026-12-31", "Nerdnuea x Paragon")).toEqual(
+      Money.zero,
+    );
+    expect(cashOpening(scopeDatabase(db, ["ศาลาแดง"]), "2026-12-31")).toEqual(
+      Money.zero,
+    );
     expect(ledgerRows(db)).toHaveLength(0);
-    expect(cashBetween(db, "", "2026~").received).toBe(0);
-    expect(monthPl(db, "2026").income).toBe(0);
+    expect(cashBetween(db, "", "2026~").received).toEqual(Money.zero);
+    expect(monthPl(db, "2026").income).toEqual(Money.zero);
     db = add(db, "income", {
       incomeType: "other",
       item: "receipt",
@@ -82,22 +85,29 @@ describe("native opening cash", () => {
       source: "advance",
       payer: "พี่หญิง",
     });
-    expect(close(db, "2026-10")).toBe(1160);
-    expect(close(db, "2026-11")).toBe(1160);
-    expect(close(db, "2026")).toBe(1160);
+    expect(close(db, "2026-10")).toEqual(Money.of(1160));
+    expect(close(db, "2026-11")).toEqual(Money.of(1160));
+    expect(close(db, "2026")).toEqual(Money.of(1160));
     expect(
-      ledgerRows(db)
-        .filter((r) => r.direction === "out")
-        .reduce((s, r) => s + (r.paid ?? 0), 0),
-    ).toBe(140);
+      Money.sum(
+        ledgerRows(db)
+          .filter((r) => r.direction === "out")
+          .flatMap((r) => r.paid ?? []),
+      ),
+    ).toEqual(Money.of(140));
     expect(cashBetween(db, "", "2026~")).toMatchObject({
-      received: 300,
-      company: 100,
-      advanced: 40,
-      out: 100,
+      received: Money.of(300),
+      company: Money.of(100),
+      advanced: Money.of(40),
+      out: Money.of(100),
     });
     expect(advances(db, project)).toEqual([
-      { payer: "พี่หญิง", advanced: 40, repaid: 0, left: 40 },
+      {
+        payer: "พี่หญิง",
+        advanced: Money.of(40),
+        repaid: Money.zero,
+        left: Money.of(40),
+      },
     ]);
     expect(advances(db, "Nerdnuea x Paragon")).toEqual([]);
     db = mutate(
@@ -108,15 +118,15 @@ describe("native opening cash", () => {
       "",
       "2026-11-03",
     );
-    expect(advances(db, project)[0].left).toBe(30);
-    expect(close(db, "2026-10")).toBe(1160);
-    expect(close(db, "2026-11")).toBe(1160);
-    expect(close(db, "2026")).toBe(1160);
-    expect(cashBetween(db, "", "2026~").net + cashOpening(db, "2026~")).toBe(
-      1190,
-    );
+    expect(advances(db, project)[0].left).toEqual(Money.of(30));
+    expect(close(db, "2026-10")).toEqual(Money.of(1160));
+    expect(close(db, "2026-11")).toEqual(Money.of(1160));
+    expect(close(db, "2026")).toEqual(Money.of(1160));
+    expect(
+      cashBetween(db, "", "2026~").net.plus(cashOpening(db, "2026~")),
+    ).toEqual(Money.of(1190));
     expect(advances(db, "Nerdnuea x Paragon")).toEqual([]);
-    expect(monthPl(db, "2026").opex).toBe(140);
+    expect(monthPl(db, "2026").opex).toEqual(Money.of(140));
   });
 
   it("deducts advances on the spending date rather than subtracting today's outstanding debt from every period", () => {
@@ -127,9 +137,9 @@ describe("native opening cash", () => {
       { itemType: "ขนส่ง", amount: "40", source: "advance", payer: "พี่หญิง" },
       "2026-11-02",
     );
-    expect(close(db, "2026-09")).toBe(0);
-    expect(close(db, "2026-10")).toBe(1000);
-    expect(close(db, "2026-11")).toBe(960);
+    expect(close(db, "2026-09")).toEqual(Money.zero);
+    expect(close(db, "2026-10")).toEqual(Money.of(1000));
+    expect(close(db, "2026-11")).toEqual(Money.of(960));
     db = mutate(
       db,
       owner,
@@ -138,9 +148,9 @@ describe("native opening cash", () => {
       "",
       "2026-11-03",
     );
-    expect(close(db, "2026-10")).toBe(1000);
-    expect(close(db, "2026-11")).toBe(960);
-    expect(advances(db, project)[0].left).toBe(30);
+    expect(close(db, "2026-10")).toEqual(Money.of(1000));
+    expect(close(db, "2026-11")).toEqual(Money.of(960));
+    expect(advances(db, project)[0].left).toEqual(Money.of(30));
   });
 
   it("isolates company and project openings and rejects corrupt or ambiguous balances", () => {
@@ -154,8 +164,8 @@ describe("native opening cash", () => {
         amount: "50",
       },
     ]);
-    expect(cashOpening(db, "2026~")).toBe(1050);
-    expect(cashOpening(db, "2026~", project)).toBe(1000);
+    expect(cashOpening(db, "2026~")).toEqual(Money.of(1050));
+    expect(cashOpening(db, "2026~", project)).toEqual(Money.of(1000));
     for (const bad of [
       { ...opening, amount: "-1" },
       { ...opening, amount: "1.001" },
@@ -170,7 +180,7 @@ describe("native opening cash", () => {
     ).toThrow();
     expect(
       cashOpening({ config: { cashOpeningBalances: "broken" } }, "2026~"),
-    ).toBe(0);
+    ).toEqual(Money.zero);
     expect(
       cashOpening(
         {
@@ -182,6 +192,6 @@ describe("native opening cash", () => {
         },
         "2026~",
       ),
-    ).toBe(0);
+    ).toEqual(Money.zero);
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Money } from "@/lib/units";
 import {
   cashBetween,
   ledgerRows,
@@ -60,12 +61,12 @@ describe("Accounting source cells", () => {
       vendor: "พี่หญิง",
       status: "paid",
       purpose: "project",
-      paid: 20000,
+      paid: Money.of(20000),
     });
     expect(cashBetween(db, "", "2026~")).toMatchObject({
-      paid: 20000,
-      advanced: 20000,
-      out: 0,
+      paid: Money.of(20000),
+      advanced: Money.of(20000),
+      out: Money.zero,
     });
     const income = mutate(
       seed,
@@ -96,7 +97,7 @@ describe("Accounting source cells", () => {
       sku: "",
       purposeLabel: "",
     });
-    expect(cashBetween(income, "", "2026~").received).toBe(730);
+    expect(cashBetween(income, "", "2026~").received).toEqual(Money.of(730));
     const changedIncome = edit(income, { incomeType: "other" });
     expect(ledgerRows(changedIncome)[0]).toMatchObject({
       itemType: "รายได้อื่น",

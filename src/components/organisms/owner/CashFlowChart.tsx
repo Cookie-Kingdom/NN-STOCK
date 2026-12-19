@@ -1,12 +1,13 @@
 "use client";
 
 import { td, th } from "@/components/organisms/shared/tableCell";
-import { baht, plainNumber } from "@/lib/format";
+import { plainNumber } from "@/lib/format";
+import type { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { ChartTable, Num } from "./PlTable";
 import { useChartPointer } from "./useChartPointer";
 
-export type FlowBar = { label: string; title: string; in: number; out: number };
+export type FlowBar = { label: string; title: string; in: Money; out: Money };
 
 /** The step of an axis of about four lines over `range`, as `RevenueChart` steps its own. */
 function niceStep(range: number) {
@@ -16,8 +17,10 @@ function niceStep(range: number) {
 }
 
 /** Money in less money out, with its sign: "+฿1,200", "−฿300", "฿0". */
-const signed = (x: number) => `${x > 0 ? "+" : ""}${baht(x)}`;
-const netTone = (x: number) => (x > 0 ? "in" : x < 0 ? "out" : undefined);
+const signed = (x: Money) => `${x.isPositive() ? "+" : ""}${x.format()}`;
+const netTone = (x: Money) =>
+  x.isPositive() ? "in" : x.isNegative() ? "out" : undefined;
+const moved = (bar: FlowBar) => !bar.in.isZero() || !bar.out.isZero();
 
 /** Money in and money out of each bucket as a pair of bars on one baht axis (in on the left
  *  and green, out on the right and red), and what is left of the two as a line over them,
@@ -37,9 +40,13 @@ export function CashFlowChart({
   months?: FlowBar[];
 }) {
   const { at, setAt, plotRef, plotProps } = useChartPointer(bars.length);
-  const nets = bars.map((bar) => bar.in - bar.out);
-  const empty = !bars.some((bar) => bar.in || bar.out);
-  const all = bars.flatMap((bar, i) => [bar.in, bar.out, nets[i]]);
+  const nets = bars.map((bar) => bar.in.minus(bar.out));
+  const empty = !bars.some(moved);
+  const all = bars.flatMap((bar, i) => [
+    bar.in.baht,
+    bar.out.baht,
+    nets[i].baht,
+  ]);
   const high = Math.max(100, ...all);
   const low = Math.min(0, ...all);
   const step = niceStep(high - low);
@@ -53,10 +60,7 @@ export function CashFlowChart({
   );
   const active = bars[at];
   // Where the arrow keys start: the newest bucket with money in it.
-  const last = Math.max(
-    0,
-    bars.findLastIndex((bar) => bar.in || bar.out),
-  );
+  const last = Math.max(0, bars.findLastIndex(moved));
   const plot = "h-60 md:h-72";
   // A label on every n-th bucket only: a bar a day for two months would crowd the axis.
   const every = Math.ceil(bars.length / 12);
@@ -149,21 +153,21 @@ export function CashFlowChart({
           <div className="absolute inset-0 flex">
             {bars.map((flow, i) => (
               <div key={i} className="relative flex-1">
-                {flow.in > 0 && (
+                {flow.in.isPositive() && (
                   <i
                     className={cn(bar, "right-1/2 mr-px bg-success")}
                     style={{
                       bottom: `${y(0)}%`,
-                      height: `${y(flow.in) - y(0)}%`,
+                      height: `${y(flow.in.baht) - y(0)}%`,
                     }}
                   />
                 )}
-                {flow.out > 0 && (
+                {flow.out.isPositive() && (
                   <i
                     className={cn(bar, "left-1/2 ml-px bg-danger")}
                     style={{
                       bottom: `${y(0)}%`,
-                      height: `${y(flow.out) - y(0)}%`,
+                      height: `${y(flow.out.baht) - y(0)}%`,
                     }}
                   />
                 )}
@@ -188,7 +192,7 @@ export function CashFlowChart({
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
                   points={nets
-                    .map((net, i) => `${x(i)},${100 - y(net)}`)
+                    .map((net, i) => `${x(i)},${100 - y(net.baht)}`)
                     .join(" ")}
                 />
               </svg>
@@ -196,7 +200,7 @@ export function CashFlowChart({
                 <i
                   key={i}
                   className="pointer-events-none absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-text-primary ring-2 ring-surface"
-                  style={{ left: `${x(i)}%`, bottom: `${y(net)}%` }}
+                  style={{ left: `${x(i)}%`, bottom: `${y(net.baht)}%` }}
                 />
               ))}
             </>
@@ -216,7 +220,11 @@ export function CashFlowChart({
             >
               <b className="mb-1 text-body-sm font-semibold">{active.title}</b>
               {figure("เงินเข้า", signed(active.in), netTone(active.in))}
-              {figure("เงินออก", baht(-active.out), netTone(-active.out))}
+              {figure(
+                "เงินออก",
+                active.out.negate().format(),
+                netTone(active.out.negate()),
+              )}
               {figure("สุทธิ", signed(nets[at]), netTone(nets[at]))}
             </div>
           )}
@@ -248,9 +256,11 @@ export function CashFlowChart({
             <tr key={i}>
               <td className={td}>{flow.title}</td>
               <Num tone={netTone(flow.in)}>{signed(flow.in)}</Num>
-              <Num tone={netTone(-flow.out)}>{baht(-flow.out)}</Num>
-              <Num tone={netTone(flow.in - flow.out)}>
-                {signed(flow.in - flow.out)}
+              <Num tone={netTone(flow.out.negate())}>
+                {flow.out.negate().format()}
+              </Num>
+              <Num tone={netTone(flow.in.minus(flow.out))}>
+                {signed(flow.in.minus(flow.out))}
               </Num>
             </tr>
           ))}

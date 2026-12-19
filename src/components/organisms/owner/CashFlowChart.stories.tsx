@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Panel } from "@/components/atoms/Panel";
 import { phone } from "@/components/organisms/workspace/storyWorkspace";
+import { Money } from "@/lib/units";
 import { CashFlowChart, type FlowBar } from "./CashFlowChart";
 
 const names = "พ.ค. มิ.ย. ก.ค. ส.ค. ก.ย. ต.ค.".split(" ");
@@ -8,8 +9,8 @@ const names = "พ.ค. มิ.ย. ก.ค. ส.ค. ก.ย. ต.ค.".split("
 const months: FlowBar[] = names.map((label, i) => ({
   label,
   title: label,
-  in: 310000 + i * 38000,
-  out: 240000 + ((i * 5) % 4) * 31000,
+  in: Money.of(310000 + i * 38000),
+  out: Money.of(240000 + ((i * 5) % 4) * 31000),
 }));
 
 const meta = {
@@ -39,14 +40,16 @@ export const Months: Story = {};
 export const NegativeNet: Story = {
   args: {
     bars: months.map((bar, i) =>
-      i === 2 ? { ...bar, in: 60000, out: 420000 } : bar,
+      i === 2 ? { ...bar, in: Money.of(60000), out: Money.of(420000) } : bar,
     ),
   },
 };
 
 /** ยังไม่มีเงินเข้า–ออกในช่วงนี้: ไม่มีแท่งและไม่มีเส้น */
 export const Empty: Story = {
-  args: { bars: months.map((bar) => ({ ...bar, in: 0, out: 0 })) },
+  args: {
+    bars: months.map((bar) => ({ ...bar, in: Money.zero, out: Money.zero })),
+  },
 };
 
 /** รายวัน 31 วัน: ป้ายใต้แกนเว้นเป็นช่วง ไม่เบียดกัน · แตะหรือลากนิ้วไปตามแท่ง (iPad) ตัวเลขตามนิ้ว หยุดตรงไหนค้างไว้ตรงนั้นจนแตะนอกพื้นที่แท่ง */
@@ -55,8 +58,8 @@ export const Days: Story = {
     bars: Array.from({ length: 31 }, (_, i) => ({
       label: `${i + 1} ต.ค.`,
       title: `${i + 1} ต.ค. 2569`,
-      in: i % 3 ? 40000 + i * 1500 : 0,
-      out: 25000 + ((i * 7) % 5) * 9000,
+      in: Money.of(i % 3 ? 40000 + i * 1500 : 0),
+      out: Money.of(25000 + ((i * 7) % 5) * 9000),
     })),
   },
 };

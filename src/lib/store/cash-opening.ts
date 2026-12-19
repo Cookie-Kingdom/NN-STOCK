@@ -1,3 +1,4 @@
+import { Money } from "../units";
 import type { Database } from "./model";
 
 type CashOpeningBalance = {
@@ -62,14 +63,16 @@ export function cashOpening(
   try {
     rows = cashOpeningBalances(db.config.cashOpeningBalances ?? "[]");
   } catch {
-    return 0;
+    return Money.zero;
   }
-  return rows
-    .filter(
-      (row) =>
-        row.date <= through &&
-        (project === undefined ||
-          (row.purpose === "project" && row.project === project)),
-    )
-    .reduce((total, row) => total + Number(row.amount), 0);
+  return Money.sum(
+    rows
+      .filter(
+        (row) =>
+          row.date <= through &&
+          (project === undefined ||
+            (row.purpose === "project" && row.project === project)),
+      )
+      .map((row) => Money.of(Number(row.amount))),
+  );
 }

@@ -150,7 +150,7 @@ describe("no weight or stock balance goes below zero", () => {
     const saved = dispatch([33.333, 33.333, 33.333]);
     // Linked: the meat it took is costed.
     expect(isUnlinkedDispatch(saved, last(saved))).toBe(false);
-    expect(lotInfo(saved, so).meatCost).toBeCloseTo(49999.5);
+    expect(lotInfo(saved, so).meatCost.baht).toBeCloseTo(49999.5);
     // Text in the payload, never a Quantity.
     expect(JSON.parse(last(saved).values.poLines)[0].kg).toBe("33.333");
   });

@@ -78,6 +78,12 @@ export class Money {
   isNegative() {
     return this.satang < 0;
   }
+  isPositive() {
+    return this.satang > 0;
+  }
+  negate() {
+    return new Money(-this.satang + 0);
+  }
   /** −1, 0 or 1. */
   compare(other: Money) {
     return Math.sign(this.satang - other.satang);

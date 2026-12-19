@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Money, Quantity, Weight } from "@/lib/units";
-import { baht, fmt, plainNumber } from "@/lib/format";
+import { plainNumber } from "@/lib/format";
 
 describe("Money", () => {
   it("adds exactly: 0.1 + 0.2 is 0.3, and -0 cannot occur", () => {
@@ -8,6 +8,10 @@ describe("Money", () => {
     expect(sum.satang).toBe(30);
     expect(sum.baht).toBe(0.3);
     expect(Money.sum([Money.of(0.1), Money.of(0.2)]).baht).toBe(0.3);
+    // Ten satang ten thousand times over: floats give 1000.0000000001588.
+    const many = Array.from({ length: 10000 }, () => Money.of(0.1));
+    expect(Money.sum(many).baht).toBe(1000);
+    expect(Object.is(Money.zero.negate().satang, 0)).toBe(true);
     expect(Object.is(Money.of(-0.0000001).satang, 0)).toBe(true);
     expect(Object.is(Money.of(0.3).minus(Money.of(0.3)).satang, 0)).toBe(true);
     expect(Money.of(-0.004).format()).toBe("฿0.00");
@@ -88,7 +92,7 @@ describe("Quantity", () => {
   });
 });
 
-describe("format.ts goes through them", () => {
+describe("printed figures", () => {
   it("never prints -0 from float residue", () => {
     expect(plainNumber(-0.0000001)).toBe("0");
     expect(plainNumber(17.9)).toBe("17.9");
@@ -96,9 +100,9 @@ describe("format.ts goes through them", () => {
     expect(plainNumber(1.0046)).toBe("1");
     // Signed as it comes: a change, a chart's axis.
     expect(plainNumber(-5)).toBe("-5");
-    expect(fmt(-0.001)).toBe("0.00");
-    expect(baht(-0.004)).toBe("฿0.00");
-    expect(baht(24000)).toBe("฿24,000.00");
-    expect(baht(-150.5)).toBe("−฿150.50");
+    expect(Money.of(-0.001).digits()).toBe("0.00");
+    expect(Money.of(-0.004).format()).toBe("฿0.00");
+    expect(Money.of(24000).format()).toBe("฿24,000.00");
+    expect(Money.of(-150.5).format()).toBe("−฿150.50");
   });
 });

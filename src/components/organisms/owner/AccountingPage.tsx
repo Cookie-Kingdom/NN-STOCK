@@ -30,7 +30,7 @@ import { AttachmentList } from "@/components/organisms/shared/AttachmentList";
 import { grid, td, tf, th } from "@/components/organisms/shared/tableCell";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, plainNumber } from "@/lib/format";
+import { dateLabel, plainNumber } from "@/lib/format";
 import { periodName, rangeBuckets, shiftKey, stepName } from "@/lib/period";
 import {
   advances,
@@ -47,6 +47,7 @@ import {
   type LedgerRow,
   type LedgerStatus,
 } from "@/lib/store";
+import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
@@ -80,14 +81,16 @@ type Column = { name: string; label?: (value: string) => string } &
 /** The two ways money goes, as the table and its filters name them. */
 const directions = { in: "รายรับ", out: "รายจ่าย" } as const;
 const directionColumn = "รายรับ / รายจ่าย";
-/** Money in with its sign ("+฿1,850"); `baht` already signs a negative. */
-const signed = (x: number) => (x >= 0.005 ? `+${baht(x)}` : baht(x));
+/** Money in with its sign ("+฿1,850"); `format` already signs a negative. */
+const signed = (x: Money) => `${x.isPositive() ? "+" : ""}${x.format()}`;
 /** The colour of a signed figure: green above zero, red below (the sign says it too). */
-const signTone = (x: number) =>
-  Math.round(x) > 0 ? "text-success" : Math.round(x) < 0 ? "text-danger" : "";
+const signTone = (x: Money) =>
+  x.isPositive() ? "text-success" : x.isNegative() ? "text-danger" : "";
 /** How `now` moved against the month before: `none` when that month had nothing. */
-const versus = (now: number, before: number, none: string) => {
-  const change = before ? ((now - before) / before) * 100 : null;
+const versus = (now: Money, before: Money, none: string) => {
+  const change = before.isZero()
+    ? null
+    : (now.minus(before).baht / before.baht) * 100;
   return change === null
     ? none
     : change
@@ -142,13 +145,13 @@ const columns: Column[] = [
   {
     name: "ยอดตาม PO (งบที่กันไว้)",
     filter: "min",
-    figure: (row) => row.poAmount,
+    figure: (row) => row.poAmount?.baht ?? null,
   },
   {
     // One money column for both ways: the row's sign and colour say which.
     name: "ยอดรับ / จ่ายจริง",
     filter: "min",
-    figure: (row) => (row.paid === null ? null : Math.abs(row.paid)),
+    figure: (row) => (row.paid === null ? null : Math.abs(row.paid.baht)),
   },
   {
     name: statusColumn,
@@ -188,8 +191,8 @@ const sheet = (rows: LedgerRow[]) => [
     projectOf(row),
     row.qty?.value ?? null,
     row.unit,
-    row.poAmount,
-    row.paid,
+    row.poAmount?.baht ?? null,
+    row.paid?.baht ?? null,
     row.statusLabel,
     hasFile(row) ? "มีไฟล์" : "ยังไม่มี",
   ]),
@@ -240,9 +243,10 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
       cash: cashBetween(db, month, `${month}~`),
       before: cashBetween(db, "", month),
       previous: cashBetween(db, shiftKey(month, -1), `${shiftKey(month, -1)}~`),
-      owed: advances(db).reduce(
-        (total, person) => total + Math.max(person.left, 0),
-        0,
+      owed: Money.sum(
+        advances(db)
+          .map((person) => person.left)
+          .filter((left) => left.isPositive()),
       ),
     };
   }, [db, month]);
@@ -298,17 +302,17 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const filtered = !!search || Object.values(filters).some(Boolean);
   // A cancelled row holds no money.
   const counted = rows.filter((row) => row.status !== "cancelled");
-  const total = (key: "poAmount" | "paid", list = counted) =>
-    list.reduce((a, row) => a + (row[key] ?? 0), 0);
+  const reserved = Money.of(
+    counted.reduce((a, row) => a + (row.poExact ?? 0), 0),
+  );
+  const paidOf = (list: LedgerRow[]) =>
+    Money.sum(list.flatMap((row) => row.paid ?? []));
   // As ledgerSummary counts: money in once it came (รับแล้ว), not while it is awaited.
-  const totalIn = total(
-    "paid",
+  const totalIn = paidOf(
     counted.filter((row) => row.direction === "in" && row.status === "paid"),
   );
-  const totalOut = total(
-    "paid",
-    counted.filter((row) => row.direction === "out"),
-  );
+  const totalOut = paidOf(counted.filter((row) => row.direction === "out"));
+  const net = totalIn.minus(totalOut);
 
   if (!all.length)
     return (
@@ -367,14 +371,14 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           )}
         </td>
         <Num>{row.qty?.format() ?? none}</Num>
-        <Num>{row.poAmount === null ? none : baht(row.poAmount)}</Num>
+        <Num>{row.poAmount?.format() ?? none}</Num>
         {/* Green once the money is in; one still awaited keeps its sign, not the colour. */}
         <Num tone={moneyIn && row.status === "paid" ? "in" : undefined}>
           {row.paid === null
             ? none
             : moneyIn
               ? signed(row.paid)
-              : baht(row.paid)}
+              : row.paid.format()}
         </Num>
         <td className={td}>
           <Badge tone={statusTone[row.status]}>{row.statusLabel}</Badge>
@@ -446,7 +450,9 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
       <Panel aria-label="สรุปเงิน">
         <MoneySummary
           period={periodName(month)}
-          carried={before.received - before.paid + cashOpening(db, `${month}~`)}
+          carried={before.received
+            .minus(before.paid)
+            .plus(cashOpening(db, `${month}~`))}
           received={{
             amount: cash.received,
             note: versus(
@@ -457,15 +463,15 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           }}
           paid={{
             amount: cash.paid,
-            note: `รวมพนักงานสำรองจ่าย ${baht(cash.advanced)} · ${versus(cash.paid, previous.paid, "เดือนก่อนไม่มีเงินออก")} · คืนเงินไม่หักซ้ำ`,
+            note: `รวมพนักงานสำรองจ่าย ${cash.advanced.format()} · ${versus(cash.paid, previous.paid, "เดือนก่อนไม่มีเงินออก")} · คืนเงินไม่หักซ้ำ`,
           }}
           toReceive={{
             amount: summary.pendingIn.amount,
             note: `รอรับ ${summary.pendingIn.count} รายการ`,
           }}
           toPay={{
-            amount: summary.reserved + owed,
-            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${baht(owed)}`,
+            amount: summary.reserved.plus(owed),
+            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${owed.format()}`,
           }}
         />
       </Panel>
@@ -657,7 +663,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                       <Caption as="span"> (ไม่รวมที่ยกเลิก)</Caption>
                     )}
                   </td>
-                  <Num className={tf}>{baht(total("poAmount"))}</Num>
+                  <Num className={tf}>{reserved.format()}</Num>
                   <Num className={tf}>
                     <span className="grid grid-cols-[auto_auto] items-baseline justify-end gap-x-3 gap-y-1">
                       <Caption as="span">รวมรับ</Caption>
@@ -665,11 +671,9 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                         {signed(totalIn)}
                       </span>
                       <Caption as="span">รวมจ่าย</Caption>
-                      <span>{baht(totalOut)}</span>
+                      <span>{totalOut.format()}</span>
                       <Caption as="span">สุทธิ</Caption>
-                      <span className={signTone(totalIn - totalOut)}>
-                        {signed(totalIn - totalOut)}
-                      </span>
+                      <span className={signTone(net)}>{signed(net)}</span>
                     </span>
                   </Num>
                   <td colSpan={3} className={cn(td, tf)} />

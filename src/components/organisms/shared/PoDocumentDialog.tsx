@@ -29,7 +29,6 @@ import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { useLogoSrc } from "@/lib/attachment-store";
 import { defaults, fields } from "@/lib/forms";
-import { baht } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   mutate,
@@ -41,7 +40,7 @@ import {
   visibleNotes,
   type Values,
 } from "@/lib/store";
-import { Quantity, Weight } from "@/lib/units";
+import { Money, Quantity, Weight } from "@/lib/units";
 
 const documentTitle = {
   purchase: "Purchase Order",
@@ -366,7 +365,8 @@ export function PoDocumentDialog({
           <div className="flex flex-col gap-4 px-6.5 pt-3 pb-6 max-md:px-4 max-md:pb-4">
             <p id={checkId} className="m-0 text-body-sm text-text-secondary">
               {kind === "purchase" ? "ราคา / กก." : "ราคาค่ารม / กก."}{" "}
-              ที่กรอกคือ {baht(price)} ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
+              ที่กรอกคือ {Money.of(price).format()}{" "}
+              ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
             </p>
             <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
               <Button

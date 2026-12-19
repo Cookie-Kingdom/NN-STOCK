@@ -34,7 +34,7 @@ import { useNoteEdit } from "@/components/organisms/shared/useEntryActions";
 import { type RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, fmt, plainNumber } from "@/lib/format";
+import { dateLabel, plainNumber } from "@/lib/format";
 import { attachmentsOf } from "@/lib/attachment-name";
 import { latestDatabase } from "@/lib/persistence";
 import {
@@ -67,7 +67,7 @@ import {
   type RoundKind,
   type Values,
 } from "@/lib/store";
-import { Quantity, Weight } from "@/lib/units";
+import { Money, Quantity, Weight } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 /** A figure the web cannot work out until more is jotted. */
@@ -861,7 +861,7 @@ function RoundCard({
         {step(
           "return",
           <>
-            {round.returnKg.format()} · ค่าขนส่ง {baht(round.shippingFee)}
+            {round.returnKg.format()} · ค่าขนส่ง {round.shippingFee.format()}
           </>,
         )}
       </div>
@@ -948,14 +948,14 @@ function PoPayment({ ws, lot }: { ws: Workspace; lot: Lot }) {
     (row) => row.origin === "po" && row.id === lot.id,
   );
   if (!row) return null;
-  const paid = row.paid ?? 0;
-  const left = (row.poAmount ?? 0) - paid;
+  const paid = row.paid ?? Money.zero;
+  const left = (row.poAmount ?? Money.zero).minus(paid);
   if (row.status === "paid") return <Badge tone="success">จ่ายเงินแล้ว</Badge>;
   return (
     <>
       <Badge tone="warning">
-        {paid > 0
-          ? `จ่ายแล้ว ${baht(paid)} ค้างจ่าย ${baht(left)}`
+        {paid.isPositive()
+          ? `จ่ายแล้ว ${paid.format()} ค้างจ่าย ${left.format()}`
           : "ยังไม่จ่ายเงิน"}
       </Badge>
       {/* An archived PO is jotted on no more. */}
@@ -968,7 +968,7 @@ function PoPayment({ ws, lot }: { ws: Workspace; lot: Lot }) {
               values: {
                 category: lot.kind === "shipment" ? "smoke" : "meat",
                 supplier: row.vendor,
-                amount: left > 0 ? String(+left.toFixed(2)) : "",
+                amount: left.isPositive() ? String(left.baht) : "",
               },
             })
           }
@@ -1067,8 +1067,10 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
               <Kg key="left" value={line.remainingKg} signed />,
               line.backKg.format(),
               <Kg key="central" value={line.centralKg} />,
-              info.fee ? baht(line.feeShare) : unknown,
-              line.costPerKg === null ? unknown : `฿${fmt(line.costPerKg)}`,
+              info.fee.isZero() ? unknown : line.feeShare.format(),
+              line.costPerKg === null
+                ? unknown
+                : Money.of(line.costPerKg).format(),
             ],
           }))}
         />
@@ -1180,19 +1182,23 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
           {info.yield === null ? unknown : `${plainNumber(info.yield * 100)}%`}
         </Fact>
         <Fact label="ค่าเนื้อ">
-          {info.linked ? baht(info.meatCost) : unknown}
+          {info.linked ? info.meatCost.format() : unknown}
         </Fact>
-        <Fact label="ค่ารม">{info.fee ? baht(info.fee) : unknown}</Fact>
-        <Fact label="ค่าขนส่งรวม">{baht(info.shippingFee)}</Fact>
+        <Fact label="ค่ารม">
+          {info.fee.isZero() ? unknown : info.fee.format()}
+        </Fact>
+        <Fact label="ค่าขนส่งรวม">{info.shippingFee.format()}</Fact>
         <Fact label="ต้นทุนต่อ กก.">
-          {info.costPerKg === null ? unknown : `฿${fmt(info.costPerKg)}`}
+          {info.costPerKg === null
+            ? unknown
+            : Money.of(info.costPerKg).format()}
         </Fact>
         <Fact label="ต้นทุนต่อกล่อง">
           {info.costPerBox === null ? (
             unknown
           ) : (
             <>
-              ฿{fmt(info.costPerBox)} <Small>รวมแพ็กเกจ</Small>
+              {Money.of(info.costPerBox).format()} <Small>รวมแพ็กเกจ</Small>
             </>
           )}
         </Fact>
@@ -1294,12 +1300,13 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
         {/* Several lines: each its own price, in the table below. */}
         {!many && (
           <Fact label="ราคา / กก.">
-            {typed("price") ? baht(terms.price) : none} {byInvoice("price")}
+            {typed("price") ? Money.of(terms.price).format() : none}{" "}
+            {byInvoice("price")}
           </Fact>
         )}
         <Fact label="มูลค่า">
           {(many ? terms.priced : !terms.meatKg.isZero() && terms.price)
-            ? baht(terms.amount)
+            ? terms.amount.format()
             : unknown}
         </Fact>
         <Fact label="น้ำหนักที่ส่งไปรมแล้ว">{info.sentKg.format()}</Fact>
@@ -1331,10 +1338,10 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
                 {line.orderedKg.format()} {byInvoice("orderedKg", line.id)}
               </>,
               <>
-                {line.price ? baht(line.price) : none}{" "}
+                {line.price ? Money.of(line.price).format() : none}{" "}
                 {byInvoice("price", line.id)}
               </>,
-              line.amount ? baht(line.amount) : unknown,
+              line.amount.isZero() ? unknown : line.amount.format(),
               line.sentKg.format(),
               <Kg key="held" value={line.heldKg} />,
             ],
@@ -1436,7 +1443,7 @@ const InvoiceSummary = ({
     spots={invoiceSpots}
   >
     {entry.values.netPayable ? (
-      baht(Number(entry.values.netPayable))
+      Money.of(Number(entry.values.netPayable)).format()
     ) : (
       <MissingMark />
     )}

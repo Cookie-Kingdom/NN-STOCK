@@ -15,6 +15,7 @@ import {
   suppliers,
   type Actor,
 } from "@/lib/store";
+import { Money } from "@/lib/units";
 
 const owner: Actor = { role: "owner" };
 const day = "2026-09-09";
@@ -160,7 +161,7 @@ test.each([
     day,
   );
   db = mutate(db, owner, "meatInvoice", values, db.lots[0].id, day);
-  expect(ledgerRows(db)[0].poAmount).toBe(0);
+  expect(ledgerRows(db)[0].poAmount).toEqual(Money.zero);
 });
 
 test("partial invoices use invoice terms and reserved cash excludes PO payments", () => {
@@ -183,13 +184,20 @@ test("partial invoices use invoice terms and reserved cash excludes PO payments"
   );
   db = mutate(db, owner, "pay", { supplier: "Foodiva", amount: "10" }, "", day);
   expect(supplierBalances(db)).toEqual([
-    { supplier: "Foodiva", billed: 48, paid: 10, left: 38 },
+    {
+      supplier: "Foodiva",
+      billed: Money.of(48),
+      paid: Money.of(10),
+      left: Money.of(38),
+    },
   ]);
   expect(ledgerRows(db).find((row) => row.id === lotId)).toMatchObject({
-    poAmount: 48,
-    paid: 10,
+    poAmount: Money.of(48),
+    paid: Money.of(10),
   });
-  expect(ledgerSummary(ledgerRows(db), "2026-09").reserved).toBe(38);
+  expect(ledgerSummary(ledgerRows(db), "2026-09").reserved).toEqual(
+    Money.of(38),
+  );
   const old = {
     ...db,
     lots: db.lots.map((lot) => ({ ...lot, old: true as const })),

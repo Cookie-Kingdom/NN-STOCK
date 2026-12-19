@@ -21,7 +21,7 @@ import { AttachmentList } from "@/components/organisms/shared/AttachmentList";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import { periodName, rangeBuckets, shiftKey, stepName } from "@/lib/period";
 import { shiftDays } from "@/lib/pickers";
 import {
@@ -43,15 +43,18 @@ import {
   type Entry,
   type LedgerSource,
 } from "@/lib/store";
+import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { BranchSalesSummary } from "./BranchSalesSummary";
 import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
-import { MoneySummary } from "./MoneySummary";
+import { MoneySummary, outBaht } from "./MoneySummary";
 import { FigureCard, FigureTable, Num, PlTable, cardGrid } from "./PlTable";
 import { usePeriod } from "./overviewParts";
 
-const sumOf = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+/** What is still open over the rows: one paid past its figure takes nothing off the others. */
+const openOf = (rows: { left: Money }[]) =>
+  Money.sum(rows.map((x) => x.left).filter((left) => left.isPositive()));
 const none = <Muted as="span">—</Muted>;
 
 /** The project's money as it really moved, both ways, by month or by year. From the top: the
@@ -92,16 +95,19 @@ export function FinancePage({
   const cash = cashBetween(db, key, `${key}~`, project);
   // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
   const before = cashBetween(db, "", key, project);
-  const carried =
-    before.received - before.paid + cashOpening(db, `${key}~`, project);
+  const carried = before.received
+    .minus(before.paid)
+    .plus(cashOpening(db, `${key}~`, project));
   const balances = supplierBalances(db);
   const advanced = advances(db, project);
   const due = receivables(db);
-  const unpaid = sumOf(balances.map((x) => Math.max(x.left, 0)));
-  const owed = sumOf(advanced.map((x) => Math.max(x.left, 0)));
+  const unpaid = openOf(balances);
+  const owed = openOf(advanced);
   // Only the channels with a receipt jotted: what another one was paid is not known.
-  const known = due.channels.filter((c) => (c.key || c.sold) && c.jotted);
-  const unreceived = sumOf(known.map((c) => Math.max(c.left, 0)));
+  const known = due.channels.filter(
+    (c) => (c.key || !c.sold.isZero()) && c.jotted,
+  );
+  const unreceived = openOf(known);
   /* The chart opens on the month and the five before it, or a year as its twelve months,
    * never past today (a future bar would read as a real ฿0).
    * ponytail: a bar reads the whole log once: one pass that buckets by date if a long log
@@ -238,9 +244,6 @@ export function FinancePage({
       </tr>
     );
   };
-  // Money out, red and with its minus; nothing out is a plain zero.
-  const out = (x: number) =>
-    x ? <span className="text-danger">{baht(-x)}</span> : baht(0);
   // A quiet figure under the lead ones: the label, figure and note of a `Stat`, unboxed.
   const line = (label: string, value: ReactNode, note?: string) => (
     <div>
@@ -266,26 +269,26 @@ export function FinancePage({
           carried={carried}
           received={{
             amount: cash.received,
-            note: `ค่าขาย ${baht(cash.salesReceived)} · รายได้อื่น ${baht(cash.otherReceived)}`,
+            note: `ค่าขาย ${cash.salesReceived.format()} · รายได้อื่น ${cash.otherReceived.format()}`,
           }}
           paid={{
             amount: cash.paid,
-            note: `บริษัทจ่ายเอง ${baht(cash.company)} · พนักงานสำรองจ่าย ${baht(cash.advanced)} · คืนเงินไม่หักซ้ำ`,
+            note: `บริษัทจ่ายเอง ${cash.company.format()} · พนักงานสำรองจ่าย ${cash.advanced.format()} · คืนเงินไม่หักซ้ำ`,
           }}
           toReceive={{
             amount: unreceived,
             // No receipt jotted for any channel that sold: there is no figure to give.
             value:
-              !known.length && due.channels.some((c) => c.sold) ? (
+              !known.length && due.channels.some((c) => !c.sold.isZero()) ? (
                 <MissingMark />
               ) : undefined,
             note: due.pending.count
-              ? `รอรับอีก ${due.pending.count} รายการ ${baht(due.pending.amount)}`
+              ? `รอรับอีก ${due.pending.count} รายการ ${due.pending.amount.format()}`
               : "ไม่มีรายการรอรับ",
           }}
           toPay={{
-            amount: unpaid + owed,
-            note: `ค้างผู้ขาย ${baht(unpaid)} · ค้างคืนพนักงาน ${baht(owed)}`,
+            amount: unpaid.plus(owed),
+            note: `ค้างผู้ขาย ${unpaid.format()} · ค้างคืนพนักงาน ${owed.format()}`,
           }}
         />
         <section className="mt-5 border-t border-border pt-4">
@@ -295,18 +298,18 @@ export function FinancePage({
           <section className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-3 max-md:grid-cols-2">
             {line(
               "ยอดจ่ายทั้งหมด",
-              out(cash.paid),
+              outBaht(cash.paid),
               `ค่าใช้จ่ายทั้ง${span} รวมหมวดอุปกรณ์/ลงทุน`,
             )}
-            {line("บริษัทจ่ายเอง", out(cash.company))}
+            {line("บริษัทจ่ายเอง", outBaht(cash.company))}
             {line(
               "พนักงานสำรองจ่าย",
-              baht(cash.advanced),
+              cash.advanced.format(),
               "จ่ายไปแล้ว หักจากเงินคงเหลือแล้ว แม้ยังไม่ได้คืนพนักงาน",
             )}
             {line(
               "เงินคืนพนักงาน",
-              out(cash.repaid),
+              outBaht(cash.repaid),
               "ลดหนี้พนักงาน ไม่หักเงินคงเหลือซ้ำ",
             )}
           </section>
@@ -355,26 +358,30 @@ export function FinancePage({
                           {x.name}
                         </td>
                         {/* Receipts that name no channel: only the old books' sales to set them against. */}
-                        <Num>{x.key || x.sold ? baht(x.sold) : "—"}</Num>
+                        <Num>
+                          {x.key || !x.sold.isZero() ? x.sold.format() : "—"}
+                        </Num>
                         {/* No receipt jotted: what it paid before is not known, so no figure. */}
                         <Num>
-                          {x.jotted ? baht(x.received) : <MissingMark />}
+                          {x.jotted ? x.received.format() : <MissingMark />}
                         </Num>
-                        {!x.key && !x.sold ? (
+                        {!x.key && x.sold.isZero() ? (
                           <Num>—</Num>
                         ) : !x.jotted ? (
                           <Num>
                             <MissingMark />
                           </Num>
-                        ) : x.left > 0 ? (
-                          <Num tone="warning">{baht(x.left)}</Num>
-                        ) : x.left < 0 ? (
-                          <Num tone="warning">รับเกิน {baht(-x.left)}</Num>
+                        ) : x.left.isPositive() ? (
+                          <Num tone="warning">{x.left.format()}</Num>
+                        ) : x.left.isNegative() ? (
+                          <Num tone="warning">
+                            รับเกิน {x.left.negate().format()}
+                          </Num>
                         ) : (
                           <Num tone="ok">รับครบแล้ว</Num>
                         )}
                         <td className={cn(td, "text-right")}>
-                          {x.key && (!x.jotted || x.left > 0) && (
+                          {x.key && (!x.jotted || x.left.isPositive()) && (
                             <Button
                               variant="text"
                               aria-label={`รับเงิน ${x.name}`}
@@ -386,10 +393,9 @@ export function FinancePage({
                                     channel: x.key,
                                     purpose: "project",
                                     project,
-                                    amount:
-                                      x.left > 0
-                                        ? String(+x.left.toFixed(2))
-                                        : "",
+                                    amount: x.left.isPositive()
+                                      ? String(x.left.baht)
+                                      : "",
                                   },
                                 })
                               }
@@ -428,10 +434,10 @@ export function FinancePage({
                     {balances.map((x) => (
                       <tr key={x.supplier}>
                         <td className={td}>{x.supplier}</td>
-                        <Num>{baht(x.billed)}</Num>
-                        <Num>{baht(x.paid)}</Num>
-                        {x.left > 0 ? (
-                          <Num tone="warning">{baht(x.left)}</Num>
+                        <Num>{x.billed.format()}</Num>
+                        <Num>{x.paid.format()}</Num>
+                        {x.left.isPositive() ? (
+                          <Num tone="warning">{x.left.format()}</Num>
                         ) : (
                           <Num tone="ok">จ่ายครบแล้ว</Num>
                         )}
@@ -470,17 +476,19 @@ export function FinancePage({
                         <td className={cn(td, "whitespace-nowrap")}>
                           {x.payer || <MissingMark />}
                         </td>
-                        <Num>{baht(x.advanced)}</Num>
-                        <Num>{baht(x.repaid)}</Num>
-                        {x.left > 0 ? (
-                          <Num tone="warning">{baht(x.left)}</Num>
-                        ) : x.left < 0 ? (
-                          <Num tone="warning">คืนเกิน {baht(-x.left)}</Num>
+                        <Num>{x.advanced.format()}</Num>
+                        <Num>{x.repaid.format()}</Num>
+                        {x.left.isPositive() ? (
+                          <Num tone="warning">{x.left.format()}</Num>
+                        ) : x.left.isNegative() ? (
+                          <Num tone="warning">
+                            คืนเกิน {x.left.negate().format()}
+                          </Num>
                         ) : (
                           <Num tone="ok">คืนครบแล้ว</Num>
                         )}
                         <td className={cn(td, "text-right")}>
-                          {x.payer && x.left > 0 && (
+                          {x.payer && x.left.isPositive() && (
                             <Button
                               variant="text"
                               aria-label={`คืนเงิน ${x.payer}`}
@@ -489,7 +497,7 @@ export function FinancePage({
                                   kind: "reimburse",
                                   values: {
                                     payer: x.payer,
-                                    amount: String(+x.left.toFixed(2)),
+                                    amount: String(x.left.baht),
                                   },
                                 })
                               }

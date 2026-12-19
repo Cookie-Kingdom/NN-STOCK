@@ -4,7 +4,7 @@ import { Panel } from "@/components/atoms/Panel";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption } from "@/components/atoms/Text";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, fmt, thaiDay } from "@/lib/format";
+import { dateLabel, thaiDay } from "@/lib/format";
 import { rangeBuckets, stepName } from "@/lib/period";
 import {
   branches,
@@ -25,6 +25,7 @@ import {
   ledgerSummary,
 } from "@/lib/store";
 import { shopProject } from "@/lib/store/ledger";
+import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { BranchSalesSummary } from "./BranchSalesSummary";
 import { FigureCard, PlTable, figureGrid, share } from "./PlTable";
@@ -34,8 +35,6 @@ import { Bars, Delta, usePeriod } from "./overviewParts";
 import { MoneySummary } from "./MoneySummary";
 
 const hint = "mt-1 block text-caption font-normal text-text-secondary";
-/** Baht to the satang, as a per-box figure is printed: "฿181.00", "−฿4.50". */
-const perBox = (x: number) => `${x < 0 ? "−" : ""}฿${fmt(Math.abs(x))}`;
 
 /** The project's Financial Overview: cash, outstanding balances and operating results by
  *  month or year. Revenue against the like-for-like span before it, a chart over a span picked on two calendars (the period until another is picked; a bar a day up to 62 days, else a month),
@@ -61,9 +60,10 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
     ),
     today.slice(0, 7),
   );
-  const owed = advances(db, shopProject).reduce(
-    (total, person) => total + Math.max(person.left, 0),
-    0,
+  const owed = Money.sum(
+    advances(db, shopProject)
+      .map((person) => person.left)
+      .filter((left) => left.isPositive()),
   );
   const before = plBetween(
     db,
@@ -118,27 +118,26 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
   );
   // From the revenue down to the profit: the four largest categories, the rest as one.
   const paid = Object.entries(now.byCategory)
-    .filter(([id, amount]) => id !== capexCategory && amount)
-    .sort((a, b) => b[1] - a[1]);
-  const rest = paid.slice(4).reduce((a, [, amount]) => a + amount, 0);
-  const lines: [string, number][] = [
-    ...paid
-      .slice(0, 4)
-      .map(([id, x]): [string, number] => [names[id] ?? id, x]),
+    .filter(([id, amount]) => id !== capexCategory && !amount.isZero())
+    .sort((a, b) => b[1].compare(a[1]));
+  const rest = Money.sum(paid.slice(4).map(([, amount]) => amount));
+  const lines: [string, Money][] = [
+    ...paid.slice(0, 4).map(([id, x]): [string, Money] => [names[id] ?? id, x]),
     ["หมวดอื่น ๆ", rest],
   ];
   // Each step starts where the one above it ended, the first at the whole revenue.
   const steps = lines
-    .filter(([, amount]) => amount)
+    .filter(([, amount]) => !amount.isZero())
     .map(([name, amount], i, all) => ({
       name,
       amount,
-      left: now.income - all.slice(0, i + 1).reduce((a, [, x]) => a + x, 0),
+      left: now.income.minus(Money.sum(all.slice(0, i + 1).map(([, x]) => x))),
     }));
-  const scale = Math.max(now.income, now.income - now.profit, 1);
+  const scale = Math.max(now.income.baht, now.income.minus(now.profit).baht, 1);
   // A channel deleted in Settings stays only while it has sales in the period.
+  const sold = (channel: string) => now.byChannel[channel] ?? Money.zero;
   const channels = salesChannels(db.config).filter(
-    (c) => !c.removed || now.byChannel[c.key],
+    (c) => !c.removed || !sold(c.key).isZero(),
   );
   // Pieces of every product; they are boxes while the box is the only one.
   const piece = pieceUnit(products(db.config));
@@ -157,11 +156,9 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
       <Panel aria-label="สรุปเงิน">
         <MoneySummary
           period={period.name}
-          carried={
-            cashBefore.received -
-            cashBefore.paid +
-            cashOpening(db, `${key}~`, shopProject)
-          }
+          carried={cashBefore.received
+            .minus(cashBefore.paid)
+            .plus(cashOpening(db, `${key}~`, shopProject))}
           received={{
             amount: cash.received,
             note: (
@@ -177,15 +174,15 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
           }}
           paid={{
             amount: cash.paid,
-            note: `รวมพนักงานสำรองจ่าย ${baht(cash.advanced)} · คืนเงินไม่หักซ้ำ`,
+            note: `รวมพนักงานสำรองจ่าย ${cash.advanced.format()} · คืนเงินไม่หักซ้ำ`,
           }}
           toReceive={{
             amount: summary.pendingIn.amount,
             note: `รอรับ ${summary.pendingIn.count} รายการ`,
           }}
           toPay={{
-            amount: summary.reserved + owed,
-            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${baht(owed)}`,
+            amount: summary.reserved.plus(owed),
+            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${owed.format()}`,
           }}
         />
       </Panel>
@@ -213,20 +210,24 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
         <Stat
           label="กำไรจากการดำเนินงาน"
           value={
-            <span className={now.profit < 0 ? "text-danger" : "text-success"}>
-              {baht(now.profit)}
+            <span
+              className={
+                now.profit.isNegative() ? "text-danger" : "text-success"
+              }
+            >
+              {now.profit.format()}
             </span>
           }
           note={
-            now.income
-              ? `รายได้รวม − ค่าใช้จ่าย (ไม่รวมอุปกรณ์/ลงทุน) · ${share(now.profit, now.income)} ของรายได้รวม`
-              : "ยังไม่มีรายได้"
+            now.income.isZero()
+              ? "ยังไม่มีรายได้"
+              : `รายได้รวม − ค่าใช้จ่าย (ไม่รวมอุปกรณ์/ลงทุน) · ${share(now.profit, now.income)} ของรายได้รวม`
           }
         />
         <Stat
           label={several ? "สินค้าที่ขาย" : "กล่องที่ขาย"}
           value={now.boxes.format()}
-          note={`เฉลี่ย${piece}ละ ${now.boxes.isZero() ? "—" : perBox(now.sales / now.boxes.value)} · ขายเฉลี่ยวันละ ${baht(now.sales / period.days)}`}
+          note={`เฉลี่ย${piece}ละ ${now.boxes.isZero() ? "—" : Money.of(now.sales.baht / now.boxes.value).format()} · ขายเฉลี่ยวันละ ${Money.of(now.sales.baht / period.days).format()}`}
         />
         <Stat
           label={`${several ? "สินค้าแจก" : "กล่องแจก"}${current ? `${span}นี้` : ` ${period.name}`}`}
@@ -234,7 +235,8 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
             <>
               {gifts.boxes.format()}
               <small className={hint}>
-                {gifts.value !== null && `ต้นทุนประมาณ ${baht(gifts.value)} `}
+                {gifts.value !== null &&
+                  `ต้นทุนประมาณ ${gifts.value.format()} `}
                 ไม่นับในกำไร–ขาดทุน
               </small>
             </>
@@ -249,26 +251,28 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
             <div className={track}>
               <div
                 className={cn(bar, "left-0 bg-success")}
-                style={{ width: `${(now.sales / scale) * 100}%` }}
+                style={{ width: `${(now.sales.baht / scale) * 100}%` }}
               />
             </div>
-            <span className="text-right font-semibold">{baht(now.sales)}</span>
+            <span className="text-right font-semibold">
+              {now.sales.format()}
+            </span>
             {/* Starts where the sales end: the pair reads as the whole revenue, which the
                 deductions under it step down from. */}
-            {!!now.otherIncome && (
+            {!now.otherIncome.isZero() && (
               <>
                 <span className="font-semibold">รายได้อื่น</span>
                 <div className={track}>
                   <div
                     className={cn(bar, "bg-success")}
                     style={{
-                      left: `${(now.sales / scale) * 100}%`,
-                      width: `${(Math.max(now.otherIncome, 0) / scale) * 100}%`,
+                      left: `${(now.sales.baht / scale) * 100}%`,
+                      width: `${(Math.max(now.otherIncome.baht, 0) / scale) * 100}%`,
                     }}
                   />
                 </div>
                 <span className="text-right font-semibold whitespace-nowrap">
-                  {baht(now.otherIncome)}{" "}
+                  {now.otherIncome.format()}{" "}
                   <Caption as="span">
                     {share(now.otherIncome, now.income)}
                   </Caption>
@@ -282,13 +286,13 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
                   <div
                     className={cn(bar, "bg-danger/80")}
                     style={{
-                      left: `${(Math.max(left, 0) / scale) * 100}%`,
-                      width: `${(Math.max(Math.min(amount, left + amount), 0) / scale) * 100}%`,
+                      left: `${(Math.max(left.baht, 0) / scale) * 100}%`,
+                      width: `${(Math.max(Math.min(amount.baht, left.plus(amount).baht), 0) / scale) * 100}%`,
                     }}
                   />
                 </div>
                 <span className="text-right whitespace-nowrap">
-                  {baht(-amount)}{" "}
+                  {amount.negate().format()}{" "}
                   <Caption as="span">{share(amount, now.income)}</Caption>
                 </span>
               </div>
@@ -300,35 +304,37 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
                 className={cn(
                   bar,
                   "left-0",
-                  now.profit < 0 ? "bg-danger/80" : "bg-text-primary",
+                  now.profit.isNegative() ? "bg-danger/80" : "bg-text-primary",
                 )}
-                style={{ width: `${(Math.abs(now.profit) / scale) * 100}%` }}
+                style={{
+                  width: `${(Math.abs(now.profit.baht) / scale) * 100}%`,
+                }}
               />
             </div>
             <span
               className={cn(
                 "text-right font-semibold",
-                now.profit < 0 ? "text-danger" : "text-success",
+                now.profit.isNegative() ? "text-danger" : "text-success",
               )}
             >
-              {baht(now.profit)}
+              {now.profit.format()}
             </span>
           </div>
         </FigureCard>
         <div className="grid gap-4">
           <FigureCard title="ยอดขายแยกสาขา" note="ตามที่สาขาจด">
             <Bars
-              total={Object.values(now.byBranch).reduce((a, b) => a + b, 0)}
+              total={Money.sum(Object.values(now.byBranch))}
               rows={[
                 ...branches.map((name) => ({
                   name,
-                  value: now.byBranch[name] ?? 0,
+                  value: now.byBranch[name] ?? Money.zero,
                 })),
                 // Sales from the old books that name no branch, when there are some.
-                ...(now.byBranch[""]
+                ...(now.byBranch[""] && !now.byBranch[""].isZero()
                   ? [{ name: noBranch, value: now.byBranch[""] }]
                   : []),
-              ].sort((a, b) => b.value - a.value)}
+              ].sort((a, b) => b.value.compare(a.value))}
             />
           </FigureCard>
           <FigureCard
@@ -338,27 +344,24 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
             <Bars
               total={now.sales}
               rows={[
-                ...channels.map((c) => {
-                  const value = now.byChannel[c.key] ?? 0;
-                  return {
-                    name: c.name,
-                    value,
-                    note: c.gp ? `หัก GP ${c.gp}% แล้ว` : "ไม่มี GP",
-                  };
-                }),
-                ...(now.byChannel[legacySale.key]
-                  ? [
+                ...channels.map((c) => ({
+                  name: c.name,
+                  value: sold(c.key),
+                  note: c.gp ? `หัก GP ${c.gp}% แล้ว` : "ไม่มี GP",
+                })),
+                ...(sold(legacySale.key).isZero()
+                  ? []
+                  : [
                       {
                         name: legacySale.name,
-                        value: now.byChannel[legacySale.key],
+                        value: sold(legacySale.key),
                         note: "ยอดจากไฟล์เดิมที่หัก GP มาแล้ว จึงไม่หักซ้ำ",
                       },
-                    ]
-                  : []),
-              ].sort((a, b) => b.value - a.value)}
+                    ]),
+              ].sort((a, b) => b.value.compare(a.value))}
             />
           </FigureCard>
-          {!!now.otherIncome && (
+          {!now.otherIncome.isZero() && (
             <FigureCard
               title="รายได้อื่นแยกรายการ"
               note="นับเมื่อได้รับเงินแล้ว"
@@ -370,7 +373,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
                     name: item || "ไม่ระบุรายการ",
                     value,
                   }))
-                  .sort((a, b) => b.value - a.value)}
+                  .sort((a, b) => b.value.compare(a.value))}
               />
             </FigureCard>
           )}

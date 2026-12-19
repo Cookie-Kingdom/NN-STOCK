@@ -11,9 +11,9 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { Badge } from "@/components/atoms/Badge";
 import { Caption } from "@/components/atoms/Text";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
-import { baht } from "@/lib/format";
 import { revenuePeriod, shiftKey } from "@/lib/period";
 import { liveEntries, type Database } from "@/lib/store";
+import type { Money } from "@/lib/units";
 import { percent, share } from "./PlTable";
 
 /* The small pieces the shop's Overview, the project's Overview and Finance draw with. No page
@@ -27,14 +27,16 @@ export function Delta({
   before,
   versus,
 }: {
-  now: number;
-  before: number;
+  now: Money;
+  before: Money;
   versus?: string;
 }) {
   const chip = "gap-1 whitespace-normal [&>svg]:size-3.5 [&>svg]:shrink-0";
-  if (!before)
-    return now ? <Badge className={chip}>ช่วงก่อนไม่มีรายได้</Badge> : null;
-  const change = ((now - before) / before) * 100;
+  if (before.isZero())
+    return now.isZero() ? null : (
+      <Badge className={chip}>ช่วงก่อนไม่มีรายได้</Badge>
+    );
+  const change = (now.minus(before).baht / before.baht) * 100;
   const up = change >= 0;
   return (
     <Badge className={chip} tone={up ? "success" : "danger"}>
@@ -49,10 +51,10 @@ export function Bars({
   total,
   rows,
 }: {
-  total: number;
-  rows: { name: string; value: number; note?: string }[];
+  total: Money;
+  rows: { name: string; value: Money; note?: string }[];
 }) {
-  const max = Math.max(1, ...rows.map((row) => row.value));
+  const max = Math.max(1, ...rows.map((row) => row.value.baht));
   return (
     <div className="grid gap-3.5 px-5 py-4 max-md:px-4">
       {rows.map((row) => (
@@ -60,14 +62,14 @@ export function Bars({
           <div className="flex items-baseline justify-between gap-3 text-body-sm">
             <span>{row.name}</span>
             <span className="font-semibold whitespace-nowrap">
-              {baht(row.value)}{" "}
+              {row.value.format()}{" "}
               <Caption as="span">{share(row.value, total)}</Caption>
             </span>
           </div>
           <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-surface-sunken">
             <div
               className="h-full rounded-full bg-text-secondary transition-[width] duration-(--motion-slow) ease-(--ease-enter)"
-              style={{ width: `${(row.value / max) * 100}%` }}
+              style={{ width: `${(row.value.baht / max) * 100}%` }}
             />
           </div>
           {row.note && <Caption className="mt-1 block">{row.note}</Caption>}
