@@ -37,14 +37,15 @@ export function cashOpeningBalances(value: string): CashOpeningBalance[] {
       new Date(`${row.date}T00:00:00Z`).toISOString().slice(0, 10) !==
         row.date ||
       typeof row.amount !== "string" ||
-      !/^\d+(?:\.\d{1,2})?$/.test(row.amount) ||
-      !Number.isSafeInteger(Math.round(Number(row.amount) * 100)) ||
+      !(Number(row.amount) * 100 <= Number.MAX_SAFE_INTEGER) ||
       !["company", "project"].includes(row.purpose) ||
       typeof row.project !== "string" ||
       (row.purpose === "project" ? !row.project.trim() : row.project !== "") ||
       (row.note !== undefined && typeof row.note !== "string")
     )
       return invalid();
+    const amount = Money.parse(row.amount, { label: "ยอดเงินยกมา" });
+    if (typeof amount === "string") throw new Error(amount);
     const scope = JSON.stringify([row.purpose, row.project]);
     if (scopes.has(scope)) return invalid();
     ids.add(row.id);

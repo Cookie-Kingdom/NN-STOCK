@@ -2792,7 +2792,7 @@ describe("ledger: summary", () => {
     });
 
     // Two POs of ฿1.005 (kg × price) hold ฿2.01: rounded once, not ฿1.01 each.
-    const po = { supplier: "Foodiva", orderedKg: "1.005", price: "1" };
+    const po = { supplier: "Foodiva", orderedKg: "0.15", price: "6.7" };
     const two = [1, 2].reduce(
       (x) => mutate(x, owner, "purchase", po, "", day),
       seed,

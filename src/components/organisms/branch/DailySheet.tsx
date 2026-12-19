@@ -34,9 +34,9 @@ import { cn } from "@/lib/utils";
 // A cycle with the page that draws this sheet: both sides use the other at render only.
 import { Cell, StockTable } from "./BranchStock";
 
-/** How a sheet figure prints: three decimals at most, as its inputs take, and below zero as
- *  it is: what is left moves as the branch types, so it says by how much it is short. */
-const shown3 = { places: 3, signed: true };
+/** How a sheet figure prints: below zero as it is: what is left moves as the branch
+ *  types, so it says by how much it is short. */
+const signed = { signed: true };
 /** What a figure's input holds: empty or unreadable is 0 (`mutate` words the refusal of a bad
  *  one on save). */
 const typedQty = (text = "", unit?: string) => Quantity.of(Number(text), unit);
@@ -68,7 +68,7 @@ function Figure({
     <Cell right className={cn("w-28", className)}>
       {locked ? (
         value ? (
-          typedQty(value).digits(shown3)
+          typedQty(value).digits(signed)
         ) : (
           <Muted as="span">—</Muted>
         )
@@ -335,12 +335,12 @@ function DailyForm({
                   tone={left.isNegative() ? "danger" : undefined}
                   className="text-num-md font-semibold"
                 >
-                  {left.digits(shown3)} <Caption as="span">{unit}</Caption>
+                  {left.digits(signed)} <Caption as="span">{unit}</Caption>
                   {/* The Owner set the day's balance (stockAdjust): the change it made. */}
                   {!info.adjusted.isZero() && (
                     <Caption className="mt-1 block font-normal">
                       ปรับยอดโดย Owner {info.adjusted.isPositive() ? "+" : ""}
-                      {info.adjusted.digits(shown3)}
+                      {info.adjusted.digits(signed)}
                     </Caption>
                   )}
                 </Cell>
@@ -349,7 +349,7 @@ function DailyForm({
                     {info.sold.isZero() ? (
                       <Muted as="span">—</Muted>
                     ) : (
-                      info.sold.digits(shown3)
+                      info.sold.digits(signed)
                     )}
                   </Cell>
                 )}
@@ -363,7 +363,7 @@ function DailyForm({
                   {/* A transfer, a payment with a quantity, the meat received: already in. */}
                   {!info.autoReceived.isZero() && (
                     <Caption className="mt-1 block font-normal">
-                      รับเข้าอัตโนมัติ {info.autoReceived.digits(shown3)}
+                      รับเข้าอัตโนมัติ {info.autoReceived.digits(signed)}
                     </Caption>
                   )}
                 </Figure>
@@ -380,7 +380,7 @@ function DailyForm({
                       aria-label={`ตัดจากยอดขาย ${name}`}
                       className="mt-1 block font-normal"
                     >
-                      ตัดจากยอดขาย {info.sold.digits(shown3)}
+                      ตัดจากยอดขาย {info.sold.digits(signed)}
                     </Caption>
                   )}
                   {/* The meat the day's sales held is not taken: the branch weighs it. */}

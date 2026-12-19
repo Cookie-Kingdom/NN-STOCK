@@ -1,7 +1,7 @@
 /** `mutate`: the only way to change the database. A note is checked by one pass over its
  *  form's fields (`fields` in forms.ts). It refuses (a thrown Error with a Thai message) only
  *  what would make the log wrong: a future or bad date, a typed value that is not a number (or
- *  baht past 2 decimals, a quantity past 3: `typedFigure`), a note the account may not jot, a lot
+ *  past 2 decimals: `typedFigure`), a note the account may not jot, a lot
  *  or a choice that is not there (V2-RUL-01), a weight or stock balance taken below 0
  *  (`balanceBlock`, 2026-12-18). An empty core field is saved and listed in `missing`
  *  (V2-RUL-02); nothing else is checked or warned. */
@@ -31,6 +31,8 @@ import {
   editLockedKeys,
   isNoteKind,
   isProductKey,
+  productMoney,
+  salesChannels,
   isMeatItem,
   isRoundKind,
   meatItem,
@@ -103,10 +105,10 @@ function assert(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
 const bahtUnit = "บาท";
-/** A typed number as saved, "" for none, by the unit of its field: baht is Money (2 decimals
- *  at most), anything else a Quantity (3; a daily sheet takes them). Below 0 only when
- *  `signed` (a change). Past the rules it is refused, never rounded. `stored`: what an edited
- *  note holds; left as it is, it stays (old data saved before the rules may break them). */
+/** A typed number as saved, "" for none, by the unit of its field: baht is Money, anything
+ *  else a Quantity, 2 decimals at most either way. Below 0 only when `signed` (a change). Past
+ *  the rules it is refused, never rounded. `stored`: what an edited note holds; left as it is,
+ *  it stays (old data saved before the rules may break them). */
 function typedFigure(
   label: string,
   unit: string | undefined,
@@ -416,7 +418,8 @@ function noteValues(
   // The waste received starts at what the PO เนื้อ (or its invoice) says.
   if (kind === "ownerWasteReceive" && !input.receivedKg?.trim() && lotId) {
     const waste = poInfo(db, lotId).wasteKg;
-    if (!waste.isZero()) input = { ...input, receivedKg: String(waste.value) };
+    if (!waste.isZero())
+      input = { ...input, receivedKg: String(waste.rounded().value) };
   }
   // A dispatch saved with one `poLotId` (before several POs) is edited as one line.
   if (kind === "dispatch" && input.poLines === undefined && input.poLotId)
@@ -459,7 +462,9 @@ function noteValues(
           ...poLines(kept[f.key]).map((line) => line.poLotId),
           ...(kept.poLotId ? [kept.poLotId] : []),
         ],
-        kept[f.key],
+        // One saved with a `poLotId` of its own: its whole weight is that PO's line.
+        kept[f.key] ||
+          JSON.stringify([{ poLotId: kept.poLotId, kg: kept.dispatchKg }]),
       );
     if (f.type === "receiptLines")
       value = receiptLinesValue(f, value, kept[f.key]);
@@ -811,6 +816,9 @@ const settingNumbers: Values = {
   smokeRate1000: "ค่ารมต่อกก. ตั้งแต่ 1,000 กก.",
   smokeRate1500: "ค่ารมต่อกก. ตั้งแต่ 1,500 กก.",
 };
+/** The settings that are an amount of baht: 2 decimals at most. The others are a weight of a
+ *  recipe or a rate (a cost per box, the smoking per kg), which may be finer. */
+const settingMoney = ["boxPrice", "shippingFee"];
 /** A list setting, with the value that names each row. */
 const settingLists: Record<string, { label: string; id: string }> = {
   salesChannels: { label: "ช่องทางขาย", id: "key" },
@@ -838,8 +846,19 @@ function checkConfig(v: Values, before: Values) {
   const amount = (value: unknown) =>
     Number.isFinite(decimal(String(value ?? "")));
   const figure = "ใส่เป็นตัวเลข 0 ขึ้นไป";
+  /** An amount of baht: refused past 2 decimals, unless it is the one it is saved over (old
+   *  data must not block another setting). Empty: not set. */
+  const baht = (label: string, value: unknown, was: unknown) => {
+    const text = String(value ?? "");
+    if (!text || Number(text) === Number(was ?? NaN)) return;
+    const typed = Money.parse(text, { label });
+    assert(typeof typed !== "string", String(typed));
+  };
   for (const [key, label] of Object.entries(settingNumbers))
-    if (v[key] !== undefined) assert(amount(v[key]), `${label}: ${figure}`);
+    if (v[key] !== undefined) {
+      assert(amount(v[key]), `${label}: ${figure}`);
+      if (settingMoney.includes(key)) baht(label, v[key], before[key]);
+    }
   if (v.rawRiceBranches !== undefined) {
     let list: unknown;
     try {
@@ -908,6 +927,17 @@ function checkConfig(v: Values, before: Values) {
       ),
       `${label}: ราคาและต้นทุน${figure}`,
     );
+    // The prices only: `cost` is a cost per piece, which may be finer.
+    for (const row of rows) {
+      const was = productMoney(before, row.id);
+      baht("ราคาขาย", row.price, was.price);
+      for (const [key, price] of Object.entries(row.prices ?? {}))
+        baht(
+          `ราคาขาย ${salesChannels(before).find((c) => c.key === key)?.name ?? key}`,
+          price,
+          was.prices[key],
+        );
+    }
   }
   for (const [key, { label, id }] of Object.entries(settingLists)) {
     if (v[key] === undefined) continue;
@@ -1193,7 +1223,7 @@ function balancesOf(
     const ids = new Set(list.flatMap((p) => [...p.items.keys()]));
     if (v.chiliAddons) ids.add("chili");
     for (const id of ids)
-      if (!noteTakes(list, id, v).isZero()) atBranch(e.branch, id);
+      if (noteTakes(list, id, v).milli) atBranch(e.branch, id);
   }
 }
 /** A PO เนื้อ line's meat held at the seller (`poInfo`; a line it no longer has is its first). */
@@ -1273,11 +1303,12 @@ function balanceBlock(
   }
   return "";
 }
-/** `mutate`'s internal options, for `deleteLot` / `undoGroup` only (no form sends them).
- *  `group`: a note carried over from a deleted PO, saved in that group; its kind of meat stands
- *  as an edit's would (a legacy raw one included). `checked: false`: the caller runs
+/** `mutate`'s internal options, for this file only (no form sends them).
+ *  `kept`: values the web worked out itself, which stand as an edit's unchanged ones do (a
+ *  figure to the gram, a legacy raw kind of meat). `group`: a note carried over from a deleted
+ *  PO, saved in that group. `checked: false`: the caller runs
  *  `balanceBlock` once over the whole set. */
-type Internal = { group?: string; checked?: boolean };
+type Internal = { kept?: Values; group?: string; checked?: boolean };
 export function mutate(
   db: Database,
   by: Actor,
@@ -1626,15 +1657,7 @@ export function mutate(
     // The lot first: a step of a PO รมควัน has none to go on without one.
     if (kind !== "purchase" && kind !== "smokeOrder")
       lotId = lotOf(db, kind, lotId);
-    const v = noteValues(
-      db,
-      by,
-      kind,
-      input,
-      date,
-      lotId,
-      internal.group ? { meatType: input.meatType ?? "" } : {},
-    );
+    const v = noteValues(db, by, kind, input, date, lotId, internal.kept);
     if (internal.group) v.group = internal.group;
     if (kind === "stockItem") {
       // One row of the material list, checked as a Settings save of the whole list is: an
@@ -1778,7 +1801,7 @@ export function editMeatStock(
   if (quantityChanged) {
     assert(target >= 0, "ใส่ยอดคงเหลือเป็นตัวเลข 0 ขึ้นไป");
     assert(input.note.trim(), "ใส่เหตุผลการปรับยอดเนื้อ");
-    // What is typed is held to the rule (3 decimals), refused past it, never rounded.
+    // What is typed is held to the rule (2 decimals), refused past it, never rounded.
     const typed = Weight.parse(input.kg, { label: "ยอดคงเหลือ" });
     if (typeof typed === "string") throw new Error(typed);
     delta = typed.minus(
@@ -1787,7 +1810,7 @@ export function editMeatStock(
         : centralMeatStock(db, meatType),
     );
   }
-  assert(renamed || !delta.isZero(), "ไม่มีข้อมูลเปลี่ยนแปลง");
+  assert(renamed || delta.milli, "ไม่มีข้อมูลเปลี่ยนแปลง");
   let next = db;
   if (renamed)
     next = mutate(
@@ -1804,19 +1827,18 @@ export function editMeatStock(
       "",
       date,
     );
-  if (!delta.isZero())
+  if (delta.milli) {
+    const qty = String(delta.value);
     next = mutate(
       next,
       by,
       "meatStock",
-      {
-        meatType,
-        qty: String(delta.value),
-        note: input.note.trim(),
-      },
+      { meatType, qty, note: input.note.trim() },
       "",
       date,
+      { kept: { qty } },
     );
+  }
   return next;
 }
 
@@ -1882,7 +1904,7 @@ function carryOvers(db: Database, lot: Lot) {
   // As `centralMeatStock` counts a PO: only one that got some back.
   const info = lotInfo(db, lot.id);
   const central = new Map<string, Quantity>();
-  if (info.backKg.isPositive())
+  if (info.backKg.milli > 0)
     for (const line of info.lines) {
       // The key `centralMeatStock` counts it under (a legacy line: its raw kind).
       const type = line.outputMeatType;
@@ -1892,7 +1914,7 @@ function carryOvers(db: Database, lot: Lot) {
       );
     }
   for (const [meatType, qty] of central)
-    if (!qty.isZero())
+    if (qty.milli)
       notes.push({
         kind: "meatStock",
         input: { meatType, qty: String(qty.value), note },
@@ -1906,7 +1928,7 @@ function carryOvers(db: Database, lot: Lot) {
     date: string,
     receive = "now",
   ) => {
-    if (!kg.isPositive()) return;
+    if (kg.milli <= 0) return;
     const qty = String(kg.value);
     notes.push(
       { kind: "meatStock", input: { meatType, qty, note }, date },
@@ -1973,6 +1995,7 @@ export function deleteLot(
   let next = db;
   for (const carry of lot.kind ? carryOvers(db, lot) : [])
     next = mutate(next, by, carry.kind, carry.input, "", carry.date, {
+      kept: { meatType: carry.input.meatType, qty: carry.input.qty },
       group,
       checked: false,
     });

@@ -58,17 +58,18 @@ describe("Quantity", () => {
     expect(residue.format()).toBe("0 กก.");
   });
 
-  it("parses what a user typed: a negative weight and more than 3 decimals are refused", () => {
+  it("parses what a user typed: a negative weight and more than 2 decimals are refused", () => {
     expect(Weight.parse("-1", { label: "น้ำหนัก" })).toBe(
       "น้ำหนัก: ใส่เป็นตัวเลข 0 ขึ้นไป",
     );
-    expect(Weight.parse("1.2345", { label: "น้ำหนัก" })).toBe(
-      "น้ำหนัก: ใส่ทศนิยมได้ไม่เกิน 3 ตำแหน่ง",
+    expect(Weight.parse("1.234", { label: "น้ำหนัก" })).toBe(
+      "น้ำหนัก: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง",
     );
     expect(Weight.parse("abc", { label: "น้ำหนัก", signed: true })).toBe(
       "น้ำหนัก: ใส่เป็นตัวเลข",
     );
-    expect((Weight.parse("1.234") as Quantity).milli).toBe(1234);
+    expect((Weight.parse("1.23") as Quantity).milli).toBe(1230);
+    expect((Weight.parse("1.230") as Quantity).milli).toBe(1230);
     // A change may be negative.
     expect((Weight.parse("-2.5", { signed: true }) as Quantity).value).toBe(
       -2.5,
@@ -84,10 +85,33 @@ describe("Quantity", () => {
     expect(Quantity.sum([Weight.of(1), Weight.of(2)]).format()).toBe("3 กก.");
   });
 
-  it("prints to the gram or with its trailing zeros when asked", () => {
-    expect(Weight.of(1.005).digits({ places: 3 })).toBe("1.005");
+  it("is zero, negative or positive as it prints, and sums to the gram", () => {
+    // What is left once the printed figure of a balance is taken.
+    for (const [held, typed] of [
+      [9.688, 9.69],
+      [9.685, 9.69],
+      [9.684, 9.68],
+    ]) {
+      expect(Weight.of(held).rounded().value).toBe(typed);
+      const left = Weight.of(held).minus(Weight.of(typed));
+      expect(left.isZero(), String(held)).toBe(true);
+      expect(left.isNegative()).toBe(false);
+      expect(left.isPositive()).toBe(false);
+      expect(left.format({ signed: true })).toBe("0 กก.");
+      const over = left.minus(Weight.of(0.01));
+      expect(over.isNegative(), String(held)).toBe(true);
+      expect(over.format({ signed: true })).toBe("-0.01 กก.");
+      expect(over.abs().format()).toBe("0.01 กก.");
+    }
+    expect(Object.is(Weight.of(-0.004).rounded().milli, 0)).toBe(true);
+    // The grams stay: ten boxes of 104 g are 1.04 kg, not 1.
+    expect(
+      Quantity.sum(Array.from({ length: 10 }, () => Weight.of(0.104))).value,
+    ).toBe(1.04);
+  });
+
+  it("prints with its trailing zeros when asked", () => {
     expect(Weight.of(100).format({ fixed: true })).toBe("100.00 กก.");
-    expect(Weight.of(-0.001).abs().format({ places: 3 })).toBe("0.001 กก.");
     expect(Weight.zero.isPositive()).toBe(false);
   });
 });

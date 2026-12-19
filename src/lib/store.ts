@@ -132,7 +132,6 @@ export {
   defaultRound,
   remainingKg,
   capacityWarning,
-  kgSlack,
   sameKg,
   prefillLineKg,
   smokeServiceRate,

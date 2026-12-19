@@ -25,7 +25,6 @@ import {
   editMeatStock,
   ingredientList,
   isMeatItem,
-  kgSlack,
   lotMeatType,
   meatStock,
   meatTypes,
@@ -61,8 +60,6 @@ import {
 
 const none = <Muted as="span">—</Muted>;
 const under = "block text-caption font-normal";
-/** Below zero by 5 g or more: the few grams a split weight loses are no shortage. */
-const isShort = (q: Quantity) => !q.plus(kgSlack).isPositive();
 
 /** Each branch's day on `sheet`: saved (and by whom) or waiting. */
 export function SheetStatus({
@@ -123,7 +120,7 @@ export function SheetCells({
   );
   return (
     <>
-      <Cell right tone={isShort(remaining) ? "danger" : undefined}>
+      <Cell right tone={remaining.isNegative() ? "danger" : undefined}>
         {remaining.format()}
         {!saved && <span className={under}>ยังไม่บันทึกวันนี้</span>}
         {stacked && waste.isPositive() && (
@@ -389,14 +386,15 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           disabled={!!types.find((type) => type.id === id)?.removed}
           start={() => ({
             name,
-            kg: String(kg.value),
+            kg: String(kg.rounded().value),
             previousName: name,
-            previousKg: String(kg.value),
+            previousKg: String(kg.rounded().value),
             ...(scope === "central"
               ? Object.fromEntries(
                   branches.flatMap((branch) => {
                     const balance = String(
-                      branchItem(db, branch, id, today).remaining.value,
+                      branchItem(db, branch, id, today).remaining.rounded()
+                        .value,
                     );
                     return [
                       [branch, balance],
@@ -489,7 +487,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
               <tr key={type.id}>
                 <Cell className="font-mono text-accent">{type.code}</Cell>
                 <Cell className="font-semibold">{type.name}</Cell>
-                <Cell right tone={isShort(kg) ? "danger" : undefined}>
+                <Cell right tone={kg.isNegative() ? "danger" : undefined}>
                   {kg.format()}
                 </Cell>
                 <Cell>
@@ -626,7 +624,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     ) : (
                       <Cell
                         right
-                        tone={isShort(central) ? "danger" : undefined}
+                        tone={central.isNegative() ? "danger" : undefined}
                       >
                         {central.format()}
                       </Cell>
@@ -648,7 +646,10 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     <Cell right>
                       {transit.isZero() ? none : transit.digits()}
                     </Cell>
-                    <Cell right tone={isShort(total) ? "danger" : undefined}>
+                    <Cell
+                      right
+                      tone={total.isNegative() ? "danger" : undefined}
+                    >
                       {total.format()}
                     </Cell>
                     <Cell

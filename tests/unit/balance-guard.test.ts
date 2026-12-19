@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   branchItem,
   adjustStock,
+  capacityWarning,
   centralMeatStock,
   deleteLot,
   directMeatStock,
@@ -9,11 +10,16 @@ import {
   isUnlinkedDispatch,
   lotInfo,
   mutate,
+  poInfo,
+  prefillLineKg,
+  salePreview,
   seed,
+  undoGroup,
   type Actor,
   type Database,
 } from "@/lib/store";
 import { scopeDatabase } from "@/lib/role-scope";
+import { defaults } from "@/lib/forms";
 import { Weight } from "@/lib/units";
 
 const owner: Actor = { role: "owner" };
@@ -114,7 +120,7 @@ describe("no weight or stock balance goes below zero", () => {
     expect(() => dispatch(100)).not.toThrow();
   });
 
-  it("takes a dispatch's lines a few grams off what was sent, and refuses 10 g", () => {
+  it("reads an old dispatch whose lines are a few grams off what was sent as linked, and refuses 10 g", () => {
     let db = fresh();
     const buy = () => {
       db = mutate(
@@ -147,12 +153,20 @@ describe("no weight or stock balance goes below zero", () => {
     expect(() => dispatch([33.33, 33.33, 33.33])).toThrow(
       "น้ำหนักจาก PO เนื้อรวม 99.99 กก. ไม่เท่าน้ำหนักที่ส่ง 100 กก.",
     );
-    const saved = dispatch([33.333, 33.333, 33.333]);
+    expect(() => dispatch([33.333, 33.333, 33.333])).toThrow(
+      "PO เนื้อที่ใช้: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง",
+    );
+    const saved = dispatch([33.33, 33.33, 33.34]);
+    last(saved).values.poLines = JSON.stringify(
+      pos.map((poLotId) => ({ poLotId, kg: "33.333" })),
+    );
     // Linked: the meat it took is costed.
     expect(isUnlinkedDispatch(saved, last(saved))).toBe(false);
     expect(lotInfo(saved, so).meatCost.baht).toBeCloseTo(49999.5);
     // Text in the payload, never a Quantity.
-    expect(JSON.parse(last(saved).values.poLines)[0].kg).toBe("33.333");
+    expect(
+      JSON.parse(last(dispatch([33.33, 33.33, 33.34])).values.poLines)[0].kg,
+    ).toBe("33.33");
   });
 
   it("lets old data already below zero stand: an unrelated note saves, and only a further drop is refused", () => {
@@ -178,7 +192,7 @@ describe("no weight or stock balance goes below zero", () => {
     );
   });
 
-  it("refuses baht typed past the satang and a weight past 3 decimals, on save", () => {
+  it("refuses baht typed past the satang and a weight past 2 decimals, on save", () => {
     expect(() =>
       mutate(
         fresh(),
@@ -189,8 +203,8 @@ describe("no weight or stock balance goes below zero", () => {
         day,
       ),
     ).toThrow("ยอดจ่ายจริง: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง");
-    expect(() => add(fresh(), "1.2345")).toThrow(
-      "น้ำหนักที่เปลี่ยนแปลง: ใส่ทศนิยมได้ไม่เกิน 3 ตำแหน่ง",
+    expect(() => add(fresh(), "1.234")).toThrow(
+      "น้ำหนักที่เปลี่ยนแปลง: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง",
     );
     // A change may be negative; a weight moved may not.
     expect(() => move(add(fresh(), "10"), "-1")).toThrow(
@@ -463,7 +477,7 @@ describe("no weight or stock balance goes below zero", () => {
     expect(centralMeatStock(gone, type)).toEqual(Weight.of(15));
   });
 
-  it("refuses a typed balance past 3 decimals instead of rounding it", () => {
+  it("refuses a typed balance past 2 decimals instead of rounding it", () => {
     const db = add(fresh(), "1");
     const name = "เนื้อรมควัน";
     expect(() =>
@@ -474,21 +488,21 @@ describe("no weight or stock balance goes below zero", () => {
         {
           name,
           previousName: name,
-          kg: "10.1234",
+          kg: "10.123",
           previousKg: "1",
           note: "นับจริง",
         },
         day,
       ),
-    ).toThrow("ยอดคงเหลือ: ใส่ทศนิยมได้ไม่เกิน 3 ตำแหน่ง");
+    ).toThrow("ยอดคงเหลือ: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง");
     expect(() =>
       adjustStock(
         db,
         owner,
-        { sku: "MAT-0001", place: "central", qty: "1.2345", note: "นับจริง" },
+        { sku: "MAT-0001", place: "central", qty: "1.234", note: "นับจริง" },
         day,
       ),
-    ).toThrow("ยอดคงเหลือ: ใส่ทศนิยมได้ไม่เกิน 3 ตำแหน่ง");
+    ).toThrow("ยอดคงเหลือ: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง");
   });
 
   it("lets an edit keep stored line figures saved before the rules: a receipt's lines, a dispatch's PO lines", () => {
@@ -750,5 +764,346 @@ describe("no weight or stock balance goes below zero", () => {
     expect(() =>
       mutate(db, owner, "void", { targetId: smoked }, "", day),
     ).toThrow("คลังกลางมี เนื้อรมควัน ไม่พอ (มี 30 กก. ณ 2 ก.ย. 2569)");
+  });
+});
+
+/* Old notes and recipes in grams leave thousandths a user never sees (2026-12-19). */
+describe("hidden thousandths", () => {
+  const type = "meat-cooked";
+  const edit = (db: Database, targetId: string, values: object) =>
+    mutate(
+      db,
+      owner,
+      "entryEdit",
+      { targetId, values: JSON.stringify(values) },
+      "",
+      day,
+    );
+  /** คลังกลาง holding `kg`, thousandths and all, as an old note does. */
+  const holding = (kg: string) => {
+    const db = add(fresh(), "1");
+    last(db).values.qty = kg;
+    return structuredClone(db);
+  };
+
+  it("moves all of a balance by its printed figure, and refuses 0.01 more", () => {
+    for (const [kg, printed, over] of [
+      ["9.688", "9.69", "9.7"],
+      ["9.685", "9.69", "9.7"],
+      ["9.684", "9.68", "9.69"],
+    ]) {
+      const db = holding(kg);
+      expect(centralMeatStock(db, type).digits()).toBe(printed);
+      const moved = move(db, printed);
+      const left = centralMeatStock(moved, type);
+      expect(left.format({ signed: true })).toBe("0 กก.");
+      expect(left.isNegative()).toBe(false);
+      expect(() => move(db, over)).toThrow(`ไม่พอ (มี ${printed} กก.`);
+      // Nothing left means nothing more to take.
+      expect(() => move(moved, "0.01")).toThrow("ไม่พอ (มี 0 กก.");
+    }
+  });
+
+  it("sends all a PO holds by its printed figure, its lines filled to 2 decimals that add up", () => {
+    let db = fresh();
+    const buy = (orderedKg: string) => {
+      db = mutate(
+        db,
+        owner,
+        "purchase",
+        { supplier: "Foodiva", orderedKg: "1", price: "500" },
+        "",
+        day,
+      );
+      last(db).values.orderedKg = orderedKg;
+      return last(db).lotId;
+    };
+    const [a, b] = [buy("33.335"), buy("88.012")];
+    db = mutate(db, owner, "smokeOrder", { rawKg: "100" }, "", day);
+    const so = last(db).lotId;
+    const target = Weight.of(100);
+    const first = {
+      poLotId: a,
+      kg: String(prefillLineKg(db, a, [], target).value),
+    };
+    const second = {
+      poLotId: b,
+      kg: String(prefillLineKg(db, b, [first], target).value),
+    };
+    expect([first.kg, second.kg]).toEqual(["33.34", "66.66"]);
+    const send = (dispatchKg: string, poLines: object[]) =>
+      mutate(
+        db,
+        owner,
+        "dispatch",
+        { dispatchKg, poLines: JSON.stringify(poLines) },
+        so,
+        day,
+      );
+    const sent = send("100", [first, second]);
+    expect(poInfo(sent, a).heldKg.format({ signed: true })).toBe("0 กก.");
+    expect(isUnlinkedDispatch(sent, last(sent))).toBe(false);
+    expect(capacityWarning(db, so, Weight.of(100))).toBe("");
+    expect(() => send("33.35", [{ ...first, kg: "33.35" }])).toThrow(
+      "ไม่พอ (มี 33.34 กก.)",
+    );
+  });
+
+  it("warns past a PO รมควัน's room only by what prints", () => {
+    const db = mutate(fresh(), owner, "smokeOrder", { rawKg: "1" }, "", day);
+    last(db).values.rawKg = "9.685";
+    const so = last(db).lotId;
+    expect(capacityWarning(db, so, Weight.of(9.69))).toBe("");
+    expect(capacityWarning(db, so, Weight.of(9.7))).toBe(
+      "เกินน้ำหนักของ PO รมควัน 0.01 กก. (เหลือ 9.69 กก.) แต่ยังบันทึกได้",
+    );
+  });
+
+  it("sets a balance over thousandths: it then holds the figure typed exactly", () => {
+    const db = holding("9.688");
+    const name = "เนื้อรมควัน";
+    const set = (kg: string) =>
+      editMeatStock(
+        db,
+        owner,
+        type,
+        { name, previousName: name, kg, previousKg: "9.69", note: "นับจริง" },
+        day,
+      );
+    const next = set("5.5");
+    expect(last(next).values.qty).toBe("-4.188");
+    expect(centralMeatStock(next, type)).toEqual(Weight.of(5.5));
+    // The web's own figure stands when only the reason is edited.
+    expect(() => edit(next, last(next).id, { note: "นับใหม่" })).not.toThrow();
+    // An untouched prefill is no change.
+    expect(() => set("9.69")).toThrow("ไม่มีข้อมูลเปลี่ยนแปลง");
+    const sku = "CM-0001";
+    const branch = adjustStock(
+      move(db, "9.69"),
+      owner,
+      { sku, place: "ศาลาแดง", qty: "3.25", note: "นับจริง" },
+      day,
+    );
+    expect(branchItem(branch, "ศาลาแดง", type, day).remaining).toEqual(
+      Weight.of(3.25),
+    );
+  });
+
+  it("fills a waste receipt left empty with 2 decimals", () => {
+    let db = mutate(
+      fresh(),
+      owner,
+      "purchase",
+      { supplier: "Foodiva", orderedKg: "100", wasteKg: "24", price: "500" },
+      "",
+      day,
+    );
+    last(db).values.wasteKg = "24.106";
+    db = mutate(db, owner, "ownerWasteReceive", {}, last(db).lotId, day);
+    expect(last(db).values.receivedKg).toBe("24.11");
+  });
+
+  it("keeps an old note's third decimal through an edit, and through a delete and its undo", () => {
+    const db = holding("769.447");
+    const id = last(db).id;
+    const edited = edit(db, id, { note: "แก้เหตุผล", qty: "769.447" });
+    expect(centralMeatStock(edited, type)).toEqual(Weight.of(769.447));
+    expect(centralMeatStock(edited, type).digits()).toBe("769.45");
+    expect(() => edit(db, id, { qty: "769.448" })).toThrow(
+      "ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง",
+    );
+    const gone = mutate(db, owner, "void", { targetId: id }, "", day);
+    expect(centralMeatStock(gone, type).isZero()).toBe(true);
+    const back = mutate(
+      gone,
+      owner,
+      "void",
+      { targetId: last(gone).id },
+      "",
+      day,
+    );
+    expect(centralMeatStock(back, type)).toEqual(Weight.of(769.447));
+  });
+
+  it("edits an old dispatch of one PO, opened by the form as a line, with its weight untouched", () => {
+    let db = mutate(
+      fresh(),
+      owner,
+      "purchase",
+      { supplier: "Foodiva", orderedKg: "100", price: "500" },
+      "",
+      day,
+    );
+    const po = last(db).lotId;
+    db = mutate(db, owner, "smokeOrder", { rawKg: "100" }, "", day);
+    const so = last(db).lotId;
+    db = mutate(
+      db,
+      owner,
+      "dispatch",
+      { dispatchKg: "88", poLines: JSON.stringify([{ poLotId: po, kg: 88 }]) },
+      so,
+      day,
+    );
+    delete last(db).values.poLines;
+    Object.assign(last(db).values, { poLotId: po, dispatchKg: "88.012" });
+    const next = edit(db, last(db).id, {
+      note: "แก้หมายเหตุ",
+      poLines: JSON.stringify([{ poLotId: po, kg: 88.012 }]),
+    });
+    expect(poInfo(next, po).sentKg).toEqual(Weight.of(88.012));
+  });
+
+  it("deletes a PO whose meat holds thousandths with every balance as it was", () => {
+    let db = mutate(
+      fresh(),
+      owner,
+      "purchase",
+      { supplier: "Foodiva", orderedKg: "100", price: "500" },
+      "",
+      day,
+    );
+    const po = last(db).lotId;
+    db = mutate(
+      db,
+      owner,
+      "smokeOrder",
+      { rawKg: "100", outputMeatType: type },
+      "",
+      day,
+    );
+    const so = last(db).lotId;
+    db = mutate(
+      db,
+      owner,
+      "dispatch",
+      { dispatchKg: "90", poLines: JSON.stringify([{ poLotId: po, kg: 90 }]) },
+      so,
+      day,
+    );
+    db = mutate(db, owner, "smoked", { smokedKg: "80" }, so, day);
+    last(db).values.smokedKg = "80.447";
+    const { db: gone, group } = deleteLot(db, owner, so, day);
+    expect(centralMeatStock(gone, type)).toEqual(Weight.of(80.447));
+    // A few grams in all are kept too.
+    const few = structuredClone(db);
+    last(few).values.smokedKg = "0.004";
+    expect(centralMeatStock(few, type)).toEqual(Weight.of(0.004));
+    expect(centralMeatStock(deleteLot(few, owner, so, day).db, type)).toEqual(
+      Weight.of(0.004),
+    );
+    expect(centralMeatStock(undoGroup(gone, owner, group, day), type)).toEqual(
+      Weight.of(80.447),
+    );
+  });
+
+  it("counts a sale's grams exactly, day after day", () => {
+    const branch: Actor = { role: "branch", branch: "ศาลาแดง" };
+    let db = mutate(
+      fresh(),
+      owner,
+      "config",
+      {
+        materialList: JSON.stringify([
+          { id: "oil", name: "น้ำมัน", unit: "ลิตร" },
+        ]),
+        products: JSON.stringify([
+          { id: "box", name: "กล่อง", items: [{ id: "oil", qty: "0.004" }] },
+        ]),
+      },
+      "",
+      day,
+    );
+    db = adjustStock(
+      db,
+      owner,
+      {
+        sku: JSON.parse(db.config.materialList)[0].code,
+        place: "ศาลาแดง",
+        qty: "1",
+        note: "นับจริง",
+      },
+      "2026-09-01",
+    );
+    for (const on of ["2026-09-02", "2026-09-03", "2026-09-04"])
+      db = mutate(db, branch, "sale", { boxes: "1" }, "", on);
+    expect(branchItem(db, "ศาลาแดง", "oil", day).remaining.value).toBe(0.988);
+    // The sale form lists what the save counts, even a take that prints as 0.
+    const line = salePreview(db, "ศาลาแดง", { boxes: "1" }, day).find(
+      (l) => l.id === "oil",
+    );
+    expect(line?.take.value).toBe(0.004);
+    expect(line?.take.format()).toBe("0 ลิตร");
+    expect(line?.left.value).toBe(0.984);
+  });
+});
+
+describe("prices in Settings take 2 decimals at most", () => {
+  const save = (db: Database, values: Record<string, string>) =>
+    mutate(db, owner, "config", values, "", day);
+  const money = (...rows: object[]) => ({ productMoney: JSON.stringify(rows) });
+  const past = "ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง";
+
+  it("refuses a finer price, per product, per channel and of a plain setting", () => {
+    const db = fresh();
+    expect(() => save(db, { boxPrice: "350.555" })).toThrow(
+      `ราคากล่อง: ${past}`,
+    );
+    expect(() => save(db, { shippingFee: "6000.125" })).toThrow(
+      `ค่าขนส่งไป-กลับต่อรอบ: ${past}`,
+    );
+    expect(() => save(db, money({ id: "box", price: "350.555" }))).toThrow(
+      `ราคาขาย: ${past}`,
+    );
+    expect(() =>
+      save(
+        db,
+        money({ id: "box", price: "350", prices: { lineMan: "399.999" } }),
+      ),
+    ).toThrow(`ราคาขาย LINE MAN: ${past}`);
+    expect(() =>
+      save(
+        db,
+        money({ id: "box", price: "350.55", prices: { lineMan: "399.50" } }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("lets a rate, a cost per piece, a recipe's weight and a GP % be finer", () => {
+    const db = fresh();
+    expect(() =>
+      save(db, {
+        smokeRate: "220.125",
+        smokeRate1000: "200.125",
+        smokeRate1500: "180.125",
+        packCost: "25.125",
+        packKg: "0.104",
+        products: JSON.stringify([
+          {
+            id: "box",
+            name: "กล่อง",
+            items: [{ id: "meat-cooked", qty: "104.125" }],
+          },
+        ]),
+        ...money({ id: "box", price: "350", cost: "25.125" }),
+        salesChannels: JSON.stringify([
+          { key: "lineMan", name: "LINE MAN", gp: "32.125" },
+        ]),
+      }),
+    ).not.toThrow();
+  });
+
+  it("lets an old finer price stand while another setting is saved, and holds a changed one to the rule", () => {
+    const db = fresh();
+    db.config.shippingFee = "6000.125";
+    const row = { id: "box", price: "350.555", prices: { lineMan: "399.999" } };
+    Object.assign(db.config, money(row));
+    expect(() =>
+      save(db, { shippingFee: "6000.125", smokeRate: "221" }),
+    ).not.toThrow();
+    expect(() => save(db, money({ ...row, cost: "30" }))).not.toThrow();
+    expect(() => save(db, money({ ...row, price: "350.556" }))).toThrow(past);
+    // A return's form starts at a fee its own field takes.
+    expect(defaults("return", db.config).shippingFee).toBe("6000.13");
   });
 });

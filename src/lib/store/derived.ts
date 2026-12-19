@@ -692,11 +692,10 @@ function isLinked(pos: Set<string>, e: Entry) {
     sameKg(totalKg(lines.map((line) => line.kg)), kgOf(e.values, "dispatchKg"))
   );
 }
-/** Two weights under 5 g apart are the same one: a weight split over PO lines loses a few
- *  grams (3 × 33.333 against 100), and dispatches are saved that way. */
-export const kgSlack = Weight.of(0.005);
+/** Two weights are the same when what is between them prints as 0, either way round: an old
+ *  dispatch split over PO lines lost a few grams (3 × 33.333 against 100). */
 export const sameKg = (a: Quantity, b: Quantity) =>
-  a.minus(b).abs().lt(kgSlack);
+  a.minus(b).isZero() || b.minus(a).isZero();
 /** Whether a dispatch is not fully linked to live POs เนื้อ (V2-LOT-03). */
 export const isUnlinkedDispatch = (db: Database, e: Entry) =>
   e.kind === "dispatch" &&
@@ -999,8 +998,9 @@ export function capacityWarning(
   lineId?: string,
 ) {
   const left = remainingKg(db, lotId, exceptId, lineId);
-  return kg.minus(left).gt(kgSlack)
-    ? `เกินน้ำหนักของ PO รมควัน ${kg.minus(left).format()} (เหลือ ${left.format()}) แต่ยังบันทึกได้`
+  const after = left.minus(kg);
+  return after.isNegative()
+    ? `เกินน้ำหนักของ PO รมควัน ${after.abs().format()} (เหลือ ${left.format()}) แต่ยังบันทึกได้`
     : "";
 }
 /** Every line of every PO รมควัน with its figures, oldest PO first, each PO's lines in order. */
@@ -1141,7 +1141,8 @@ export function meatStock(db: Database) {
     central: shipments(db)
       .filter((lot) => !lot.old)
       .map((lot) => lotInfo(db, lot.id))
-      .filter((info) => info.backKg.isPositive()),
+      // To the gram, as `carryOvers` reads it.
+      .filter((info) => info.backKg.milli > 0),
     waiting: shipments(db)
       .filter((lot) => !lot.old)
       .flatMap((lot) =>
@@ -1196,7 +1197,7 @@ export function centralMeatStock(db: Database, meatType: string) {
 /** The kg a dispatch form prefills for a PO เนื้อ (its line `poLineId`, else the whole PO) just
  *  added to its lines: what it still holds (without the dispatch being edited, `exceptId`),
  *  capped by what the other lines still leave of `targetKg` (the typed dispatchKg). With no
- *  target: all it holds. Never below 0.
+ *  target: all it holds. Never below 0, and to the 2 decimals a form takes.
  *  Target 1000, PO-001 holds 500, PO-002 holds 600: PO-001 → 500, then PO-002 → 500. */
 export function prefillLineKg(
   db: Database,
@@ -1225,7 +1226,7 @@ export function prefillLineKg(
     );
     if (lacking.lt(held)) free = lacking;
   }
-  return free.isNegative() ? Weight.zero : free;
+  return free.isNegative() ? Weight.zero : free.rounded();
 }
 /** The smoke service rate per kg for `kg` (Settings tiers): from 1,500 kg, from 1,000, below. */
 export function smokeServiceRate(config: Values, kg: Quantity) {
@@ -1593,7 +1594,8 @@ export function branchItem(
     if (day > date) break;
     const { left, ...moved } = figures(day, opening);
     set ||=
-      sets.has(day) || Object.values(moved).some((figure) => !figure.isZero());
+      sets.has(day) ||
+      Object.values(moved).some((figure) => figure.milli !== 0);
     if (day === date) break;
     opening = left.plus(moved.adjusted);
   }
@@ -1681,7 +1683,8 @@ function branchWalk(db: Database, branch: string, itemId: string) {
   for (const kind of ["sale", "influencerBox"] as const)
     for (const e of entries(db, kind, undefined, branch)) {
       const qty = noteTakes(list, itemId, e.values, unit);
-      if (!qty.isZero()) taken.set(e.date, taken.get(e.date)?.plus(qty) ?? qty);
+      // A few grams count too: they add up over the days.
+      if (qty.milli) taken.set(e.date, taken.get(e.date)?.plus(qty) ?? qty);
     }
   const daily = sheetDays(db, "daily", branch, sheet);
   const days = new Set([
@@ -1750,7 +1753,8 @@ export function salePreview(
     .flatMap((sheet) => sheetItems(db, sheet))
     .flatMap((item) => {
       const take = noteTakes(list, item.id, values, item.unit);
-      if (take.isZero()) return [];
+      // To the gram, as the save counts it.
+      if (!take.milli) return [];
       const line = { id: item.id, name: item.name, take };
       // The meat is not taken (branchItem): the branch weighs what it used.
       if (isMeatItem(item.id))

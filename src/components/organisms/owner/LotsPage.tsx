@@ -1103,8 +1103,8 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
           role="progressbar"
           aria-label="น้ำหนักที่ส่งไปรมแล้ว"
           aria-valuemin={0}
-          aria-valuemax={info.capacityKg.value}
-          aria-valuenow={info.sentKg.value}
+          aria-valuemax={info.capacityKg.rounded().value}
+          aria-valuenow={info.sentKg.rounded().value}
           className="h-2 overflow-hidden rounded-full bg-surface-sunken"
         >
           <div
@@ -1360,7 +1360,9 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
                   ws.jot({
                     kind: "ownerWasteReceive",
                     lotId: po.id,
-                    values: { receivedKg: String(info.wasteKg.value) },
+                    values: {
+                      receivedKg: String(info.wasteKg.rounded().value),
+                    },
                   })
                 }
               >

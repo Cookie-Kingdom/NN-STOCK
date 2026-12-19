@@ -53,7 +53,6 @@ import {
   branches,
   branchItem,
   capacityWarning,
-  kgSlack,
   sameKg,
   centralMeatStock,
   centralPlace,
@@ -288,19 +287,21 @@ function NoteForm({
         (lines.length > 1
           ? (
               lines.find((l) =>
-                remainingKg(db, lot, target?.id, l.id).gt(kgSlack),
+                remainingKg(db, lot, target?.id, l.id).isPositive(),
               ) ?? lines[0]
             ).id
           : undefined);
       const left = remainingKg(db, lot, target?.id, line);
       return {
         ...(line && { lineId: line }),
-        ...(left.isPositive() && { dispatchKg: String(left.value) }),
+        ...(left.isPositive() && { dispatchKg: String(left.rounded().value) }),
       };
     }
     if (kind === "ownerWasteReceive") {
       const waste = poTerms(db, lot).wasteKg;
-      return waste.isPositive() ? { receivedKg: String(waste.value) } : {};
+      return waste.isPositive()
+        ? { receivedKg: String(waste.rounded().value) }
+        : {};
     }
     return {};
   };
@@ -398,7 +399,7 @@ function NoteForm({
       // Another line of the PO รมควัน: the kg it has left, and PO เนื้อ of its raw kind.
       if (!typed.current.has("dispatchKg")) {
         const left = remainingKg(db, lotId, target?.id, value || undefined);
-        v.dispatchKg = left.isPositive() ? String(left.value) : "";
+        v.dispatchKg = left.isPositive() ? String(left.rounded().value) : "";
       }
       return keepRaw(v, lotId);
     });
@@ -993,7 +994,7 @@ function noteFigures(
           value: !after
             ? "—"
             : after.isNegative() && after.lt(now)
-              ? `ไม่พอ ขาด ${Weight.zero.minus(after).format()}`
+              ? `ไม่พอ ขาด ${after.abs().format()}`
               : after.format(),
           tone:
             !after || after.compare(now) === 0
@@ -1236,7 +1237,7 @@ function PoLinesControl({
         offered:
           !archived.has(lot.id) &&
           (!raw || line.meatType === raw) &&
-          held(lot.id, line.id).gt(kgSlack),
+          held(lot.id, line.id).isPositive(),
       }));
     })
     .filter(

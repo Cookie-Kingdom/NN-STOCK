@@ -1,7 +1,8 @@
 /** The values a user reads are money or a quantity, never a bare number: each is an integer of
  *  its minor unit (satang; thousandths of a kg or of a stock unit), so a sum is exact, 0.1 + 0.2
  *  is 0.3 and -0 cannot exist. `of` takes a figure the web worked out (rounded to the minor
- *  unit), `parse` takes what a user typed (refused, as a Thai message, past the input rules).
+ *  unit), `parse` takes what a user typed (refused, as a Thai message, past the input rules):
+ *  2 decimals at most, of money and of a quantity alike.
  *  Pure: no React, no Supabase. */
 
 /** Rounded half away from zero, as Intl prints; 15 significant digits first, so 1.005 × 100
@@ -111,10 +112,14 @@ export class Money {
   }
 }
 
-type DigitOptions = { signed?: boolean; places?: number; fixed?: boolean };
+type DigitOptions = { signed?: boolean; fixed?: boolean };
 
-/** A quantity of one unit ("กก." or a stock item's own), held in thousandths: a daily sheet
- *  takes 3 decimals, a page prints 2. As a balance it is never below 0. */
+/** A quantity of one unit ("กก." or a stock item's own): typed and printed with 2 decimals at
+ *  most, held in thousandths, because a recipe is in grams (104 g a box) and rounding each take
+ *  to 10 g would drift the stock; old notes hold 3 decimals too. So that the hidden thousandths
+ *  never block a user, a quantity is zero, negative or positive as it prints (`rounded`): 9.69
+ *  taken from 9.688 leaves nothing, not a shortage. Sums and `compare` / `gt` / `lt` / `milli`
+ *  are exact. As a balance it is never below 0. */
 export class Quantity {
   private constructor(
     readonly milli: number,
@@ -123,7 +128,7 @@ export class Quantity {
   static of(value: number, unit = "") {
     return new Quantity(toMinor(value, 1000), unit);
   }
-  /** What a user typed: at most 3 decimals; not below 0 unless `signed` (a change, not a
+  /** What a user typed: at most 2 decimals; not below 0 unless `signed` (a change, not a
    *  balance). */
   static parse(
     text: string,
@@ -133,8 +138,8 @@ export class Quantity {
       signed = false,
     }: ParseOptions & { unit?: string } = {},
   ) {
-    const minor = parseMinor(text, 3, label, signed);
-    return typeof minor === "string" ? minor : new Quantity(minor, unit);
+    const minor = parseMinor(text, 2, label, signed);
+    return typeof minor === "string" ? minor : new Quantity(minor * 10, unit);
   }
   static zero(unit = "") {
     return new Quantity(0, unit);
@@ -158,17 +163,25 @@ export class Quantity {
   times(price: Money) {
     return Money.of((this.milli * price.satang) / 100_000);
   }
+  /** As printed: to 2 decimals, a half up, below zero too, so what is left once a balance's
+   *  printed figure is taken (9.685 − 9.69) is 0, never -0.01: on purpose a negative half goes
+   *  toward zero, unlike `toMinor`. What a form is prefilled with. */
+  rounded() {
+    return new Quantity(Math.round(this.milli / 10) * 10 + 0, this.unit);
+  }
+  /** Whether it prints as 0 (`milli` says whether it is exactly 0). */
   isZero() {
-    return this.milli === 0;
+    return this.rounded().milli === 0;
   }
   isNegative() {
-    return this.milli < 0;
+    return this.rounded().milli < 0;
   }
   isPositive() {
-    return this.milli > 0;
+    return this.rounded().milli > 0;
   }
+  /** The printed figure without its sign. */
   abs() {
-    return new Quantity(Math.abs(this.milli), this.unit);
+    return new Quantity(Math.abs(this.rounded().milli), this.unit);
   }
   compare(other: Quantity) {
     return Math.sign(this.milli - other.milli);
@@ -179,14 +192,13 @@ export class Quantity {
   lt(other: Quantity) {
     return this.milli < other.milli;
   }
-  /** Two decimals at most (`places`), no trailing zeros unless `fixed` (a document),
+  /** Two decimals at most, no trailing zeros unless `fixed` (a document),
    *  grouped ("1,234.5"). Below 0 prints 0 (old data), unless `signed`: a change, "-5". */
-  digits({ signed = false, places = 2, fixed = false }: DigitOptions = {}) {
-    const milli = signed ? this.milli : Math.max(0, this.milli);
-    // Rounded from the integer, so 1.005 prints 1.01 (the float 1.005 is 1.00499…).
-    return roundTo(milli / 1000, places).toLocaleString("th-TH", {
-      minimumFractionDigits: fixed ? places : 0,
-      maximumFractionDigits: places,
+  digits({ signed = false, fixed = false }: DigitOptions = {}) {
+    const { value } = this.rounded();
+    return (signed ? value : Math.max(0, value)).toLocaleString("th-TH", {
+      minimumFractionDigits: fixed ? 2 : 0,
+      maximumFractionDigits: 2,
     });
   }
   /** "17.9 กก.", "3 ชิ้น"; just the digits when it has no unit. */

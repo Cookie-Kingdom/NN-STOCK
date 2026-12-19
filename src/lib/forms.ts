@@ -30,7 +30,7 @@ import {
   type Values,
 } from "./store/model";
 import { dateLabel } from "./format";
-import { Weight } from "./units";
+import { Money, Quantity, Weight } from "./units";
 import {
   advances,
   entries,
@@ -1114,7 +1114,11 @@ export function fields(
             .filter((e) => by.role !== "branch" || e.values.to === by.branch)
             .map((e) => ({
               value: e.id,
-              label: [e.values.itemName, e.values.qty, dateLabel(e.date)]
+              label: [
+                e.values.itemName,
+                e.values.qty && Quantity.of(Number(e.values.qty)).format(),
+                dateLabel(e.date),
+              ]
                 .filter(Boolean)
                 .join(" · "),
             })),
@@ -1184,7 +1188,10 @@ export function defaults(kind: NoteKind, config?: Values): Values {
     return {
       origin: "เชียงใหม่",
       destination: "กรุงเทพฯ",
-      ...(config?.shippingFee ? { shippingFee: config.shippingFee } : {}),
+      // To the satang: an older setting may be finer than the field takes.
+      ...(config?.shippingFee
+        ? { shippingFee: String(Money.of(Number(config.shippingFee)).baht) }
+        : {}),
     };
   return {};
 }

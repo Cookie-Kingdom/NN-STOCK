@@ -174,6 +174,9 @@ describe("native opening cash", () => {
       { ...opening, project: "" },
     ])
       expect(() => configure([bad])).toThrow();
+    expect(() => configure([{ ...opening, amount: "1.001" }])).toThrow(
+      "ยอดเงินยกมา: ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง",
+    );
     expect(() => configure([opening, { ...opening, id: "second" }])).toThrow();
     expect(() =>
       configure([opening, { ...opening, project: "Other" }]),
