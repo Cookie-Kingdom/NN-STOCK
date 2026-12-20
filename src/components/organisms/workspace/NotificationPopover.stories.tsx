@@ -87,3 +87,9 @@ export const Done: Story = {
   args: { account: "saladaeng" },
   parameters: { db: dbFor("saladaeng", doneDb) },
 };
+
+/** Manager: เฉพาะช่องที่ค้างของบันทึกที่ Manager จดเอง */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+};

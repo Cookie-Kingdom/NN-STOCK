@@ -119,7 +119,7 @@ function Row({
   const canUndo = change && !voidBlock(db, e, account);
   const canEdit = live && !editBlock(db, live, account);
   const canDelete = live && !voidBlock(db, live, account);
-  const inline = live && inlineFields(db, live);
+  const inline = live && inlineFields(db, live, account);
   const editing = !!live && edit.editing(live.id);
   const hidden = "max-md:hidden";
   return (

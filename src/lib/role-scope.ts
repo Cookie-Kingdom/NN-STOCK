@@ -110,6 +110,147 @@ export const branchScope: {
   sharedKinds: ["stockItem"],
 };
 
+/* What a Manager receives: everything but the shop's money in. An allow-list, so a kind, a sale's
+ * value or a setting not named here is not sent.
+ *
+ * The same JSON sits in manager_scope_rules() (migration 20261220000000_manager_role.sql) and
+ * tests/unit/manager.test.ts checks the two are equal, so change both. `scopeManager` is the JS
+ * port of scope_manager_state() there.
+ *
+ *  - kinds       the entry kinds sent whole, whoever jotted them. Not sent: `income`; `quotation`
+ *                and `goodsReceipt` (the shop sells in both); `config` (its prices); the retired
+ *                `editRequest` / `editDecision` (they hold values proposed for any note, a sale's
+ *                too). An `entryEdit` or a `void` goes with the entry it names.
+ *  - saleKeys    all that a `sale`, and a change of one, keeps: the pieces (`chiliAddons`: tubes
+ *                an old sale counted apart), the branch's expense and who paid it, and what a
+ *                change needs to apply. Never an amount sold, a note, a reason or a file. A key
+ *                ending in * is a prefix.
+ *  - configKeys  the settings kept, in `config` and in every lot's config. normalize() fills the
+ *                rest from the seed: the prices, channels and product costs a Manager's copy
+ *                reads are the seed's, not the shop's. */
+export const managerScope: {
+  kinds: EntryKind[];
+  saleKeys: string[];
+  configKeys: string[];
+} = {
+  kinds: [
+    "meatStock",
+    "purchase",
+    "meatPayment",
+    "smokeOrder",
+    "smokeOrderAccept",
+    "smokingInvoice",
+    "invoiceReview",
+    "invoicePayment",
+    "foodivaConfirm",
+    "packingList",
+    "foodivaReturnReceive",
+    "dispatch",
+    "cmReceive",
+    "prepare",
+    "smoke",
+    "closeLot",
+    "chefEdit",
+    "return",
+    "central",
+    "allocate",
+    "receive",
+    "thaw",
+    "supplyPurchase",
+    "supplyIssue",
+    "ricePurchase",
+    "chiliPurchase",
+    "chiliReceive",
+    "riceIssue",
+    "chiliIssue",
+    "rice",
+    "riceCarry",
+    "sale",
+    "influencerBox",
+    "materials",
+    "materialReceive",
+    "ownerWasteReceive",
+    "generalPurchase",
+    "materialConfirm",
+    "closeDay",
+    "expense",
+    "unlock",
+    "link",
+    "steakTransfer",
+    "pay",
+    "meatCount",
+    "smoked",
+    "meatInvoice",
+    "reimburse",
+    "transfer",
+    "transferReceive",
+    "daily",
+    "opening",
+    "stockItem",
+    "archive",
+    "lotEdit",
+    "stockAdjust",
+  ],
+  saleKeys: [
+    "boxes",
+    "product.*",
+    "chiliAddons",
+    "expense",
+    "payer",
+    "missing",
+    "group",
+    "to.boxes",
+    "to.product.*",
+    "to.chiliAddons",
+    "to.expense",
+    "to.payer",
+    "to.missing",
+    "from.boxes",
+    "from.product.*",
+    "from.chiliAddons",
+    "from.expense",
+    "from.payer",
+    "from.missing",
+    "targetId",
+    "targetKind",
+    "targetDate",
+    "targetRole",
+    "targetBranch",
+    "fromDate",
+    "toDate",
+    "fromLotId",
+    "toLotId",
+  ],
+  configKeys: [
+    "packKg",
+    "packCost",
+    "shippingFee",
+    "smokeRate",
+    "smokeRate1000",
+    "smokeRate1500",
+    "meatTypes",
+    "suppliers",
+    "ingredientList",
+    "materialList",
+    "materialListAfter",
+    "skuHigh",
+    "payCategories",
+    "boxRecipe",
+    "products",
+    "rawRiceBranches",
+    "companyName",
+    "companyAddress",
+    "attention",
+    "companyPhone",
+    "taxId",
+    "foodivaContact",
+    "foodivaAddress",
+    "logoData",
+    "logoStorageKey",
+    "logoName",
+  ],
+};
+
 const isObject = (values: unknown): values is Values =>
   !!values && typeof values === "object";
 const filterKeys = (values: Values, keep: (key: string) => boolean): Values =>
@@ -122,9 +263,30 @@ const hide = (values: Values, hidden: string[]): Values =>
         (key) => !hidden.includes(key.replace(/^(to|from)\./, "")),
       )
     : values;
-/** scope_config(): only the named keys. */
+/** scope_config(): only the named keys; one ending in * names every key with that prefix. */
 const pick = (values: Values, keys: string[]): Values =>
-  isObject(values) ? filterKeys(values, (key) => keys.includes(key)) : {};
+  isObject(values)
+    ? filterKeys(values, (key) =>
+        keys.some((k) =>
+          k.endsWith("*") ? key.startsWith(k.slice(0, -1)) : k === key,
+        ),
+      )
+    : {};
+const targetId = (e: Entry) => e?.values?.targetId;
+/** `direct` (entry id → sent whole or cut down) with the changes that go along, each cut like
+ *  the entry it names: every edit or delete naming one of those, whoever made it, then every
+ *  delete naming one of those changes (an undone edit, a restored delete). */
+function withChanges(all: Entry[], direct: Map<string, boolean>) {
+  const follow = new Map<string, boolean>();
+  for (const e of all)
+    if (changeKinds.includes(e?.kind) && direct.has(targetId(e)))
+      follow.set(e.id, direct.get(targetId(e))!);
+  const undo = new Map<string, boolean>();
+  for (const e of all)
+    if (e?.kind === "void" && follow.has(targetId(e)))
+      undo.set(e.id, follow.get(targetId(e))!);
+  return new Map([...undo, ...follow, ...direct]);
+}
 /** `config` with, of the branches that count raw rice, only `branches`. An unreadable list is
  *  dropped, so the app reads the seed's, as the Owner's copy does. */
 function ownRice(config: Values, branches: string[]): Values {
@@ -147,7 +309,6 @@ function ownRice(config: Values, branches: string[]): Values {
 export function scopeDatabase(db: Database, branches: string[] = []): Database {
   const rule = branchScope;
   const all = db.entries ?? [];
-  const targetId = (e: Entry) => e?.values?.targetId;
   const own = (...places: (string | undefined)[]) =>
     places.some((place) => branches.includes(place!));
   // The entries an edit moved to (or from) one of the branches.
@@ -176,18 +337,9 @@ export function scopeDatabase(db: Database, branches: string[] = []): Database {
       (own(e.values?.from, e.values?.to) || moved.has(e.id))
     )
       direct.set(e.id, true);
-  // An edit or a delete naming one of those, whoever made it, cut like its target.
-  const follow = new Map<string, boolean>();
-  for (const e of all)
-    if (changeKinds.includes(e?.kind) && direct.has(targetId(e)))
-      follow.set(e.id, direct.get(targetId(e))!);
-  // And a delete naming one of those changes: an undone edit, a restored delete.
-  const undo = new Map<string, boolean>();
-  for (const e of all)
-    if (e?.kind === "void" && follow.has(targetId(e)))
-      undo.set(e.id, follow.get(targetId(e))!);
+  const sent = withChanges(all, direct);
   const entries = all.flatMap((e) => {
-    const whole = direct.get(e?.id) ?? follow.get(e?.id) ?? undo.get(e?.id);
+    const whole = sent.get(e?.id);
     if (whole === undefined) return [];
     return [
       {
@@ -214,5 +366,32 @@ export function scopeDatabase(db: Database, branches: string[] = []): Database {
       })),
     entries,
     config: ownRice(pick(db.config, rule.configKeys), branches),
+  };
+}
+
+/** The copy of `db` a Manager account receives. */
+export function scopeManager(db: Database): Database {
+  const rule = managerScope;
+  const all = db.entries ?? [];
+  const sent = withChanges(
+    all,
+    new Map(
+      all
+        .filter((e) => rule.kinds.includes(e?.kind))
+        .map((e) => [e.id, e.kind !== "sale"]),
+    ),
+  );
+  return {
+    version: db.version,
+    lots: (db.lots ?? []).map((lot) => ({
+      ...lot,
+      config: pick(lot.config, rule.configKeys),
+    })),
+    entries: all.flatMap((e) => {
+      const whole = sent.get(e?.id);
+      if (whole === undefined) return [];
+      return [whole ? e : { ...e, values: pick(e.values, rule.saleKeys) }];
+    }),
+    config: pick(db.config, rule.configKeys),
   };
 }

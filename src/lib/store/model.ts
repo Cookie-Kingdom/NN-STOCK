@@ -2,11 +2,11 @@
 import { Quantity } from "../units";
 export type Role = "owner" | "foodiva" | "cm" | "branch";
 /** Who can sign in and act: Foodiva and Chef House are stamps on old entries only. */
-export type ActingRole = "owner" | "branch";
+export type ActingRole = "owner" | "manager" | "branch";
 export type Values = Record<string, string>;
 /** Every entry kind in the log, the retired ones included (old entries keep them). A kind
  *  outside this list is a compile error. */
-const entryKinds = [
+export const entryKinds = [
   "meatStock",
   "purchase",
   "meatPayment",
@@ -191,14 +191,24 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
   // The ledger's hand-jotted rows (the PO rows are worked out, never jotted).
   accounting: ["expense", "income"],
 };
+/** The kinds a Manager jots: the money out, and the stock that is not meat (`isMeatEntry`). */
+export const managerKinds: EntryKind[] = [
+  "expense",
+  "pay",
+  "reimburse",
+  "stockAdjust",
+  "transfer",
+];
 /** The kinds an account may jot (V2-ACC): a branch its own kinds and its payments (never an
- *  `expense` or an `income`: the ledger is the Owner's), the Owner everything but a branch's kinds. `mutate`
- *  refuses the rest. */
+ *  `expense` or an `income`: the ledger is the Owner's), a Manager `managerKinds`, the Owner
+ *  everything but a branch's kinds. `mutate` refuses the rest. */
 export const kindsFor = (by: Actor): NoteKind[] =>
   noteKinds.filter((kind) =>
-    by.role === "branch"
-      ? kindInfo[kind].group === "branch" || kind === "pay"
-      : kindInfo[kind].group !== "branch",
+    by.role === "manager"
+      ? managerKinds.includes(kind)
+      : by.role === "branch"
+        ? kindInfo[kind].group === "branch" || kind === "pay"
+        : kindInfo[kind].group !== "branch",
   );
 /** The kinds the picker of `page` offers `by`, in the page's order. Overview, Daily Log,
  *  Settings and any other page: none. */
@@ -225,8 +235,9 @@ export type Entry = {
   at: string;
   values: Values;
   /** "owner": the Owner jotted a branch kind for the branch, on old entries only (no account
-   *  jots for a branch now). Absent: the role's own account. */
-  actor?: "owner";
+   *  jots for a branch now). "manager": the Manager saved it for the shop (`role: "owner"`).
+   *  Absent: the role's own account. */
+  actor?: "owner" | "manager";
 };
 export type Lot = {
   id: string;
@@ -249,6 +260,7 @@ export type Database = {
 };
 const roleName = {
   owner: "Owner",
+  manager: "Manager",
   foodiva: "Foodiva",
   cm: "Chef House",
   branch: "ผู้ดูแลสาขา",
@@ -407,12 +419,15 @@ export const unpack = (prefix: string, values: Values): Values =>
   );
 /** Whose change (edit, delete, undo) of an entry counts when the log is read: the Owner's of
  *  any (a branch's note included, 2026-11-29), a branch's only of one stamped with its own
- *  branch. `entries()` ignores the rest, and so does append_entries. */
+ *  branch. `entries()` ignores the rest, and so does append_entries. An account acting as the
+ *  Manager may change only what the Manager saved; its entries are the shop's (`role: "owner"`),
+ *  so the log reads them as the Owner's. */
 export const canChange = (
-  by: { role: Role; branch?: string },
-  target: Pick<Entry, "role" | "branch">,
+  by: { role: Role | ActingRole; branch?: string },
+  target: Pick<Entry, "role" | "branch" | "actor">,
 ) =>
   by.role === "owner" ||
+  (by.role === "manager" && target.actor === "manager") ||
   (by.role === "branch" &&
     target.role === "branch" &&
     target.branch === by.branch);
@@ -574,6 +589,16 @@ export const meatItem = "meat";
 const firstMeatCode = "RM-0001";
 export const isMeatItem = (id: string) =>
   id === meatItem || id.startsWith("meat-");
+/** Whether an entry is about meat (of an edit, what it changes to): a PO's, a kind of meat's,
+ *  or under a meat's code. A Manager saves none: the Owner alone allocates meat. */
+export const isMeatEntry = (e: Pick<Entry, "lotId" | "values">) =>
+  !!e.lotId ||
+  Object.entries(e.values).some(
+    ([key, value]) =>
+      (/^(toLotId|(to\.)?meatType)$/.test(key) && !!value) ||
+      (/^(to\.)?item$/.test(key) && isMeatItem(value)) ||
+      (/^(to\.)?sku$/.test(key) && /^(RM|CM)-/.test(value)),
+  );
 /** 「รายการเนื้อ」 as Settings holds it (`config.meatTypes`), in its saved order; `meat` is
  *  always there (first when the list lacks it). */
 export const meatTypes = (config: Values): MeatType[] => {

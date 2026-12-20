@@ -530,7 +530,10 @@ export function fields(
                 .filter(
                   (item) =>
                     item.code === kept.sku ||
-                    (!item.removed && item.stage === "cooked"),
+                    // The Owner alone sets meat.
+                    (by.role !== "manager" &&
+                      !item.removed &&
+                      item.stage === "cooked"),
                 )
                 .map((item) => ({ value: item.id, label: item.code })),
             ],
@@ -1061,6 +1064,10 @@ export function fields(
               )
               .map((type) => [type.id, `${type.code} · ${type.name}`]),
           ),
+          // The Owner alone moves meat: not asked of a Manager, still read if sent, to refuse it.
+          by.role === "manager"
+            ? { when: (values) => !!values.meatType }
+            : undefined,
         ),
         core(
           text("item", "รายการ", {

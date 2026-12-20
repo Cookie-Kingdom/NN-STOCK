@@ -2,7 +2,11 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
-import { Combobox, SearchSelect } from "@/components/atoms/Combobox";
+import {
+  Combobox,
+  SearchSelect,
+  type AddChoice,
+} from "@/components/atoms/Combobox";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
@@ -31,6 +35,7 @@ export function EntryFieldControl({
   onFile,
   onFileError,
   autoFocus = false,
+  add,
 }: {
   field: Field;
   values: Values;
@@ -41,6 +46,8 @@ export function EntryFieldControl({
   onFile: (key: string, files: File[]) => void;
   onFileError: (message: string) => void;
   autoFocus?: boolean;
+  /** A text field with suggestions: the last row of its list, to create a new one. */
+  add?: AddChoice;
 }) {
   const value = values[f.key] ?? "";
   const label = (
@@ -159,6 +166,7 @@ export function EntryFieldControl({
           onChange={pick}
           options={options}
           strict={f.strict}
+          add={add}
         />
       ) : (
         <Input {...input} onChange={onChange} />

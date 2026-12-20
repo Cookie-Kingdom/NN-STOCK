@@ -3,8 +3,14 @@
 import { useEffect, type ReactNode } from "react";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
-import { scopeDatabase } from "@/lib/role-scope";
-import { liveEntries, mutate, type Database, type Values } from "@/lib/store";
+import { scopeDatabase, scopeManager } from "@/lib/role-scope";
+import {
+  liveEntries,
+  mutate,
+  seed,
+  type Database,
+  type Values,
+} from "@/lib/store";
 import { sampleData } from "@/lib/store/demo";
 import { useWorkspace, type Draft, type Workspace } from "./useWorkspace";
 
@@ -12,9 +18,14 @@ import { useWorkspace, type Draft, type Workspace } from "./useWorkspace";
 export const sampleDb = sampleData(today());
 
 /** `db` as the server hands it to an account: whole for the Owner, only its own entries for
- *  a branch. */
+ *  a branch, no money in for a Manager (the settings not sent are the seed's, as `normalize`
+ *  fills them). */
 export function dbFor(id: AccountId, db: Database = sampleDb): Database {
   const account = accountById(id)!;
+  if (account.role === "manager") {
+    const scoped = scopeManager(db);
+    return { ...scoped, config: { ...seed.config, ...scoped.config } };
+  }
   return account.role === "branch"
     ? scopeDatabase(db, [account.branch ?? ""])
     : db;

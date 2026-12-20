@@ -165,9 +165,18 @@ const columns: Column[] = [
     values: (row) => [hasFile(row) ? "มีไฟล์" : "ยังไม่มี"],
   },
 ];
+/** The columns a Manager has: no direction (every row it receives is money out) and no name
+ *  that speaks of money in. */
+const outNames: Record<string, string> = {
+  "ผู้ขาย / รับจาก": "ผู้ขาย",
+  "ยอดรับ / จ่ายจริง": "ยอดจ่ายจริง",
+};
+const outColumns = columns
+  .filter(({ name }) => name !== directionColumn)
+  .map((column) => ({ ...column, name: outNames[column.name] ?? column.name }));
 /** The rows found as an Excel sheet: the table's columns under a bold head, with SKU and หน่วย
  *  in columns of their own; a date and a figure are cells Excel can sort and sum. */
-const sheet = (rows: LedgerRow[]) => [
+const sheet = (rows: LedgerRow[], columns: Column[], outOnly: boolean) => [
   [
     ...columns.flatMap(({ name }) =>
       name === "รายการ"
@@ -179,7 +188,7 @@ const sheet = (rows: LedgerRow[]) => [
   ].map((value) => ({ value, fontWeight: "bold" as const })),
   ...rows.map((row) => [
     { value: new Date(row.date), type: Date, format: "dd/mm/yyyy" },
-    directions[row.direction],
+    ...(outOnly ? [] : [directions[row.direction]]),
     row.sourceLabel,
     row.reference,
     row.itemType,
@@ -198,7 +207,8 @@ const sheet = (rows: LedgerRow[]) => [
   ]),
 ];
 /** The columns left of ยอดตาม PO: what the total row's label spans. */
-const beforeTotals = columns.findIndex((c) => c.name.startsWith("ยอดตาม PO"));
+const beforeTotals = (columns: Column[]) =>
+  columns.findIndex((c) => c.name.startsWith("ยอดตาม PO"));
 /** Whether `row` passes what was picked or typed in `column`'s filter; all pass an empty one,
  *  and a minimum that is not a number. */
 function passes(column: Column, row: LedgerRow, typed: string) {
@@ -219,9 +229,12 @@ const filterCell =
  *  hand. Newest first, under the figures worked out from it (this month's money in, out and
  *  the net of the two; what is still awaited and what the POs still to pay hold) and a span
  *  picked on two calendars as bars (by day up to 62 days, by month past that; six months first), with a search, a filter under the head of every column, and the
- *  totals of what is shown. Green is money that came in (รับแล้ว), not money awaited. */
+ *  totals of what is shown. Green is money that came in (รับแล้ว), not money awaited. A Manager
+ *  reads the money out alone: its copy holds no money in, so no figure made with it shows. */
 export function AccountingPage({ ws }: { ws: Workspace }) {
   const { db, account, today } = ws;
+  const outOnly = account.role === "manager";
+  const shownColumns = outOnly ? outColumns : columns;
   const { remove } = useEntryActions(ws);
   /** What each column's filter holds, by the column's name. */
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -253,7 +266,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const word = search.trim().toLowerCase();
   const rows = all.filter(
     (row) =>
-      columns.every((column) =>
+      shownColumns.every((column) =>
         passes(column, row, (filters[column.name] ?? "").trim()),
       ) &&
       (!word ||
@@ -269,7 +282,9 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   // A long ledger draws its first rows; the totals below still count every row found.
   const pagination = usePagination(
     rows.length,
-    [word, ...columns.map((column) => filters[column.name] ?? "")].join("|"),
+    [word, ...shownColumns.map((column) => filters[column.name] ?? "")].join(
+      "|",
+    ),
   );
   // The whole ledger, never the rows found: a filter must not redraw the chart.
   const by = range.by;
@@ -294,6 +309,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           : rangeBuckets(from, to, "month").bars.map(flowOf),
     };
   }, [db, from, to, by]);
+  const flowTitle = outOnly ? "เงินออก" : "เงินเข้า–ออก";
   const spanName = `${dateLabel(from)} – ${dateLabel(to)}`;
   // The quick filter: the POs still to pay, in one click; a second click clears it.
   const poPending =
@@ -316,7 +332,13 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
 
   if (!all.length)
     return (
-      <EmptyState text='ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย" และ "บันทึกรายรับ"' />
+      <EmptyState
+        text={
+          outOnly
+            ? 'ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots จะอยู่ที่นี่ ส่วนรายจ่ายอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย"'
+            : 'ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย" และ "บันทึกรายรับ"'
+        }
+      />
     );
 
   const cell = (row: LedgerRow) => {
@@ -336,11 +358,13 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
     return (
       <tr key={row.id} data-source={row.origin} data-direction={row.direction}>
         <td className={cn(td, "whitespace-nowrap")}>{dateLabel(row.date)}</td>
-        <td className={td}>
-          <Badge tone={moneyIn ? "success" : "danger"}>
-            {directions[row.direction]}
-          </Badge>
-        </td>
+        {!outOnly && (
+          <td className={td}>
+            <Badge tone={moneyIn ? "success" : "danger"}>
+              {directions[row.direction]}
+            </Badge>
+          </td>
+        )}
         <td className={cn(td, "whitespace-nowrap")}>
           {row.sourceLabel || none}
         </td>
@@ -444,30 +468,33 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
       <Notice className="my-0 text-body-sm">
         PO เนื้อและ PO รมควันจากหน้า Lots อยู่ในตารางนี้เป็นรายการรอจ่าย
         ยอดจ่ายจริงคิดจากรายการจ่ายเงินให้ผู้ขาย รายการจ่ายเงินอื่นจากหน้า
-        Finance ขึ้นเองเป็นแถวจ่ายแล้ว ส่วนเงินที่ได้รับจดจากปุ่ม
-        「บันทึกรายรับ」 ขึ้นเป็นแถวรายรับ
+        Finance ขึ้นเองเป็นแถวจ่ายแล้ว
+        {!outOnly &&
+          " ส่วนเงินที่ได้รับจดจากปุ่ม 「บันทึกรายรับ」 ขึ้นเป็นแถวรายรับ"}
       </Notice>
       <Panel aria-label="สรุปเงิน">
         <MoneySummary
           period={periodName(month)}
-          carried={before.received
-            .minus(before.paid)
-            .plus(cashOpening(db, `${month}~`))}
-          received={{
-            amount: cash.received,
-            note: versus(
-              cash.received,
-              previous.received,
-              "เดือนก่อนไม่มีเงินเข้า",
-            ),
-          }}
+          {...(!outOnly && {
+            carried: before.received
+              .minus(before.paid)
+              .plus(cashOpening(db, `${month}~`)),
+            received: {
+              amount: cash.received,
+              note: versus(
+                cash.received,
+                previous.received,
+                "เดือนก่อนไม่มีเงินเข้า",
+              ),
+            },
+            toReceive: {
+              amount: summary.pendingIn.amount,
+              note: `รอรับ ${summary.pendingIn.count} รายการ`,
+            },
+          })}
           paid={{
             amount: cash.paid,
             note: `รวมพนักงานสำรองจ่าย ${cash.advanced.format()} · ${versus(cash.paid, previous.paid, "เดือนก่อนไม่มีเงินออก")} · คืนเงินไม่หักซ้ำ`,
-          }}
-          toReceive={{
-            amount: summary.pendingIn.amount,
-            note: `รอรับ ${summary.pendingIn.count} รายการ`,
           }}
           toPay={{
             amount: summary.reserved.plus(owed),
@@ -475,11 +502,12 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           }}
         />
       </Panel>
-      <Panel aria-label="เงินเข้า–ออก">
+      <Panel aria-label={flowTitle}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div>
             <h2 className="m-0 text-label text-text-secondary">
-              เงินเข้า–ออก{stepName[by].name}
+              {flowTitle}
+              {stepName[by].name}
             </h2>
             <Caption>
               คิดจากทุกรายการในบัญชี ไม่เปลี่ยนตามตัวกรองของตาราง
@@ -488,9 +516,10 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           <ChartRange range={range} max={today} />
         </div>
         <CashFlowChart
-          label={`กราฟแท่งเงินเข้า–ออก${stepName[by].name} ${spanName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[by].unit}`}
+          label={`กราฟแท่ง${flowTitle}${stepName[by].name} ${spanName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[by].unit}`}
           bars={bars}
           months={months}
+          outOnly={outOnly}
         />
       </Panel>
       <Panel flush className="overflow-hidden">
@@ -506,20 +535,22 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             onChange={(event) => setSearch(event.target.value)}
           />
           {/* The same state as the filter under the column's head: one filter, two controls. */}
-          <SegmentedChoice
-            label={directionColumn}
-            value={filters[directionColumn] ?? ""}
-            onChange={(value) =>
-              setFilters({ ...filters, [directionColumn]: value })
-            }
-            options={[
-              { value: "", label: "ทั้งหมด" },
-              ...Object.values(directions).map((value) => ({
-                value,
-                label: value,
-              })),
-            ]}
-          />
+          {!outOnly && (
+            <SegmentedChoice
+              label={directionColumn}
+              value={filters[directionColumn] ?? ""}
+              onChange={(value) =>
+                setFilters({ ...filters, [directionColumn]: value })
+              }
+              options={[
+                { value: "", label: "ทั้งหมด" },
+                ...Object.values(directions).map((value) => ({
+                  value,
+                  label: value,
+                })),
+              ]}
+            />
+          )}
           <Button
             size="sm"
             aria-pressed={poPending}
@@ -561,7 +592,9 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                   // Loaded on the click: the writer stays out of the page's bundle.
                   const { default: write } =
                     await import("write-excel-file/browser");
-                  await write(sheet(rows)).toFile(`accounting-${today}.xlsx`);
+                  await write(sheet(rows, shownColumns, outOnly)).toFile(
+                    `accounting-${today}.xlsx`,
+                  );
                 } catch {
                   setDownloadError("ดาวน์โหลดไม่สำเร็จ ลองอีกครั้ง");
                 }
@@ -574,10 +607,13 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
         </div>
         {/* relative: the sr-only head of the last column scrolls with the table, not the page. */}
         <ScrollX className="relative">
-          <table className={grid} aria-label="บัญชีรายรับรายจ่าย">
+          <table
+            className={grid}
+            aria-label={outOnly ? "บัญชีรายจ่าย" : "บัญชีรายรับรายจ่าย"}
+          >
             <thead>
               <tr>
-                {columns.map((column) => (
+                {shownColumns.map((column) => (
                   <th
                     key={column.name}
                     className={cn(th, column.filter === "min" && "text-right")}
@@ -591,7 +627,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               </tr>
               {/* td, not th: a filter is no heading of its column. */}
               <tr>
-                {columns.map((column) => {
+                {shownColumns.map((column) => {
                   const control = {
                     variant: "filter" as const,
                     "aria-label": `กรอง ${column.name}`,
@@ -645,7 +681,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               {!rows.length && (
                 <tr>
                   <td
-                    colSpan={columns.length + 1}
+                    colSpan={shownColumns.length + 1}
                     className={cn(td, "text-text-secondary")}
                   >
                     ไม่มีรายการตามตัวกรอง
@@ -657,7 +693,10 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               <tfoot>
                 {/* align-top: the first line of the money cell sits on the row's line. */}
                 <tr className="[&>td]:align-top">
-                  <td colSpan={beforeTotals} className={cn(td, tf)}>
+                  <td
+                    colSpan={beforeTotals(shownColumns)}
+                    className={cn(td, tf)}
+                  >
                     รวม {counted.length} รายการ
                     {counted.length < rows.length && (
                       <Caption as="span"> (ไม่รวมที่ยกเลิก)</Caption>
@@ -666,14 +705,22 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                   <Num className={tf}>{reserved.format()}</Num>
                   <Num className={tf}>
                     <span className="grid grid-cols-[auto_auto] items-baseline justify-end gap-x-3 gap-y-1">
-                      <Caption as="span">รวมรับ</Caption>
-                      <span className={signTone(totalIn)}>
-                        {signed(totalIn)}
-                      </span>
+                      {!outOnly && (
+                        <>
+                          <Caption as="span">รวมรับ</Caption>
+                          <span className={signTone(totalIn)}>
+                            {signed(totalIn)}
+                          </span>
+                        </>
+                      )}
                       <Caption as="span">รวมจ่าย</Caption>
                       <span>{totalOut.format()}</span>
-                      <Caption as="span">สุทธิ</Caption>
-                      <span className={signTone(net)}>{signed(net)}</span>
+                      {!outOnly && (
+                        <>
+                          <Caption as="span">สุทธิ</Caption>
+                          <span className={signTone(net)}>{signed(net)}</span>
+                        </>
+                      )}
                     </span>
                   </Num>
                   <td colSpan={3} className={cn(td, tf)} />

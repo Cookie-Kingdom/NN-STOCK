@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect } from "storybook/test";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
@@ -108,3 +109,20 @@ export const Phone: Story = { ...phone };
 
 /** จอ 1920px: การ์ดเงินสี่ใบแล้วสองใบในแถวเดียว ตารางยอดจ่ายแยกหมวดอยู่ข้างการ์ดค้างรับ / ค้างจ่าย */
 export const Wide: Story = { ...wide };
+
+/** Manager: เงินออก ใครจ่าย ค้างผู้ขาย คืนเงินพนักงาน และรายการเงินออก ไม่มีเงินเข้า ค้างรับ ยอดขาย และคงเหลือ */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement).not.toHaveTextContent(
+      /รายรับ|เงินเข้า|คงเหลือ|ยอดขาย|ค้างรับ/,
+    );
+  },
+};
+
+export const ManagerPhone: Story = {
+  ...phone,
+  args: { account: "manager" },
+  parameters: { ...phone.parameters, db: dbFor("manager") },
+};

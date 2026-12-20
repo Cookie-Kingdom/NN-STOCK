@@ -32,13 +32,19 @@ const formKinds = [
  *  account that recorded it), its day first; null when its edit stays on the form (a kind
  *  above, or one with PO เนื้อ lines or an invoice's per-line terms). An attachment and the lot stay on the form
  *  (「แก้ในฟอร์ม」). The Owner changes only the day and the note of a branch's receipt. */
-export function inlineFields(db: Database, e: Entry): Field[] | null {
+export function inlineFields(
+  db: Database,
+  e: Entry,
+  account: Actor,
+): Field[] | null {
   // A retired kind or a change (lotEdit, …) has no form fields.
   if (!isNoteKind(e.kind) || formKinds.includes(e.kind)) return null;
   const by: Actor =
     e.role === "branch" && !e.actor
       ? { role: "branch", branch: e.branch }
-      : { role: "owner" };
+      : account.role === "manager"
+        ? account
+        : { role: "owner" };
   const list = fields(e.kind as NoteKind, db, by, e.lotId, e.values) ?? [];
   if (
     !list.length ||

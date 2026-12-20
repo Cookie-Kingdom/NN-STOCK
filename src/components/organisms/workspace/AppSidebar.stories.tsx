@@ -92,3 +92,16 @@ export const SignOut: Story = openSignOut;
 
 /** จอ 390px: popup เป็นแผ่นชิดล่างจอ */
 export const PhoneSignOut: Story = { ...phone, ...openSignOut };
+
+/** Manager: ไม่มี Overview · มี Settings ของโปรเจกต์ไว้เพิ่มวัสดุและวัตถุดิบ */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+};
+
+export const PhoneMenuManager: Story = {
+  ...phone,
+  args: { account: "manager" },
+  parameters: { ...phone.parameters, db: dbFor("manager") },
+  play: openMenu,
+};

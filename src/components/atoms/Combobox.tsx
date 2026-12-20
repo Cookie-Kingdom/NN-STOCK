@@ -13,6 +13,11 @@ import {
 } from "@/components/atoms/Select";
 import { cn } from "@/lib/utils";
 
+export type AddChoice = {
+  label: string;
+  onAdd: (typed: string, field: HTMLInputElement | null) => void;
+};
+
 /**
  * A text field with suggestions: any typed text stands, and `options` are offered in a
  * list under it (an option's `value` is the text it types; a `label` that differs is
@@ -23,6 +28,10 @@ import { cn } from "@/lib/utils";
  *
  * `strict`: still typed and searched, but only an option stands. On blur, text that is an
  * option's `value` (case and outer spaces aside) becomes that value; any other is cleared.
+ *
+ * `add`: a last row under the suggestions, there whatever is typed, that calls `onAdd` with the
+ * text and the field, for a form that creates a new choice. ArrowUp goes straight to it from
+ * the top of the list.
  *
  * `onPick` gets a suggestion picked from the list in place of `onChange`, for a caller that
  * tells a pick from typed text.
@@ -40,6 +49,7 @@ export function Combobox({
   onChange,
   onPick = onChange,
   strict,
+  add,
   className,
   ...props
 }: Omit<ComponentProps<"input">, "value" | "onChange"> &
@@ -49,6 +59,7 @@ export function Combobox({
     onChange: (value: string) => void;
     onPick?: (value: string) => void;
     strict?: boolean;
+    add?: AddChoice;
   }) {
   const id = useId();
   const control = useRef<HTMLInputElement>(null);
@@ -58,7 +69,7 @@ export function Combobox({
     null,
   );
   const text = value.trim().toLowerCase();
-  const shown =
+  const found =
     list?.narrow && text
       ? options.filter((option) =>
           [option.value, option.label ?? ""].some((s) =>
@@ -66,6 +77,7 @@ export function Combobox({
           ),
         )
       : options;
+  const shown = add ? [...found, { value: add.label }] : found;
   const open = list !== null && shown.length > 0;
   /** On touch: the field is being focused again to bring up the keyboard. */
   const refocus = useRef(false);
@@ -106,6 +118,8 @@ export function Combobox({
     // blur's own fix-up of the text must not land after the pick.
     if (matchMedia("(pointer: coarse)").matches) control.current?.blur();
     setList(null);
+    if (add && index === found.length)
+      return add.onAdd(value.trim(), control.current);
     if (shown[index]) onPick(shown[index].value);
   };
 
@@ -172,6 +186,11 @@ export function Combobox({
             if (!shown.length) return;
             event.preventDefault();
             const step = key === "ArrowDown" ? 1 : -1;
+            if (add && step < 0 && (!open || list.active <= 0))
+              return setList({
+                active: shown.length - 1,
+                narrow: !!list?.narrow,
+              });
             setList(
               open
                 ? {
@@ -238,7 +257,7 @@ export function SearchSelect({
   onChange,
   placeholder,
   ...props
-}: Omit<ComponentProps<typeof Combobox>, "strict" | "onPick">) {
+}: Omit<ComponentProps<typeof Combobox>, "strict" | "onPick" | "add">) {
   /** The text being typed; `null` while the field reads the chosen option. */
   const [typed, setTyped] = useState<string | null>(null);
   const labelOf = (option: Option) => option.label ?? option.value;

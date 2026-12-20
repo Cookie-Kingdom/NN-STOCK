@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
@@ -533,4 +534,17 @@ export const QuotationsPhone: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: quotationsDb },
   play: async ({ canvasElement }) => tab(canvasElement, "ใบเสนอราคา"),
+};
+
+/** Manager: ดูอย่างเดียว ยกเว้นจ่ายเงินของ PO ไม่มีปุ่มสร้าง จด แก้ไข ลบ Archive และไม่มีแท็บใบรับสินค้า / ใบเสนอราคา */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.queryByRole("button", {
+        name: /สร้าง|แก้ไข|ลบ|Archive|ฟอร์ม/,
+      }),
+    ).toBeNull();
+  },
 };

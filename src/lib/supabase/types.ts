@@ -1,5 +1,5 @@
 /* Hand-written Supabase schema types (review MNT-08), in the shape `supabase gen types
- * typescript` emits, covering only what the app calls: the four app_state RPCs and the
+ * typescript` emits, covering only what the app calls: the five app_state RPCs and the
  * tables session.ts reads. Keep it in step with supabase/migrations when one of those
  * changes; regenerate the whole file instead once the CLI can reach a project. */
 
@@ -116,6 +116,11 @@ export type Database = {
           p_entries: Json;
           p_lots?: Json;
         };
+        Returns: number;
+      };
+      /* The Manager's delta save (migration 20261220000000); returns the new revision. */
+      append_manager_entries: {
+        Args: { p_expected_revision: number | null; p_entries: Json };
         Returns: number;
       };
       app_state_revision: { Args: never; Returns: number };

@@ -37,6 +37,7 @@ import {
   purchaseLots,
   poInfo,
   stockLines,
+  titles,
   sheetItems,
   sheetNote,
   sheetOf,
@@ -228,6 +229,8 @@ export function WasteWeekCard({
 export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   const { db, today } = ws;
   const [adding, setAdding] = useState(false);
+  /** A Manager reads the meat and sets or moves the ingredients: the Owner allocates meat. */
+  const manager = ws.account.role === "manager";
   /** The one row edited in place, as `scope:id`: a kind of meat's name and balance, added
    *  directly (`direct`) or at the central warehouse (`central`, `editMeatStock`), or an
    *  ingredient's balances by its SKU (`sku`, `adjustStock`). */
@@ -412,7 +415,10 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     <div className="flex flex-col gap-4">
       <Panel
         // Two figures and two button cards: four even tracks, so the row never wraps.
-        className={cn(figureGrid, "md:grid-cols-4")}
+        className={cn(
+          figureGrid,
+          manager ? "md:grid-cols-3" : "md:grid-cols-4",
+        )}
         aria-label="สรุปเนื้อ"
       >
         <Stat
@@ -429,7 +435,11 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         <div
           role="group"
           aria-label="จดบันทึก"
-          className="col-span-2 grid grid-cols-2 gap-4 max-md:gap-3"
+          className={
+            manager
+              ? "grid max-md:col-span-2"
+              : "col-span-2 grid grid-cols-2 gap-4 max-md:gap-3"
+          }
         >
           <Button
             variant="primary"
@@ -437,9 +447,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
             className="h-full"
             // A meat type picked opens the meat layout of the form.
             onClick={() => {
-              const first = cookedMeatTypes(db.config).find(
-                (type) => !type.removed,
-              );
+              const first = manager
+                ? undefined
+                : cookedMeatTypes(db.config).find((type) => !type.removed);
               ws.jot({
                 kind: "transfer",
                 values: first
@@ -448,15 +458,17 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
               });
             }}
           >
-            จัดสรรเนื้อ
+            {manager ? titles.transfer : "จัดสรรเนื้อ"}
           </Button>
-          <Button
-            variant="secondary"
-            className="h-full"
-            onClick={() => setAdding(true)}
-          >
-            เพิ่มเนื้อ
-          </Button>
+          {!manager && (
+            <Button
+              variant="secondary"
+              className="h-full"
+              onClick={() => setAdding(true)}
+            >
+              เพิ่มเนื้อ
+            </Button>
+          )}
         </div>
       </Panel>
       {adding && <MeatStockDialog ws={ws} onClose={() => setAdding(false)} />}
@@ -464,7 +476,9 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         aria-label="เนื้อดิบ (กก.)"
         title="เนื้อดิบ (กก.)"
         aside={
-          <Caption>ยอดจาก PO เนื้อ · แก้ไขข้อมูลต้นทางได้ที่ Lots</Caption>
+          <Caption>
+            ยอดจาก PO เนื้อ{!manager && " · แก้ไขข้อมูลต้นทางได้ที่ Lots"}
+          </Caption>
         }
       >
         <StockTable
@@ -512,19 +526,21 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                               {lot.poId} · {round.number} · Chef House · ส่ง{" "}
                               {round.sentKg.format()} · รอจดหลังรมควัน
                             </span>
-                            <Button
-                              variant="table-secondary"
-                              aria-label={`จดหลังรมควัน ${lot.poId} ${round.number}`}
-                              onClick={() =>
-                                ws.jot({
-                                  kind: "smoked",
-                                  lotId: lot.id,
-                                  values: { dispatchId: round.dispatch.id },
-                                })
-                              }
-                            >
-                              + จดหลังรมควัน
-                            </Button>
+                            {!manager && (
+                              <Button
+                                variant="table-secondary"
+                                aria-label={`จดหลังรมควัน ${lot.poId} ${round.number}`}
+                                onClick={() =>
+                                  ws.jot({
+                                    kind: "smoked",
+                                    lotId: lot.id,
+                                    values: { dispatchId: round.dispatch.id },
+                                  })
+                                }
+                              >
+                                + จดหลังรมควัน
+                              </Button>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -562,7 +578,12 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
             aside={<SheetStatus db={db} sheet="meat" today={today} />}
           >
             <StockTable
-              columns={["รหัส", "รายการ", ...where, "แก้ไข"]}
+              columns={[
+                "รหัส",
+                "รายการ",
+                ...where,
+                ...(manager && group.types ? [] : ["แก้ไข"]),
+              ]}
               right={[...where.slice(0, -1), "แก้ไข"]}
               wideOnly={["รหัส"]}
             >
@@ -671,20 +692,22 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                           ? "พร้อมใช้"
                           : "หมด"}
                     </Cell>
-                    <Cell right className="py-1.5">
-                      {group.legacy ? null : meat ? (
-                        meat.actions
-                      ) : item.sku ? (
-                        <StockRowActions
-                          ws={ws}
-                          edit={edit}
-                          id={key}
-                          name={item.name}
-                          disabled={!!item.removed}
-                          start={() => balancesOf(ws, item.sku)}
-                        />
-                      ) : null}
-                    </Cell>
+                    {!(manager && group.types) && (
+                      <Cell right className="py-1.5">
+                        {group.legacy ? null : meat ? (
+                          meat.actions
+                        ) : item.sku ? (
+                          <StockRowActions
+                            ws={ws}
+                            edit={edit}
+                            id={key}
+                            name={item.name}
+                            disabled={!!item.removed}
+                            start={() => balancesOf(ws, item.sku)}
+                          />
+                        ) : null}
+                      </Cell>
+                    )}
                   </tr>
                 );
               })}
@@ -695,11 +718,17 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       <StockNotes ws={ws} title="บันทึกเนื้อและวัตถุดิบ" pick={fedBy} />
       <Caption className="flex flex-col gap-1">
         {[
-          'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรรเนื้อ" ส่งเนื้อรมควันจากคลังกลางไปสาขา เข้าสต๊อกสาขาทันทีหรือเมื่อสาขากดยืนยันรับ',
+          manager
+            ? `ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา เนื้อทั้งหมดให้ Owner จัดสรร หน้านี้ดูได้อย่างเดียว ส่วนวัตถุดิบย้ายได้จากปุ่ม "${titles.transfer}"`
+            : 'ผู้ดูแลสาขาบันทึกใบสต๊อกรายวันจากหน้า Stock ของสาขา "จัดสรรเนื้อ" ส่งเนื้อรมควันจากคลังกลางไปสาขา เข้าสต๊อกสาขาทันทีหรือเมื่อสาขากดยืนยันรับ',
           "ไอคอนแก้ไขท้ายแถวของวัตถุดิบเปิดช่องยอดคงเหลือของคลังกลางและแต่ละสาขาในแถว พร้อมปุ่มบันทึกและยกเลิก ใช้วันที่ปัจจุบันอัตโนมัติ ยอดที่ตั้งเป็นยอดสิ้นวันนั้นและคงอยู่แม้มีการบันทึกย้อนหลัง บันทึกเนื้อและวัตถุดิบท้ายหน้าแก้ไขหรือลบได้",
-          "เพิ่มเนื้อได้โดยตรง กดไอคอนแก้ไขท้ายแถวเพื่อเปลี่ยนชื่อและยอดในแถว (ใช้วันที่ปัจจุบันอัตโนมัติ) เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน ชื่อชนิดเนื้อใช้ร่วมกับ Settings",
+          ...(manager
+            ? []
+            : [
+                "เพิ่มเนื้อได้โดยตรง กดไอคอนแก้ไขท้ายแถวเพื่อเปลี่ยนชื่อและยอดในแถว (ใช้วันที่ปัจจุบันอัตโนมัติ) เก็บประวัติใน Daily Log ไม่สร้าง PO หนี้ หรือต้นทุน ชื่อชนิดเนื้อใช้ร่วมกับ Settings",
+              ]),
           "PO จากไฟล์เดิมไม่นับเป็นสต๊อก · SO เดิมที่ไม่ได้ระบุเนื้อปรุงสุกยังนับในชนิดเนื้อเดิมจนกว่าจะย้ายข้อมูลอย่างชัดเจน",
-          "เนื้อปรุงสุกหนึ่งแถวต่อรหัส รวมเนื้อที่กลับจากรมควันและเนื้อที่เพิ่มโดยตรงเป็นของคลังกลาง กด 「จัดสรรเนื้อ」 เพื่อส่งตามชนิดเนื้อ คลังกลางของเนื้อคือเนื้อรมควันที่เก็บไว้ ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย",
+          `เนื้อปรุงสุกหนึ่งแถวต่อรหัส รวมเนื้อที่กลับจากรมควันและเนื้อที่เพิ่มโดยตรงเป็นของคลังกลาง ${manager ? "" : "กด 「จัดสรรเนื้อ」 เพื่อส่งตามชนิดเนื้อ "}คลังกลางของเนื้อคือเนื้อรมควันที่เก็บไว้ ของวัตถุดิบคือยอดซื้อเข้าจากหน้า Accounting ลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย`,
           "คงเหลือ = ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขาย ของใบสต๊อกรายวัน Waste นับรวมอยู่ในยอดใช้ไปแล้ว",
           "ตัดจากยอดขาย: เว็บตัดให้เองจากยอดขายและกล่องที่แจก ตามส่วนประกอบของสินค้าใน Settings ยกเว้นเนื้อ ที่สาขาชั่งแล้วกรอกเองในยอดใช้ไป",
           "วันนี้ยังไม่บันทึก: คงเหลือคือยอดล่าสุดที่ยกมา",

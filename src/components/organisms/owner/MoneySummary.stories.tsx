@@ -69,3 +69,8 @@ export const UnevenNotes: Story = {
 
 /** จอ 390px: การ์ดสองใบต่อแถว */
 export const Phone: Story = { ...phone };
+
+/** Manager: ไม่ส่งยอดยกมา เงินเข้า และยังไม่ได้รับ จึงเหลือเงินออกกับยังไม่ได้จ่าย */
+export const OutOnly: Story = {
+  args: { carried: undefined, received: undefined, toReceive: undefined },
+};

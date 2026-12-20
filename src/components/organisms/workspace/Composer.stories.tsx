@@ -9,6 +9,7 @@ import { today } from "@/lib/format";
 import { latestDatabase, saveDatabase } from "@/lib/persistence";
 import { paragonProject } from "@/lib/nav";
 import {
+  ingredientList,
   liveEntries,
   materialList,
   mutate,
@@ -722,3 +723,62 @@ export const PhoneSale: Story = {
 
 /** จอ 390px: ถามก่อนลบเป็น bottom sheet ชิดล่างจอ ไม่เต็มจอ ปุ่มกว้างเท่ากัน */
 export const PhoneConfirmDelete: Story = { ...ConfirmDelete, ...phone };
+
+/** 「+ เพิ่มสินค้า」 ท้ายรายการของค่าใช้จ่าย: ฟอร์มเพิ่มเปิดซ้อน ชื่อมาจากที่พิมพ์ ประเภทจากประเภทสินค้า ·
+ *  บันทึกแล้วกลับมาที่ค่าใช้จ่าย เลือกรายการใหม่ให้ ค่าที่พิมพ์ไว้อยู่ครบ */
+export const ExpenseAddItem: Story = {
+  args: {
+    open: {
+      kind: "expense",
+      values: { itemType: "วัตถุดิบ", item: "ใบโหระพา", amount: "120" },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    const item = await canvas.findByRole("combobox", { name: /^รายการ/ });
+    await userEvent.click(item);
+    await userEvent.click(
+      canvas.getByRole("option", { name: "+ เพิ่มสินค้า" }),
+    );
+    const form = within(
+      await canvas.findByRole("dialog", { name: "เพิ่มสินค้า" }),
+    );
+    await expect(form.getByLabelText("ชื่อ")).toHaveValue("ใบโหระพา");
+    await userEvent.type(form.getByLabelText("หน่วย"), "ถุง");
+    await userEvent.click(form.getByRole("button", { name: "บันทึก" }));
+    await waitFor(() =>
+      expect(canvas.queryByRole("dialog", { name: "เพิ่มสินค้า" })).toBeNull(),
+    );
+    await expect(item).toHaveValue("ใบโหระพา");
+    await expect(item).toHaveFocus();
+    await expect(
+      ingredientList(latestDatabase().config).find(
+        (row) => row.name === "ใบโหระพา",
+      ),
+    ).toMatchObject({ unit: "ถุง" });
+  },
+};
+export const ExpenseAddItemManager: Story = {
+  ...ExpenseAddItem,
+  args: { ...ExpenseAddItem.args, account: "manager" },
+  parameters: { db: dbFor("manager") },
+};
+
+/** ฟอร์มเพิ่มที่เปิดค้างไว้ บนมือถือ */
+export const ExpenseAddItemPhone: Story = {
+  ...phone,
+  args: ExpenseAddItem.args,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("combobox", { name: /^รายการ/ }),
+    );
+    await userEvent.click(
+      canvas.getByRole("option", { name: "+ เพิ่มสินค้า" }),
+    );
+  },
+};
+
+/** Manager จัดสรรสินค้า: ไม่มีชนิดเนื้อให้เลือก */
+export const TransferManager: Story = {
+  args: { account: "manager", open: { kind: "transfer" } },
+  parameters: { db: dbFor("manager") },
+};

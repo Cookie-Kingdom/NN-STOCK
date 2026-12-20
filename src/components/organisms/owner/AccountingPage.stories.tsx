@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
@@ -129,3 +130,18 @@ export const Empty: Story = { parameters: { db: seed } };
 
 /** จอ 390px: ตัวเลขเรียงสองคอลัมน์ (สุทธิเต็มแถว) ตัวกรองขึ้นบรรทัดใหม่ ตารางเลื่อนซ้ายขวา */
 export const Phone: Story = { ...phone };
+
+/** Manager: เฉพาะรายจ่าย ไม่มียอดยกมา เงินเข้า คงเหลือ ตัวกรองรายรับ / รายจ่าย และยอดสุทธิ */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement).not.toHaveTextContent(/รายรับ|เงินเข้า|สุทธิ/);
+  },
+};
+
+export const ManagerPhone: Story = {
+  ...phone,
+  args: { account: "manager" },
+  parameters: { ...phone.parameters, db: dbFor("manager") },
+};

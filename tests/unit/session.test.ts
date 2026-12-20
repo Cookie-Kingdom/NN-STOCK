@@ -51,7 +51,12 @@ vi.mock("@/lib/supabase/browser", () => ({
       single: async () => ({
         data: {
           display_name: "",
-          role: mocks.user === "owner" ? "L1_OWNER" : "L2_BRANCH_ADMIN",
+          role:
+            mocks.user === "owner"
+              ? "L1_OWNER"
+              : mocks.user === "manager"
+                ? "L1_MANAGER"
+                : "L2_BRANCH_ADMIN",
           is_active: true,
         },
         error: null,
@@ -113,6 +118,11 @@ test("each account that signs in is saved with its own tokens", () => {
       refresh_token: "refresh-minburi",
     },
   ]);
+});
+
+test("an L1_MANAGER profile opens the Manager account", async () => {
+  await signIn("manager", "");
+  expect(saved().at(-1)).toMatchObject({ id: "manager", name: "Manager" });
 });
 
 test("switching opens the saved session of the target and signs nobody out", async () => {

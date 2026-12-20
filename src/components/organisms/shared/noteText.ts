@@ -12,6 +12,7 @@ import {
   incomeTypes,
   ingredientList,
   isNoteKind,
+  isProductKey,
   isUnlinkedDispatch,
   legacySale,
   logRows,
@@ -294,14 +295,18 @@ export function editDiff(
   ];
 }
 
-/** The yellow tags of a row: a dispatch with no PO เนื้อ, and each core field left empty. */
+/** The yellow tags of a row: a dispatch with no PO เนื้อ, and each core field left empty (of a
+ *  sale a Manager reads, its products only: the money is not sent to it). */
 export function noteTags(db: Database, e: Entry, by: Actor): string[] {
   const list = fieldsOf(db, e.kind, by, e.values);
   return [
     ...(isUnlinked(db, e) ? ["ยังไม่ได้เลือก PO เนื้อ"] : []),
-    ...missingKeys(e.values, e.kind).map(
-      (key) => `${missingText}: ${fieldLabel(list, key)}`,
-    ),
+    ...missingKeys(e.values, e.kind)
+      .filter(
+        (key) =>
+          by.role !== "manager" || e.kind !== "sale" || isProductKey(key),
+      )
+      .map((key) => `${missingText}: ${fieldLabel(list, key)}`),
   ];
 }
 

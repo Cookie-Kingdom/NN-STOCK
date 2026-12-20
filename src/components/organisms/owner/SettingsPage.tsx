@@ -298,7 +298,9 @@ const logoOf = (values: Values) =>
  *  One section is open at a time; 「บันทึก」 saves that section as its own `config` note, and
  *  a value `mutate` refuses is said beside the buttons. */
 /** The project's own settings (/owner/nn-x-lm/settings): the figures, the kinds of meat, the
- *  product list, the ingredients and the materials. The rest is the shop's (/owner/settings). */
+ *  product list, the ingredients and the materials. The rest is the shop's (/owner/settings).
+ *  A Manager gets the last two alone, to add what the shop buys: the other settings are not
+ *  sent to it, and what its copy holds in their place is the seed's. */
 export const ProjectSettingsPage = ({ ws }: { ws: Workspace }) => (
   <SettingsPage ws={ws} project />
 );
@@ -1012,33 +1014,41 @@ export function SettingsPage({
       )}
       {project ? (
         <>
-          <div className="flex min-w-0 flex-col gap-4">
-            {card(
-              "numbers",
-              "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
-              plain("numbers", numbers),
-            )}
-            {card("meats", listNotes.meats)}
-            <DayCard
-              aria-label={productsTitle}
-              title={productsTitle}
-              aside={
-                <Button
-                  size="sm"
-                  disabled={busy()}
-                  onClick={() => setListOpen("products")}
-                >
-                  เปิดรายการ
-                </Button>
-              }
-            >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                {listNotes.products}
-              </p>
-              {preview(productRows)}
-            </DayCard>
-          </div>
-          <div className="flex min-w-0 flex-col gap-4">
+          {account.role !== "manager" && (
+            <div className="flex min-w-0 flex-col gap-4">
+              {card(
+                "numbers",
+                "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
+                plain("numbers", numbers),
+              )}
+              {card("meats", listNotes.meats)}
+              <DayCard
+                aria-label={productsTitle}
+                title={productsTitle}
+                aside={
+                  <Button
+                    size="sm"
+                    disabled={busy()}
+                    onClick={() => setListOpen("products")}
+                  >
+                    เปิดรายการ
+                  </Button>
+                }
+              >
+                <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
+                  {listNotes.products}
+                </p>
+                {preview(productRows)}
+              </DayCard>
+            </div>
+          )}
+          <div
+            className={
+              account.role === "manager"
+                ? "contents"
+                : "flex min-w-0 flex-col gap-4"
+            }
+          >
             <DayCard
               aria-label={ingredientsTitle}
               title={ingredientsTitle}

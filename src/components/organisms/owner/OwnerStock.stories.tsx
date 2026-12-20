@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { withOldNote } from "../../../../.storybook/fixtures";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
@@ -368,4 +369,10 @@ export const Notes: Story = {
     );
     await expect(notes.getByRole("button", { name: "ลบ" })).toBeVisible();
   },
+};
+
+/** Manager: เหมือน Owner ตั้งยอดและจัดสรรวัสดุได้ */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
 };

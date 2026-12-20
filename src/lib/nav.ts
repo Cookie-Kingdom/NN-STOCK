@@ -122,40 +122,64 @@ export const pages: Record<
   },
 };
 
+/** The pages whose line under the name speaks of what a Manager is not shown: the money in, the
+ *  Owner's settings. */
+const managerDescriptions: Partial<Record<Tab, string>> = {
+  accounting: "รายจ่ายทั้งหมดของร้าน",
+  finance: "เงินออกจริงของโปรเจกต์ ยอดค้างจ่าย และเงินที่ต้องคืนพนักงาน",
+  projectSettings: "รายชื่อวัสดุ และรายชื่อวัตถุดิบ สำหรับเพิ่มรายการที่จะซื้อ",
+};
 /** The line under a page's name. A branch's Stock and Inventory hold its own branch only. */
 export const descriptionFor = (account: Pick<Account, "role">, tab: Tab) =>
-  account.role !== "branch"
-    ? pages[tab].description
-    : tab === "meatStock"
-      ? "เนื้อและวัตถุดิบคงเหลือของสาขา"
-      : tab === "stock"
-        ? "วัสดุและสินทรัพย์อื่นของสาขา"
-        : pages[tab].description;
+  account.role === "manager"
+    ? (managerDescriptions[tab] ?? pages[tab].description)
+    : account.role !== "branch"
+      ? pages[tab].description
+      : tab === "meatStock"
+        ? "เนื้อและวัตถุดิบคงเหลือของสาขา"
+        : tab === "stock"
+          ? "วัสดุและสินทรัพย์อื่นของสาขา"
+          : pages[tab].description;
 
-/** The pages an account has, in menu order: the Owner eleven, a branch four, Sales first (it
- *  is a branch's only, and what a branch jots most). */
+/** The pages an account has, in menu order: the Owner eleven, a Manager seven (no Overview: it
+ *  reads the sales), a branch four, Sales first (it is a branch's only, and what a branch jots
+ *  most). */
 export const navFor = (account: Pick<Account, "role">): Tab[] =>
   account.role === "branch"
     ? ["sales", "meatStock", "stock", "log"]
-    : [
-        "overview",
-        "projectOverview",
-        "lots",
-        "meatStock",
-        "stock",
-        "log",
-        "finance",
-        "projectSettings",
-        "paragonFinance",
-        "accounting",
-        "settings",
-      ];
+    : account.role === "manager"
+      ? [
+          "accounting",
+          "finance",
+          "lots",
+          "meatStock",
+          "stock",
+          "log",
+          "projectSettings",
+        ]
+      : [
+          "overview",
+          "projectOverview",
+          "lots",
+          "meatStock",
+          "stock",
+          "log",
+          "finance",
+          "projectSettings",
+          "paragonFinance",
+          "accounting",
+          "settings",
+        ];
 
 /** The pages in a phone's bottom bar. An account with five pages or fewer: all of them, as
  *  tabs. With more: these four, beside a fifth button, "เมนู", that lists every page. */
 export const barFor = (account: Pick<Account, "role">): Tab[] => {
   const all = navFor(account);
-  return all.length <= 5 ? all : ["overview", "lots", "log", "finance"];
+  return all.length <= 5
+    ? all
+    : account.role === "manager"
+      ? ["accounting", "finance", "stock", "log"]
+      : ["overview", "lots", "log", "finance"];
 };
 
 /** A page's address under an account's route: the menu name in lowercase with dashes, behind

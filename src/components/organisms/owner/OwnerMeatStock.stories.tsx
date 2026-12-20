@@ -7,6 +7,7 @@ import {
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
@@ -390,4 +391,24 @@ export const NoDetails: Story = {
 export const NoDetailsDark: Story = {
   ...NoDetails,
   globals: { theme: "dark" },
+};
+
+/** Manager: แถวเนื้อดูได้อย่างเดียว (Owner จัดสรร) แถววัตถุดิบตั้งยอดได้ และย้ายได้จาก 「จัดสรรสินค้า」 */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.queryByRole("button", { name: "เพิ่มเนื้อ" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "จัดสรรเนื้อ" }),
+    ).toBeNull();
+  },
+};
+
+export const ManagerPhone: Story = {
+  ...phone,
+  args: { account: "manager" },
+  parameters: { ...phone.parameters, db: dbFor("manager") },
 };

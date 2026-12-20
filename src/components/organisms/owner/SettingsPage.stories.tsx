@@ -4,19 +4,26 @@ import { expect, within } from "storybook/test";
 import { Caption } from "@/components/atoms/Text";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
-import { accountById } from "@/lib/accounts";
+import { accountById, type AccountId } from "@/lib/accounts";
 import { fields } from "@/lib/forms";
 import { today } from "@/lib/format";
 import { mutate } from "@/lib/store";
 import { SettingsPage } from "./SettingsPage";
 
 /** The page, and under it what the sale form now asks for: a channel added above shows here. */
-const Settings = ({ project = false }: { project?: boolean }) => (
-  <WithWorkspace account="owner">
+const Settings = ({
+  project = false,
+  account = "owner",
+}: {
+  project?: boolean;
+  account?: AccountId;
+}) => (
+  <WithWorkspace account={account}>
     {(ws) => (
       <div className="flex flex-col gap-4">
         <SettingsPage ws={ws} project={project} />
@@ -675,5 +682,20 @@ export const EditDocumentInfo: Story = {
     await expect(
       within(card).getByRole("textbox", { name: "ที่อยู่" }),
     ).toHaveValue(line);
+  },
+};
+
+/** Manager: เฉพาะรายชื่อวัตถุดิบและรายชื่อวัสดุ เปิดดูและเพิ่มได้ รายการเดิมไม่มีปุ่ม */
+export const Manager: Story = {
+  args: { project: true, account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvas, userEvent }) => {
+    const open = canvas.getAllByRole("button", { name: "เปิดรายการ" });
+    await expect(open).toHaveLength(2);
+    await userEvent.click(open[1]);
+    await canvas.findByRole("button", { name: "เพิ่มวัสดุ" });
+    await expect(
+      canvas.queryByRole("button", { name: /แก้ไข|ลบ|เลื่อน/ }),
+    ).toBeNull();
   },
 };

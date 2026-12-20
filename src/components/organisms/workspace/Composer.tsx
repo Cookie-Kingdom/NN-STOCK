@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
@@ -25,6 +25,7 @@ import {
   type Figure,
   type Figures,
 } from "@/components/organisms/shared/formParts";
+import { AddItemDialog } from "@/components/organisms/owner/MaterialsDialog";
 import {
   lotLabel,
   noteAmount,
@@ -248,7 +249,9 @@ function NoteForm({
     ? account
     : target.role === "branch" && !target.actor
       ? { role: "branch", branch: target.branch }
-      : { role: "owner" };
+      : account.role === "manager"
+        ? account
+        : { role: "owner" };
   // Newest first. A PO kind goes on a PO เนื้อ, the other lot kinds on a PO รมควัน.
   // A branch's receipt lists no old lot: one holds no stock, so its receipt adds none.
   // An archived PO is offered to no new note; an edit on one keeps it (the picker adds `lotId`).
@@ -404,6 +407,17 @@ function NoteForm({
       return keepRaw(v, lotId);
     });
   };
+  /** 「+ เพิ่มสินค้า」 of an expense's รายการ: the text typed when it was pressed, null when the
+   *  add form is closed; its field takes the focus back then (no keyboard on a touch screen). */
+  const [adding, setAdding] = useState<string | null>(null);
+  const itemField = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    const field = itemField.current;
+    if (adding !== null || !field) return;
+    itemField.current = null;
+    if (matchMedia("(pointer: coarse)").matches) field.inputMode = "none";
+    field.focus();
+  }, [adding]);
   const onFile = (key: string, picked: File[]) =>
     setFiles((last) => ({ ...last, [key]: picked }));
 
@@ -484,177 +498,204 @@ function NoteForm({
   };
 
   return (
-    <Dialog
-      size={size}
-      // Not while saving: the save closes (or reopens) the form itself when it lands.
-      onClose={saving ? () => {} : ws.closeDraft}
-      title={`${target ? "แก้ไข: " : ""}${
-        kind === "transfer" && (lotId || values.meatType)
-          ? "จัดสรรเนื้อ"
-          : titles[kind]
-      }${
-        // A meat transfer has no lot picker: the title says which PO รมควัน.
-        kind === "transfer" && lotId
-          ? ` · เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`
-          : ""
-      }`}
-      subtitle={[
-        target && `แก้ไขบันทึกของ ${thaiDay(target.date)}`,
-        lotId && lotLabel(db, lotId),
-        !target && date && fullDay(date),
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-    >
-      <form
-        aria-label="จดบันทึก"
-        noValidate
-        className="flex min-h-0 flex-auto flex-col"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save(false);
-        }}
+    <>
+      <Dialog
+        size={size}
+        // Not while saving: the save closes (or reopens) the form itself when it lands.
+        onClose={saving ? () => {} : ws.closeDraft}
+        title={`${target ? "แก้ไข: " : ""}${
+          kind === "transfer" && (lotId || values.meatType)
+            ? "จัดสรรเนื้อ"
+            : titles[kind]
+        }${
+          // A meat transfer has no lot picker: the title says which PO รมควัน.
+          kind === "transfer" && lotId
+            ? ` · เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`
+            : ""
+        }`}
+        subtitle={[
+          target && `แก้ไขบันทึกของ ${thaiDay(target.date)}`,
+          lotId && lotLabel(db, lotId),
+          !target && date && fullDay(date),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       >
-        {/* With a rail the form and the rail scroll on their own from md up; below md they
-            stack in one scroll area, the rail as a box under the form. */}
-        <div
-          className={cn(
-            "min-h-0 flex-auto overflow-auto",
-            figures &&
-              "md:grid md:grid-cols-[minmax(0,1fr)_17.5rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden",
-          )}
+        <form
+          aria-label="จดบันทึก"
+          noValidate
+          className="flex min-h-0 flex-auto flex-col"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save(false);
+          }}
         >
-          <div className="flex flex-col gap-5 p-6.5 max-md:p-4 md:overflow-auto">
-            <FieldSections
-              whenTitle={info.lot ? "เมื่อไร และของ PO ไหน" : undefined}
-              shown={shown}
-              narrow={size === "md"}
-              when={
-                <>
-                  <FormField label="วันที่">
-                    <DatePicker
-                      title="วันที่"
-                      max={today}
-                      value={date}
-                      onChange={setDate}
-                    />
-                  </FormField>
-                  {info.lot && (
-                    <FormField
-                      label={info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}
-                    >
-                      <SearchSelect
-                        value={lotId}
-                        onChange={pickLot}
-                        placeholder={
-                          !lots.length
-                            ? `ยังไม่มี ${info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}`
-                            : undefined
-                        }
-                        options={[
-                          // An edit moves a note to another lot; it never clears one.
-                          ...(info.lot === "optional" && !target?.lotId
-                            ? [{ value: "", label: "ไม่ระบุ PO รมควัน" }]
-                            : []),
-                          ...(lotId && !lots.some((lot) => lot.id === lotId)
-                            ? [{ value: lotId, label: lotLabel(db, lotId) }]
-                            : []),
-                          ...lots.map((lot) => ({
-                            value: lot.id,
-                            label: lot.poId,
-                          })),
-                        ]}
+          {/* With a rail the form and the rail scroll on their own from md up; below md they
+            stack in one scroll area, the rail as a box under the form. */}
+          <div
+            className={cn(
+              "min-h-0 flex-auto overflow-auto",
+              figures &&
+                "md:grid md:grid-cols-[minmax(0,1fr)_17.5rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden",
+            )}
+          >
+            <div className="flex flex-col gap-5 p-6.5 max-md:p-4 md:overflow-auto">
+              <FieldSections
+                whenTitle={info.lot ? "เมื่อไร และของ PO ไหน" : undefined}
+                shown={shown}
+                narrow={size === "md"}
+                when={
+                  <>
+                    <FormField label="วันที่">
+                      <DatePicker
+                        title="วันที่"
+                        max={today}
+                        value={date}
+                        onChange={setDate}
                       />
                     </FormField>
-                  )}
-                </>
-              }
-              render={(f, first) =>
-                f.type === "poLines" ? (
-                  <PoLinesControl
-                    key={f.key}
-                    field={f}
-                    db={db}
-                    lotId={lotId}
-                    values={values}
-                    set={set}
-                    exceptId={target?.id}
-                  />
-                ) : f === counts[0] ? (
-                  <SaleRowsControl
-                    key={f.key}
-                    fields={counts}
-                    values={values}
-                    set={set}
-                    autoFocus={first}
-                    preview={preview}
-                  />
-                ) : multi && f.key === "influencer" ? (
-                  <GiftRowsControl
-                    key={f.key}
-                    fields={visible.filter((x) => isGiftKey(x.key))}
-                    rows={people}
-                    write={setPeople}
-                  />
-                ) : (
-                  <EntryFieldControl
-                    key={f.key}
-                    field={f}
-                    autoFocus={first}
-                    values={values}
-                    set={set}
-                    files={files[f.key]}
-                    onFile={onFile}
-                    onFileError={setError}
-                  />
-                )
-              }
-            />
+                    {info.lot && (
+                      <FormField
+                        label={info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}
+                      >
+                        <SearchSelect
+                          value={lotId}
+                          onChange={pickLot}
+                          placeholder={
+                            !lots.length
+                              ? `ยังไม่มี ${info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}`
+                              : undefined
+                          }
+                          options={[
+                            // An edit moves a note to another lot; it never clears one.
+                            ...(info.lot === "optional" && !target?.lotId
+                              ? [{ value: "", label: "ไม่ระบุ PO รมควัน" }]
+                              : []),
+                            ...(lotId && !lots.some((lot) => lot.id === lotId)
+                              ? [{ value: lotId, label: lotLabel(db, lotId) }]
+                              : []),
+                            ...lots.map((lot) => ({
+                              value: lot.id,
+                              label: lot.poId,
+                            })),
+                          ]}
+                        />
+                      </FormField>
+                    )}
+                  </>
+                }
+                render={(f, first) =>
+                  f.type === "poLines" ? (
+                    <PoLinesControl
+                      key={f.key}
+                      field={f}
+                      db={db}
+                      lotId={lotId}
+                      values={values}
+                      set={set}
+                      exceptId={target?.id}
+                    />
+                  ) : f === counts[0] ? (
+                    <SaleRowsControl
+                      key={f.key}
+                      fields={counts}
+                      values={values}
+                      set={set}
+                      autoFocus={first}
+                      preview={preview}
+                    />
+                  ) : multi && f.key === "influencer" ? (
+                    <GiftRowsControl
+                      key={f.key}
+                      fields={visible.filter((x) => isGiftKey(x.key))}
+                      rows={people}
+                      write={setPeople}
+                    />
+                  ) : (
+                    <EntryFieldControl
+                      key={f.key}
+                      field={f}
+                      autoFocus={first}
+                      values={values}
+                      set={set}
+                      files={files[f.key]}
+                      onFile={onFile}
+                      onFileError={setError}
+                      add={
+                        kind === "expense" && f.key === "item"
+                          ? {
+                              label: "+ เพิ่มสินค้า",
+                              onAdd: (typed, field) => {
+                                itemField.current = field;
+                                setAdding(typed);
+                              },
+                            }
+                          : undefined
+                      }
+                    />
+                  )
+                }
+              />
+            </div>
+            {figures && (
+              <FiguresPanel
+                figures={figures}
+                className="p-6.5 max-md:m-4 max-md:rounded-lg max-md:border max-md:border-border max-md:p-4 md:overflow-auto md:border-l md:border-border"
+              />
+            )}
           </div>
-          {figures && (
-            <FiguresPanel
-              figures={figures}
-              className="p-6.5 max-md:m-4 max-md:rounded-lg max-md:border max-md:border-border max-md:p-4 md:overflow-auto md:border-l md:border-border"
-            />
-          )}
-        </div>
-        <FormFooter
-          stack={size === "md"}
-          missing={
-            core.length
-              ? notes.reduce(
-                  (a, row) =>
-                    a +
-                    core.filter((f) => !(row[f.key] ?? values[f.key])).length,
-                  0,
-                )
-              : undefined
-          }
-          blocked={gap && `บันทึกไม่ได้ เพราะ${gap}`}
-          error={error}
-        >
-          <Button
-            tone="danger"
-            variant="link"
-            className="min-h-11 px-2"
-            disabled={saving}
-            onClick={ws.closeDraft}
+          <FormFooter
+            stack={size === "md"}
+            missing={
+              core.length
+                ? notes.reduce(
+                    (a, row) =>
+                      a +
+                      core.filter((f) => !(row[f.key] ?? values[f.key])).length,
+                    0,
+                  )
+                : undefined
+            }
+            blocked={gap && `บันทึกไม่ได้ เพราะ${gap}`}
+            error={error}
           >
-            ยกเลิก
-          </Button>
-          {!target && (
             <Button
-              tone="success"
-              disabled={saving || !!gap}
-              onClick={() => save(true)}
+              tone="danger"
+              variant="link"
+              className="min-h-11 px-2"
+              disabled={saving}
+              onClick={ws.closeDraft}
             >
-              บันทึกและจดต่อ
+              ยกเลิก
             </Button>
-          )}
-          <SaveButton saving={saving} disabled={!!gap} />
-        </FormFooter>
-      </form>
-    </Dialog>
+            {!target && (
+              <Button
+                tone="success"
+                disabled={saving || !!gap}
+                onClick={() => save(true)}
+              >
+                บันทึกและจดต่อ
+              </Button>
+            )}
+            <SaveButton saving={saving} disabled={!!gap} />
+          </FormFooter>
+        </form>
+      </Dialog>
+      {/* Beside the note's dialog, not in it: its form would submit the note's. */}
+      {adding !== null && (
+        <AddItemDialog
+          ws={ws}
+          name={adding}
+          itemType={values.itemType}
+          onAdded={({ item, itemType }) => {
+            set("item", item);
+            set("itemType", itemType);
+            setAdding(null);
+          }}
+          onClose={() => setAdding(null)}
+        />
+      )}
+    </>
   );
 }
 

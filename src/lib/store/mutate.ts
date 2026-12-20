@@ -33,6 +33,7 @@ import {
   isProductKey,
   productMoney,
   salesChannels,
+  isMeatEntry,
   isMeatItem,
   isRoundKind,
   meatItem,
@@ -55,6 +56,7 @@ import {
   type Entry,
   type EntryKind,
   type Lot,
+  type Material,
   type NoteKind,
   type Values,
   foodivaPlace,
@@ -1051,6 +1053,32 @@ const settingsNow = (db: Database): Values => ({
   ...db.config,
   materialList: JSON.stringify(materialList(db)),
 });
+/** The Settings lists a Manager may add rows to, as they stand: what the shop buys. */
+const managerLists = {
+  materialList,
+  ingredientList: (db: Database) => ingredientList(db.config),
+};
+/** The rows `rows` adds to the list `had`, wherever they were put in it. Refused when a row it
+ *  already had is changed, moved or left out, or when none is added. */
+function addedRows(had: Material[], rows: Values[]): Values[] {
+  const ids = new Set(had.map((row) => row.id));
+  const read = (row: Values | Material) =>
+    JSON.stringify([row.id, row.name, row.unit || "ชิ้น", !!row.removed]);
+  const kept = rows.filter((row) => ids.has(row.id));
+  assert(
+    kept.length === had.length &&
+      kept.every((row, at) => read(row) === read(had[at])),
+    "บัญชีนี้เพิ่มรายการใหม่ได้อย่างเดียว แก้ไขหรือลบรายการเดิมไม่ได้",
+  );
+  const added = rows.filter((row) => !ids.has(row.id));
+  assert(added.length, "ไม่มีรายการใหม่ให้เพิ่ม");
+  return added.map(({ id, code, name, unit }) => ({
+    id,
+    code,
+    name: name.trim(),
+    unit: unit?.trim() || "ชิ้น",
+  }));
+}
 /** The highest MAT- code of the materials (a deleted one still holds its code) and of the
  *  notes that name one (`stampedCodes`), and of `sent`. A new material gets the next. */
 const lastMaterialCode = (db: Database, sent: string[] = []) =>
@@ -1326,7 +1354,7 @@ export function mutate(
   const bought = input.item?.trim();
   if (
     kind === "expense" &&
-    by.role === "owner" &&
+    by.role !== "branch" &&
     input.itemType === "วัสดุบรรจุภัณฑ์" &&
     bought &&
     // One deleted in Settings does not count: the packaging is a new row.
@@ -1360,7 +1388,7 @@ export function mutate(
     } catch {}
   const ingredient = typed?.item?.trim();
   if (
-    by.role === "owner" &&
+    by.role !== "branch" &&
     typed?.itemType === ingredientType &&
     ingredient &&
     !live(ingredientList(db.config)).some(
@@ -1383,6 +1411,8 @@ export function mutate(
   const next: Database = structuredClone(db);
   // A branch account's branch is its own, never taken from the input (V2-ACC-08).
   const own = by.role === "branch" ? (by.branch ?? "") : "";
+  // What a Manager saves is the shop's, so every figure reads it as the Owner's (`actor`).
+  const role = by.role === "branch" ? "branch" : "owner";
   if (by.role === "branch")
     assert(
       branches.includes(own),
@@ -1407,7 +1437,7 @@ export function mutate(
     for (const id of cachedOn(db, about ?? target)) touched.add(id);
     entry = {
       kind,
-      role: by.role,
+      role,
       lotId: target.lotId,
       branch: own,
       date,
@@ -1528,7 +1558,7 @@ export function mutate(
       touched.add(id);
     entry = {
       kind,
-      role: by.role,
+      role,
       lotId: toLotId,
       branch: own,
       date,
@@ -1587,7 +1617,12 @@ export function mutate(
       values: { targetLotId: lot.id, fromPoId: lot.poId, poId, ...reason },
     };
   } else if (kind === "config") {
-    assert(by.role === "owner", forbidden);
+    assert(
+      by.role === "owner" ||
+        (by.role === "manager" &&
+          Object.keys(input).every((key) => key in managerLists)),
+      forbidden,
+    );
     const v = { ...input };
     // An unchanged legacy logo (a data URL, up to ~1.4 MB) would be copied into every
     // config entry of the append-only log. Left out, the merge below keeps it.
@@ -1648,7 +1683,19 @@ export function mutate(
         })),
       );
     }
-    next.config = { ...db.config, ...v };
+    if (by.role === "manager") {
+      // Added after the list as stored, as append_manager_entries does, so the rows a branch's
+      // notes lay over it (`materialListAfter`) stay as they are.
+      delete v.materialListAfter;
+      for (const key of Object.keys(v) as (keyof typeof managerLists)[]) {
+        const rows = addedRows(managerLists[key](db), JSON.parse(v[key]));
+        next.config[key] = JSON.stringify([
+          ...storedList(db.config, key),
+          ...rows,
+        ]);
+        v[key] = JSON.stringify(rows);
+      }
+    } else next.config = { ...db.config, ...v };
     entry = { kind, role: "owner", lotId: "", branch: "", date, values: v };
   } else {
     assert(isNoteKind(kind), "รายการชนิดนี้เลิกใช้แล้ว");
@@ -1679,7 +1726,7 @@ export function mutate(
       );
     }
     let branch = own;
-    if (by.role === "owner" && kind === "pay") {
+    if (by.role !== "branch" && kind === "pay") {
       // V2-PAY-05: a payment that buys stock is stamped with the branch the stock goes to.
       assert(v.branch || !v.qty, "เลือกสาขา");
       branch = v.branch ?? "";
@@ -1737,7 +1784,14 @@ export function mutate(
     } else {
       onceOnLot(db, kind, lotId);
     }
-    entry = { kind, role: by.role, lotId, branch, date, values: v };
+    entry = { kind, role, lotId, branch, date, values: v };
+  }
+  if (by.role === "manager") {
+    assert(
+      !isMeatEntry(entry),
+      "สต๊อกเนื้อให้ Owner จัดสรร บัญชีนี้ดูได้อย่างเดียว",
+    );
+    entry.actor = "manager";
   }
   const id = newId();
   next.entries.push({ id, at: new Date().toISOString(), ...entry });
@@ -1852,7 +1906,7 @@ export function adjustStock(
   input: { sku: string; place: string; qty: string; note: string },
   date: string,
 ): Database {
-  assert(by.role === "owner", forbidden);
+  assert(by.role !== "branch", forbidden);
   const meat = meatTypes(db.config).find(
     (type) => type.code === input.sku && !type.removed,
   );

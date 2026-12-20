@@ -40,6 +40,7 @@ import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLots,
   dispatchLines,
+  editBlock,
   entries,
   invoiceLineTerms,
   invoiceOf,
@@ -111,7 +112,8 @@ type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
  *  invoice on a PO รมควัน, each round's three steps in its card, the waste and the Foodiva
  *  invoice on a PO เนื้อ. A PO flagged `old` (carried over from the old workbook) is on no page.
  *  An archived one (V2-DOC-05) folds under 「Archived (n)」 at the end of its own tab's list,
- *  and opens with nothing to jot on it. */
+ *  and opens with nothing to jot on it. A Manager reads the page:
+ *  all it jots here is a PO's payment (「จ่ายเงิน」). */
 export function LotsPage({ ws }: { ws: Workspace }) {
   const { db, account } = ws;
   const [picked, setPicked] = useState(ws.focusLot);
@@ -231,7 +233,9 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     return (
       <div className="flex flex-col gap-4">
         {actions}
-        <EmptyState text="ยังไม่มี PO รมควันและ PO เนื้อ สร้างได้จากปุ่มด้านบน" />
+        <EmptyState
+          text={`ยังไม่มี PO รมควันและ PO เนื้อ${actions ? " สร้างได้จากปุ่มด้านบน" : ""}`}
+        />
       </div>
     );
 
@@ -488,8 +492,8 @@ export function LotsPage({ ws }: { ws: Workspace }) {
                     บันทึกของ PO นี้ ({notes.length})
                   </h3>
                   <p className="m-0 mt-0.5 text-caption text-text-secondary">
-                    ทุกอย่างที่จดไว้ใน PO นี้ กดที่แถวเพื่อดูรายละเอียด แก้ไข
-                    หรือลบ
+                    ทุกอย่างที่จดไว้ใน PO นี้ กดที่แถวเพื่อดูรายละเอียด
+                    {account.role !== "manager" && " แก้ไข หรือลบ"}
                   </p>
                 </div>
                 {notes.map((e) => (
@@ -632,20 +636,22 @@ function InlineNote({
     >
       <div className="flex items-start justify-between gap-2">
         <strong className="pt-1 text-body-sm font-semibold">{label}</strong>
-        <RowEditActions
-          name={label}
-          editing={editing}
-          saving={edit.saving}
-          error={edit.error}
-          disabled={edit.saving}
-          onEdit={start}
-          onSave={edit.save}
-          onCancel={edit.cancel}
-        >
-          <Button size="sm" variant="text" onClick={() => ws.edit(entry.id)}>
-            ฟอร์ม
-          </Button>
-        </RowEditActions>
+        {!editBlock(ws.db, entry, ws.account) && (
+          <RowEditActions
+            name={label}
+            editing={editing}
+            saving={edit.saving}
+            error={edit.error}
+            disabled={edit.saving}
+            onEdit={start}
+            onSave={edit.save}
+            onCancel={edit.cancel}
+          >
+            <Button size="sm" variant="text" onClick={() => ws.edit(entry.id)}>
+              ฟอร์ม
+            </Button>
+          </RowEditActions>
+        )}
       </div>
       {editing ? (
         <div className="flex flex-wrap gap-2 text-text-primary">
@@ -792,9 +798,11 @@ function RoundCard({
               .join(" · ")}
           </span>
         </div>
-        <Button variant="text" onClick={() => ws.edit(dispatch.id)}>
-          แก้ไขรอบส่ง
-        </Button>
+        {!editBlock(db, dispatch, ws.account) && (
+          <Button variant="text" onClick={() => ws.edit(dispatch.id)}>
+            แก้ไขรอบส่ง
+          </Button>
+        )}
       </div>
       <p className="m-0 text-body-sm tabular-nums">
         ส่ง <strong>{round.sentKg.format()}</strong>
@@ -1116,7 +1124,7 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
           />
         </div>
       </div>
-      <div className={buttons}>
+      <div className={cn(buttons, "empty:hidden")}>
         {can("dispatch") && (
           <Button
             variant="primary"
@@ -1142,7 +1150,11 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
       {info.unlinked && (
         <StatusTile
           label="PO เนื้อที่ใช้"
-          onJot={() => ws.edit(info.unlinked!.id)}
+          onJot={
+            editBlock(db, info.unlinked, ws.account)
+              ? undefined
+              : () => ws.edit(info.unlinked!.id)
+          }
           jotText="ยังไม่ได้เลือก PO เนื้อ"
         />
       )}
@@ -1163,7 +1175,9 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
         </ol>
       ) : (
         <Small>
-          {'ยังไม่มีรอบส่ง เพิ่มได้จากปุ่ม "+ ส่งไปรมควัน (รอบใหม่)"'}
+          {ws.account.role === "manager"
+            ? "ยังไม่มีรอบส่ง"
+            : 'ยังไม่มีรอบส่ง เพิ่มได้จากปุ่ม "+ ส่งไปรมควัน (รอบใหม่)"'}
         </Small>
       )}
       <h3 className={section}>สรุปทั้ง PO</h3>
@@ -1193,15 +1207,18 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
             ? unknown
             : Money.of(info.costPerKg).format()}
         </Fact>
-        <Fact label="ต้นทุนต่อกล่อง">
-          {info.costPerBox === null ? (
-            unknown
-          ) : (
-            <>
-              {Money.of(info.costPerBox).format()} <Small>รวมแพ็กเกจ</Small>
-            </>
-          )}
-        </Fact>
+        {/* Read from `productMoney`, which a Manager is not sent: its figure would be the seed's. */}
+        {ws.account.role !== "manager" && (
+          <Fact label="ต้นทุนต่อกล่อง">
+            {info.costPerBox === null ? (
+              unknown
+            ) : (
+              <>
+                {Money.of(info.costPerBox).format()} <Small>รวมแพ็กเกจ</Small>
+              </>
+            )}
+          </Fact>
+        )}
         <Fact label="คงเหลือที่ Foodiva">
           <Kg value={info.centralKg} />
         </Fact>

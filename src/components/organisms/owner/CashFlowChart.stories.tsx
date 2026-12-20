@@ -66,3 +66,6 @@ export const Days: Story = {
 
 /** จอ 390px */
 export const Phone: Story = { ...phone };
+
+/** Manager: แท่งเงินออกอย่างเดียว */
+export const OutOnly: Story = { args: { outOnly: true } };
