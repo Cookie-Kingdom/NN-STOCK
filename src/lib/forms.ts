@@ -45,6 +45,7 @@ import {
   sheetItems,
   type OrderKind,
   type OrderLine,
+  perLog,
 } from "./store/derived";
 import {
   ledgerTypes,
@@ -180,6 +181,16 @@ const skuOptions = (db: Database, kept: Values) =>
       // The ประเภทสินค้า its list is bought as (AddItemDialog's lists).
       groups: [item.ingredient ? ingredientType : "วัสดุบรรจุภัณฑ์"],
     }));
+/** Each item name typed on an expense with the ประเภทสินค้า it was saved with, once per log. */
+const expenseItemTypes = perLog((db: Database) => {
+  const typesOf = new Map<string, string[]>();
+  for (const e of entries(db, "expense")) {
+    const name = e.values.item?.trim();
+    const type = e.values.itemType?.trim();
+    if (name && type) typesOf.set(name, [...(typesOf.get(name) ?? []), type]);
+  }
+  return typesOf;
+});
 /** An expense's `item` choices: the catalogue's (`skuOptions`), every kind of meat of
  *  「รายการเนื้อ」 (raw RM- and cooked CM-, under the meat pay category's type; one deleted only
  *  on a note of it; no code is stamped, so it stays money out only), then every name typed on
@@ -195,12 +206,7 @@ const itemOptions = (db: Database, kept: Values) => {
       .map((m) => ({ value: m.name, label: m.code, groups: [meatType] })),
   ];
   const named = new Set(coded.map((o) => o.value.trim().toLowerCase()));
-  const typesOf = new Map<string, string[]>();
-  for (const e of entries(db, "expense")) {
-    const name = e.values.item?.trim();
-    const type = e.values.itemType?.trim();
-    if (name && type) typesOf.set(name, [...(typesOf.get(name) ?? []), type]);
-  }
+  const typesOf = expenseItemTypes(db);
   return [
     ...coded,
     ...choices(
@@ -315,18 +321,30 @@ const truck: Field[] = [
 /** The names of the sellers 「รายชื่อผู้ขาย」 still offers. */
 const liveSuppliers = (config: Values) =>
   live(suppliers(config)).map((row) => row.name);
+/** The values typed under each `[kind, key]` list, in log order, worked out once per log. */
+const typedOn = perLog(() => new Map<string, string[]>());
 /** What was typed before under `key` of `kind`, as suggestions after the `first` ones. */
-const known = (db: Database, first: string[], ...keys: [NoteKind, string][]) =>
-  [
-    ...new Set([
-      ...first,
-      ...liveEntries(db).flatMap((e) =>
+const known = (
+  db: Database,
+  first: string[],
+  ...keys: [NoteKind, string][]
+) => {
+  const memo = typedOn(db);
+  const id = JSON.stringify(keys);
+  if (!memo.has(id))
+    memo.set(
+      id,
+      liveEntries(db).flatMap((e) =>
         keys
           .filter(([kind, key]) => e.kind === kind && e.values[key])
           .map(([, key]) => e.values[key]),
       ),
-    ]),
-  ].map((value) => ({ value, label: value }));
+    );
+  return [...new Set([...first, ...memo.get(id)!])].map((value) => ({
+    value,
+    label: value,
+  }));
+};
 const isStock = (values: Values) => stockCategories.includes(values.category);
 /** A place to keep stock in: the central warehouse or a branch. */
 const placeField = (

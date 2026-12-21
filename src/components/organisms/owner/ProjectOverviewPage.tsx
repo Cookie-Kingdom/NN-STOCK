@@ -5,14 +5,12 @@ import { Panel } from "@/components/atoms/Panel";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption } from "@/components/atoms/Text";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { dateLabel, thaiDay } from "@/lib/format";
-import { rangeBuckets, stepName } from "@/lib/period";
+import { dateLabel } from "@/lib/format";
+import { stepName } from "@/lib/period";
 import {
   branches,
-  capexCategory,
   giftBoxes,
   monthPl,
-  payCategories,
   plBetween,
   pieceUnit,
   products,
@@ -21,7 +19,7 @@ import {
   salesChannels,
   advances,
   cashBetween,
-  cashOpening,
+  cashCarried,
   ledgerRows,
   ledgerSummary,
 } from "@/lib/store";
@@ -32,7 +30,13 @@ import { BranchSalesSummary } from "./BranchSalesSummary";
 import { FigureCard, PlTable, figureGrid, share } from "./PlTable";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { RevenueChart } from "./RevenueChart";
-import { Bars, Delta, usePeriod } from "./overviewParts";
+import {
+  Bars,
+  Delta,
+  profitSteps,
+  revenueBars,
+  usePeriod,
+} from "./overviewParts";
 import { MoneySummary } from "./MoneySummary";
 
 /** The project's Financial Overview: cash, outstanding balances and operating results by
@@ -50,14 +54,11 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
   const { key, span, current, period, control } = usePeriod(db, today);
 
   const now = monthPl(db, key, shopProject);
-  // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
   const cash = cashBetween(db, key, `${key}~`, shopProject);
-  const cashBefore = cashBetween(db, "", key, shopProject);
   const summary = ledgerSummary(
     ledgerRows(db).filter(
       (row) => row.purpose === "project" && row.project === shopProject,
     ),
-    today.slice(0, 7),
   );
   const owing = advances(db, shopProject).filter((person) =>
     person.left.isPositive(),
@@ -71,67 +72,16 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
   );
   // The chart's own span: the page's period until another is picked.
   const range = useChartRange(period.start, period.end);
-  const chart = rangeBuckets(range.from, range.to, range.by);
-  /* ponytail: a bar reads the whole log once (twice with its mark): 62 passes for 62 days.
-   * One pass that buckets by date if a long log makes the page slow. */
-  const bars = chart.bars.map((bar) => {
-    const pl =
-      bar.from > today ? null : plBetween(db, bar.from, bar.to, shopProject);
-    return {
-      label: chart.byDay ? String(+bar.from.slice(8)) : bar.label,
-      title: chart.byDay
-        ? thaiDay(bar.from, { weekday: "long", day: "numeric", month: "long" })
-        : bar.title,
-      value: pl && pl.income,
-      part: pl && pl.otherIncome,
-      mark: !pl
-        ? null
-        : !chart.byDay
-          ? pl.profit
-          : bar.before
-            ? plBetween(db, bar.before, bar.before, shopProject).income
-            : null,
-    };
-  });
-  // The table under the chart is by month, whatever the bars' step; a month's mark is its profit.
-  const months =
-    chart.by === "month"
-      ? bars
-      : rangeBuckets(range.from, range.to, "month").bars.map((bar) => {
-          const pl =
-            bar.from > today
-              ? null
-              : plBetween(db, bar.from, bar.to, shopProject);
-          return {
-            label: bar.label,
-            title: bar.title,
-            value: pl && pl.income,
-            part: pl && pl.otherIncome,
-            mark: pl && pl.profit,
-          };
-        });
-  const chartName = `${stepName[chart.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
-  const names = Object.fromEntries(
-    payCategories(db.config).map((c) => [c.id, c.name]),
+  const { chart, bars, months } = revenueBars(
+    db,
+    today,
+    range,
+    (pl) => pl.income,
+    shopProject,
   );
+  const chartName = `${stepName[chart.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
   // From the revenue down to the profit: the four largest categories, the rest as one.
-  const paid = Object.entries(now.byCategory)
-    .filter(([id, amount]) => id !== capexCategory && !amount.isZero())
-    .sort((a, b) => b[1].compare(a[1]));
-  const rest = Money.sum(paid.slice(4).map(([, amount]) => amount));
-  const lines: [string, Money][] = [
-    ...paid.slice(0, 4).map(([id, x]): [string, Money] => [names[id] ?? id, x]),
-    ["หมวดอื่น ๆ", rest],
-  ];
-  // Each step starts where the one above it ended, the first at the whole revenue.
-  const steps = lines
-    .filter(([, amount]) => !amount.isZero())
-    .map(([name, amount], i, all) => ({
-      name,
-      amount,
-      left: now.income.minus(Money.sum(all.slice(0, i + 1).map(([, x]) => x))),
-    }));
-  const scale = Math.max(now.income.baht, now.income.minus(now.profit).baht, 1);
+  const { steps, scale } = profitSteps(db, now, now.income);
   // A channel deleted in Settings stays only while it has sales in the period.
   const sold = (channel: string) => now.byChannel[channel] ?? Money.zero;
   const channels = salesChannels(db.config).filter(
@@ -154,9 +104,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
       <Panel aria-label="สรุปเงิน">
         <MoneySummary
           period={period.name}
-          carried={cashBefore.received
-            .minus(cashBefore.paid)
-            .plus(cashOpening(db, `${key}~`, shopProject))}
+          carried={cashCarried(db, key, shopProject)}
           received={{
             amount: cash.received,
             note: (

@@ -16,6 +16,7 @@ export type SavedAccount = {
   id: AccountId;
   name: string;
   userId?: string;
+  email?: string;
   access_token?: string;
   refresh_token?: string;
 };

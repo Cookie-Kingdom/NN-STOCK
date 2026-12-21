@@ -18,11 +18,14 @@ export type SessionState = {
   error: string;
 };
 /** An account that signed in on this device. In Supabase mode it carries that user's tokens,
- * which is what lets `switchAccount` open it again without the password. */
+ * which is what lets `switchAccount` open it again without the password; the Owner's never
+ * (see `withoutOwnerTokens`). */
 export type SavedAccount = {
   id: AccountId;
   name: string;
   userId?: string;
+  /** Prefills the password step that opens the Owner. */
+  email?: string;
   access_token?: string;
   refresh_token?: string;
 };
@@ -53,17 +56,23 @@ function readSaved(): SavedAccount[] {
       window.localStorage.getItem(SAVED_KEY) ?? "[]",
     );
     return Array.isArray(list)
-      ? list.filter((saved) => accountById(saved?.id))
+      ? list.filter((saved) => accountById(saved?.id)).map(withoutOwnerTokens)
       : noSaved;
   } catch {
     return noSaved;
   }
 }
+/* Staff share the device: a saved Owner session would open the Owner with no password. The Owner
+ * stays listed, and switching to it asks for the password (SavedAccounts). */
+const withoutOwnerTokens = (account: SavedAccount): SavedAccount =>
+  account.id === "owner"
+    ? { ...account, access_token: undefined, refresh_token: undefined }
+    : account;
 let saved = readSaved();
 /** Re-reads before writing: another tab may have rotated another account's tokens since. */
 function changeSaved(change: (list: SavedAccount[]) => SavedAccount[]) {
   if (typeof window === "undefined") return;
-  saved = change(readSaved());
+  saved = change(readSaved()).map(withoutOwnerTokens);
   try {
     window.localStorage.setItem(SAVED_KEY, JSON.stringify(saved));
   } catch {
@@ -100,6 +109,8 @@ async function keepOpenTokens() {
   const { data } = await supabase!.auth.getSession();
   if (data.session) keepTokens(data.session);
 }
+// Drops Owner tokens a build before this one stored.
+changeSaved((list) => list);
 if (typeof window !== "undefined")
   window.addEventListener("storage", (event) => {
     if (event.key !== SAVED_KEY) return;
@@ -134,7 +145,12 @@ function setLocalAccount(account: Account | null) {
   document.cookie = account
     ? `${LOCAL_ACCOUNT_COOKIE}=${account.id}; path=/; SameSite=Lax`
     : `${LOCAL_ACCOUNT_COOKIE}=; path=/; max-age=0`;
-  if (account) remember({ id: account.id, name: account.name });
+  if (account)
+    remember({
+      id: account.id,
+      name: account.name,
+      email: `${account.id}@local.test`,
+    });
   publish({ ready: true, account, error: "" });
   window.dispatchEvent(
     new CustomEvent("local-auth", {
@@ -196,6 +212,7 @@ async function refreshSession() {
     locationName = data?.locations?.name_th;
   }
   const account = accountForProfile(profile, locationName);
+  openUserId = userData.user.id;
   publish({
     ready: true,
     account,
@@ -209,16 +226,23 @@ async function refreshSession() {
       id: account.id,
       name: account.name,
       userId: userData.user.id,
+      email: userData.user.email,
       access_token: data.session.access_token,
       refresh_token: data.session.refresh_token,
     });
 }
 
+/** The Supabase user the open account was read from. */
+let openUserId: string | undefined;
 void refreshSession();
 supabase?.auth.onAuthStateChange((event, session) => {
   if (session) keepTokens(session);
   // A refreshed token is the same user; nothing to re-read.
   if (event === "TOKEN_REFRESHED" && state.account) return;
+  /* Supabase sends SIGNED_IN on every return to the tab: re-read only for another user (a
+   * switch, maybe made in another tab). */
+  if (event === "SIGNED_IN" && state.account && session?.user.id === openUserId)
+    return;
   // Deferred: Supabase warns that calling the client inside this callback can deadlock.
   setTimeout(() => void refreshSession(), 0);
 });

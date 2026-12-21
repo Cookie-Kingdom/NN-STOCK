@@ -82,6 +82,8 @@ type Row = ProjectAsset & {
   type: string;
   material?: Material;
   held: Record<string, Quantity>;
+  /** A material's daily sheet at each branch (`branchItem`); none for anything else. */
+  sheets: Map<string, ReturnType<typeof branchItem>>;
   unset: boolean;
 };
 
@@ -113,7 +115,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     const lines = new Map(
       stockLines(db, today).map((line) => [line.sku, line]),
     );
-    const bought = new Map<string, Omit<Row, "held" | "unset">>();
+    const bought = new Map<string, Omit<Row, "held" | "sheets" | "unset">>();
     // An ingredient's row is on the Stock page, with the meat; its money still counts here.
     const ingredients = new Set(ingredientList(db.config).map((i) => i.sku));
     for (const group of projectAssets(db))
@@ -178,6 +180,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         return {
           ...row,
           held,
+          sheets,
           unset:
             !!material &&
             [...sheets.values()].every((sheet) => !sheet.set) &&
@@ -386,10 +389,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                   row.material ? (
                     <SheetCells
                       key={branch}
-                      db={db}
-                      branch={branch}
-                      item={row.material}
-                      today={today}
+                      sheet={row.sheets.get(branch)!}
                       stacked
                     />
                   ) : line ? (

@@ -144,7 +144,7 @@ export const productRemoval = (db: Database, id: string): Values => ({
 
 /** The `config` input that lays `draft` over the list as it stands in `db` (or adds it):
  *  only the keys it changed. */
-export const productInput = (db: Database, draft: ProductDraft): Values => {
+const productInput = (db: Database, draft: ProductDraft): Values => {
   const now = productDrafts(db);
   const next = now.some((p) => p.id === draft.id)
     ? now.map((p) => (p.id === draft.id ? draft : p))

@@ -298,7 +298,7 @@ describe("what a Manager may write", () => {
       adjustStock(
         db,
         manager,
-        { sku, place: "central", qty: "1", note: "x" },
+        { sku, place: "ศาลาแดง", qty: "1", note: "x" },
         day,
       );
     expect(errorOf(stock(meat.code))).toBe(noMeat);

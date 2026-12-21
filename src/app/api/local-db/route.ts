@@ -2,7 +2,6 @@ import { cookies } from "next/headers";
 import { accountById } from "@/lib/accounts";
 import { today } from "@/lib/format";
 import { seed } from "@/lib/store";
-import { sampleData } from "@/lib/store/demo";
 import { LOCAL_ACCOUNT_COOKIE, LOCAL_DB } from "@/lib/local-db";
 
 // Test-only stand-in for the app_state table and save_app_state RPC. Never served
@@ -48,7 +47,7 @@ export async function PUT(request: Request) {
     state === "seed"
       ? structuredClone(seed)
       : state === "sample"
-        ? sampleData(today())
+        ? (await import("@/lib/store/demo")).sampleData(today())
         : null;
   if (!payload)
     return Response.json(

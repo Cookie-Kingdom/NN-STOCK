@@ -24,7 +24,10 @@ import { productMeatKg } from "@/lib/store/model";
 const mocks = vi.hoisted(() => ({
   maybeSingle: vi.fn(),
   rpc: vi.fn(),
-  authEvent: (() => {}) as (event: string) => void,
+  authEvent: (() => {}) as (
+    event: string,
+    session?: { user: { id: string } },
+  ) => void,
 }));
 
 vi.mock("@/lib/supabase/browser", () => ({
@@ -44,7 +47,7 @@ vi.mock("@/lib/supabase/browser", () => ({
     },
     auth: {
       getSession: async () => ({ data: { session: null } }),
-      onAuthStateChange: (callback: (event: string) => void) => {
+      onAuthStateChange: (callback: typeof mocks.authEvent) => {
         mocks.authEvent = callback;
       },
     },
@@ -603,4 +606,42 @@ test("the revision poll reloads only when someone else saved", async () => {
   });
   await checkForUpdates();
   expect(latestDatabase().entries).toHaveLength(1);
+});
+
+test("a save that times out but commits late ends saved, so it is not entered twice", async () => {
+  await signInWithRow({ revision: 7, payload: seed });
+  let commit: (value: unknown) => void = () => {};
+  mocks.rpc.mockReturnValueOnce(new Promise((resolve) => (commit = resolve)));
+  vi.useFakeTimers();
+  try {
+    const saved = saveDatabaseOrConflict({
+      ...seed,
+      entries: [entry({ total: "1" })],
+    });
+    await vi.advanceTimersByTimeAsync(20_000); // the first ceiling passes
+    commit({ data: [{ revision: 8 }], error: null });
+    await expect(saved).resolves.toBe("saved");
+    expect(mocks.maybeSingle).toHaveBeenCalledTimes(1); // the sign-in only: no reload
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("SIGNED_IN for the user already loaded (a return to the tab) does not reload", async () => {
+  mocks.maybeSingle.mockResolvedValueOnce({
+    data: { revision: 1, payload: seed },
+    error: null,
+  });
+  mocks.authEvent("SIGNED_IN", { user: { id: "u1" } });
+  await settle();
+  mocks.authEvent("SIGNED_IN", { user: { id: "u1" } });
+  await settle();
+  expect(mocks.maybeSingle).toHaveBeenCalledTimes(1);
+  mocks.maybeSingle.mockResolvedValueOnce({
+    data: { revision: 2, payload: seed },
+    error: null,
+  });
+  mocks.authEvent("SIGNED_IN", { user: { id: "u2" } }); // a switch made in another tab
+  await settle();
+  expect(mocks.maybeSingle).toHaveBeenCalledTimes(2);
 });

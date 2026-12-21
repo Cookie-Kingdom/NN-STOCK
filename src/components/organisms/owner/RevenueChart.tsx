@@ -5,7 +5,7 @@ import { plainNumber } from "@/lib/format";
 import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { ChartTable, Num } from "./PlTable";
-import { useChartPointer } from "./useChartPointer";
+import { chartAxis, useChartPointer } from "./useChartPointer";
 
 export type ChartBar = {
   label: string;
@@ -23,13 +23,6 @@ export type ChartBar = {
  *  not show through it. */
 const partTone =
   "bg-[color-mix(in_oklab,var(--color-accent)_45%,var(--color-surface))]";
-
-/** The step of an axis of about four lines over `range`: 1, 2, 2.5 or 5 times a power of ten. */
-function niceStep(range: number) {
-  const raw = range / 4;
-  const pow = 10 ** Math.floor(Math.log10(raw));
-  return [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw)!;
-}
 
 /** Bars of baht over a period, each read against a mark on the same axis: a tick across the
  *  bar (`markAs="tick"`: the same day of the month before) or a line over the bars
@@ -67,17 +60,8 @@ export function RevenueChart({
     bar.value?.baht ?? 0,
     bar.mark?.baht ?? 0,
   ]);
-  const high = Math.max(100, ...all);
-  const low = Math.min(0, ...all);
-  const step = niceStep(high - low);
-  const top = Math.ceil(high / step) * step;
-  const bottom = Math.floor(low / step) * step;
-  const y = (value: number) => ((value - bottom) / (top - bottom)) * 100;
+  const { y, lines } = chartAxis(all);
   const x = (index: number) => ((index + 0.5) / bars.length) * 100;
-  const lines = Array.from(
-    { length: Math.round((top - bottom) / step) + 1 },
-    (_, i) => bottom + i * step,
-  );
   const marked = bars
     .map((bar, i) => ({ mark: bar.mark, i }))
     .filter(

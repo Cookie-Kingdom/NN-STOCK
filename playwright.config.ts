@@ -1,29 +1,4 @@
 import { defineConfig, devices } from "@playwright/test";
-import { createRequire } from "node:module";
-import path from "node:path";
-
-// Load .env.local (E2E_* credentials) once for the runner and its workers.
-// Playwright does not read it; @next/env is only reachable through next under
-// pnpm's strict layout.
-const requireFromRoot = createRequire(path.join(process.cwd(), "package.json"));
-createRequire(requireFromRoot.resolve("next/package.json"))(
-  "@next/env",
-).loadEnvConfig(process.cwd(), true, { info: () => {}, error: console.error });
-
-// e2e writes real entries and signs in real accounts: never against production.
-// The local-DB lane (playwright.local.config.ts) imports this file before it sets
-// NEXT_PUBLIC_LOCAL_DB, so the runner is recognised by its -c argument too.
-const localDb =
-  process.env.NEXT_PUBLIC_LOCAL_DB === "1" ||
-  process.argv.some((arg) => arg.includes("playwright.local.config"));
-if (
-  !localDb &&
-  process.env.NEXT_PUBLIC_SUPABASE_URL?.includes("liscfwtgkmxugzygjfaz")
-)
-  throw new Error(
-    "NEXT_PUBLIC_SUPABASE_URL points at the production Supabase project; run e2e against a test project or `pnpm test:e2e:local`.",
-  );
-
 export default defineConfig({
   testDir: "./tests/e2e",
   timeout: 600_000,

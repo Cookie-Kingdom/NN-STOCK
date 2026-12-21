@@ -164,7 +164,7 @@ export const kindInfo: Record<
 };
 /** The pages a note is jotted from (`Tab` in lib/nav.ts, minus the ones with no picker:
  *  Daily Log is for looking), each with its kinds in the order its buttons stand. */
-export type NotePage =
+type NotePage =
   "lots" | "meatStock" | "stock" | "sales" | "finance" | "accounting";
 const pageNoteKinds: Record<NotePage, NoteKind[]> = {
   lots: [
@@ -629,7 +629,7 @@ export const codeText = (prefix: string, n: number) =>
  *  saved before the list is of (it stays in the list, deleted or not); one added later is
  *  `meat-<id>`. A deleted one is `removed`, still read. `code` (`RM-0001` up) is only the code people
  *  read, issued by `mutate` when the list is saved ("" until then); `meat`'s is RM-0001. */
-export type MeatType = {
+type MeatType = {
   id: string;
   code: string;
   name: string;
@@ -774,7 +774,7 @@ export type Product = {
   items: Map<string, number>;
 };
 /* รหัสสินค้า: `PRD-0001` up, a sequence of its own. */
-export const productCodeNumber = (code = "") =>
+const productCodeNumber = (code = "") =>
   Number(/^PRD-(\d+)$/.exec(code)?.[1] ?? 0);
 export const productCodeText = (n: number) =>
   `PRD-${String(n).padStart(4, "0")}`;
@@ -1000,7 +1000,8 @@ export const lastCode = (
   );
 /** A row of a Settings list, as the name checks read it. */
 type NamedRow = { id: string; name: string; removed?: unknown; group?: string };
-const normName = (name = "") => name.trim().toLowerCase();
+/** A name as matched: trimmed, case-insensitive. */
+export const normName = (name = "") => name.trim().toLowerCase();
 /** Why row `id` of `rows` may not go by `name`: another row of the list already does
  *  (trimmed, any case), a deleted one too, which can be restored instead; "" when none.
  *  `liveOnly`: only a live row counts (a row being restored). `group`: only rows of the

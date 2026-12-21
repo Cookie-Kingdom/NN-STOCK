@@ -42,3 +42,23 @@ export function useChartPointer(count: number) {
     },
   };
 }
+
+/** The baht axis of a bar chart over `values`, from at least 0 to 100: its grid `lines`, a
+ *  step of 1, 2, 2.5 or 5 times a power of ten apart (about four), and `y`, a value's height
+ *  in percent of the plot. */
+export function chartAxis(values: number[]) {
+  const high = Math.max(100, ...values);
+  const low = Math.min(0, ...values);
+  const raw = (high - low) / 4;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw)!;
+  const top = Math.ceil(high / step) * step;
+  const bottom = Math.floor(low / step) * step;
+  return {
+    y: (value: number) => ((value - bottom) / (top - bottom)) * 100,
+    lines: Array.from(
+      { length: Math.round((top - bottom) / step) + 1 },
+      (_, i) => bottom + i * step,
+    ),
+  };
+}

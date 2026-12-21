@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -27,7 +27,7 @@ import { shiftDays } from "@/lib/pickers";
 import {
   advances,
   cashBetween,
-  cashOpening,
+  cashCarried,
   editBlock,
   incomeStatuses,
   incomeTypes,
@@ -69,6 +69,12 @@ const folded = (pairs: [string, ReactNode][]) => (
   </Caption>
 );
 
+/** Whether `e` is a `kind` note jotted for `project`. */
+const noteOf = (e: Entry, kind: "income" | "expense", project: string) =>
+  e.kind === kind &&
+  e.values.purpose === "project" &&
+  e.values.project === project;
+
 /** The project's money as it really moved, both ways, by month or by year. From the top: the
  *  cash position (what came in, what left the shop, what is left of the two, and what is
  *  still to pay as of today), then whose pocket the money out left
@@ -92,27 +98,29 @@ export function FinancePage({
   const { account, today } = ws;
   const shop = project === shopProject;
   const outOnly = account.role === "manager";
-  const ofProject = (e: Entry) =>
-    e.values.purpose === "project" && e.values.project === project;
-  const isIncome = (e: Entry) => e.kind === "income" && ofProject(e);
-  const isExpense = (e: Entry) => e.kind === "expense" && ofProject(e);
+  const isIncome = (e: Entry) => noteOf(e, "income", project);
+  const isExpense = (e: Entry) => noteOf(e, "expense", project);
   // A read-only resolved view excludes shop-wide payments; edits always use the full ws.db.
-  const db = shop
-    ? ws.db
-    : {
-        ...ws.db,
-        lots: [],
-        entries: liveEntries(ws.db).filter((e) => isIncome(e) || isExpense(e)),
-      };
+  // Built once per db and project, not on every render.
+  const db = useMemo(
+    () =>
+      project === shopProject
+        ? ws.db
+        : {
+            ...ws.db,
+            lots: [],
+            entries: liveEntries(ws.db).filter(
+              (e) =>
+                noteOf(e, "income", project) || noteOf(e, "expense", project),
+            ),
+          },
+    [ws.db, project],
+  );
   const { remove } = useEntryActions(ws);
   const { view, key, span, control } = usePeriod(db, today);
   const [show, setShow] = useState<"all" | "in" | "out">("all");
   const cash = cashBetween(db, key, `${key}~`, project);
-  // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
-  const before = cashBetween(db, "", key, project);
-  const carried = before.received
-    .minus(before.paid)
-    .plus(cashOpening(db, `${key}~`, project));
+  const carried = cashCarried(db, key, project);
   const balances = supplierBalances(db);
   const advanced = advances(db, project);
   const due = receivables(db);

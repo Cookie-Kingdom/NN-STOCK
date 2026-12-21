@@ -39,7 +39,7 @@ function parseMinor(
   return (m[1] ? -minor : minor) + 0;
 }
 
-export type ParseOptions = { label?: string; signed?: boolean };
+type ParseOptions = { label?: string; signed?: boolean };
 
 /** Baht, held in satang. May be negative: a loss, a balance owed, a refund. */
 export class Money {

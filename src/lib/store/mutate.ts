@@ -440,6 +440,9 @@ function noteValues(
     let value = (input[f.key] ?? "").trim();
     if (value && f.type === "number")
       value = typedFigure(f.label, f.unit, value, f.signed, kept[f.key]);
+    // An old note's fraction stays as saved when its edit leaves it unchanged.
+    if (value && f.integer && value !== kept[f.key]?.trim())
+      assert(Number.isInteger(Number(value)), `${f.label}: ใส่จำนวนเต็ม`);
     if (value && f.type === "date") assert(isDay(value), `เลือก${f.label}`);
     if (value && f.type === "time")
       assert(
@@ -1568,7 +1571,7 @@ export function mutate(
     /* A PO line that a note takes from keeps its kinds of meat: removed or retyped, the stock
      * and cost it carried would move. A line may be added any time. A PO saved before lines (no
      * `items` before or after) is edited as before, and a line with no output yet (saved before
-     * the raw/cooked split) may still be mapped to one (docs/raw-cooked-migration.md). */
+     * the raw/cooked split) may still be mapped to one. */
     if (
       (note === "purchase" || note === "smokeOrder") &&
       (target.values.items || values.items)
@@ -1961,6 +1964,8 @@ export function adjustStock(
     ? { name: meat.id }
     : skuCatalogue(db).find((i) => i.sku === input.sku);
   assert(item, "ไม่พบรายการนี้ กรุณาเปิดรายการใหม่");
+  // Central meat is the meat stock page's (centralMeatStock), which reads no stockAdjust.
+  assert(!(meat && input.place === centralPlace), forbidden);
   const target = Number(input.qty);
   assert(
     input.qty.trim() &&

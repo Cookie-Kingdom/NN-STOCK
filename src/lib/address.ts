@@ -4,7 +4,7 @@
  * (2026-12-11 to 12-16) holds JSON `{ house, moo, … }`: read here, it prints as one line with
  * its prefixes until it is edited, which saves it as text. */
 
-export type AddressParts = Partial<
+type AddressParts = Partial<
   Record<
     | "house"
     | "moo"

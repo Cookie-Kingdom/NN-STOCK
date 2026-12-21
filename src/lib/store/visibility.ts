@@ -66,7 +66,7 @@ export function visibleNotes(db: Database, by: Actor): Entry[] {
 }
 /** What a row of the Daily Log did: a note jotted, an edit, a delete, or the delete of a
  *  change (`undo`: it puts a deleted note back, or an edit's old values). */
-export type LogAction = "jot" | "edit" | "void" | "undo";
+type LogAction = "jot" | "edit" | "void" | "undo";
 export type LogGroup = "all" | "lot" | "money" | "branch";
 export type LogRow = {
   /** The entry that was saved: the note itself, or the change. */

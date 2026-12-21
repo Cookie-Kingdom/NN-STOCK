@@ -79,7 +79,7 @@ export const shownFields = (list: Field[], draft: Values) =>
   list.filter((f) => !f.when || f.when(draft));
 
 /** One field of a note being edited in place, as its form's control would be. */
-export function NoteEditCell({
+function NoteEditCell({
   field: f,
   edit,
   autoFocus,

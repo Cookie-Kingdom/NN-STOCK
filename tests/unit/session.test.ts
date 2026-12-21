@@ -10,19 +10,38 @@ import {
  * `access-<id>` / `refresh-<id>`. session.ts reads `window` at import, so the stand-ins for it
  * are made in the hoisted block. */
 const mocks = vi.hoisted(() => {
-  const storage = new Map<string, string>();
+  // Stored by a build that kept the Owner's tokens: session.ts must drop them on load.
+  const storage = new Map<string, string>([
+    [
+      "saved-accounts",
+      JSON.stringify([
+        {
+          id: "owner",
+          name: "Owner",
+          access_token: "access-owner",
+          refresh_token: "refresh-owner",
+        },
+      ]),
+    ],
+  ]);
+  const written: string[] = [];
   Object.assign(globalThis, {
     window: {
       addEventListener() {},
       localStorage: {
         getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => storage.set(key, value),
+        setItem: (key: string, value: string) => {
+          written.push(value);
+          storage.set(key, value);
+        },
       },
     },
   });
   return {
     storage,
+    written,
     user: null as string | null,
+    getUser: vi.fn(),
     setSession: vi.fn(),
     signOut: vi.fn(),
     authEvent: (() => {}) as (event: string, session: unknown) => void,
@@ -69,10 +88,15 @@ vi.mock("@/lib/supabase/browser", () => ({
     return {
       from: () => query,
       auth: {
-        getUser: async () => ({
-          data: { user: mocks.user && { id: mocks.user } },
-          error: null,
-        }),
+        getUser: async () => (
+          mocks.getUser(),
+          {
+            data: {
+              user: mocks.user && { id: mocks.user, email: `${mocks.user}@x` },
+            },
+            error: null,
+          }
+        ),
         getSession: async () => ({
           data: { session: mocks.user && sessionOf(mocks.user) },
         }),
@@ -101,19 +125,20 @@ beforeEach(async () => {
   await signIn("minburi", "");
 });
 
-test("each account that signs in is saved with its own tokens", () => {
+test("Owner tokens stored before are dropped on load", () => {
+  expect(JSON.parse(mocks.written[0])).toEqual([
+    { id: "owner", name: "Owner" },
+  ]);
+});
+
+test("each account that signs in is saved with its own tokens, the Owner with none", () => {
   expect(saved()).toEqual([
-    {
-      id: "owner",
-      name: "Owner",
-      userId: "owner",
-      access_token: "access-owner",
-      refresh_token: "refresh-owner",
-    },
+    { id: "owner", name: "Owner", userId: "owner", email: "owner@x" },
     {
       id: "minburi",
       name: "สาขามีนบุรี",
       userId: "minburi",
+      email: "minburi@x",
       access_token: "access-minburi",
       refresh_token: "refresh-minburi",
     },
@@ -126,35 +151,50 @@ test("an L1_MANAGER profile opens the Manager account", async () => {
 });
 
 test("switching opens the saved session of the target and signs nobody out", async () => {
+  await signIn("manager", "");
   mocks.setSession.mockImplementation(async () => {
-    mocks.user = "owner";
+    mocks.user = "minburi";
     return { error: null };
   });
-  expect(await switchAccount("owner")).toBe("");
+  expect(await switchAccount("minburi")).toBe("");
   expect(mocks.setSession).toHaveBeenCalledWith({
-    access_token: "access-owner",
-    refresh_token: "refresh-owner",
+    access_token: "access-minburi",
+    refresh_token: "refresh-minburi",
   });
   expect(mocks.signOut).not.toHaveBeenCalled();
-  expect(saved().map((a) => a.id)).toEqual(["owner", "minburi"]);
+  expect(saved().map((a) => a.id)).toEqual(["owner", "minburi", "manager"]);
 });
 
-test("an auth event with a new session rotates that user's saved tokens", () => {
+test("an auth event with a new session rotates that user's saved tokens, never the Owner's", () => {
   mocks.authEvent("TOKEN_REFRESHED", {
-    user: { id: "owner" },
+    user: { id: "minburi" },
     access_token: "access-2",
     refresh_token: "refresh-2",
   });
-  expect(saved()).toMatchObject([
-    { id: "owner", access_token: "access-2", refresh_token: "refresh-2" },
-    { id: "minburi", refresh_token: "refresh-minburi" },
-  ]);
+  mocks.authEvent("TOKEN_REFRESHED", sessionOf("owner"));
+  expect(saved()[0]).not.toHaveProperty("access_token");
+  expect(saved()[1]).toMatchObject({
+    access_token: "access-2",
+    refresh_token: "refresh-2",
+  });
 });
 
 test("a saved session that no longer works is forgotten, with a message", async () => {
+  await signIn("manager", "");
   mocks.setSession.mockResolvedValue({ error: new Error("expired") });
-  expect(await switchAccount("owner")).toMatch("หมดอายุ");
-  expect(saved().map((a) => a.id)).toEqual(["minburi"]);
+  expect(await switchAccount("minburi")).toMatch("หมดอายุ");
+  expect(saved().map((a) => a.id)).toEqual(["owner", "manager"]);
+});
+
+test("SIGNED_IN for the open user (a return to the tab) re-reads nothing; another user is read", async () => {
+  mocks.getUser.mockClear();
+  mocks.authEvent("SIGNED_IN", sessionOf("minburi"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(mocks.getUser).not.toHaveBeenCalled();
+  mocks.user = "owner";
+  mocks.authEvent("SIGNED_IN", sessionOf("owner"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(mocks.getUser).toHaveBeenCalledOnce();
 });
 
 test("explicit sign out revokes only the current session and keeps other saved accounts", async () => {

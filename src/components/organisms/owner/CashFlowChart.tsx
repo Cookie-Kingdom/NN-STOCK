@@ -5,16 +5,9 @@ import { plainNumber } from "@/lib/format";
 import type { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { ChartTable, Num } from "./PlTable";
-import { useChartPointer } from "./useChartPointer";
+import { chartAxis, useChartPointer } from "./useChartPointer";
 
 export type FlowBar = { label: string; title: string; in: Money; out: Money };
-
-/** The step of an axis of about four lines over `range`, as `RevenueChart` steps its own. */
-function niceStep(range: number) {
-  const raw = range / 4;
-  const pow = 10 ** Math.floor(Math.log10(raw));
-  return [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw)!;
-}
 
 /** The tone of money in less money out: a balance, red below zero and blue otherwise (its
  *  figure has a minus below zero and never a plus). */
@@ -47,17 +40,8 @@ export function CashFlowChart({
   const all = bars.flatMap((bar, i) =>
     outOnly ? [bar.out.baht] : [bar.in.baht, bar.out.baht, nets[i].baht],
   );
-  const high = Math.max(100, ...all);
-  const low = Math.min(0, ...all);
-  const step = niceStep(high - low);
-  const top = Math.ceil(high / step) * step;
-  const bottom = Math.floor(low / step) * step;
-  const y = (value: number) => ((value - bottom) / (top - bottom)) * 100;
+  const { y, lines } = chartAxis(all);
   const x = (index: number) => ((index + 0.5) / bars.length) * 100;
-  const lines = Array.from(
-    { length: Math.round((top - bottom) / step) + 1 },
-    (_, i) => bottom + i * step,
-  );
   const active = bars[at];
   // Where the arrow keys start: the newest bucket with money in it.
   const last = Math.max(0, bars.findLastIndex(moved));

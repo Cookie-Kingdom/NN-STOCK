@@ -148,18 +148,27 @@ async function localRequest(init?: RequestInit): Promise<RowResult> {
  * before it: a request that never settles (stalled fetch, auth session read that never
  * resolves) would leave every later save unsent with no message until a reload. */
 const REQUEST_TIMEOUT_MS = 20_000;
+/* A save that timed out may still commit: writeDatabase waits this much longer for it before it
+ * reloads and decides, so a late commit reads as saved (not entered twice), and the queue still
+ * frees after 90 s in all. */
+const LATE_SAVE_TIMEOUT_MS = 70_000;
+/** On a timeout the result carries `late`, the request still running. */
 function withTimeout<
   T extends { data: unknown; error: { message: string } | null },
->(request: PromiseLike<T>): Promise<T> {
+>(
+  request: PromiseLike<T>,
+  ms = REQUEST_TIMEOUT_MS,
+): Promise<T & { late?: PromiseLike<T> }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<T>((resolve) => {
+  const timeout = new Promise<T & { late: PromiseLike<T> }>((resolve) => {
     timer = setTimeout(
       () =>
         resolve({
           data: null,
           error: { message: "เชื่อมต่อเซิร์ฟเวอร์ไม่ทันเวลา กรุณาลองใหม่" },
-        } as T),
-      REQUEST_TIMEOUT_MS,
+          late: request,
+        } as T & { late: PromiseLike<T> }),
+      ms,
     );
   });
   return Promise.race([Promise.resolve(request), timeout]).finally(() =>
@@ -180,7 +189,7 @@ function readRow(): Promise<RowResult> {
 function saveRow(
   payload: Database,
   expectedRevision: number | null,
-): Promise<SaveResult> {
+): Promise<SaveResult & { late?: PromiseLike<SaveResult> }> {
   if (!supabase)
     return localRequest({
       method: "POST",
@@ -201,7 +210,7 @@ function saveRow(
 function appendRow(
   delta: AppendDelta,
   expectedRevision: number | null,
-): Promise<SaveResult> {
+): Promise<SaveResult & { late?: PromiseLike<SaveResult> }> {
   if (!supabase)
     return localRequest({
       method: "POST",
@@ -273,21 +282,30 @@ export function resetDatabase() {
   notify();
 }
 
-function onAuthEvent(event: string) {
+/* The Supabase user whose data was last loaded. Supabase sends SIGNED_IN each time the tab
+ * becomes visible again; only another user (a switch, maybe made in another tab) needs a reload. */
+let loadedUser: string | undefined;
+function onAuthEvent(event: string, userId?: string) {
   // Deferred: Supabase warns that calling the client inside onAuthStateChange can deadlock.
   // A save in flight reloads on its own; adopting now would swap its optimistic change out
   // of the cache and its base (revision, stored history) out from under it.
   if (event === "SIGNED_IN")
     setTimeout(() => {
-      if (!pendingWrites) void loadDatabase(true);
+      if (pendingWrites || (loaded && userId && userId === loadedUser)) return;
+      loadedUser = userId;
+      void loadDatabase(true);
     }, 0);
   if (event === "SIGNED_OUT") resetDatabase();
 }
 if (supabase) {
   void supabase.auth.getSession().then(({ data }) => {
-    if (data.session) void loadDatabase(true);
+    if (!data.session) return;
+    loadedUser = data.session.user.id;
+    void loadDatabase(true);
   });
-  supabase.auth.onAuthStateChange(onAuthEvent);
+  supabase.auth.onAuthStateChange((event, session) =>
+    onAuthEvent(event, session?.user.id),
+  );
 } else if (typeof window !== "undefined") {
   // session.ts dispatches these in local mode.
   window.addEventListener("local-auth", (event) =>
@@ -356,6 +374,10 @@ export function setSaveAppendOnly(next: boolean, manager = false) {
   appendOnly = next;
   managerSaves = manager;
 }
+/** 4 of the 5 MiB save_app_state takes from the Owner. */
+const WARN_STATE_BYTES = 4 * 1024 * 1024;
+// Once per page load: every save past the mark would bury the Owner in toasts.
+let warnedSize = false;
 /* save_app_state raises the stale revision as PT409 (HTTP 409), never 40001: PostgREST retries
  * 40001 forever. The local API sends only the message. A save built on a
  * history that a reload has since replaced comes back as "Existing history cannot be
@@ -420,6 +442,16 @@ function writeDatabase(
   const delta = appendOnly
     ? appendDelta(stored?.payload ?? {}, portable)
     : null;
+  // save_app_state refuses the Owner's payload past 5 MiB: warn well before, don't block.
+  if (!delta && !warnedSize) {
+    const bytes = new TextEncoder().encode(JSON.stringify(portable)).length;
+    if (bytes > WARN_STATE_BYTES) {
+      warnedSize = true;
+      reportError(
+        `ข้อมูลใกล้เต็มที่ระบบรับได้ (${(bytes / 1024 / 1024).toFixed(1)} MB จาก 5 MB) กรุณาแจ้งผู้ดูแลระบบ`,
+      );
+    }
+  }
   stored = {
     payload: portable,
     count: db.entries.length,
@@ -442,9 +474,13 @@ function writeDatabase(
         );
         return "failed" as const;
       }
-      const { data: row, error } = delta
+      let result = delta
         ? await appendRow(delta, revision)
         : await saveRow(portable, revision);
+      // Timed out: wait for the request itself before the reload below decides what landed.
+      if (result.late)
+        result = await withTimeout(result.late, LATE_SAVE_TIMEOUT_MS);
+      const { data: row, error } = result;
       if (gen !== generation) return "failed" as const;
       if (error) {
         const reloaded = await loadDatabase();

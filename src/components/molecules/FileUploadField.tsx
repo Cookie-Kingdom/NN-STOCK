@@ -58,7 +58,7 @@ function megabytes(bytes: number) {
 }
 
 /** "1.3 MB", or "420 KB" under 1 MB. */
-export function sizeText(bytes: number) {
+function sizeText(bytes: number) {
   return bytes < MB
     ? `${Math.max(1, Math.round(bytes / 1024))} KB`
     : `${megabytes(bytes)} MB`;

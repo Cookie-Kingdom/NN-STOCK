@@ -33,10 +33,12 @@ import {
   ingredientType,
   live,
   materialList,
+  moveConfigRow,
   mutate,
   nameTaken,
   purgeBlock,
   purgeConfigRow,
+  restoreConfigRow,
   type Database,
   type Material,
   type Values,
@@ -262,40 +264,46 @@ export function MaterialsDialog({
       (row.sku ?? "").toLowerCase().includes(word) ||
       row.name.toLowerCase().includes(word),
   );
-  /** Moves row `id` past the next live row up or down. */
+  /** Moves row `id` past the next live row up or down (`moveConfigRow`). */
   const move = (id: string, step: -1 | 1) => {
     setError("");
-    return run(() =>
-      saved((now) => {
-        const at = now.findIndex((row) => row.id === id);
-        const to = nextLive(now, at, step);
-        if (at < 0 || to < 0) throw new Error("เลื่อนแถวนี้ไม่ได้แล้ว");
-        const next = [...now];
-        next.splice(to, 0, ...next.splice(at, 1));
-        return next;
-      }),
-    );
+    return run(() => {
+      const latest = latestDatabase();
+      const all = read(latest);
+      const next = nextLive(
+        all,
+        all.findIndex((row) => row.id === id),
+        step,
+      );
+      if (next < 0) throw new Error("เลื่อนแถวนี้ไม่ได้แล้ว");
+      // `moveConfigRow` counts places in the list as stored, which for the ingredients may
+      // hold rows `read` leaves out: go to where the neighbour stands there.
+      const stored: Values[] =
+        key === "materialList" ? all : JSON.parse(latest.config[key] || "[]");
+      const to = stored.findIndex((row) => row.id === all[next].id);
+      return moveConfigRow(latest, account, key, id, Math.max(to, 0), today);
+    });
   };
-  /** Deletes row `id` (kept as `removed`), or with `back` restores it. */
-  const remove = async (row: Values, back = false) => {
+  /** Deletes row `row` (kept as `removed`). */
+  const remove = async (row: Values) => {
     setError("");
     const next = await run(() =>
       saved((now) =>
-        now.map((x) =>
-          x.id !== row.id
-            ? x
-            : back
-              ? Object.fromEntries(
-                  Object.entries(x).filter(([key]) => key !== "removed"),
-                )
-              : { ...x, removed: "1" },
-        ),
+        now.map((x) => (x.id !== row.id ? x : { ...x, removed: "1" })),
       ),
     );
     if (next) {
       setRemoving(null);
-      ws.setToast(`${back ? "กู้คืนแล้ว" : "ลบแล้ว"}: ${row.name}`);
+      ws.setToast(`ลบแล้ว: ${row.name}`);
     }
+  };
+  /** Puts deleted row `row` back in the list (`restoreConfigRow`). */
+  const restore = async (row: Values) => {
+    setError("");
+    const next = await run(() =>
+      restoreConfigRow(latestDatabase(), account, key, row.id, today),
+    );
+    if (next) ws.setToast(`กู้คืนแล้ว: ${row.name}`);
   };
   /** Takes deleted row `row` out of the list for good (`purgeConfigRow`). */
   const purge = async (row: Values) => {
@@ -401,7 +409,7 @@ export function MaterialsDialog({
                       <RestoreButton
                         name={row.name}
                         disabled={busy}
-                        onRestore={() => remove(row, true)}
+                        onRestore={() => restore(row)}
                       />
                       <PurgeButton
                         name={row.name}

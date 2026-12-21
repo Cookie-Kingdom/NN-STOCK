@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
@@ -100,6 +107,7 @@ import {
   type Values,
 } from "@/lib/store";
 import { ledgerStatuses } from "@/lib/store/ledger";
+import { normName } from "@/lib/store/model";
 import { cn } from "@/lib/utils";
 
 /** The workspace's dialogs, floating over the page so it stays where it was: the note being
@@ -117,10 +125,16 @@ export function Composer({ ws }: { ws: Workspace }) {
  *  buttons or a todo), or with `editId` the same form on that entry. */
 function DraftDialog({ ws }: { ws: Workspace }) {
   const { draft, db, account } = ws;
+  const editId = draft?.editId;
+  // Found once per change, not on every render: visibleNotes sorts the whole log.
+  const target = useMemo(
+    () =>
+      editId
+        ? visibleNotes(db, account).find((e) => e.id === editId)
+        : undefined,
+    [db, account, editId],
+  );
   if (!draft) return null;
-  const target = draft.editId
-    ? visibleNotes(db, account).find((e) => e.id === draft.editId)
-    : undefined;
   const kind = target ? (target.kind as NoteKind) : draft.kind;
   // No kind, or an entry deleted on another device while its edit was opening.
   if (!kind || (draft.editId && !target)) return null;
@@ -246,6 +260,15 @@ function NoteForm({
   target?: Entry;
 }) {
   const { db, account, today } = ws;
+  // The log without the note being edited, kept while `db` stays so derived caches hit.
+  const targetId = target?.id;
+  const rest = useMemo(
+    () =>
+      targetId
+        ? { ...db, entries: db.entries.filter((e) => e.id !== targetId) }
+        : db,
+    [db, targetId],
+  );
   const info = kindInfo[kind];
   /* An edit is checked as a note by the account that recorded it (mutate's `recorder`), so
    * the form offers that account's choices: its categories, its branch. */
@@ -436,7 +459,7 @@ function NoteForm({
           (p) => !p.removed || typedPeople.some((row) => productQty(p, row)),
         ),
       )
-    : noteFigures(kind, db, lotId, values, date, target);
+    : noteFigures(kind, db, rest, lotId, values, date, target);
   const size = figures || shown.length > 8 ? "lg" : "md";
   // No rail while there is nothing to show in it (e.g. no round picked yet).
   const rail = figures?.rows.length || figures?.note ? figures : null;
@@ -995,6 +1018,8 @@ function lineCheck(values: Values) {
 function noteFigures(
   kind: NoteKind,
   db: Database,
+  /** `db` without the note being edited. */
+  rest: Database,
   lotId: string,
   v: Values,
   date: string,
@@ -1003,9 +1028,6 @@ function noteFigures(
   const typed = (key: string) => v[key] && Number.isFinite(Number(v[key]));
   if (kind === "transfer" && !lotId && v.meatType) {
     // What each place holds of the meat now (without the note being edited) and after this.
-    const rest = target
-      ? { ...db, entries: db.entries.filter((e) => e.id !== target.id) }
-      : db;
     const typedKg = Weight.parse(v.qty ?? "");
     const kg = typeof typedKg === "string" ? null : typedKg;
     const place = (at: string | undefined, sign: 1 | -1): Figures["rows"] => {
@@ -1186,11 +1208,14 @@ function noteFigures(
       { label: "ยอดจ่ายครั้งนี้", value: amount.format() },
     ];
     if (!v.supplier) return { rows };
-    const balance = supplierBalances(db).find((b) => b.supplier === v.supplier);
+    // Balances group a supplier's name trimmed and in any case.
+    const balance = supplierBalances(db).find(
+      (b) => normName(b.supplier) === normName(v.supplier),
+    );
     // An edit: the saved balance already counts this payment (and its bill), so take the
     // saved one back out before laying what is typed over it.
     const own =
-      balance && target?.values.supplier === v.supplier
+      balance && normName(target?.values.supplier) === normName(v.supplier)
         ? money(target?.values, "amount").minus(
             money(target?.values, "fullAmount"),
           )

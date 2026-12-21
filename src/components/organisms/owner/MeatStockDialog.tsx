@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { Input } from "@/components/atoms/Input";
@@ -42,7 +42,10 @@ export function MeatStockDialog({
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const newType = selected === "new";
   const title = "เพิ่มเนื้อ";
-  const balance = centralMeatStock(ws.db, selected);
+  const balance = useMemo(
+    () => centralMeatStock(ws.db, selected),
+    [ws.db, selected],
+  );
   const valid =
     selected &&
     kg.trim() &&

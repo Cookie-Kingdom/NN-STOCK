@@ -34,7 +34,7 @@ import { periodName, rangeBuckets, shiftKey, stepName } from "@/lib/period";
 import {
   advances,
   cashBetween,
-  cashOpening,
+  cashCarried,
   editBlock,
   ledgerPurposes,
   ledgerRows,
@@ -279,7 +279,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const { from, to } = range;
   const month = today.slice(0, 7);
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a filter.
-  const { all, live, summary, cash, before, previous, owing } = useMemo(() => {
+  const { all, live, summary, cash, carried, previous, owing } = useMemo(() => {
     // The table, its filter and the sheet name a project, not its slug.
     const all = ledgerRows(db).map((row) => ({
       ...row,
@@ -290,9 +290,9 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
       // A Finance row is of the note it was worked out from (a payment, a branch's sale or
       // gift box): its 「แก้ไข」 and 「ลบ」 act on that note.
       live: new Map(liveEntries(db).map((e) => [e.id, e])),
-      summary: ledgerSummary(all, month),
+      summary: ledgerSummary(all),
       cash: cashBetween(db, month, `${month}~`),
-      before: cashBetween(db, "", month),
+      carried: cashCarried(db, month),
       previous: cashBetween(db, shiftKey(month, -1), `${shiftKey(month, -1)}~`),
       owing: advances(db).filter((person) => person.left.isPositive()),
     };
@@ -541,9 +541,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
         <MoneySummary
           period={periodName(month)}
           {...(!outOnly && {
-            carried: before.received
-              .minus(before.paid)
-              .plus(cashOpening(db, `${month}~`)),
+            carried,
             received: {
               amount: cash.received,
               note: (

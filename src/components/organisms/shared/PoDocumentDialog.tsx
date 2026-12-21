@@ -1,36 +1,34 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/atoms/Button";
-import { DatePicker } from "@/components/atoms/DatePicker";
-import { Input } from "@/components/atoms/Input";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
   DocumentPrintButton,
-  RECEIPT_LINES_PER_PAGE,
   poPaperHtml,
 } from "@/components/molecules/DocumentPrintButton";
-import { FormField } from "@/components/molecules/FormField";
+import {
+  DocumentDialog,
+  NumberDateFields,
+  documentChange,
+  paperPages,
+} from "@/components/organisms/shared/documentParts";
 import { EntryFieldControl } from "@/components/organisms/shared/EntryFieldControl";
 import {
   FieldSections,
   FiguresPanel,
   FormFooter,
   SaveButton,
-  fullDay,
 } from "@/components/organisms/shared/formParts";
 import {
   purchaseOrderRows,
   smokeOrderPrintRows,
 } from "@/components/organisms/shared/documentRows";
-import { RECEIPT_CSS } from "@/components/organisms/shared/printDocumentCss";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { useLogoSrc } from "@/lib/attachment-store";
 import { defaults, fields } from "@/lib/forms";
-import { latestDatabase } from "@/lib/persistence";
 import {
-  mutate,
   meatItem,
   nextNumberPreview,
   orderLines,
@@ -44,14 +42,6 @@ import { Money, Quantity, Weight } from "@/lib/units";
 const documentTitle = {
   purchase: "Purchase Order",
   smokeOrder: "Smoke Service Purchase Order",
-};
-
-/** The A4 paper in CSS px, as RECEIPT_CSS lays it (210 × 297mm at 96 per inch, / 1.26), and the
- *  gap between pages. */
-const A4 = {
-  width: (210 * 96) / 25.4 / 1.26,
-  height: (297 * 96) / 25.4 / 1.26,
-  gap: 24,
 };
 
 /**
@@ -82,9 +72,13 @@ export function PoDocumentDialog({
   onClose: () => void;
 }) {
   const { db, account, today } = ws;
-  const saved = entryId
-    ? visibleNotes(db, account).find((e) => e.id === entryId)
-    : undefined;
+  const saved = useMemo(
+    () =>
+      entryId
+        ? visibleNotes(db, account).find((e) => e.id === entryId)
+        : undefined,
+    [db, account, entryId],
+  );
   // A legacy PO รมควัน line 1 with no output reads as its raw kind: shown so until another is
   // picked, and not saved as its output (mutate would refuse a raw kind there).
   const first = saved && orderLines(saved.values, kind)[0];
@@ -114,18 +108,6 @@ export function PoDocumentDialog({
       : Number(values.serviceRate);
   const [checking, setChecking] = useState(false);
   const checkId = useId();
-  // The paper shows 1:1, as a ใบรับสินค้า's, scaled down only to fit a narrower column.
-  const frame = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0);
-  useEffect(() => {
-    const box = frame.current;
-    if (!box) return;
-    const fit = () => setScale(Math.min(1, box.clientWidth / A4.width));
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(box);
-    return () => watch.disconnect();
-  }, []);
 
   // The saved note's values keep its own choices (a removed supplier or kind of meat) offered.
   const shown = fields(kind, db, account, undefined, saved?.values).filter(
@@ -184,7 +166,6 @@ export function PoDocumentDialog({
       (a, line) => a + coreColumns.filter((key) => !line[key]).length,
       0,
     );
-  const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
 
   const save = async () => {
     setError("");
@@ -201,22 +182,8 @@ export function PoDocumentDialog({
           ),
         }
       : values;
-    const next = await run(() =>
-      saved
-        ? mutate(
-            latestDatabase(),
-            account,
-            "entryEdit",
-            {
-              targetId: saved.id,
-              values: JSON.stringify(input),
-              toDate: date,
-              toLotId: saved.lotId,
-            },
-            "",
-            today,
-          )
-        : mutate(latestDatabase(), account, kind, input, "", date),
+    const next = await run(
+      documentChange(account, kind, saved, input, date, today),
     );
     if (!next) return;
     ws.setToast(`${saved ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}`);
@@ -224,110 +191,20 @@ export function PoDocumentDialog({
   };
 
   return (
-    <Dialog
-      size="xl"
-      // Not while saving: the save closes the document itself when it lands.
-      onClose={saving ? () => {} : onClose}
+    <DocumentDialog
       title={titles[kind]}
-      subtitle={
-        <>
-          {number}
-          {date && ` · ${fullDay(date)}`}
-        </>
-      }
-    >
-      <form
-        noValidate
-        aria-label={titles[kind]}
-        className="flex min-h-0 flex-auto flex-col"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (price > 1000) setChecking(true);
-          else save();
-        }}
-      >
-        {/* Below lg the form and its paper stack in one scroll area: two nested scrollers
-            in a fixed-height grid each shrink to a sliver on a phone. */}
-        <div className="min-h-0 flex-auto overflow-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(440px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_minmax(700px,0.95fr)]">
-          <div className="flex flex-col gap-5 border-b border-border p-6.5 max-md:p-4 lg:overflow-auto lg:border-r lg:border-b-0">
-            <FieldSections
-              shown={shown}
-              whenTitle="ข้อมูลเอกสาร"
-              when={
-                <>
-                  <FormField label="เลขที่">
-                    <Input readOnly value={number} />
-                  </FormField>
-                  <FormField label="วันที่">
-                    <DatePicker
-                      title="วันที่"
-                      max={today}
-                      value={date}
-                      onChange={(next) => {
-                        setDate(next);
-                        setDirty(true);
-                      }}
-                    />
-                  </FormField>
-                </>
-              }
-              render={(f, first) => (
-                <EntryFieldControl
-                  key={f.key}
-                  field={f}
-                  autoFocus={first && !saved}
-                  values={values}
-                  set={set}
-                  onFile={() => {}}
-                  onFileError={setError}
-                />
-              )}
-            />
-            <FiguresPanel
-              className="rounded-lg border border-border p-4"
-              figures={{
-                rows: [
-                  { label: "จำนวน", value: row("จำนวน") },
-                  { label: "ราคา / กก.", value: row("ราคา / กก.") },
-                  {
-                    label: "ยอดรวมก่อน VAT",
-                    value: row("ยอดรวมก่อน VAT"),
-                    rule: true,
-                  },
-                ],
-              }}
-            />
-          </div>
-          <section
-            aria-label="Preview เอกสาร PO"
-            className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:overflow-auto"
-          >
-            <h3 className="m-0 text-label text-text-secondary">Preview</h3>
-            <style>{RECEIPT_CSS}</style>
-            <div
-              ref={frame}
-              className="shrink-0 overflow-hidden"
-              style={{
-                height: (pages * (A4.height + A4.gap) - A4.gap) * scale,
-              }}
-            >
-              <div
-                className="mx-auto origin-top-left"
-                style={{ width: A4.width, transform: `scale(${scale})` }}
-                // Escaped by poPaperHtml: the same markup the print popup writes.
-                dangerouslySetInnerHTML={{
-                  __html: poPaperHtml({
-                    title,
-                    number,
-                    rows,
-                    logo,
-                    draft: !clean,
-                  }),
-                }}
-              />
-            </div>
-          </section>
-        </div>
+      number={number}
+      date={date}
+      saving={saving}
+      onClose={onClose}
+      onSubmit={() => {
+        if (price > 1000) setChecking(true);
+        else save();
+      }}
+      previewLabel="Preview เอกสาร PO"
+      pages={paperPages(lines.length)}
+      html={poPaperHtml({ title, number, rows, logo, draft: !clean })}
+      footer={
         <FormFooter
           missing={core.length || coreColumns.length ? missing : undefined}
           error={error}
@@ -342,42 +219,85 @@ export function PoDocumentDialog({
           />
           <SaveButton saving={saving} disabled={clean} />
         </FormFooter>
-      </form>
-      {checking && (
-        <Dialog
-          title="ราคา / กก. เกิน 1,000 บาท"
-          size="sm"
-          alert={{ describedBy: checkId }}
-          onClose={() => setChecking(false)}
-        >
-          <div className="flex flex-col gap-4 px-6.5 pt-3 pb-6 max-md:px-4 max-md:pb-4">
-            <p id={checkId} className="m-0 text-body-sm text-text-secondary">
-              {kind === "purchase" ? "ราคา / กก." : "ราคาค่ารม / กก."}{" "}
-              ที่กรอกคือ {Money.of(price).format()}{" "}
-              ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
-            </p>
-            <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
-              <Button
-                tone="danger"
-                data-autofocus
-                onClick={() => setChecking(false)}
-              >
-                ยกเลิก
-              </Button>
-              <Button
-                tone="success"
-                variant="primary"
-                onClick={() => {
-                  setChecking(false);
-                  save();
-                }}
-              >
-                ยืนยัน
-              </Button>
+      }
+      extra={
+        checking && (
+          <Dialog
+            title="ราคา / กก. เกิน 1,000 บาท"
+            size="sm"
+            alert={{ describedBy: checkId }}
+            onClose={() => setChecking(false)}
+          >
+            <div className="flex flex-col gap-4 px-6.5 pt-3 pb-6 max-md:px-4 max-md:pb-4">
+              <p id={checkId} className="m-0 text-body-sm text-text-secondary">
+                {kind === "purchase" ? "ราคา / กก." : "ราคาค่ารม / กก."}{" "}
+                ที่กรอกคือ {Money.of(price).format()}{" "}
+                ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
+              </p>
+              <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
+                <Button
+                  tone="danger"
+                  data-autofocus
+                  onClick={() => setChecking(false)}
+                >
+                  ยกเลิก
+                </Button>
+                <Button
+                  tone="success"
+                  variant="primary"
+                  onClick={() => {
+                    setChecking(false);
+                    save();
+                  }}
+                >
+                  ยืนยัน
+                </Button>
+              </div>
             </div>
-          </div>
-        </Dialog>
-      )}
-    </Dialog>
+          </Dialog>
+        )
+      }
+    >
+      <FieldSections
+        shown={shown}
+        whenTitle="ข้อมูลเอกสาร"
+        when={
+          <NumberDateFields
+            number={number}
+            date={date}
+            today={today}
+            onDate={(next) => {
+              setDate(next);
+              setDirty(true);
+            }}
+          />
+        }
+        render={(f, first) => (
+          <EntryFieldControl
+            key={f.key}
+            field={f}
+            autoFocus={first && !saved}
+            values={values}
+            set={set}
+            onFile={() => {}}
+            onFileError={setError}
+          />
+        )}
+      />
+      <FiguresPanel
+        className="rounded-lg border border-border p-4"
+        figures={{
+          rows: [
+            { label: "จำนวน", value: row("จำนวน") },
+            { label: "ราคา / กก.", value: row("ราคา / กก.") },
+            {
+              label: "ยอดรวมก่อน VAT",
+              value: row("ยอดรวมก่อน VAT"),
+              rule: true,
+            },
+          ],
+        }}
+      />
+    </DocumentDialog>
   );
 }

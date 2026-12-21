@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   allRows,
   choices,
@@ -34,6 +34,7 @@ const pagesOf = {
     "Settings",
     // Nerdnuea x Paragon's.
     "Finance",
+    "Settings",
   ],
   saladaeng: ["Sales", "Stock", "Inventory", "Daily Log"],
   minburi: ["Sales", "Stock", "Inventory", "Daily Log"],
@@ -48,7 +49,7 @@ const confirmButtons = (page: Page) =>
 const serverCopy = async (page: Page) =>
   (await (await page.request.get("/api/local-db")).json()).payload;
 
-test("1 · V2-ACC-09 Owner has 11 pages, Branch 4, all named in English", async ({
+test("1 · V2-ACC-09 Owner has 12 pages, Branch 4, all named in English", async ({
   page,
 }) => {
   await start(page, "sample");
@@ -72,13 +73,18 @@ test("1 · V2-ACC-09 Owner has 11 pages, Branch 4, all named in English", async 
   await signInAs(page, "owner");
   await openPage(page, "Overview", true);
   await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/overview$/);
-  // The catalogue lists are on Product, the numbers on Settings, outside every project.
-  await openPage(page, "Product");
-  await expect(page).toHaveURL(/\/owner\/product$/);
-  await expect(region(page, "ช่องทางขาย")).toBeVisible();
-  await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toHaveCount(0);
+  // The catalogue lists such as the sales channels are on the shop's Settings, outside every
+  // project; the numbers on Nerdnuea x Delivery's Settings (`ProjectSettingsPage`).
   await openPage(page, "Settings");
   await expect(page).toHaveURL(/\/owner\/settings$/);
+  await expect(region(page, "ช่องทางขาย")).toBeVisible();
+  await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toHaveCount(0);
+  // The second of the three: the shop's, Nerdnuea x Delivery's, Nerdnuea x Paragon's.
+  await nav(page)
+    .getByRole("button", { name: "Settings", exact: true })
+    .nth(1)
+    .click();
+  await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/settings$/);
   await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toBeVisible();
   await expect(region(page, "ช่องทางขาย")).toHaveCount(0);
   // A page the account does not have is not reachable by its address either.
@@ -176,7 +182,20 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   );
 });
 
-test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญชี, and switch between them with no password", async ({
+/** Presses the Owner in a saved-accounts list: unlike any other account it asks for its
+ * password, under the list, its email filled in and fixed. */
+async function openOwner(page: Page, list: Locator) {
+  await list.getByRole("button", { name: /^Owner/ }).click();
+  const password = page.getByLabel("รหัสผ่านของ Owner");
+  await expect(password).toBeFocused();
+  const step = page.locator("form").filter({ has: password });
+  await expect(step.getByLabel("อีเมล")).toHaveValue("owner@local.test");
+  await expect(step.getByLabel("อีเมล")).not.toBeEditable();
+  await password.fill("local-test");
+  await step.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).click();
+}
+
+test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญชี, switch to it with no password and back to the Owner with its password", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -199,24 +218,24 @@ test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญช
   await expect(page).toHaveURL(/\/branch/);
   await expect(h1(page)).toHaveText("Stock");
 
-  // Back and forth, never asked for a password.
-  for (const [name, path, home] of [
-    ["Owner", /\/owner/, "Overview"],
-    ["สาขาศาลาแดง", /\/branch/, "Stock"],
-  ] as const) {
-    await openPanel();
-    await panel.getByRole("button", { name: new RegExp(`^${name}`) }).click();
-    await expect(page).toHaveURL(path);
-    await expect(h1(page)).toHaveText(home);
-    await expect(page.getByLabel("รหัสผ่าน")).toHaveCount(0);
-  }
+  // Back to the Owner asks for its password; to the branch, never.
+  await openPanel();
+  await openOwner(page, panel);
+  await expect(page).toHaveURL(/\/owner/);
+  await expect(h1(page)).toHaveText("Overview");
+  await expect(page.getByLabel("รหัสผ่าน")).toHaveCount(0);
+  await openPanel();
+  await panel.getByRole("button", { name: /^สาขาศาลาแดง/ }).click();
+  await expect(page).toHaveURL(/\/branch/);
+  await expect(h1(page)).toHaveText("Stock");
+  await expect(page.getByLabel("รหัสผ่าน")).toHaveCount(0);
   await openPanel();
   await expect(panel.locator('[aria-current="true"]')).toContainText(
     "สาขาศาลาแดง",
   );
   await page.keyboard.press("Escape");
 
-  // Signing out forgets that account alone: the Owner is still one press away.
+  // Signing out forgets that account alone: the Owner is still listed, behind its password.
   await page.getByRole("button", { name: "ออกจากระบบ" }).click();
   await page.getByRole("alertdialog").getByRole("button").last().click();
   await expect(
@@ -225,7 +244,7 @@ test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญช
   await expect(page.getByRole("button", { name: /^สาขาศาลาแดง/ })).toHaveCount(
     0,
   );
-  await page.getByRole("button", { name: /^Owner/ }).click();
+  await openOwner(page, page.getByRole("list"));
   await expect(h1(page)).toHaveText("Overview");
 });
 
@@ -237,7 +256,9 @@ test("V2-ACC a delayed Owner load cannot replace the branch cache after switchin
   const panel = region(page, "สลับบัญชี");
   const switchTo = async (name: string) => {
     await page.getByRole("button", { name: "สลับบัญชี", exact: true }).click();
-    await panel.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    if (name === "Owner") await openOwner(page, panel);
+    else
+      await panel.getByRole("button", { name: new RegExp(`^${name}`) }).click();
   };
   await page.getByRole("button", { name: "สลับบัญชี", exact: true }).click();
   await panel.getByRole("button", { name: "เพิ่มบัญชี" }).click();

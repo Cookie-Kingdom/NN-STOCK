@@ -2679,14 +2679,9 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     ]);
     expect(finance(d)[2].detail).toContain("700");
     expect(paid(d)).toEqual(out(d));
-    expect(ledgerSummary(ledgerRows(d), day.slice(0, 7))).toEqual({
+    expect(ledgerSummary(ledgerRows(d))).toEqual({
       reserved: Money.zero,
       waiting: 0,
-      paid: Money.of(1370),
-      paidBefore: Money.zero,
-      received: Money.zero,
-      receivedBefore: Money.zero,
-      pendingIn: { count: 0, amount: Money.zero },
     });
   });
 
@@ -2781,13 +2776,13 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
 });
 
 describe("ledger: summary", () => {
-  it("holds the pending POs' unpaid remainders, and sums what was paid per month", () => {
+  it("holds the pending POs' unpaid remainders", () => {
     const rows = ledgerRows(db);
     const waiting = rows.filter(
       (row) => row.source === "po" && row.status === "pending",
     );
     expect(waiting.length).toBeGreaterThan(0);
-    expect(ledgerSummary(rows, "2026-09")).toMatchObject({
+    expect(ledgerSummary(rows)).toMatchObject({
       waiting: waiting.length,
       reserved: Money.of(322000 - 70000),
     });
@@ -2799,25 +2794,7 @@ describe("ledger: summary", () => {
       seed,
     );
     expect(ledgerRows(two)[0].poAmount).toEqual(Money.of(1.01));
-    expect(ledgerSummary(ledgerRows(two), "2026-09").reserved).toEqual(
-      Money.of(2.01),
-    );
-
-    const jot = (d: Database, date: string, values: Record<string, string>) =>
-      mutate(d, owner, "expense", { item: "x", ...values }, "", date);
-    let d = jot(seed, "2026-01-05", { amount: "100" });
-    d = jot(d, "2025-12-20", { amount: "50" });
-    d = jot(d, "2026-01-06", { amount: "900", status: "cancelled" });
-    // The month before January is December of the year before.
-    expect(ledgerSummary(ledgerRows(d), "2026-01")).toEqual({
-      reserved: Money.zero,
-      waiting: 0,
-      paid: Money.of(100),
-      paidBefore: Money.of(50),
-      received: Money.zero,
-      receivedBefore: Money.zero,
-      pendingIn: { count: 0, amount: Money.zero },
-    });
+    expect(ledgerSummary(ledgerRows(two)).reserved).toEqual(Money.of(2.01));
   });
 
   it("keeps a row saved with the retired เงินสดย่อย source, with no source", () => {
@@ -2901,9 +2878,6 @@ describe("Inventory: what the project owns", () => {
     ]);
     expect(projectAssets(d)).toHaveLength(1);
     expect(ledgerRows(d)).toEqual(accounting);
-    expect(ledgerSummary(ledgerRows(d), "2026-01")).toMatchObject({
-      paid: Money.of(10500),
-    });
     expect(accounting.find((row) => row.item === "ตู้เย็น")).toMatchObject({
       paid: Money.of(9000),
     });
@@ -3693,12 +3667,6 @@ describe("income (V2-PAY-09)", () => {
     expect(rows.find((row) => row.item === "a")).toMatchObject({
       direction: "out",
       statusLabel: "จ่ายแล้ว",
-    });
-    expect(ledgerSummary(rows, month)).toMatchObject({
-      paid: Money.of(80),
-      received: Money.of(1100),
-      receivedBefore: Money.of(5),
-      pendingIn: { count: 1, amount: Money.of(70) },
     });
     expect(projectAssets(d)).toEqual([]);
   });

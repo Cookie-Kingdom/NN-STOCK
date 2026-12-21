@@ -3,9 +3,12 @@
 import { useState } from "react";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
-import { Spinner } from "@/components/atoms/Spinner";
 import { Dialog } from "@/components/molecules/Dialog";
 import { FormField } from "@/components/molecules/FormField";
+import {
+  FormFooter,
+  SaveButton,
+} from "@/components/organisms/shared/formParts";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { latestDatabase } from "@/lib/persistence";
@@ -80,25 +83,18 @@ export function CreateProjectDialog({
             />
           </FormField>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-6.5 py-3 max-md:px-4">
-          {(error || refused) && (
-            <span role="alert" className="mr-auto text-body-sm text-danger">
-              {error || refused}
-            </span>
-          )}
-          <Button tone="danger" disabled={saving} onClick={onClose}>
+        <FormFooter error={error || refused}>
+          <Button
+            tone="danger"
+            variant="link"
+            className="min-h-11 px-2"
+            disabled={saving}
+            onClick={onClose}
+          >
             ยกเลิก
           </Button>
-          <Button
-            tone="success"
-            type="submit"
-            variant="primary"
-            disabled={!name.trim() || !!refused || saving}
-            icon={saving ? <Spinner /> : undefined}
-          >
-            {saving ? "กำลังบันทึก…" : "บันทึก"}
-          </Button>
-        </div>
+          <SaveButton saving={saving} disabled={!name.trim() || !!refused} />
+        </FormFooter>
       </form>
     </Dialog>
   );

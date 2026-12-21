@@ -1,6 +1,7 @@
 /** Figures recomputed from the entry log (stock, cost, yield, money); nothing here is stored.
  *  `today` is always a parameter (`YYYY-MM-DD`, Bangkok), so every function stays pure. */
 import { Money, Quantity, Weight, kgUnit } from "../units";
+import { cashOpening } from "./cash-opening";
 import {
   branches,
   canChange,
@@ -47,6 +48,7 @@ import {
   type Lot,
   type Values,
   unpack,
+  normName,
 } from "./model";
 const num = (v: Values, key: string) => Number(v[key] || 0);
 export const n = num;
@@ -120,6 +122,38 @@ function entryIndex(db: Database): EntryIndex {
   const index = { length: db.entries.length, voided, live, byKind };
   entryIndexes.set(db.entries, index);
   return index;
+}
+/** `make(db)` worked out once per log and reused, as entryIndex: keyed on the log, stale once
+ *  it grows, the lots or the config are replaced or a lot is added (mutate pushes a new PO's
+ *  lot in place). Read what it returns, never change it. */
+export function perLog<T>(make: (db: Database) => T) {
+  type Kept = {
+    length: number;
+    lots: Database["lots"];
+    lotCount: number;
+    config: Database["config"];
+    value: T;
+  };
+  const kept = new WeakMap<Entry[], Kept>();
+  return (db: Database): T => {
+    const cached = kept.get(db.entries);
+    if (
+      cached?.length === db.entries.length &&
+      cached.lots === db.lots &&
+      cached.lotCount === db.lots.length &&
+      cached.config === db.config
+    )
+      return cached.value;
+    const value = make(db);
+    kept.set(db.entries, {
+      length: db.entries.length,
+      lots: db.lots,
+      lotCount: db.lots.length,
+      config: db.config,
+      value,
+    });
+    return value;
+  };
 }
 /** Whether a void that counts (see entryIndex) names this entry. */
 export const isVoided = (db: Database, id: string) =>
@@ -234,7 +268,7 @@ type Inflow = {
 /** V2-PAY-09: every money-in line of the `income` notes: one with an amount typed that is not
  *  cancelled. The only reader of income, as `outflows` is of money out; a branch's sales are
  *  `saleMoney`. A status never picked is รับแล้ว (an amount is typed), as the ledger reads it. */
-export function inflows(db: Database): Inflow[] {
+function inflows(db: Database): Inflow[] {
   return entries(db, "income")
     .filter((e) => e.values.status !== "cancelled" && typed(e.values, "amount"))
     .map(({ id, date, values: v }) => ({
@@ -286,7 +320,7 @@ const expenseTypes: Record<string, string> = {
 /** V2-LED-06 (2026-10-14): the `expense` notes of Accounting that are paid (จ่ายแล้ว, or an
  *  amount typed with no status), as money out. With `project`, only those jotted for it;
  *  without, every one, บริษัทส่วนกลาง too. */
-export function expensesPaid(db: Database, project?: string) {
+function expensesPaid(db: Database, project?: string) {
   const names = new Map(payCategories(db.config).map((c) => [c.name, c.id]));
   return entries(db, "expense")
     .filter(
@@ -799,7 +833,7 @@ type RoundFigures = {
   centralKg: Quantity;
 };
 /** One line of a PO รมควัน with its own figures (V2-CAL-03..08 per line). */
-export type LotLineInfo = RoundFigures & {
+type LotLineInfo = RoundFigures & {
   line: OrderLine;
   id: string;
   /** The raw kind sent, and the kind it puts in stock (`lineMeatType`). */
@@ -1124,34 +1158,32 @@ export function poInfo(db: Database, poLotId: string, exceptId?: string) {
  *  only those with some, and each round sent to smoke with no after-smoking weight jotted
  *  (`waiting`): its meat counts nowhere until that note is jotted. A lot carried over from the old workbook (`old`) holds no stock:
  *  backdated stock is never the true one, so stock starts from what is jotted from now on.
- *  Cost and money still read `poInfo` / `lotInfo`. */
-export function meatStock(db: Database) {
-  return {
-    held: purchaseLots(db)
-      .filter((lot) => !lot.old)
-      .flatMap((lot) =>
-        poInfo(db, lot.id).lines.map((line) => ({
-          lot,
-          kg: line.heldKg,
-          lineId: line.id,
-          meatType: line.meatType,
-        })),
-      )
-      .filter((po) => po.kg.isPositive()),
-    central: shipments(db)
-      .filter((lot) => !lot.old)
-      .map((lot) => lotInfo(db, lot.id))
-      // To the gram, as `carryOvers` reads it.
-      .filter((info) => info.backKg.milli > 0),
-    waiting: shipments(db)
-      .filter((lot) => !lot.old)
-      .flatMap((lot) =>
-        roundsOf(db, lot.id)
-          .filter((round) => round.wasteKg === null)
-          .map((round) => ({ lot, round })),
-      ),
-  };
-}
+ *  Cost and money still read `poInfo` / `lotInfo`. Worked out once per log (perLog). */
+export const meatStock = perLog((db: Database) => ({
+  held: purchaseLots(db)
+    .filter((lot) => !lot.old)
+    .flatMap((lot) =>
+      poInfo(db, lot.id).lines.map((line) => ({
+        lot,
+        kg: line.heldKg,
+        lineId: line.id,
+        meatType: line.meatType,
+      })),
+    )
+    .filter((po) => po.kg.isPositive()),
+  central: shipments(db)
+    .filter((lot) => !lot.old)
+    .map((lot) => lotInfo(db, lot.id))
+    // To the gram, as `carryOvers` reads it.
+    .filter((info) => info.backKg.milli > 0),
+  waiting: shipments(db)
+    .filter((lot) => !lot.old)
+    .flatMap((lot) =>
+      roundsOf(db, lot.id)
+        .filter((round) => round.wasteKg === null)
+        .map((round) => ({ lot, round })),
+    ),
+}));
 /** Manual central stock, kept apart from PO quantities and costs; a meat transfer leaves
  *  (from คลังกลาง; an old note's Foodiva or none is it) or arrives (to it) on its date. */
 export function directMeatStock(
@@ -1434,7 +1466,7 @@ export function centralMeatEnds(db: Database, meatType: string): DayEnds {
   };
 }
 /** The days a cooked kind's direct notes at คลังกลาง move it (meat added or allocated on no PO). */
-export const directMeatDates = (db: Database, meatType: string) =>
+const directMeatDates = (db: Database, meatType: string) =>
   [
     ...new Set(
       [...entries(db, "meatStock"), ...entries(db, "transfer")]
@@ -1813,11 +1845,16 @@ type SupplierBalance = {
  *  "ยอดเต็มจำนวน") less the payments naming it. Only suppliers with a bill are listed. */
 export function supplierBalances(db: Database): SupplierBalance[] {
   // `billed` in baht, unrounded: kg × price of several POs is rounded once, at the end.
-  const all = new Map<string, { billed: number; paid: Money; on: boolean }>();
+  // Keyed by the name trimmed and in any case (normName); the first spelling seen is shown.
+  const all = new Map<
+    string,
+    { supplier: string; billed: number; paid: Money; on: boolean }
+  >();
   const of = (supplier: string) => {
-    if (!all.has(supplier))
-      all.set(supplier, { billed: 0, paid: Money.zero, on: false });
-    return all.get(supplier)!;
+    const key = normName(supplier);
+    if (!all.has(key))
+      all.set(key, { supplier, billed: 0, paid: Money.zero, on: false });
+    return all.get(key)!;
   };
   const bill = (supplier: string, amount: number) => {
     of(supplier).billed += amount;
@@ -1848,9 +1885,9 @@ export function supplierBalances(db: Database): SupplierBalance[] {
     if (typed(e.values, "fullAmount"))
       bill(e.values.supplier, num(e.values, "fullAmount"));
   }
-  return [...all]
-    .filter(([, balance]) => balance.on)
-    .map(([supplier, { billed, paid }]) => ({
+  return [...all.values()]
+    .filter((balance) => balance.on)
+    .map(({ supplier, billed, paid }) => ({
       supplier,
       billed: Money.of(billed),
       paid,
@@ -1953,6 +1990,17 @@ export function cashBetween(
     net: received.minus(out),
   };
 }
+/** ยอดยกมา of the period `key`, a month ("2026-11") or a year ("2026"): the money in less the money out
+ *  (`cashBetween`) of every date before it, plus the opening cash balances effective through
+ *  its end (`cashOpening`). Not for a day key: cashBetween would count that day too. With
+ *  `project`, that project's alone, as both read it. */
+export function cashCarried(db: Database, key: string, project?: string) {
+  // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
+  const before = cashBetween(db, "", key, project);
+  return before.received
+    .minus(before.paid)
+    .plus(cashOpening(db, `${key}~`, project));
+}
 /** V2-CAL-25: what the sales channels still owe, and the income still awaited. `channels`: a
  *  row per channel of Settings: `sold` is every sale jotted for it, after its GP (money from
  *  the old books, `legacySale`, is already after GP and is the last row's `sold`); `received` the sales receipts
@@ -2032,7 +2080,7 @@ export function giftBoxes(db: Database, month: string) {
   return { boxes, value: value === null ? null : Money.of(value) };
 }
 /** V2-PG-01: a day is green once the branch has a sale on it. */
-export const hasSale = (db: Database, branch: string, date: string) =>
+const hasSale = (db: Database, branch: string, date: string) =>
   entries(db, "sale", undefined, branch, date).length > 0;
 /** V2-PG-01: a sale is due for a day the branch was open and jotted none: open is any other
  *  live note of its own on that date. A day with no note of the branch asks for nothing. */

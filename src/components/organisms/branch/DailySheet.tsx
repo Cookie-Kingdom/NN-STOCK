@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -15,6 +15,10 @@ import { DayCard } from "@/components/molecules/DayCard";
 import { Dialog } from "@/components/molecules/Dialog";
 import { FormError } from "@/components/molecules/FormError";
 import { FormField } from "@/components/molecules/FormField";
+import {
+  FormFooter,
+  SaveButton,
+} from "@/components/organisms/shared/formParts";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { unitOptions } from "@/lib/forms";
@@ -180,29 +184,39 @@ function DailyForm({
   const day = date === today ? "วันนี้" : "วันนั้น";
   /** Inventory's sheet says what the sales took in a column; Stock's under ใช้ไป. */
   const soldColumn = sheet === "materials";
+  // Each row's figures once per change of the log or the day, not on every keystroke.
+  const infos = useMemo(
+    () => new Map(items.map((i) => [i.id, branchItem(db, branch, i.id, date)])),
+    [db, branch, date, items],
+  );
 
   const save = async () => {
     setError("");
-    const values: Values = {
-      sheet,
-      reporter: at("reporter"),
-      note: at("note"),
-      ...Object.fromEntries(
-        items.flatMap(({ id }) => [
-          [`received.${id}`, at(`received.${id}`)],
-          [`used.${id}`, at(`used.${id}`)],
-          [`waste.${id}`, at(`waste.${id}`)],
-          // A reason belongs to a Waste: none left behind once the Waste is cleared.
-          [
-            `reason.${id}`,
-            typedQty(at(`waste.${id}`)).isPositive() ? at(`reason.${id}`) : "",
-          ],
-        ]),
-      ),
-    };
     const next = await run(() => {
       const latest = latestDatabase();
       const saved = sheetNote(latest, "daily", branch, sheet, date);
+      // Over the sheet as saved now, not as this page loaded it: after a conflict a figure
+      // another device saved since stays unless it was typed here.
+      const at = (key: string) => edits[key] ?? saved?.values[key] ?? "";
+      const values: Values = {
+        sheet,
+        reporter: at("reporter"),
+        note: at("note"),
+        ...Object.fromEntries(
+          items.flatMap(({ id }) => [
+            [`received.${id}`, at(`received.${id}`)],
+            [`used.${id}`, at(`used.${id}`)],
+            [`waste.${id}`, at(`waste.${id}`)],
+            // A reason belongs to a Waste: none left behind once the Waste is cleared.
+            [
+              `reason.${id}`,
+              typedQty(at(`waste.${id}`)).isPositive()
+                ? at(`reason.${id}`)
+                : "",
+            ],
+          ]),
+        ),
+      };
       return saved
         ? mutate(
             latest,
@@ -305,7 +319,8 @@ function DailyForm({
         >
           {shown.map((item) => {
             const { id, name, unit } = item;
-            const info = branchItem(db, branch, id, date);
+            // Every shown row is one of `items`.
+            const info = infos.get(id)!;
             const left = info.opening
               .plus(info.autoReceived)
               .plus(typedQty(at(`received.${id}`), unit))
@@ -522,7 +537,12 @@ function ItemDialog({
     onClose();
   };
   return (
-    <Dialog size="sm" title={title} onClose={onClose}>
+    <Dialog
+      size="sm"
+      title={title}
+      // Not while saving: the save closes the dialog itself when it lands.
+      onClose={saving ? () => {} : onClose}
+    >
       <form
         noValidate
         className="flex min-h-0 flex-auto flex-col"
@@ -554,24 +574,18 @@ function ItemDialog({
             ไม่แปลงตัวเลขเดิม
           </Caption>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border px-6.5 py-3 max-md:px-4">
-          {error && (
-            <span role="alert" className="mr-auto text-body-sm text-danger">
-              {error}
-            </span>
-          )}
-          <Button tone="danger" onClick={onClose}>
+        <FormFooter error={error}>
+          <Button
+            tone="danger"
+            variant="link"
+            className="min-h-11 px-2"
+            disabled={saving}
+            onClick={onClose}
+          >
             ยกเลิก
           </Button>
-          <Button
-            tone="success"
-            type="submit"
-            variant="primary"
-            disabled={saving}
-          >
-            บันทึก
-          </Button>
-        </div>
+          <SaveButton saving={saving} />
+        </FormFooter>
       </form>
     </Dialog>
   );
@@ -591,16 +605,17 @@ export function DailySheet({
 }) {
   const { db, today } = ws;
   const [dialog, setDialog] = useState<Material | "new">();
+  const branch = ws.account.branch ?? "";
   // A row deleted in Settings stays on the sheet while the branch still holds some of it.
-  const items = sheetItems(db, sheet).filter(
-    (item) =>
-      !item.removed ||
-      !branchItem(
-        db,
-        ws.account.branch ?? "",
-        item.id,
-        today,
-      ).remaining.isZero(),
+  // Kept while the log stays, so the sheet's row figures are worked out once.
+  const items = useMemo(
+    () =>
+      sheetItems(db, sheet).filter(
+        (item) =>
+          !item.removed ||
+          !branchItem(db, branch, item.id, today).remaining.isZero(),
+      ),
+    [db, sheet, branch, today],
   );
   const shown = items.filter(
     (item) =>

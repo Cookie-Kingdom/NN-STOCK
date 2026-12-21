@@ -62,7 +62,7 @@ export const lotLabel = (db: Database, lotId: string) =>
 
 /** The kind of meat of a PO เนื้อ, a Lot รมควัน or a receipt with no Lot (`meatType`), by
  *  name: "" while 「รายการเนื้อ」 holds one kind, where there is nothing to tell apart. */
-export const meatLabel = (db: Database, meatType = "") =>
+const meatLabel = (db: Database, meatType = "") =>
   meatTypes(db.config).length > 1 && meatType
     ? meatTypeName(db.config, meatType)
     : "";
@@ -117,7 +117,7 @@ export const linesText = (db: Database, lines: PoLine[]) =>
     .join(", ");
 
 /** "เนื้อวัวสไลด์ 35 กก. × ฿420.00, ถุงสุญญากาศ 2 แพ็ค" of a ใบรับสินค้า's lines. */
-export const receiptLinesText = (value: string) =>
+const receiptLinesText = (value: string) =>
   receiptLines(value)
     .map((line) =>
       [
@@ -473,7 +473,13 @@ export function noteLine(db: Database, e: Entry): string {
       const sent = entries(db, "transfer").find((t) => t.id === v.transferId);
       return join(
         sent && skuName(db, sent.values.sku, sent.values.itemName),
-        sent?.values.qty && Quantity.of(Number(sent.values.qty)).format(),
+        sent?.values.qty &&
+          Quantity.of(
+            Number(sent.values.qty),
+            sent.values.from === foodivaPlace || sent.values.meatType
+              ? kgUnit
+              : "",
+          ).format(),
       );
     }
     case "smoke":

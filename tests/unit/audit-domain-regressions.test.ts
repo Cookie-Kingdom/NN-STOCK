@@ -195,9 +195,7 @@ test("partial invoices use invoice terms and reserved cash excludes PO payments"
     poAmount: Money.of(48),
     paid: Money.of(10),
   });
-  expect(ledgerSummary(ledgerRows(db), "2026-09").reserved).toEqual(
-    Money.of(38),
-  );
+  expect(ledgerSummary(ledgerRows(db)).reserved).toEqual(Money.of(38));
   const old = {
     ...db,
     lots: db.lots.map((lot) => ({ ...lot, old: true as const })),

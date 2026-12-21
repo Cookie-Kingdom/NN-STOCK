@@ -4,21 +4,19 @@ import { Panel } from "@/components/atoms/Panel";
 import { Caption } from "@/components/atoms/Text";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { dateLabel, thaiDay } from "@/lib/format";
-import { rangeBuckets, stepName } from "@/lib/period";
+import { dateLabel } from "@/lib/format";
+import { stepName } from "@/lib/period";
 import {
   branches,
-  capexCategory,
   monthPl,
   netSalesByBranch,
-  payCategories,
   plBetween,
   noBranch,
   live,
   salesChannels,
   advances,
   cashBetween,
-  cashOpening,
+  cashCarried,
   ledgerRows,
   ledgerSummary,
   projectName,
@@ -29,7 +27,13 @@ import { cn } from "@/lib/utils";
 import { FigureCard, FigureTable, Num, share } from "./PlTable";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { RevenueChart } from "./RevenueChart";
-import { Bars, Delta, usePeriod } from "./overviewParts";
+import {
+  Bars,
+  Delta,
+  profitSteps,
+  revenueBars,
+  usePeriod,
+} from "./overviewParts";
 import { MoneySummary } from "./MoneySummary";
 
 /** The company's Financial Overview: cash, outstanding balances and operating results
@@ -60,72 +64,17 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
   /** What the shop keeps of a span's revenue: the channels' GP is never its money. Sales
    *  from the old books carry no GP (`saleMoney`), so nothing is taken off them twice. */
   const net = (pl: { income: Money; gp: Money }) => pl.income.minus(pl.gp);
-  // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
   const cash = cashBetween(db, key, `${key}~`);
-  const cashBefore = cashBetween(db, "", key);
-  const summary = ledgerSummary(ledgerRows(db), today.slice(0, 7));
+  const summary = ledgerSummary(ledgerRows(db));
   const owing = advances(db).filter((person) => person.left.isPositive());
   const owed = Money.sum(owing.map((person) => person.left));
   const netSales = now.sales.minus(now.gp);
   // The chart's own span: the page's period until another is picked.
   const range = useChartRange(period.start, period.end);
-  const chart = rangeBuckets(range.from, range.to, range.by);
-  /* ponytail: a bar reads the whole log once (twice with its mark): 62 passes for 62 days.
-   * One pass that buckets by date if a long log makes the page slow. */
-  const bars = chart.bars.map((bar) => {
-    const pl = bar.from > today ? null : plBetween(db, bar.from, bar.to);
-    return {
-      label: chart.byDay ? String(+bar.from.slice(8)) : bar.label,
-      title: chart.byDay
-        ? thaiDay(bar.from, { weekday: "long", day: "numeric", month: "long" })
-        : bar.title,
-      value: pl && net(pl),
-      part: pl && pl.otherIncome,
-      mark: !pl
-        ? null
-        : !chart.byDay
-          ? pl.profit
-          : bar.before
-            ? net(plBetween(db, bar.before, bar.before))
-            : null,
-    };
-  });
-  // The table under the chart is by month, whatever the bars' step; a month's mark is its profit.
-  const months =
-    chart.by === "month"
-      ? bars
-      : rangeBuckets(range.from, range.to, "month").bars.map((bar) => {
-          const pl = bar.from > today ? null : plBetween(db, bar.from, bar.to);
-          return {
-            label: bar.label,
-            title: bar.title,
-            value: pl && net(pl),
-            part: pl && pl.otherIncome,
-            mark: pl && pl.profit,
-          };
-        });
+  const { chart, bars, months } = revenueBars(db, today, range, net);
   const chartName = `${stepName[chart.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
-  const names = Object.fromEntries(
-    payCategories(db.config).map((c) => [c.id, c.name]),
-  );
   // From the revenue down to the profit: the four largest categories, the rest as one.
-  const paid = Object.entries(now.byCategory)
-    .filter(([id, amount]) => id !== capexCategory && !amount.isZero())
-    .sort((a, b) => b[1].compare(a[1]));
-  const rest = Money.sum(paid.slice(4).map(([, amount]) => amount));
-  const lines: [string, Money][] = [
-    ...paid.slice(0, 4).map(([id, x]): [string, Money] => [names[id] ?? id, x]),
-    ["หมวดอื่น ๆ", rest],
-  ];
-  // Each step starts where the one above it ended, the first at the whole revenue.
-  const steps = lines
-    .filter(([, amount]) => !amount.isZero())
-    .map(([name, amount], i, all) => ({
-      name,
-      amount,
-      left: net(now).minus(Money.sum(all.slice(0, i + 1).map(([, x]) => x))),
-    }));
-  const scale = Math.max(net(now).baht, net(now).minus(now.profit).baht, 1);
+  const { steps, scale } = profitSteps(db, now, net(now));
   const byBranch = netSalesByBranch(db, key, `${key}~`);
   const fall =
     "grid grid-cols-[minmax(7.5em,max-content)_minmax(0,1fr)_max-content] items-center gap-x-3.5 gap-y-2.5 px-5 py-4 text-body-sm max-md:px-4";
@@ -140,9 +89,7 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
       <Panel aria-label="สรุปเงิน">
         <MoneySummary
           period={period.name}
-          carried={cashBefore.received
-            .minus(cashBefore.paid)
-            .plus(cashOpening(db, `${key}~`))}
+          carried={cashCarried(db, key)}
           received={{
             amount: cash.received,
             note: (

@@ -35,6 +35,7 @@ import {
   stockMoves,
   byMoveOrder,
   skuUnit,
+  perLog,
 } from "./derived";
 
 /** The sources a note is jotted with: the `expense` and the `pay` forms offer the same ones. */
@@ -81,7 +82,7 @@ export const ledgerTypes = (db: Pick<Database, "config">) => [
     .map((c) => c.name),
 ];
 /** `ledgerTypes` of the seed. */
-export const defaultLedgerTypes = ledgerTypes(seed);
+const defaultLedgerTypes = ledgerTypes(seed);
 export { shopProject };
 
 export type LedgerRow = {
@@ -241,20 +242,27 @@ export function skuFor(
   const same = sortLive(all).find((item) => norm(item.name) === key);
   return { sku: same?.sku ?? "", isNew: false };
 }
+/** Every value typed under a `kind.key`, once each, worked out once per log (perLog). */
+const typedUnder = perLog(() => new Map<string, string[]>());
 /** `first`, then every value typed under `key` on a note of `kind`, once each. */
 export const ledgerChoices = (
   db: Database,
   key: string,
   first: string[] = [],
   kind: "expense" | "income" = "expense",
-) => [
-  ...new Set([
-    ...first,
-    ...entries(db, kind)
-      .map((e) => e.values[key]?.trim())
-      .filter(Boolean),
-  ]),
-];
+) => {
+  const memo = typedUnder(db);
+  const id = `${kind}.${key}`;
+  if (!memo.has(id))
+    memo.set(id, [
+      ...new Set(
+        entries(db, kind)
+          .map((e) => e.values[key]?.trim())
+          .filter(Boolean),
+      ),
+    ]);
+  return [...new Set([...first, ...memo.get(id)!])];
+};
 
 /** A hand-jotted row's status, money out or in: the one picked, else paid once an amount is
  *  typed. */
@@ -265,8 +273,10 @@ const expenseStatus = (v: Values): LedgerStatus =>
       ? "paid"
       : "pending";
 
-/** Every row of the ledger, newest first. */
-export function ledgerRows(db: Database): LedgerRow[] {
+/** Every row of the ledger, newest first. Worked out once per log (perLog): read the rows,
+ *  never change them. */
+export const ledgerRows = perLog(workLedgerRows);
+function workLedgerRows(db: Database): LedgerRow[] {
   const rows: Omit<LedgerRow, "statusLabel">[] = [];
   const po = (
     lotId: string,
@@ -384,7 +394,8 @@ export function ledgerRows(db: Database): LedgerRow[] {
     let left = o.amount;
     if (pay && v.supplier)
       for (const row of pos) {
-        if (row.vendor !== v.supplier || row.date > e.date) continue;
+        if (norm(row.vendor) !== norm(v.supplier) || row.date > e.date)
+          continue;
         const paid = row.paid ?? Money.zero;
         const owed = (row.poAmount ?? Money.zero).minus(paid);
         const part = owed.lt(left) ? owed : left;
@@ -586,7 +597,7 @@ export function projectAssets(db: Database, project = shopProject) {
     .map(([type, items]) => ({ type, rows: [...items.values()] }));
 }
 
-export type StockLine = {
+type StockLine = {
   sku: string;
   name: string;
   /** The Settings material's or ingredient's id when the SKU is one, else "". */
@@ -650,42 +661,11 @@ export function stockLines(db: Database, today: string): StockLine[] {
   return [...lines.values()];
 }
 
-/** The Accounting page's figures, from the rows: what the POs still waiting for payment hold
- *  the budget for, what was paid in `month` (`YYYY-MM`) and in the month before it (money out
- *  only), what was received in the two (money in with status รับแล้ว) and the money in still
- *  awaited (`pendingIn`, of any month). A cancelled row holds no money. */
-export function ledgerSummary(rows: LedgerRow[], month: string) {
+/** The Accounting page's figures, from the rows: how many POs still wait for payment and what
+ *  they still hold the budget for. Money in and out per month is `cashBetween`. */
+export function ledgerSummary(rows: LedgerRow[]) {
   const waiting = rows.filter(
     (row) => row.origin === "po" && row.status === "pending",
-  );
-  const before = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 2, 1))
-    .toISOString()
-    .slice(0, 7);
-  /* ponytail: a row's money counts in the month of the row (a PO's date, an expense's date),
-   * not of each `pay` note: ledgerRows spreads a supplier's payments over its POs without
-   * their dates. Carry the pay dates on the row if the month has to be exact. */
-  const money = (list: LedgerRow[]) =>
-    Money.sum(list.flatMap((row) => row.paid ?? []));
-  const paidIn = (m: string) =>
-    money(
-      rows.filter(
-        (row) =>
-          row.direction === "out" &&
-          row.status !== "cancelled" &&
-          row.date.startsWith(m),
-      ),
-    );
-  const receivedIn = (m: string) =>
-    money(
-      rows.filter(
-        (row) =>
-          row.direction === "in" &&
-          row.status === "paid" &&
-          row.date.startsWith(m),
-      ),
-    );
-  const pendingIn = rows.filter(
-    (row) => row.direction === "in" && row.status === "pending",
   );
   return {
     // A partly paid PO holds only what is still owed.
@@ -696,20 +676,5 @@ export function ledgerSummary(rows: LedgerRow[], month: string) {
       ),
     ),
     waiting: waiting.length,
-    paid: paidIn(month),
-    paidBefore: paidIn(before),
-    received: receivedIn(month),
-    receivedBefore: receivedIn(before),
-    pendingIn: { count: pendingIn.length, amount: money(pendingIn) },
   };
-}
-
-/** ยอดยกมา of `month` ("2026-11"): the net (received − paid, as ledgerSummary counts them) of
- *  every row dated before its first day, the close of the month before carried forward. */
-export function broughtForward(rows: LedgerRow[], month: string) {
-  const { received, paid } = ledgerSummary(
-    rows.filter((row) => row.date < `${month}-01`),
-    "",
-  );
-  return received.minus(paid);
 }

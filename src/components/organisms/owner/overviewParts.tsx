@@ -11,9 +11,21 @@ import { IconButton } from "@/components/atoms/IconButton";
 import { Badge } from "@/components/atoms/Badge";
 import { Caption } from "@/components/atoms/Text";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
-import { revenuePeriod, shiftKey } from "@/lib/period";
-import { liveEntries, type Database } from "@/lib/store";
-import type { Money } from "@/lib/units";
+import { thaiDay } from "@/lib/format";
+import {
+  rangeBuckets,
+  revenuePeriod,
+  shiftKey,
+  type ChartStep,
+} from "@/lib/period";
+import {
+  capexCategory,
+  liveEntries,
+  payCategories,
+  plBetween,
+  type Database,
+} from "@/lib/store";
+import { Money } from "@/lib/units";
 import { percent, share } from "./PlTable";
 
 /* The small pieces the shop's Overview, the project's Overview and Finance draw with. No page
@@ -142,4 +154,81 @@ export function usePeriod(db: Database, today: string) {
       </div>
     ),
   };
+}
+
+type Pl = ReturnType<typeof plBetween>;
+
+/** The revenue chart's bars over `range` and the months of the table under it, each bar
+ *  `value` of its span's P&L (of `project` alone when given). A bar's part is its other
+ *  income; its mark the profit, or by day the same day of the month before. */
+export function revenueBars(
+  db: Database,
+  today: string,
+  range: { from: string; to: string; by: ChartStep },
+  value: (pl: Pl) => Money,
+  project?: string,
+) {
+  const chart = rangeBuckets(range.from, range.to, range.by);
+  /* ponytail: a bar reads the whole log once (twice with its mark): 62 passes for 62 days.
+   * One pass that buckets by date if a long log makes the page slow. */
+  const bars = chart.bars.map((bar) => {
+    const pl =
+      bar.from > today ? null : plBetween(db, bar.from, bar.to, project);
+    return {
+      label: chart.byDay ? String(+bar.from.slice(8)) : bar.label,
+      title: chart.byDay
+        ? thaiDay(bar.from, { weekday: "long", day: "numeric", month: "long" })
+        : bar.title,
+      value: pl && value(pl),
+      part: pl && pl.otherIncome,
+      mark: !pl
+        ? null
+        : !chart.byDay
+          ? pl.profit
+          : bar.before
+            ? value(plBetween(db, bar.before, bar.before, project))
+            : null,
+    };
+  });
+  // The table under the chart is by month, whatever the bars' step; a month's mark is its profit.
+  const months =
+    chart.by === "month"
+      ? bars
+      : rangeBuckets(range.from, range.to, "month").bars.map((bar) => {
+          const pl =
+            bar.from > today ? null : plBetween(db, bar.from, bar.to, project);
+          return {
+            label: bar.label,
+            title: bar.title,
+            value: pl && value(pl),
+            part: pl && pl.otherIncome,
+            mark: pl && pl.profit,
+          };
+        });
+  return { chart, bars, months };
+}
+
+/** From `revenue` down to the period's profit: the four largest pay categories, the rest as
+ *  one, each step starting where the one above it ended; `scale` is the widest bar. */
+export function profitSteps(db: Database, now: Pl, revenue: Money) {
+  const names = Object.fromEntries(
+    payCategories(db.config).map((c) => [c.id, c.name]),
+  );
+  const paid = Object.entries(now.byCategory)
+    .filter(([id, amount]) => id !== capexCategory && !amount.isZero())
+    .sort((a, b) => b[1].compare(a[1]));
+  const rest = Money.sum(paid.slice(4).map(([, amount]) => amount));
+  const lines: [string, Money][] = [
+    ...paid.slice(0, 4).map(([id, x]): [string, Money] => [names[id] ?? id, x]),
+    ["หมวดอื่น ๆ", rest],
+  ];
+  const steps = lines
+    .filter(([, amount]) => !amount.isZero())
+    .map(([name, amount], i, all) => ({
+      name,
+      amount,
+      left: revenue.minus(Money.sum(all.slice(0, i + 1).map(([, x]) => x))),
+    }));
+  const scale = Math.max(revenue.baht, revenue.minus(now.profit).baht, 1);
+  return { steps, scale };
 }
