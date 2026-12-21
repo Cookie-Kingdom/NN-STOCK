@@ -47,7 +47,7 @@ import {
   type OrderLine,
 } from "./store/derived";
 import {
-  defaultLedgerTypes,
+  ledgerTypes,
   ledgerChoices,
   skuCatalogue,
   ledgerPurposes,
@@ -180,11 +180,20 @@ const skuOptions = (db: Database, kept: Values) =>
       // The ประเภทสินค้า its list is bought as (AddItemDialog's lists).
       groups: [item.ingredient ? ingredientType : "วัสดุบรรจุภัณฑ์"],
     }));
-/** An expense's `item` choices: the catalogue's (`skuOptions`), then every name typed on an
- *  expense before that none of them goes by, with no code (a ledger item has none), each in
+/** An expense's `item` choices: the catalogue's (`skuOptions`), every kind of meat of
+ *  「รายการเนื้อ」 (raw RM- and cooked CM-, under the meat pay category's type; one deleted only
+ *  on a note of it; no code is stamped, so it stays money out only), then every name typed on
+ *  an expense before that none of them goes by, with no code (a ledger item has none), each in
  *  the ประเภทสินค้า it was saved with. */
 const itemOptions = (db: Database, kept: Values) => {
-  const coded = skuOptions(db, kept);
+  const meatType =
+    payCategories(db.config).find((c) => c.id === "meat")?.name ?? "เนื้อ";
+  const coded = [
+    ...skuOptions(db, kept),
+    ...meatTypes(db.config)
+      .filter((m) => !m.removed || m.name === kept.item)
+      .map((m) => ({ value: m.name, label: m.code, groups: [meatType] })),
+  ];
   const named = new Set(coded.map((o) => o.value.trim().toLowerCase()));
   const typesOf = new Map<string, string[]>();
   for (const e of entries(db, "expense")) {
@@ -1015,7 +1024,7 @@ export function fields(
         // Typed: a new category is simply a new name (ledgerChoices lists it next time).
         core(
           text("itemType", "ประเภทสินค้า", {
-            options: choices(ledgerChoices(db, "itemType", defaultLedgerTypes)),
+            options: choices(ledgerChoices(db, "itemType", ledgerTypes(db))),
           }),
         ),
         text("item", "รายการ", {

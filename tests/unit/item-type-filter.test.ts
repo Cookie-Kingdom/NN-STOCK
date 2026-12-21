@@ -69,3 +69,74 @@ describe("another ประเภทสินค้า drops a รายกา�
     ).toBe("ข้าวเหนียวดิบ");
   });
 });
+
+describe("an expense of meat and the ประเภทสินค้า of Settings", () => {
+  const manager: Actor = { role: "manager" };
+  const base = sampleData(day);
+  const db = {
+    ...base,
+    config: {
+      ...base.config,
+      meatTypes: JSON.stringify([
+        { id: "meat", code: "RM-0001", name: "เนื้อ", stage: "raw" },
+        { id: "meat-2", code: "CM-0001", name: "เนื้อรมควัน", stage: "cooked" },
+        {
+          id: "meat-3",
+          code: "RM-0002",
+          name: "เนื้อเลิกใช้",
+          stage: "raw",
+          removed: day,
+        },
+      ]),
+      payCategories: JSON.stringify([
+        ...JSON.parse(base.config.payCategories),
+        { id: "pc-new", name: "ค่าซ่อม" },
+        { id: "pc-old", name: "ค่าเลิกใช้", removed: day },
+      ]),
+    },
+  };
+  const options = (kept = {}) =>
+    fields("expense", db, owner, undefined, kept).find(
+      (f) => f.key === "item",
+    )!;
+  const names = (itemType: string, kept = {}) =>
+    fieldOptions(options(kept), { itemType }).map((o) => o.value);
+
+  it("เนื้อ offers every live kind of meat, raw and cooked, with its code", () => {
+    expect(names("เนื้อ")).toEqual(["เนื้อ", "เนื้อรมควัน"]);
+    expect(
+      options()
+        .options!.filter((o) => o.value.startsWith("เนื้อ"))
+        .map((o) => o.label),
+    ).toEqual(["RM-0001", "CM-0001"]);
+    expect(names("วัตถุดิบ")).not.toContain("เนื้อ");
+    expect(names("วัสดุบรรจุภัณฑ์")).not.toContain("เนื้อรมควัน");
+  });
+
+  it("a deleted kind of meat only on the note that names it", () => {
+    expect(names("เนื้อ")).not.toContain("เนื้อเลิกใช้");
+    expect(names("เนื้อ", { item: "เนื้อเลิกใช้" })).toContain("เนื้อเลิกใช้");
+  });
+
+  it("ประเภทสินค้า: a pay category added in Settings, not a deleted one", () => {
+    const types = fields("expense", db, owner)
+      .find((f) => f.key === "itemType")!
+      .options!.map((o) => o.value);
+    expect(types).toEqual(expect.arrayContaining(["เนื้อ", "ค่าซ่อม"]));
+    expect(types).not.toContain("ค่าเลิกใช้");
+  });
+
+  it("an expense of meat saves with no code, for the Owner and the Manager", () => {
+    for (const by of [owner, manager]) {
+      const next = mutate(
+        db,
+        by,
+        "expense",
+        { item: "เนื้อรมควัน", itemType: "เนื้อ", amount: "500" },
+        "",
+        day,
+      );
+      expect(next.entries.at(-1)!.values.sku ?? "").toBe("");
+    }
+  });
+});

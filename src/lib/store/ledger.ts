@@ -72,13 +72,16 @@ const categoryTypes: Record<string, string> = {
   capex: "สินทรัพย์",
   other: "อื่นๆ",
 };
-/** The suggested types: those four, then the other pay categories of the seed. */
-export const defaultLedgerTypes = [
+/** The suggested types: those four, then every other pay category Settings holds now (one
+ *  deleted there is left out). */
+export const ledgerTypes = (db: Pick<Database, "config">) => [
   ...Object.values(categoryTypes),
-  ...payCategories(seed.config)
-    .filter((c) => !categoryTypes[c.id])
+  ...payCategories(db.config)
+    .filter((c) => !c.removed && !categoryTypes[c.id])
     .map((c) => c.name),
 ];
+/** `ledgerTypes` of the seed. */
+export const defaultLedgerTypes = ledgerTypes(seed);
 export { shopProject };
 
 export type LedgerRow = {
