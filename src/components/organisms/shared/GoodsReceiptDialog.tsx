@@ -258,8 +258,11 @@ export function GoodsReceiptDialog({
                   <span className="mt-9 w-5 shrink-0 text-body-sm text-text-secondary tabular-nums">
                     {i + 1}
                   </span>
-                  <div className="grid min-w-0 flex-1 grid-cols-3 gap-x-3 gap-y-2">
-                    <FormField label="รายการ" className="col-span-3">
+                  <div className="grid min-w-0 flex-1 grid-cols-2 items-end gap-x-3 gap-y-2 sm:grid-cols-3">
+                    <FormField
+                      label="รายการ"
+                      className="col-span-2 sm:col-span-3"
+                    >
                       <Input
                         value={item.name}
                         onChange={(event) =>
@@ -267,7 +270,7 @@ export function GoodsReceiptDialog({
                         }
                       />
                     </FormField>
-                    <FormField label="หน่วยนับ">
+                    <FormField label="หน่วยนับ" className="max-sm:col-span-2">
                       <Input
                         value={item.unit}
                         onChange={(event) =>

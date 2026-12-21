@@ -74,6 +74,7 @@ export function TablePagination({
           <Button
             size="sm"
             aria-label="หน้าก่อนหน้า"
+            className="pointer-coarse:min-w-11"
             icon={<ChevronLeft />}
             disabled={page === 1}
             onClick={() => setPage(page - 1)}
@@ -90,7 +91,7 @@ export function TablePagination({
                 variant={number === page ? "primary" : "secondary"}
                 aria-label={`ไปหน้า ${number}`}
                 aria-current={number === page ? "page" : undefined}
-                className="tabular-nums"
+                className="tabular-nums pointer-coarse:min-w-11"
                 onClick={() => setPage(number)}
               >
                 {number}
@@ -100,6 +101,7 @@ export function TablePagination({
           <Button
             size="sm"
             aria-label="หน้าถัดไป"
+            className="pointer-coarse:min-w-11"
             icon={<ChevronRight />}
             disabled={page === totalPages}
             onClick={() => setPage(page + 1)}

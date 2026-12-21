@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { Combobox } from "@/components/atoms/Combobox";
 import { DatePicker } from "@/components/atoms/DatePicker";
+import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { ReadRow } from "@/components/atoms/ReadRow";
@@ -65,7 +66,7 @@ function Figure({
   children?: ReactNode;
 }) {
   return (
-    <Cell right className={cn("w-28", className)}>
+    <Cell right className={cn("w-28 max-md:w-24", className)}>
       {locked ? (
         value ? (
           typedQty(value).digits(signed)
@@ -289,6 +290,7 @@ function DailyForm({
         <FormError error={error} className="mx-5 my-3 max-md:mx-4" />
         {/* A phone scrolls the table sideways inside the card, as the page's other tables do. */}
         <StockTable
+          paginate={false}
           columns={[
             "สินค้า",
             "คงเหลือ",
@@ -318,16 +320,18 @@ function DailyForm({
             return (
               <tr key={id}>
                 <Cell className="min-w-28">
-                  <span className="block font-semibold">{name}</span>
-                  {onItem && (
-                    <Button
-                      variant="text"
-                      aria-label={`แก้ชื่อ / หน่วย ${name}`}
-                      onClick={() => onItem(item)}
-                    >
-                      แก้ชื่อ / หน่วย
-                    </Button>
-                  )}
+                  <span className="flex items-center gap-1">
+                    <span className="font-semibold">{name}</span>
+                    {onItem && (
+                      <IconButton
+                        size="sm"
+                        label={`แก้ชื่อ / หน่วย ${name}`}
+                        icon={<Pencil size={16} aria-hidden />}
+                        className="-my-2"
+                        onClick={() => onItem(item)}
+                      />
+                    )}
+                  </span>
                 </Cell>
                 <Cell
                   right
@@ -469,6 +473,20 @@ function DailyForm({
                 onChange={(event) => set("note")(event.target.value)}
               />
             </FormField>
+            {/* The head's save again where a long sheet ends: no scrolling back up. Its own
+                name, so the head's stays the one button of that exact name. */}
+            <div className="flex justify-end md:col-span-2">
+              <Button
+                tone="success"
+                type="submit"
+                variant="primary"
+                aria-label="บันทึกการใช้วันนี้ (ท้ายใบ)"
+                className="max-md:w-full"
+                disabled={saving}
+              >
+                บันทึกการใช้วันนี้
+              </Button>
+            </div>
           </div>
         )}
         <Caption className="block border-t border-border px-5 py-3 max-md:px-4">

@@ -906,11 +906,13 @@ export function SettingsPage({
       </>
     );
   };
-  /** 「ยอดเงินยกมา」: a row per scope, its date, amount and note, each edited in place. */
+  /** 「ยอดเงินยกมา」: a row per scope, its date, amount and note, each edited in place. A phone
+   *  leaves out the note column (`wideOnly`), so the scope, date, amount and its edit fit. */
   const opening = () => (
     <StockTable
       columns={["ยอดของ", "วันที่", "ยอดเงิน (บาท)", "หมายเหตุ", ""]}
       right={["ยอดเงิน (บาท)"]}
+      wideOnly={["หมายเหตุ"]}
     >
       {openingDraft(db.config).map((row, at) => {
         const { purpose } = openingScopes[at];
@@ -947,7 +949,7 @@ export function SettingsPage({
                 </ReadOnlyValue>
               </EditCell>
             </Cell>
-            <Cell className="[overflow-wrap:anywhere]">
+            <Cell className="[overflow-wrap:anywhere] max-md:hidden">
               <EditCell
                 editing={open}
                 label={`หมายเหตุ ${label}`}
@@ -981,7 +983,7 @@ export function SettingsPage({
   const preview = (rows: { name?: string; removed?: unknown }[]) => {
     const shown = rows.filter((row) => !row.removed);
     return (
-      <div className="flex min-h-40 flex-col px-5 py-3 max-md:px-4">
+      <div className="flex flex-col px-5 py-3 max-md:px-4 lg:min-h-40">
         <ul className="m-0 flex-1 list-none space-y-2 p-0">
           {shown.slice(0, 3).map((row, at) => (
             <li
@@ -1017,10 +1019,10 @@ export function SettingsPage({
 
   return (
     // A wide screen: two columns of sections, so the forms and tables keep their width.
-    <div className="flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-start">
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
       {/* A move or a restore refused: no section is open to say it. */}
       {error && editing === null && !removing && !listOpen && (
-        <p role="alert" className="m-0 text-body-sm text-danger xl:col-span-2">
+        <p role="alert" className="m-0 text-body-sm text-danger lg:col-span-2">
           {error}
         </p>
       )}
@@ -1195,7 +1197,7 @@ export function SettingsPage({
                     if (row.removed && !showRemoved.products) return null;
                     return (
                       <tr key={row.id}>
-                        <Cell>
+                        <Cell className="min-w-40">
                           <span className="line-clamp-2 max-w-80 font-semibold wrap-anywhere">
                             {row.name}
                           </span>

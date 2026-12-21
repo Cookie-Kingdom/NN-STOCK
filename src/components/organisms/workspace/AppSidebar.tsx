@@ -159,7 +159,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
   };
 
   return (
-    <aside className="sticky top-0 z-10 flex h-dvh flex-col gap-6 border-r border-border bg-surface px-3 py-6 max-lg:h-auto max-lg:flex-row max-lg:items-center max-lg:gap-1 max-lg:border-r-0 max-lg:border-b max-lg:px-4 max-lg:py-2 lg:overflow-y-auto">
+    <aside className="sticky top-0 z-10 flex h-dvh flex-col gap-6 border-r border-border bg-surface px-3 py-6 max-lg:h-auto max-lg:flex-row max-lg:items-center max-lg:gap-1 max-lg:border-r-0 max-lg:border-b max-lg:px-4 max-lg:py-2 lg:overflow-y-auto max-lg:[@media(max-height:500px)]:static">
       <div className="px-2 max-lg:mr-auto max-lg:min-w-0 max-lg:px-0">
         <AppBrand
           compact

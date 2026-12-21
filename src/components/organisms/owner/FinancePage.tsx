@@ -56,6 +56,18 @@ import { usePeriod } from "./overviewParts";
 const openOf = (rows: { left: Money }[]) =>
   Money.sum(rows.map((x) => x.left).filter((left) => left.isPositive()));
 const none = <Muted as="span">—</Muted>;
+/** The two gross columns of an owed table, hidden on a phone: their figures fold under the
+ *  name (`folded`), so the name, what is still open and its button fit. */
+const gross = "max-md:hidden";
+const folded = (pairs: [string, ReactNode][]) => (
+  <Caption as="span" className="block tabular-nums md:hidden">
+    {pairs.map(([label, value]) => (
+      <span key={label} className="block">
+        {label} <span className="whitespace-nowrap">{value}</span>
+      </span>
+    ))}
+  </Caption>
+);
 
 /** The project's money as it really moved, both ways, by month or by year. From the top: the
  *  cash position (what came in, what left the shop, what is left of the two, and what is
@@ -174,61 +186,93 @@ export function FinancePage({
           });
     const sub = noteSub(db, e, account);
     const amount = noteAmount(db, e);
+    const badge = (
+      <Badge tone={income ? "success" : "danger"}>
+        {income ? "รายรับ" : "รายจ่าย"}
+      </Badge>
+    );
+    const category = income ? (
+      incomeTypes[v.incomeType === "sales" ? "sales" : "other"]
+    ) : expense ? (
+      v.itemType || none
+    ) : !pay ? (
+      titles[e.kind]
+    ) : v.category ? (
+      fieldText(db, payField("category"), v.category)
+    ) : (
+      <MissingMark />
+    );
+    // A payment's seller; of money paid back, who got it; of money in, who paid it.
+    const party = income
+      ? v.customer
+      : expense
+        ? v.vendor
+        : pay
+          ? v.supplier
+          : v.payer;
+    // A payment with no source reads as a transfer, as on Accounting.
+    const source = pay
+      ? fieldText(db, payField("source"), v.source || "transfer")
+      : expense
+        ? ledgerSources[v.source as LedgerSource]
+        : "";
+    // Narrower than xl the three columns after รายการ fold into its caption (DailyLog's way).
+    const sideline = [party, source].filter(Boolean).join(" · ");
     return (
       <tr key={e.id} data-entry={e.id} data-kind={e.kind}>
-        <td className={cn(td, "whitespace-nowrap")}>{dateLabel(e.date)}</td>
-        {!outOnly && (
-          <td className={cn(td, "whitespace-nowrap")}>
-            <Badge tone={income ? "success" : "danger"}>
-              {income ? "รายรับ" : "รายจ่าย"}
-            </Badge>
-          </td>
-        )}
-        <td className={cn(td, "whitespace-nowrap")}>
-          {income ? (
-            incomeTypes[v.incomeType === "sales" ? "sales" : "other"]
-          ) : expense ? (
-            v.itemType || none
-          ) : !pay ? (
-            titles[e.kind]
-          ) : v.category ? (
-            fieldText(db, payField("category"), v.category)
-          ) : (
-            <MissingMark />
-          )}
+        <td className={cn(td, "whitespace-nowrap max-md:hidden")}>
+          {dateLabel(e.date)}
         </td>
-        <td className={cn(td, "min-w-48")}>
+        {!outOnly && (
+          <td className={cn(td, "whitespace-nowrap max-md:hidden")}>{badge}</td>
+        )}
+        <td className={cn(td, "whitespace-nowrap max-md:hidden")}>
+          {category}
+        </td>
+        <td className={cn(td, "md:min-w-48")}>
+          {/* On a phone the date, badge and category lead the cell, as their columns are hidden. */}
+          <span className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 md:hidden">
+            <span className="text-caption whitespace-nowrap text-text-secondary tabular-nums">
+              {dateLabel(e.date)}
+            </span>
+            {!outOnly && badge}
+            <span className="text-caption text-text-secondary">{category}</span>
+          </span>
           {line || (!sub && none)}
           {sub && (
             <Caption as="span" className="block">
               {sub}
             </Caption>
           )}
+          {sideline && (
+            <Caption as="span" className="block xl:hidden">
+              {sideline}
+            </Caption>
+          )}
+          {!party && !pay && !income && !expense && (
+            <span className="xl:hidden">
+              <MissingMark />
+            </span>
+          )}
+          {v.attachment && (
+            <span className="mt-1 block xl:hidden">
+              <AttachmentList values={v} />
+            </span>
+          )}
         </td>
-        {/* A payment's seller; of money paid back, who got it; of money in, who paid it. */}
-        <td className={td}>
-          {income
-            ? v.customer || none
-            : expense
-              ? v.vendor || none
-              : pay
-                ? v.supplier || none
-                : v.payer || <MissingMark />}
+        <td className={cn(td, "max-xl:hidden")}>
+          {party || (pay || income || expense ? none : <MissingMark />)}
         </td>
-        <td className={cn(td, "whitespace-nowrap")}>
-          {/* A payment with no source reads as a transfer, as on Accounting. */}
-          {pay
-            ? fieldText(db, payField("source"), v.source || "transfer")
-            : expense
-              ? ledgerSources[v.source as LedgerSource] || none
-              : none}
+        <td className={cn(td, "whitespace-nowrap max-xl:hidden")}>
+          {source || none}
         </td>
         <Num tone={amount?.tone}>{amount?.text ?? <MissingMark />}</Num>
-        <td className={cn(td, "whitespace-nowrap")}>
+        <td className={cn(td, "whitespace-nowrap max-xl:hidden")}>
           {v.attachment ? <AttachmentList values={v} /> : none}
         </td>
         <td className={cn(td, "px-2 whitespace-nowrap")}>
-          <span className="flex gap-1">
+          {/* Stacked on a phone: two touch targets side by side would squeeze รายการ. */}
+          <span className="flex gap-1 max-md:flex-col">
             {!editBlock(db, e, account) && (
               <IconButton
                 label="แก้ไข"
@@ -355,71 +399,85 @@ export function FinancePage({
                     <thead>
                       <tr>
                         <th className={th}>ช่องทาง</th>
-                        {["ขายหลังหัก GP", "รับแล้ว", "ค้างรับ"].map((name) => (
-                          <th key={name} className={cn(th, "text-right")}>
-                            {name}
-                          </th>
-                        ))}
+                        {["ขายหลังหัก GP", "รับแล้ว", "ค้างรับ"].map(
+                          (name, i) => (
+                            <th
+                              key={name}
+                              className={cn(th, "text-right", i < 2 && gross)}
+                            >
+                              {name}
+                            </th>
+                          ),
+                        )}
                         <th className={th}>
                           <span className="sr-only">รับเงิน</span>
                         </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {due.channels.map((x) => (
-                        <tr key={x.key}>
-                          <td className={cn(td, "whitespace-nowrap")}>
-                            {x.name}
-                          </td>
-                          {/* Receipts that name no channel: only the old books' sales to set them against. */}
-                          <Num>
-                            {x.key || !x.sold.isZero() ? x.sold.format() : "—"}
-                          </Num>
-                          {/* No receipt jotted: what it paid before is not known, so no figure. */}
-                          <Num>
-                            {x.jotted ? x.received.format() : <MissingMark />}
-                          </Num>
-                          {!x.key && x.sold.isZero() ? (
-                            <Num>—</Num>
-                          ) : !x.jotted ? (
-                            <Num>
-                              <MissingMark />
-                            </Num>
-                          ) : x.left.isPositive() ? (
-                            <Num tone="warning">{x.left.format()}</Num>
-                          ) : x.left.isNegative() ? (
-                            <Num tone="warning">
-                              รับเกิน {x.left.negate().format()}
-                            </Num>
-                          ) : (
-                            <Num tone="ok">รับครบแล้ว</Num>
-                          )}
-                          <td className={cn(td, "text-right")}>
-                            {x.key && (!x.jotted || x.left.isPositive()) && (
-                              <Button
-                                variant="text"
-                                aria-label={`รับเงิน ${x.name}`}
-                                onClick={() =>
-                                  ws.jot({
-                                    kind: "income",
-                                    values: {
-                                      incomeType: "sales",
-                                      channel: x.key,
-                                      purpose: "project",
-                                      project,
-                                      amount: x.left.isPositive()
-                                        ? String(x.left.baht)
-                                        : "",
-                                    },
-                                  })
-                                }
-                              >
-                                รับเงิน
-                              </Button>
+                      {due.channels.map((x) => {
+                        // Receipts that name no channel: only the old books' sales to set them against.
+                        const sold =
+                          x.key || !x.sold.isZero() ? x.sold.format() : "—";
+                        // No receipt jotted: what it paid before is not known, so no figure.
+                        const received = x.jotted ? (
+                          x.received.format()
+                        ) : (
+                          <MissingMark />
+                        );
+                        return (
+                          <tr key={x.key}>
+                            <td className={cn(td, "md:whitespace-nowrap")}>
+                              {x.name}
+                              {folded([
+                                ["ขายหลังหัก GP", sold],
+                                ["รับแล้ว", received],
+                              ])}
+                            </td>
+                            <Num className={gross}>{sold}</Num>
+                            <Num className={gross}>{received}</Num>
+                            {!x.key && x.sold.isZero() ? (
+                              <Num>—</Num>
+                            ) : !x.jotted ? (
+                              <Num>
+                                <MissingMark />
+                              </Num>
+                            ) : x.left.isPositive() ? (
+                              <Num tone="warning">{x.left.format()}</Num>
+                            ) : x.left.isNegative() ? (
+                              <Num tone="warning">
+                                รับเกิน {x.left.negate().format()}
+                              </Num>
+                            ) : (
+                              <Num tone="ok">รับครบแล้ว</Num>
                             )}
-                          </td>
-                        </tr>
-                      ))}
+                            <td className={cn(td, "text-right")}>
+                              {x.key && (!x.jotted || x.left.isPositive()) && (
+                                <Button
+                                  variant="text"
+                                  aria-label={`รับเงิน ${x.name}`}
+                                  onClick={() =>
+                                    ws.jot({
+                                      kind: "income",
+                                      values: {
+                                        incomeType: "sales",
+                                        channel: x.key,
+                                        purpose: "project",
+                                        project,
+                                        amount: x.left.isPositive()
+                                          ? String(x.left.baht)
+                                          : "",
+                                      },
+                                    })
+                                  }
+                                >
+                                  รับเงิน
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </FigureTable>
                 ) : (
@@ -438,8 +496,11 @@ export function FinancePage({
                   <thead>
                     <tr>
                       <th className={th}>ผู้ขาย</th>
-                      {["ยอดตามใบ", "จ่ายแล้ว", "ค้างจ่าย"].map((name) => (
-                        <th key={name} className={cn(th, "text-right")}>
+                      {["ยอดตามใบ", "จ่ายแล้ว", "ค้างจ่าย"].map((name, i) => (
+                        <th
+                          key={name}
+                          className={cn(th, "text-right", i < 2 && gross)}
+                        >
                           {name}
                         </th>
                       ))}
@@ -448,9 +509,15 @@ export function FinancePage({
                   <tbody>
                     {balances.map((x) => (
                       <tr key={x.supplier}>
-                        <td className={td}>{x.supplier}</td>
-                        <Num>{x.billed.format()}</Num>
-                        <Num>{x.paid.format()}</Num>
+                        <td className={td}>
+                          {x.supplier}
+                          {folded([
+                            ["ยอดตามใบ", x.billed.format()],
+                            ["จ่ายแล้ว", x.paid.format()],
+                          ])}
+                        </td>
+                        <Num className={gross}>{x.billed.format()}</Num>
+                        <Num className={gross}>{x.paid.format()}</Num>
                         {x.left.isPositive() ? (
                           <Num tone="warning">{x.left.format()}</Num>
                         ) : (
@@ -475,8 +542,11 @@ export function FinancePage({
                   <thead>
                     <tr>
                       <th className={th}>ผู้จ่าย</th>
-                      {["สำรองจ่าย", "คืนแล้ว", "ค้างคืน"].map((name) => (
-                        <th key={name} className={cn(th, "text-right")}>
+                      {["สำรองจ่าย", "คืนแล้ว", "ค้างคืน"].map((name, i) => (
+                        <th
+                          key={name}
+                          className={cn(th, "text-right", i < 2 && gross)}
+                        >
                           {name}
                         </th>
                       ))}
@@ -488,11 +558,15 @@ export function FinancePage({
                   <tbody>
                     {advanced.map((x) => (
                       <tr key={x.payer}>
-                        <td className={cn(td, "whitespace-nowrap")}>
+                        <td className={cn(td, "md:whitespace-nowrap")}>
                           {x.payer || <MissingMark />}
+                          {folded([
+                            ["สำรองจ่าย", x.advanced.format()],
+                            ["คืนแล้ว", x.repaid.format()],
+                          ])}
                         </td>
-                        <Num>{x.advanced.format()}</Num>
-                        <Num>{x.repaid.format()}</Num>
+                        <Num className={gross}>{x.advanced.format()}</Num>
+                        <Num className={gross}>{x.repaid.format()}</Num>
                         {x.left.isPositive() ? (
                           <Num tone="warning">{x.left.format()}</Num>
                         ) : x.left.isNegative() ? (
@@ -557,14 +631,20 @@ export function FinancePage({
           <FigureTable paginate>
             <thead>
               <tr>
-                <th className={th}>วันที่</th>
-                {!outOnly && <th className={th}>รายรับ / รายจ่าย</th>}
-                <th className={th}>{fieldLabel(payFields, "category")}</th>
+                <th className={cn(th, "max-md:hidden")}>วันที่</th>
+                {!outOnly && (
+                  <th className={cn(th, "max-md:hidden")}>รายรับ / รายจ่าย</th>
+                )}
+                <th className={cn(th, "max-md:hidden")}>
+                  {fieldLabel(payFields, "category")}
+                </th>
                 <th className={th}>รายการ</th>
-                <th className={th}>คู่รายการ</th>
-                <th className={th}>{fieldLabel(payFields, "source")}</th>
+                <th className={cn(th, "max-xl:hidden")}>คู่รายการ</th>
+                <th className={cn(th, "max-xl:hidden")}>
+                  {fieldLabel(payFields, "source")}
+                </th>
                 <th className={cn(th, "text-right")}>จำนวนเงิน</th>
-                <th className={th}>เอกสารแนบ</th>
+                <th className={cn(th, "max-xl:hidden")}>เอกสารแนบ</th>
                 <th className={th}>
                   <span className="sr-only">แก้ไข / ลบ</span>
                 </th>

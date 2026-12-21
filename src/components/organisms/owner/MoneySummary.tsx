@@ -6,9 +6,9 @@ import { cn } from "@/lib/utils";
 /** Money with its sign and tone: green and "+" in, red and "−" out, a plain zero. */
 export const signedBaht = (x: Money) =>
   x.isPositive() ? (
-    <span className="text-success">+{x.format()}</span>
+    <span className="whitespace-nowrap text-success">+{x.format()}</span>
   ) : x.isNegative() ? (
-    <span className="text-danger">{x.format()}</span>
+    <span className="whitespace-nowrap text-danger">{x.format()}</span>
   ) : (
     x.format()
   );
@@ -17,7 +17,7 @@ export const outBaht = (x: Money) =>
   x.isZero() ? (
     x.format()
   ) : (
-    <span className="text-danger">{x.negate().format()}</span>
+    <span className="whitespace-nowrap text-danger">{x.negate().format()}</span>
   );
 /** A figure still open: amber while there is any. */
 const openBaht = (x: Money) => (
@@ -63,7 +63,7 @@ export function MoneySummary({
         <section
           className={cn(
             "grid flex-1 auto-rows-fr gap-3 md:gap-4",
-            received && "grid-cols-2 md:grid-cols-4",
+            received && "grid-cols-2 lg:grid-cols-4",
           )}
         >
           {carried && (

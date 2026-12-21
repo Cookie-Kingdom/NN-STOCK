@@ -54,12 +54,27 @@ export function Cell({
   );
 }
 
-/** `columns` named in `right` hold figures; those in `wideOnly` are left out on a phone
- *  (their cells hide themselves, `max-md:hidden`). */
+/** On a phone, the first column a row shows (the first cell, or the one after a first cell
+ *  a `wideOnly` column hides) stays put while the rest scroll sideways under it: opaque as
+ *  its row (a toned cell keeps its own fill), and ruled on its right by a shadow, as a
+ *  collapsed border does not move with a sticky cell. Literal classes: Tailwind reads them. */
+const pinned = [
+  "max-md:[&_tr>:is(:first-child:not([class*=':hidden']),[class*=':hidden']:first-child+*)]:sticky",
+  "max-md:[&_tr>:is(:first-child:not([class*=':hidden']),[class*=':hidden']:first-child+*)]:left-0",
+  "max-md:[&_tr>:is(:first-child:not([class*=':hidden']),[class*=':hidden']:first-child+*)]:z-1",
+  "max-md:[&_tr>:is(:first-child:not([class*=':hidden']),[class*=':hidden']:first-child+*)]:shadow-[inset_-1px_0_0_var(--color-border)]",
+  "max-md:[&_tbody_tr>td:is(:first-child:not([class*=':hidden']),[class*=':hidden']:first-child+*):not([data-tone])]:bg-surface",
+  "max-md:[&_tbody_tr:hover>td:is(:first-child:not([class*=':hidden']),[class*=':hidden']:first-child+*):not([data-tone])]:bg-surface-sunken",
+];
+
+/** `columns` named in `right` hold figures; those in `wideOnly` are left out below
+ *  `wideAt` (md: a phone; xl: a tablet too), their cells hiding themselves the same way
+ *  (`max-md:hidden` / `max-xl:hidden`). */
 export function StockTable({
   columns,
   right = [],
   wideOnly = [],
+  wideAt = "md",
   wrap = [],
   foot,
   paginate = true,
@@ -68,6 +83,7 @@ export function StockTable({
   columns: string[];
   right?: string[];
   wideOnly?: string[];
+  wideAt?: "md" | "xl";
   /** Columns whose long header may break, so it does not set the column's width. */
   wrap?: string[];
   /** The total row(s), in a `tfoot`. */
@@ -77,29 +93,33 @@ export function StockTable({
 }) {
   const table = useStableColumns();
   return (
-    <PaginatedTable paginate={paginate}>
-      <table ref={table} className={cn(grid, "tabular-nums")}>
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th
-                key={column}
-                className={cn(
-                  th,
-                  right.includes(column) && "text-right",
-                  wideOnly.includes(column) && "max-md:hidden",
-                  wrap.includes(column) && "whitespace-normal",
-                )}
-              >
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-        {foot && <tfoot>{foot}</tfoot>}
-      </table>
-    </PaginatedTable>
+    // No fade at the start edge on a phone: the pinned column sits there, ruled.
+    <div className="contents max-md:[&_[data-scroll-x][data-more-start]]:[--fade-start:0px]">
+      <PaginatedTable paginate={paginate}>
+        <table ref={table} className={cn(grid, "tabular-nums", pinned)}>
+          <thead>
+            <tr>
+              {columns.map((column) => (
+                <th
+                  key={column}
+                  className={cn(
+                    th,
+                    right.includes(column) && "text-right",
+                    wideOnly.includes(column) &&
+                      (wideAt === "xl" ? "max-xl:hidden" : "max-md:hidden"),
+                    wrap.includes(column) && "whitespace-normal",
+                  )}
+                >
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{children}</tbody>
+          {foot && <tfoot>{foot}</tfoot>}
+        </table>
+      </PaginatedTable>
+    </div>
   );
 }
 

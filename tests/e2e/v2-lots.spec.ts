@@ -322,12 +322,10 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   await fill(page, [/^เลข Invoice/, "INV-F-0912"], [/^ยอด Invoice/, "50000"]);
   await save(page);
   await openPage(page, "Finance");
-  await expect(foodiva.getByRole("cell")).toHaveText([
-    "Foodiva",
-    "฿50,000.00",
-    "฿0.00",
-    "฿50,000.00",
-  ]);
+  await expect(foodiva.getByRole("cell")).toHaveText(
+    ["Foodiva", "฿50,000.00", "฿0.00", "฿50,000.00"],
+    { useInnerText: true },
+  );
   await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
     "data-tone",
     "warning",
@@ -346,12 +344,10 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
     await save(page);
   };
   await pay("20000");
-  await expect(foodiva.getByRole("cell")).toHaveText([
-    "Foodiva",
-    "฿50,000.00",
-    "฿20,000.00",
-    "฿30,000.00",
-  ]);
+  await expect(foodiva.getByRole("cell")).toHaveText(
+    ["Foodiva", "฿50,000.00", "฿20,000.00", "฿30,000.00"],
+    { useInnerText: true },
+  );
   await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
     "data-tone",
     "warning",
@@ -374,12 +370,10 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
     po.getByRole("button", { name: "จ่ายเงิน", exact: true }),
   ).toHaveCount(0);
   await openPage(page, "Finance");
-  await expect(foodiva.getByRole("cell")).toHaveText([
-    "Foodiva",
-    "฿50,000.00",
-    "฿50,000.00",
-    "จ่ายครบแล้ว",
-  ]);
+  await expect(foodiva.getByRole("cell")).toHaveText(
+    ["Foodiva", "฿50,000.00", "฿50,000.00", "จ่ายครบแล้ว"],
+    { useInnerText: true },
+  );
   await expect(foodiva.getByRole("cell").last()).toHaveAttribute(
     "data-tone",
     "ok",

@@ -180,7 +180,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   // The PO รมควัน holds its estimate: 100 kg at the rate under 1,000 kg, ฿220.
   const smoke = cells(page, SO);
   await expect(smoke.nth(2)).toHaveText("PO รมควัน");
-  await expect(smoke.nth(5)).toHaveText("ค่ารมควัน");
+  await expect(smoke.nth(5)).toHaveText("ค่ารมควัน", { useInnerText: true });
   await expect(smoke.nth(7)).toHaveText("Chef House");
   await expect(smoke.nth(10)).toHaveText("100 กก.");
   await expect(smoke.nth(11)).toHaveText("฿22,000.00");
@@ -253,7 +253,9 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await expect(ink.nth(2)).toHaveText("เงินโอน");
   await expect(ink.nth(3)).toHaveText("RC-77");
   await expect(ink.nth(4)).toHaveText("สินทรัพย์");
-  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์SKU-0024");
+  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์ SKU-0024", {
+    useInnerText: true,
+  });
   await expect(ink.nth(7)).toHaveText("ร้านกอไก่");
   await expect(ink.nth(8)).toHaveText("บริษัทส่วนกลาง");
   await expect(ink.nth(9)).toHaveText("ส่วนกลาง");
@@ -273,7 +275,9 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await save(page);
   await expect(ink.nth(12)).toHaveText("฿650.00");
   // The edit kept the item, so its SKU.
-  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์SKU-0024");
+  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์ SKU-0024", {
+    useInnerText: true,
+  });
   await expect(card(page, "เงินออก")).toContainText("฿650.00");
   // A deleted one: the row and its money are gone.
   await expense(

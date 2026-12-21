@@ -210,7 +210,7 @@ export function OptionList({
             aria-selected={chosen}
             data-active={index === active || undefined}
             className={cn(
-              "flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-body-sm max-md:text-body data-active:bg-accent-subtle",
+              "flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-body-sm max-md:text-body pointer-coarse:text-body data-active:bg-accent-subtle",
               chosen && "font-medium text-accent",
             )}
             onMouseMove={() => index !== active && onActive(index)}

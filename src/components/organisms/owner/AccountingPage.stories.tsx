@@ -128,8 +128,25 @@ export const Filtered: Story = {
 /** ยังไม่มี PO และไม่มีค่าใช้จ่าย */
 export const Empty: Story = { parameters: { db: seed } };
 
-/** จอ 390px: ตัวเลขเรียงสองคอลัมน์ (สุทธิเต็มแถว) ตัวกรองขึ้นบรรทัดใหม่ ตารางเลื่อนซ้ายขวา */
+/** จอ 390px: ตัวเลขเรียงสองคอลัมน์ (สุทธิเต็มแถว) ตัวกรองขึ้นบรรทัดใหม่ ตารางเหลือวันที่
+ *  รายรับ / รายจ่าย รายการ ยอดรับ / จ่ายจริง สถานะ และแก้ไข / ลบ (ที่มา ผู้ขาย และเลขอ้างอิงอยู่ใต้รายการ
+ *  คอลัมน์อื่นยังอยู่ใน Excel) แถวรวมนับเฉพาะคอลัมน์ที่เห็น */
 export const Phone: Story = { ...phone };
+
+/** 820px, a tablet held upright: where the wide tables fold their side columns away. */
+const tablet = {
+  parameters: {
+    viewport: {
+      options: {
+        tablet: { name: "820px", styles: { width: "820px", height: "1180px" } },
+      },
+    },
+  },
+  globals: { viewport: { value: "tablet", isRotated: false } },
+};
+
+/** จอ 820px: ซ่อนประเภทสินค้า รายละเอียด / สเปก รายการของ Project และจำนวนซื้อ (ยังอยู่ใน Excel) */
+export const Tablet: Story = { ...tablet };
 
 /** Manager: เฉพาะรายจ่าย ไม่มียอดยกมา เงินเข้า คงเหลือ ตัวกรองรายรับ / รายจ่าย และยอดสุทธิ */
 export const Manager: Story = {

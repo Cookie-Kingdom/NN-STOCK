@@ -518,7 +518,7 @@ const groupLabel: Record<Group, string> = {
 const groupOf = (item: Lot): Group => (item.kind ? "lot" : "po");
 const title = "flex flex-wrap items-center gap-x-3 gap-y-2";
 const facts =
-  "m-0 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-3";
+  "m-0 grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-x-5 gap-y-3";
 const section = "m-0 text-body font-semibold";
 const buttons = "flex flex-wrap gap-2 max-sm:[&>button]:flex-1";
 

@@ -224,7 +224,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
   const columns = [...what, ...where, ...cost, action];
   // A phone keeps the name and where it is.
   const wideOnly = ["SKU", "รายละเอียด / สเปก", ...cost];
-  const wide = (column: string) => wideOnly.includes(column) && "max-md:hidden";
+  const wide = (column: string) => wideOnly.includes(column) && "max-xl:hidden";
 
   return (
     <div className="flex flex-col gap-4">
@@ -268,31 +268,40 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <TableFilter label="ประเภท">
-          <Select
-            variant="filter"
-            value={type}
-            onChange={setType}
-            options={[all, ...types.map((value) => ({ value }))]}
-          />
-        </TableFilter>
-        <TableFilter label="สถานะ">
-          <Select
-            variant="filter"
-            value={status}
-            onChange={setStatus}
-            options={[all, ...statuses.map((value) => ({ value }))]}
-          />
-        </TableFilter>
-        {/* The rows that hold something there (a balance that is not zero). */}
-        <TableFilter label="ที่เก็บ">
-          <Select
-            variant="filter"
-            value={place}
-            onChange={setPlace}
-            options={[all, ...[...heads, transit].map((value) => ({ value }))]}
-          />
-        </TableFilter>
+        {/* A phone: a label column and full-width selects. Wider: the three on one row. */}
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 max-md:basis-full md:flex md:gap-x-5">
+          <TableFilter label="ประเภท" className="max-md:contents">
+            <Select
+              variant="filter"
+              className="max-md:flex-1"
+              value={type}
+              onChange={setType}
+              options={[all, ...types.map((value) => ({ value }))]}
+            />
+          </TableFilter>
+          <TableFilter label="สถานะ" className="max-md:contents">
+            <Select
+              variant="filter"
+              className="max-md:flex-1"
+              value={status}
+              onChange={setStatus}
+              options={[all, ...statuses.map((value) => ({ value }))]}
+            />
+          </TableFilter>
+          {/* The rows that hold something there (a balance that is not zero). */}
+          <TableFilter label="ที่เก็บ" className="max-md:contents">
+            <Select
+              variant="filter"
+              className="max-md:flex-1"
+              value={place}
+              onChange={setPlace}
+              options={[
+                all,
+                ...[...heads, transit].map((value) => ({ value })),
+              ]}
+            />
+          </TableFilter>
+        </div>
       </div>
       <DayCard
         aria-label="รายการทั้งหมด"
@@ -313,6 +322,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           columns={columns}
           right={[...heads, transit, "รวม", "จำนวนซื้อ", action]}
           wideOnly={wideOnly}
+          wideAt="xl"
           foot={
             shown.length > 0 && (
               <tr>
@@ -349,10 +359,10 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                 >
                   {row.sku || none}
                 </Cell>
-                <Cell className="font-semibold md:min-w-32">
+                <Cell className="min-w-28 font-semibold md:min-w-32">
                   {row.item || none}
                 </Cell>
-                <Cell className="min-w-24 max-md:hidden">
+                <Cell className="min-w-24 max-xl:hidden">
                   {row.detail || none}
                 </Cell>
                 {open ? (
@@ -410,7 +420,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                     <Cell>{none}</Cell>
                   </>
                 )}
-                <Cell className="min-w-24 max-md:hidden">
+                <Cell className="min-w-24 max-xl:hidden">
                   {row.vendor || none}
                 </Cell>
                 <Cell
@@ -423,7 +433,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                     </span>
                   )}
                 </Cell>
-                <Cell right className="max-md:hidden">
+                <Cell right className="max-xl:hidden">
                   {row.qty?.digits() ?? none}
                 </Cell>
                 <Cell right className="py-1.5">

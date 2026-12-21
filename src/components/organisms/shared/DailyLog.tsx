@@ -121,7 +121,7 @@ function Row({
   const canDelete = live && !voidBlock(db, live, account);
   const inline = live && inlineFields(db, live, account);
   const editing = !!live && edit.editing(live.id);
-  const hidden = "max-md:hidden";
+  const hidden = "max-xl:hidden";
   return (
     <>
       {/* The buttons inside name the row for the keyboard; their press reaches this onClick. */}
@@ -187,7 +187,7 @@ function Row({
         <Num tone={amount?.tone} className={hidden}>
           {amount?.text}
         </Num>
-        <td colSpan={columns} className={cn(td, "py-0 md:hidden")}>
+        <td colSpan={columns} className={cn(td, "py-0 xl:hidden")}>
           <button
             type="button"
             aria-expanded={open}
@@ -257,7 +257,7 @@ function Row({
                     {canEdit && (
                       <Button
                         size="sm"
-                        className="max-md:min-h-11"
+                        className="max-xl:min-h-11"
                         disabled={!!edit.id || edit.saving}
                         onClick={() =>
                           inline
@@ -271,7 +271,7 @@ function Row({
                     {canUndo && (
                       <Button
                         size="sm"
-                        className="max-md:min-h-11"
+                        className="max-xl:min-h-11"
                         onClick={() => undo(e, title)}
                       >
                         เลิกทำ
@@ -281,7 +281,7 @@ function Row({
                       <Button
                         size="sm"
                         variant="danger"
-                        className="max-md:min-h-11"
+                        className="max-xl:min-h-11"
                         // An archive's delete is its Unarchive: no confirm, like the Archive.
                         onClick={() =>
                           live &&
@@ -373,9 +373,9 @@ export function DailyLog({ ws }: { ws: Workspace }) {
               ref={table}
               aria-label="บันทึกทั้งหมด เรียงตามเวลาที่บันทึก"
               // Authored widths keep pagination and expanded notes from resizing columns.
-              className="w-full table-fixed border-collapse md:min-w-296 md:[&_:is(td,th)+:is(td,th)]:border-l [&_td]:px-3 [&_th]:px-3"
+              className="w-full table-fixed border-collapse xl:min-w-296 xl:[&_:is(td,th)+:is(td,th)]:border-l [&_td]:px-3 [&_th]:px-3"
             >
-              <colgroup className="max-md:hidden">
+              <colgroup className="max-xl:hidden">
                 <col className="w-44" />
                 <col className="w-24" />
                 <col className="w-40" />
@@ -385,7 +385,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
                 <col />
                 <col className="w-32" />
               </colgroup>
-              <thead className="max-md:hidden">
+              <thead className="max-xl:hidden">
                 <tr>
                   {[
                     "บันทึกเมื่อ",

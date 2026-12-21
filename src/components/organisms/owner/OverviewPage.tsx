@@ -176,11 +176,11 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
 
       <Panel aria-label="รายได้หลังหัก GP">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <Caption>รายได้หลังหัก GP{chartName}</Caption>
+          <Caption>รายได้หลังหัก GP {chartName}</Caption>
           <ChartRange range={range} />
         </div>
         <RevenueChart
-          label={`กราฟแท่งรายได้หลังหัก GP${chartName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[chart.by].unit}`}
+          label={`กราฟแท่งรายได้หลังหัก GP ${chartName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[chart.by].unit}`}
           bars={bars}
           months={{ bars: months, markName: "กำไรจากการดำเนินงาน" }}
           name="รายได้หลังหัก GP"

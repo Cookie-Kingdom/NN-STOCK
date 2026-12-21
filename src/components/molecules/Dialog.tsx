@@ -78,7 +78,8 @@ export function Dialog({
         widths[size],
         size === "sm"
           ? "max-md:mt-auto max-md:mb-0 max-md:rounded-b-none"
-          : "max-md:m-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none",
+          : // A short screen (a landscape phone) is wider than md but has no room for a centred card.
+            "max-md:m-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none [@media(max-height:500px)]:m-0 [@media(max-height:500px)]:h-dvh [@media(max-height:500px)]:max-h-dvh [@media(max-height:500px)]:w-full [@media(max-height:500px)]:max-w-full [@media(max-height:500px)]:rounded-none",
       )}
       onCancel={(event) => {
         // Escape: keep the element open and let the parent unmount it.
@@ -88,8 +89,10 @@ export function Dialog({
     >
       <header
         className={cn(
-          "flex items-start justify-between gap-3 py-4 pr-3 pl-6.5 max-md:py-3 max-md:pr-2 max-md:pl-4",
-          alert ? "pr-6.5 pb-0 max-md:pr-4" : "border-b border-border",
+          "flex items-start justify-between gap-3 py-4 pr-3 pl-6.5 max-md:py-3 max-md:pr-2 max-md:pl-4 [@media(max-height:500px)]:py-2 [@media(max-height:500px)]:pl-4",
+          alert
+            ? "pr-6.5 pb-0 max-md:pr-4"
+            : "border-b border-border [@media(max-height:500px)]:pr-2",
         )}
       >
         <div className="min-w-0 py-1">

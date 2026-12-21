@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   Building2,
   Download,
@@ -72,13 +72,21 @@ const hasFile = (row: LedgerRow) =>
 /** A column of the table, but the last (แก้ไข / ลบ): its head, and how its filter reads a
  *  row. `pick` offers what the ledger holds (a row may answer to more than one choice),
  *  `text` finds the typed words in it, `min` keeps a figure of the typed number or more. */
-type Column = { name: string; label?: (value: string) => string } &
+type Column = {
+  name: string;
+  label?: (value: string) => string;
+  /** Hidden narrower than this; the Excel still holds it. */
+  hide?: keyof typeof narrow;
+} &
   // `search`: the choices grow with the ledger, so the filter is searched.
   (
     | { filter: "pick"; values: (row: LedgerRow) => string[]; search?: true }
     | { filter: "text"; text: (row: LedgerRow) => string }
     | { filter: "min"; figure: (row: LedgerRow) => number | null }
   );
+/** A column hidden on a tablet (`xl`: the 1180 one shows about 860px beside the menu) or on a
+ *  phone as well (`md`). */
+const narrow = { xl: "max-xl:hidden", md: "max-md:hidden" } as const;
 /** The two ways money goes, as the table and its filters name them. */
 const directions = { in: "รายรับ", out: "รายจ่าย" } as const;
 const directionColumn = "รายรับ / รายจ่าย";
@@ -114,6 +122,7 @@ const columns: Column[] = [
   },
   {
     name: sourceColumn,
+    hide: "md",
     filter: "pick",
     // A PO row is also found under the two kinds of PO together (the PO รอจ่าย button).
     values: (row) =>
@@ -123,28 +132,52 @@ const columns: Column[] = [
   },
   {
     name: "เลขที่อ้างอิง (PO / ใบเสร็จ)",
+    hide: "md",
     filter: "text",
     text: (row) => row.reference,
   },
-  { name: "ประเภทสินค้า", filter: "pick", values: (row) => [row.itemType] },
+  {
+    name: "ประเภทสินค้า",
+    hide: "xl",
+    filter: "pick",
+    values: (row) => [row.itemType],
+  },
   { name: "รายการ", filter: "text", text: (row) => `${row.item} ${row.sku}` },
-  { name: "รายละเอียด / สเปก", filter: "text", text: (row) => row.detail },
+  {
+    name: "รายละเอียด / สเปก",
+    hide: "xl",
+    filter: "text",
+    text: (row) => row.detail,
+  },
   // Who was paid, or on a รายรับ row who paid (the income form's รับจาก).
   {
     name: "ผู้ขาย / รับจาก",
+    hide: "md",
     filter: "pick",
     values: (row) => [row.vendor],
     search: true,
   },
   {
     name: "รายการของ",
+    hide: "xl",
     filter: "pick",
     values: (row) => [row.purposeLabel ?? ledgerPurposes[row.purpose]],
   },
-  { name: "Project", filter: "pick", values: (row) => [projectOf(row)] },
-  { name: "จำนวนซื้อ", filter: "min", figure: (row) => row.qty?.value ?? null },
+  {
+    name: "Project",
+    hide: "xl",
+    filter: "pick",
+    values: (row) => [projectOf(row)],
+  },
+  {
+    name: "จำนวนซื้อ",
+    hide: "xl",
+    filter: "min",
+    figure: (row) => row.qty?.value ?? null,
+  },
   {
     name: "ยอดตาม PO (งบที่กันไว้)",
+    hide: "md",
     filter: "min",
     figure: (row) => row.poAmount?.baht ?? null,
   },
@@ -162,6 +195,7 @@ const columns: Column[] = [
   },
   {
     name: "เอกสารแนบ",
+    hide: "md",
     filter: "pick",
     values: (row) => [hasFile(row) ? "มีไฟล์" : "ยังไม่มี"],
   },
@@ -207,9 +241,21 @@ const sheet = (rows: LedgerRow[], columns: Column[], outOnly: boolean) => [
     hasFile(row) ? "มีไฟล์" : "ยังไม่มี",
   ]),
 ];
-/** The columns left of ยอดตาม PO: what the total row's label spans. */
+/** The columns left of the first money column (ยอดตาม PO, or on a phone the paid one): what
+ *  the total row's label spans. */
 const beforeTotals = (columns: Column[]) =>
-  columns.findIndex((c) => c.name.startsWith("ยอดตาม PO"));
+  columns.findIndex((c) => c.name.startsWith("ยอด"));
+/** `columns` as a width shows them: all, without the `xl` ones, or without both. */
+const widths = (columns: Column[]) =>
+  [
+    [columns, "max-xl:hidden"],
+    [columns.filter((c) => c.hide !== "xl"), "hidden md:max-xl:table-cell"],
+    [columns.filter((c) => !c.hide), "md:hidden"],
+  ] as const;
+/** A body cell's class by its column's name, as `columns` names it. */
+const hideOf = Object.fromEntries(
+  columns.map((c) => [c.name, c.hide && narrow[c.hide]]),
+);
 /** Whether `row` passes what was picked or typed in `column`'s filter; all pass an empty one,
  *  and a minimum that is not a number. */
 function passes(column: Column, row: LedgerRow, typed: string) {
@@ -370,10 +416,16 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             </Badge>
           </td>
         )}
-        <td className={cn(td, "whitespace-nowrap")}>
+        <td className={cn(td, "whitespace-nowrap", hideOf[sourceColumn])}>
           {row.sourceLabel || none}
         </td>
-        <td className={cn(td, "whitespace-nowrap")}>
+        <td
+          className={cn(
+            td,
+            "whitespace-nowrap",
+            hideOf["เลขที่อ้างอิง (PO / ใบเสร็จ)"],
+          )}
+        >
           {row.lotId ? (
             <Button variant="link" onClick={() => ws.showLot(row.lotId!)}>
               {row.reference}
@@ -382,25 +434,57 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             row.reference || none
           )}
         </td>
-        <td className={td}>{row.itemType || <MissingMark />}</td>
-        <td className={cn(td, "min-w-36")}>{item}</td>
-        <td className={cn(td, "min-w-36")}>{row.detail || none}</td>
-        <td className={td}>{row.vendor || none}</td>
-        <td className={cn(td, "whitespace-nowrap")}>
+        <td className={cn(td, hideOf["ประเภทสินค้า"])}>
+          {row.itemType || <MissingMark />}
+        </td>
+        <td className={cn(td, "md:min-w-36")}>
+          {item}
+          {/* On a phone the source, reference and seller fold under the item. */}
+          <Caption as="span" className="block md:hidden">
+            {[
+              row.sourceLabel,
+              row.vendor,
+              row.reference &&
+                (row.lotId ? (
+                  <Button variant="link" onClick={() => ws.showLot(row.lotId!)}>
+                    {row.reference}
+                  </Button>
+                ) : (
+                  row.reference
+                )),
+            ]
+              .filter(Boolean)
+              .map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 && " · "}
+                  {part}
+                </Fragment>
+              ))}
+          </Caption>
+        </td>
+        <td className={cn(td, "min-w-36", hideOf["รายละเอียด / สเปก"])}>
+          {row.detail || none}
+        </td>
+        <td className={cn(td, hideOf["ผู้ขาย / รับจาก"])}>
+          {row.vendor || none}
+        </td>
+        <td className={cn(td, "whitespace-nowrap", hideOf["รายการของ"])}>
           <span className="inline-flex items-center gap-1.5">
             <Purpose size={16} aria-hidden className="text-text-secondary" />
             {(row.purposeLabel ?? ledgerPurposes[row.purpose]) || none}
           </span>
         </td>
-        <td className={cn(td, "whitespace-nowrap")}>
+        <td className={cn(td, "whitespace-nowrap", hideOf.Project)}>
           {row.purpose === "project" ? (
             row.project || <MissingMark />
           ) : (
             <Muted as="span">{central}</Muted>
           )}
         </td>
-        <Num>{row.qty?.format() ?? none}</Num>
-        <Num>{row.poAmount?.format() ?? none}</Num>
+        <Num className={hideOf["จำนวนซื้อ"]}>{row.qty?.format() ?? none}</Num>
+        <Num className={hideOf["ยอดตาม PO (งบที่กันไว้)"]}>
+          {row.poAmount?.format() ?? none}
+        </Num>
         {/* Green once the money is in; one still awaited keeps its sign, not the colour. */}
         <Num tone={moneyIn && row.status === "paid" ? "in" : undefined}>
           {row.paid === null
@@ -412,7 +496,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
         <td className={td}>
           <Badge tone={statusTone[row.status]}>{row.statusLabel}</Badge>
         </td>
-        <td className={cn(td, "whitespace-nowrap")}>
+        <td className={cn(td, "whitespace-nowrap", hideOf["เอกสารแนบ"])}>
           {row.lotId ? (
             <Button variant="table" onClick={() => ws.showLot(row.lotId!)}>
               เปิด PO
@@ -621,7 +705,11 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                 {shownColumns.map((column) => (
                   <th
                     key={column.name}
-                    className={cn(th, column.filter === "min" && "text-right")}
+                    className={cn(
+                      th,
+                      column.filter === "min" && "text-right",
+                      column.hide && narrow[column.hide],
+                    )}
                   >
                     {column.name}
                   </th>
@@ -645,7 +733,13 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                       ? SearchSelect
                       : Select;
                   return (
-                    <td key={column.name} className={filterCell}>
+                    <td
+                      key={column.name}
+                      className={cn(
+                        filterCell,
+                        column.hide && narrow[column.hide],
+                      )}
+                    >
                       {column.filter === "pick" ? (
                         <Pick
                           {...control}
@@ -698,16 +792,20 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               <tfoot>
                 {/* align-top: the first line of the money cell sits on the row's line. */}
                 <tr className="[&>td]:align-top">
-                  <td
-                    colSpan={beforeTotals(shownColumns)}
-                    className={cn(td, tf)}
-                  >
-                    รวม {counted.length} รายการ
-                    {counted.length < rows.length && (
-                      <Caption as="span"> (ไม่รวมที่ยกเลิก)</Caption>
-                    )}
-                  </td>
-                  <Num className={tf}>{reserved.format()}</Num>
+                  {/* One label per width: a span counts only the columns that width shows. */}
+                  {widths(shownColumns).map(([shown, at]) => (
+                    <td
+                      key={at}
+                      colSpan={beforeTotals(shown)}
+                      className={cn(td, tf, at)}
+                    >
+                      รวม {counted.length} รายการ
+                      {counted.length < rows.length && (
+                        <Caption as="span"> (ไม่รวมที่ยกเลิก)</Caption>
+                      )}
+                    </td>
+                  ))}
+                  <Num className={cn(tf, narrow.md)}>{reserved.format()}</Num>
                   <Num className={tf}>
                     <span className="grid grid-cols-[auto_auto] items-baseline justify-end gap-x-3 gap-y-1">
                       {!outOnly && (
@@ -728,7 +826,9 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                       )}
                     </span>
                   </Num>
-                  <td colSpan={3} className={cn(td, tf)} />
+                  {/* สถานะ, เอกสารแนบ (not on a phone) and แก้ไข / ลบ. */}
+                  <td colSpan={3} className={cn(td, tf, narrow.md)} />
+                  <td colSpan={2} className={cn(td, tf, "md:hidden")} />
                 </tr>
               </tfoot>
             )}

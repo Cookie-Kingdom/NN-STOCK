@@ -237,7 +237,9 @@ test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are 
     region(page, "เงินที่พนักงานสำรองจ่าย")
       .getByRole("row", { name: /^น้องฝน/ })
       .getByRole("cell"),
-  ).toHaveText(["น้องฝน", "฿150.00", "฿0.00", "฿150.00", "คืนเงิน"]);
+  ).toHaveText(["น้องฝน", "฿150.00", "฿0.00", "฿150.00", "คืนเงิน"], {
+    useInnerText: true,
+  });
   await expect(region(page, "รายการเงินเข้า–ออกล่าสุด")).toContainText(
     "ยังไม่มีรายการเงินเข้า–ออก",
   );

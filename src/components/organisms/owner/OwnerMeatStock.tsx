@@ -484,6 +484,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         <StockTable
           columns={["รหัส", "รายการ", "ฝากผู้ขาย", "รายละเอียด"]}
           right={["ฝากผู้ขาย"]}
+          wideOnly={["รหัส"]}
         >
           {rawMeatTypes(db.config).map((type) => {
             const pos = held.filter((po) => po.meatType === type.id);
@@ -499,8 +500,10 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
             if (type.removed && !pos.length && !processing.length) return null;
             return (
               <tr key={type.id}>
-                <Cell className="font-mono text-accent">{type.code}</Cell>
-                <Cell className="font-semibold">{type.name}</Cell>
+                <Cell className="font-mono whitespace-nowrap text-accent max-md:hidden">
+                  {type.code}
+                </Cell>
+                <Cell className="min-w-28 font-semibold">{type.name}</Cell>
                 <Cell right tone={kg.isNegative() ? "danger" : undefined}>
                   {kg.format()}
                 </Cell>
@@ -637,7 +640,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                     <Cell className="font-mono whitespace-nowrap text-accent max-md:hidden">
                       {code || none}
                     </Cell>
-                    <Cell className="font-semibold">
+                    <Cell className="min-w-28 font-semibold">
                       {meat?.name ?? item.name}
                     </Cell>
                     {open ? (

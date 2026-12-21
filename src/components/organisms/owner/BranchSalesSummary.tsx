@@ -25,6 +25,8 @@ import { cn } from "@/lib/utils";
 import { FigureCard, FigureTable, Num } from "./PlTable";
 
 const all = { value: "", label: "ทั้งหมด" };
+/* A narrower inset on a phone; `!` beats the table grid's own px-3 on its cells. */
+const tight = "max-md:px-1.5!";
 
 /** สรุปยอดขายสาขา: how many of each product each branch sold, per month (first) or per day of
  *  the page's period (`period`, a `YYYY-MM` or a `YYYY`): one row per month, branch and product,
@@ -164,30 +166,34 @@ export function BranchSalesSummary({
           <FigureTable paginate={false}>
             <thead>
               <tr>
-                <th className={th}>{by === "day" ? "วันที่" : "เดือน"}</th>
-                <th className={th}>สาขา</th>
-                <th className={th}>สินค้า</th>
-                <th className={cn(th, "text-right")}>จำนวน</th>
+                <th className={cn(th, tight)}>
+                  {by === "day" ? "วันที่" : "เดือน"}
+                </th>
+                <th className={cn(th, tight)}>สาขา</th>
+                <th className={cn(th, tight)}>สินค้า</th>
+                <th className={cn(th, tight, "text-right")}>จำนวน</th>
               </tr>
             </thead>
             <tbody>
               {rows.slice(pagination.start, pagination.end).map((row) => (
                 <tr key={`${row.key} ${row.branch} ${row.product.id}`}>
-                  <td className={cn(td, "whitespace-nowrap")}>
+                  <td className={cn(td, tight, "whitespace-nowrap")}>
                     {label(row.key)}
                   </td>
-                  <td className={cn(td, "whitespace-nowrap")}>{row.branch}</td>
-                  <td className={td}>{row.product.name}</td>
-                  <Num>{row.count.format()}</Num>
+                  <td className={cn(td, tight, "whitespace-nowrap")}>
+                    {row.branch}
+                  </td>
+                  <td className={cn(td, tight)}>{row.product.name}</td>
+                  <Num className={tight}>{row.count.format()}</Num>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <td className={cn(td, tf)} colSpan={3}>
+                <td className={cn(td, tf, tight)} colSpan={3}>
                   รวม
                 </td>
-                <Num className={tf}>
+                <Num className={cn(tf, tight)}>
                   {Quantity.sum(
                     rows.map((r) => r.count),
                     // A unit only when every row counts the same product.

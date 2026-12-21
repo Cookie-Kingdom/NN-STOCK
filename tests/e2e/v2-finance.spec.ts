@@ -333,20 +333,14 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   const owes = region(page, "ยอดค้างรับแยกช่องทางขาย");
   const channel = (name: string) =>
     owes.getByRole("row", { name: new RegExp(`^${name}`) }).getByRole("cell");
-  await expect(channel("LINE MAN")).toHaveText([
-    "LINE MAN",
-    "฿3,150.00",
-    "ยังไม่ได้จด",
-    "ยังไม่ได้จด",
-    "รับเงิน",
-  ]);
-  await expect(channel("Grab")).toHaveText([
-    "Grab",
-    "฿490.00",
-    "ยังไม่ได้จด",
-    "ยังไม่ได้จด",
-    "รับเงิน",
-  ]);
+  await expect(channel("LINE MAN")).toHaveText(
+    ["LINE MAN", "฿3,150.00", "ยังไม่ได้จด", "ยังไม่ได้จด", "รับเงิน"],
+    { useInnerText: true },
+  );
+  await expect(channel("Grab")).toHaveText(
+    ["Grab", "฿490.00", "ยังไม่ได้จด", "ยังไม่ได้จด", "รับเงิน"],
+    { useInnerText: true },
+  );
   await expect(money(page, "ยังไม่ได้รับ")).toHaveText("ยังไม่ได้จด");
   await expect(region(page, "เงินของเดือน")).toContainText("ไม่มีรายการรอรับ");
 
@@ -359,13 +353,10 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   await expect(form(page).getByLabel(/^ยอดรับจริง/)).toHaveValue("3,150");
   await fill(page, [/^ยอดรับจริง/, "3000"]);
   await save(page);
-  await expect(channel("LINE MAN")).toHaveText([
-    "LINE MAN",
-    "฿3,150.00",
-    "฿3,000.00",
-    "฿150.00",
-    "รับเงิน",
-  ]);
+  await expect(channel("LINE MAN")).toHaveText(
+    ["LINE MAN", "฿3,150.00", "฿3,000.00", "฿150.00", "รับเงิน"],
+    { useInnerText: true },
+  );
   await expect(money(page, "ยังไม่ได้รับ")).toHaveText("฿150.00");
   await expect(money(page, "เงินเข้า")).toHaveText("+฿3,000.00");
 
@@ -373,13 +364,10 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   await page.getByRole("button", { name: "รับเงิน Grab" }).click();
   await fill(page, [/^สถานะ/, "รอรับ"]);
   await save(page);
-  await expect(channel("Grab")).toHaveText([
-    "Grab",
-    "฿490.00",
-    "฿0.00",
-    "฿490.00",
-    "รับเงิน",
-  ]);
+  await expect(channel("Grab")).toHaveText(
+    ["Grab", "฿490.00", "฿0.00", "฿490.00", "รับเงิน"],
+    { useInnerText: true },
+  );
   await expect(money(page, "ยังไม่ได้รับ")).toHaveText("฿640.00");
   await expect(region(page, "เงินของเดือน")).toContainText(
     "รอรับอีก 1 รายการ ฿490.00",
@@ -438,13 +426,10 @@ test("Finance: money out of pocket counts in paid expenses once, while reimburse
   const owed = region(page, "เงินที่พนักงานสำรองจ่าย")
     .getByRole("row", { name: /^น้องฝน/ })
     .getByRole("cell");
-  await expect(owed).toHaveText([
-    "น้องฝน",
-    "฿400.00",
-    "฿0.00",
-    "฿400.00",
-    "คืนเงิน",
-  ]);
+  await expect(owed).toHaveText(
+    ["น้องฝน", "฿400.00", "฿0.00", "฿400.00", "คืนเงิน"],
+    { useInnerText: true },
+  );
   await page.getByRole("button", { name: "คืนเงิน น้องฝน" }).click();
   await expect(popupTitle(page)).toHaveText("คืนเงินพนักงาน");
   await expect(form(page).getByLabel(/^ผู้รับเงินคืน/)).toHaveAttribute(
@@ -454,13 +439,10 @@ test("Finance: money out of pocket counts in paid expenses once, while reimburse
   await expect(form(page).getByLabel(/^ยอดที่คืน/)).toHaveValue("400");
   await fill(page, [/^ยอดที่คืน/, "250"]);
   await save(page);
-  await expect(owed).toHaveText([
-    "น้องฝน",
-    "฿400.00",
-    "฿250.00",
-    "฿150.00",
-    "คืนเงิน",
-  ]);
+  await expect(owed).toHaveText(
+    ["น้องฝน", "฿400.00", "฿250.00", "฿150.00", "คืนเงิน"],
+    { useInnerText: true },
+  );
   await expect(rows(page, "reimburse")).toContainText("น้องฝน");
   await expect(rows(page, "reimburse")).toContainText("−฿250.00");
   // Reimbursement reduces the staff balance; the expenses paid remain ฿500.

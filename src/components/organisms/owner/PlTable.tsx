@@ -87,7 +87,8 @@ export const ChartTable = ({ children }: { children: ReactNode }) => (
         className="transition-transform group-open:rotate-180"
       />
     </summary>
-    <div className="-mx-5 mt-2 max-md:-mx-2.5">
+    {/* On a phone the table meets the panel's edges and its cells close up, its figures step down to the caption size and its heads may wrap, so the last column fits. */}
+    <div className="-mx-5 mt-2 max-md:-mx-4 max-md:[&_td]:px-1.5! max-md:[&_td]:text-caption! max-md:[&_th]:px-1.5! max-md:[&_th]:whitespace-normal!">
       <FigureTable>{children}</FigureTable>
     </div>
   </details>
@@ -214,4 +215,4 @@ export function PlTable({
 export const figureGrid =
   "grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4 max-md:grid-cols-2 max-md:gap-3";
 export const cardGrid =
-  "grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] items-start gap-4";
+  "grid items-start gap-4 xl:grid-cols-[repeat(auto-fit,minmax(360px,1fr))]";
