@@ -422,11 +422,7 @@ export function DailyLog({ ws }: { ws: Workspace }) {
         </Panel>
       ) : (
         <EmptyState
-          text={
-            filtered
-              ? "ไม่มีบันทึกตามตัวกรอง"
-              : "ยังไม่มีบันทึก เมื่อจด แก้ไข หรือลบบันทึก รายการจะขึ้นที่นี่ตามเวลาที่บันทึก"
-          }
+          text={filtered ? "ไม่มีบันทึกตามตัวกรอง" : "ยังไม่มีบันทึก"}
         />
       )}
       <Caption aria-live="polite">{rows.length} รายการ</Caption>

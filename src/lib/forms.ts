@@ -415,11 +415,6 @@ const meatTypeField = (
           {
             search: always,
             core: !implicit && !legacyOutput && types.length > 0,
-            ...(legacyOutput
-              ? {
-                  hint: "รายการเดิมยังใช้ชนิดเนื้อเดิม จนกว่าจะเลือกเนื้อที่จะได้รับกลับ",
-                }
-              : {}),
           },
         ),
       ];
@@ -519,9 +514,6 @@ const lineMeatColumn = (
     {
       search: true,
       core: !legacy && types.length > 0,
-      ...(legacy && {
-        hint: "รายการเดิมยังใช้ชนิดเนื้อเดิม จนกว่าจะเลือกเนื้อที่จะได้รับกลับ",
-      }),
     },
   );
 };
@@ -659,7 +651,6 @@ export function fields(
     }
     case "meatInvoice": {
       // The real goods may differ from the PO: what is typed here wins (poTerms).
-      const fromPo = { hint: "ถ้าเว้นว่าง จะใช้ค่าตาม PO" };
       const lines = lotId ? lotLines(db, lotId) : [];
       return [
         core(text("invoiceNumber", "เลข Invoice")),
@@ -671,7 +662,6 @@ export function fields(
                 key: "lineTerms",
                 label: "น้ำหนักและราคาตาม Invoice",
                 type: "lineTerms" as const,
-                ...fromPo,
                 options: lines.map((line, at) => ({
                   value: line.id,
                   label: lineLabel(db, line, at),
@@ -684,9 +674,9 @@ export function fields(
               },
             ]
           : [
-              number("orderedKg", "น้ำหนักเนื้อตาม Invoice", "กก.", fromPo),
-              number("wasteKg", "น้ำหนักเนื้อรอรับตาม Invoice", "กก.", fromPo),
-              number("price", "ราคา / กก. ตาม Invoice", "บาท", fromPo),
+              number("orderedKg", "น้ำหนักเนื้อตาม Invoice", "กก."),
+              number("wasteKg", "น้ำหนักเนื้อรอรับตาม Invoice", "กก."),
+              number("price", "ราคา / กก. ตาม Invoice", "บาท"),
             ]),
         ...more(
           date("invoiceDate", "วันที่ Invoice"),
@@ -776,14 +766,7 @@ export function fields(
         ...lineField(db, lotId),
         core(number("dispatchKg", "น้ำหนักที่ส่ง", "กก.")),
         // Required: mutate refuses lines that do not add up to dispatchKg (V2-LOT-03).
-        poLinesField(
-          db,
-          "poLines",
-          "PO เนื้อที่ใช้",
-          { hint: "เลือกได้หลาย PO น้ำหนักรวมต้องเท่ากับน้ำหนักที่ส่ง" },
-          lotId,
-          kept,
-        ),
+        poLinesField(db, "poLines", "PO เนื้อที่ใช้", {}, lotId, kept),
         ...more(
           text("origin", "ต้นทาง"),
           text("destination", "ปลายทาง"),
@@ -811,9 +794,7 @@ export function fields(
       return [
         roundField(db, lotId),
         core(number("returnKg", "น้ำหนักส่งกลับ", "กก.")),
-        number("shippingFee", "ค่าขนส่งไป-กลับ", "บาท", {
-          hint: "ต่อรอบ รวมขาไปและขากลับ ค่าเริ่มต้นมาจาก Settings",
-        }),
+        number("shippingFee", "ค่าขนส่งไป-กลับ", "บาท"),
         time("returnTime", "เวลารถรับ"),
         ...more(
           text("origin", "ต้นทาง"),
@@ -901,7 +882,6 @@ export function fields(
         },
         number("qty", "จำนวน", undefined, {
           when: isStock,
-          hint: "จำนวนที่ใส่จะเข้าสต๊อกของสาขาทันที",
         }),
         {
           // A branch account pays into its own stock.
@@ -930,9 +910,7 @@ export function fields(
         }),
         sourceField,
         ...more(
-          number("fullAmount", "ชำระบางส่วน", "บาท", {
-            hint: "สำหรับการจ่ายบางส่วนหรือมัดจำ",
-          }),
+          number("fullAmount", "ชำระบางส่วน", "บาท"),
           file("ใบเสร็จ"),
           note,
         ),
@@ -957,19 +935,12 @@ export function fields(
     case "sale":
       return [
         ...productFields(db, kept),
-        number(saleTotal.key, saleTotal.name, "บาท", {
-          hint: "ยอดของวันจากเครื่องรับ order ของสาขา",
-        }),
+        number(saleTotal.key, saleTotal.name, "บาท"),
         // One money field per sales channel in Settings, a breakdown of the total.
         ...salesChannels(db.config)
           .filter((channel) => !channel.removed || kept[channel.key])
-          .map((channel, index) =>
-            number(
-              channel.key,
-              `ยอดขาย ${channel.name}`,
-              "บาท",
-              index ? undefined : { hint: "ยอดจริงตามที่ LINE MAN แจ้ง" },
-            ),
+          .map((channel) =>
+            number(channel.key, `ยอดขาย ${channel.name}`, "บาท"),
           ),
         number("expense", "ค่าใช้จ่ายสาขา", "บาท", { hint: once }),
         text("payer", "ผู้จ่าย / ผู้สำรองจ่าย"),

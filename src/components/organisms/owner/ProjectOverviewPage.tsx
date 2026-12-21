@@ -60,11 +60,10 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
     ),
     today.slice(0, 7),
   );
-  const owed = Money.sum(
-    advances(db, shopProject)
-      .map((person) => person.left)
-      .filter((left) => left.isPositive()),
+  const owing = advances(db, shopProject).filter((person) =>
+    person.left.isPositive(),
   );
+  const owed = Money.sum(owing.map((person) => person.left));
   const before = plBetween(
     db,
     period.before.from,
@@ -162,27 +161,17 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
           received={{
             amount: cash.received,
             note: (
-              <span className="flex flex-col items-start gap-1.5">
-                <span>รายได้รวมของโปรเจกต์</span>
-                <Delta
-                  now={now.income}
-                  before={before.income}
-                  versus={period.versus}
-                />
-              </span>
+              <Delta
+                now={now.income}
+                before={before.income}
+                versus={period.versus}
+              />
             ),
           }}
-          paid={{
-            amount: cash.paid,
-            note: `รวมพนักงานสำรองจ่าย ${cash.advanced.format()} · คืนเงินไม่หักซ้ำ`,
-          }}
-          toReceive={{
-            amount: summary.pendingIn.amount,
-            note: `รอรับ ${summary.pendingIn.count} รายการ`,
-          }}
+          paid={{ amount: cash.paid }}
           toPay={{
             amount: summary.reserved.plus(owed),
-            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${owed.format()}`,
+            count: summary.waiting + owing.length,
           }}
         />
       </Panel>
@@ -219,9 +208,8 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
             </span>
           }
           note={
-            now.income.isZero()
-              ? "ยังไม่มีรายได้"
-              : `รายได้รวม − ค่าใช้จ่าย (ไม่รวมอุปกรณ์/ลงทุน) · ${share(now.profit, now.income)} ของรายได้รวม`
+            !now.income.isZero() &&
+            `${share(now.profit, now.income)} ของรายได้รวม`
           }
         />
         <Stat
@@ -234,11 +222,11 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
           value={
             <>
               {gifts.boxes.format()}
-              <small className={hint}>
-                {gifts.value !== null &&
-                  `ต้นทุนประมาณ ${gifts.value.format()} `}
-                ไม่นับในกำไร–ขาดทุน
-              </small>
+              {gifts.value !== null && (
+                <small className={hint}>
+                  ต้นทุนประมาณ {gifts.value.format()}
+                </small>
+              )}
             </>
           }
         />
@@ -322,7 +310,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
           </div>
         </FigureCard>
         <div className="grid gap-4">
-          <FigureCard title="ยอดขายแยกสาขา" note="ตามที่สาขาจด">
+          <FigureCard title="ยอดขายแยกสาขา">
             <Bars
               total={Money.sum(Object.values(now.byBranch))}
               rows={[
@@ -337,17 +325,13 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
               ].sort((a, b) => b.value.compare(a.value))}
             />
           </FigureCard>
-          <FigureCard
-            title="ยอดขายแยกช่องทางขาย"
-            note="ยอดรับเงินค่าขาย ช่องทางหัก GP แล้ว"
-          >
+          <FigureCard title="ยอดขายแยกช่องทางขาย">
             <Bars
               total={now.sales}
               rows={[
                 ...channels.map((c) => ({
                   name: c.name,
                   value: sold(c.key),
-                  note: c.gp ? `หัก GP ${c.gp}% แล้ว` : "ไม่มี GP",
                 })),
                 ...(sold(legacySale.key).isZero()
                   ? []
@@ -355,17 +339,13 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
                       {
                         name: legacySale.name,
                         value: sold(legacySale.key),
-                        note: "ยอดจากไฟล์เดิมที่หัก GP มาแล้ว จึงไม่หักซ้ำ",
                       },
                     ]),
               ].sort((a, b) => b.value.compare(a.value))}
             />
           </FigureCard>
           {!now.otherIncome.isZero() && (
-            <FigureCard
-              title="รายได้อื่นแยกรายการ"
-              note="นับเมื่อได้รับเงินแล้ว"
-            >
+            <FigureCard title="รายได้อื่นแยกรายการ">
               <Bars
                 total={now.otherIncome}
                 rows={Object.entries(now.byIncome)

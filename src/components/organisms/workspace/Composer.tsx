@@ -57,7 +57,6 @@ import {
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLots,
-  branches,
   branchItem,
   capacityWarning,
   sameKg,
@@ -169,7 +168,7 @@ function DraftDialog({ ws }: { ws: Workspace }) {
   );
 }
 
-/** The step between 「ลบ」 and the delete: which note it is, what follows, and focus on
+/** The step between 「ลบ」 and the delete: which note it is, and focus on
  *  「ยกเลิก」. Confirming deletes as before, with 「เลิกทำ」 on the toast. */
 function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
   const { db } = ws;
@@ -196,7 +195,10 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
       onClose={close}
     >
       <div className="flex flex-col gap-4 px-6.5 pt-3 pb-6 max-md:px-4 max-md:pb-4">
-        <dl className="m-0 flex flex-col gap-2 rounded-md border border-border bg-bg px-4 py-3">
+        <dl
+          id={textId}
+          className="m-0 flex flex-col gap-2 rounded-md border border-border bg-bg px-4 py-3"
+        >
           {rows.map(([label, value]) => (
             <div key={label} className="flex items-baseline gap-3">
               <dt className="w-20 shrink-0 text-body-sm text-text-secondary">
@@ -208,9 +210,6 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
             </div>
           ))}
         </dl>
-        <p id={textId} className="m-0 text-body-sm text-text-secondary">
-          ตัวเลขที่คิดจากบันทึกนี้จะเปลี่ยนตาม บันทึกที่ลบยังดูได้ใน Daily Log
-        </p>
         <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
           <Button tone="danger" data-autofocus onClick={close}>
             ยกเลิก
@@ -439,6 +438,8 @@ function NoteForm({
       )
     : noteFigures(kind, db, lotId, values, date, target);
   const size = figures || shown.length > 8 ? "lg" : "md";
+  // No rail while there is nothing to show in it (e.g. no round picked yet).
+  const rail = figures?.rows.length || figures?.note ? figures : null;
   // A sale's products are not jotted only when none has a count (as `mutate` lists them).
   const core = visible.filter(
     (f) => f.core && !(counts.includes(f) && counts.some((x) => values[x.key])),
@@ -540,7 +541,7 @@ function NoteForm({
           <div
             className={cn(
               "min-h-0 flex-auto overflow-auto",
-              figures &&
+              rail &&
                 "md:grid md:grid-cols-[minmax(0,1fr)_17.5rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden",
             )}
           >
@@ -642,9 +643,9 @@ function NoteForm({
                 }
               />
             </div>
-            {figures && (
+            {rail && (
               <FiguresPanel
-                figures={figures}
+                figures={rail}
                 className="p-6.5 max-md:m-4 max-md:rounded-lg max-md:border max-md:border-border max-md:p-4 md:overflow-auto md:border-l md:border-border"
               />
             )}
@@ -925,7 +926,7 @@ function SaleRowsControl({
                 <span className="[overflow-wrap:anywhere]">{line.name}</span>
                 {line.weigh ? (
                   <span className="col-span-2 text-right text-text-secondary">
-                    ไม่ตัดอัตโนมัติ · ชั่งแล้วกรอกน้ำหนักที่ใช้ไปเองในหน้า Stock
+                    ไม่ตัดอัตโนมัติ
                   </span>
                 ) : (
                   <>
@@ -1047,10 +1048,6 @@ function noteFigures(
     const from = !v.from || v.from === foodivaPlace ? centralPlace : v.from;
     return {
       rows: [...place(from, -1), { ...toNow, rule: true }, ...toRest],
-      note:
-        branches.includes(v.to) && v.receive === "confirm"
-          ? "ยอดปลายทางจะนับเมื่อสาขายืนยันรับ"
-          : "",
     };
   }
   if (kind === "dispatch") {
@@ -1094,8 +1091,7 @@ function noteFigures(
     const round = lotId
       ? roundsOf(db, lotId).find((r) => r.dispatch.id === v.dispatchId)
       : undefined;
-    if (!round)
-      return { rows: [], note: "ตัวเลขจะขึ้นเมื่อเลือกรอบส่งไปรมควัน" };
+    if (!round) return { rows: [] };
     if (kind === "cmReceive") {
       const got = typed("receivedKg") ? Weight.of(Number(v.receivedKg)) : null;
       const diff = got?.minus(round.sentKg);
@@ -1189,8 +1185,7 @@ function noteFigures(
     const rows: Figure[] = [
       { label: "ยอดจ่ายครั้งนี้", value: amount.format() },
     ];
-    if (!v.supplier)
-      return { rows, note: "ยอดค้างจ่ายก่อนและหลังจ่ายจะขึ้นเมื่อใส่ผู้ขาย" };
+    if (!v.supplier) return { rows };
     const balance = supplierBalances(db).find((b) => b.supplier === v.supplier);
     // An edit: the saved balance already counts this payment (and its bill), so take the
     // saved one back out before laying what is typed over it.

@@ -87,7 +87,7 @@ export function BranchSalesSummary({
     `${period} ${by} ${at} ${of} ${what}`,
   );
   return (
-    <FigureCard title="สรุปยอดขายสาขา" note="ตามที่สาขาจด">
+    <FigureCard title="สรุปยอดขายสาขา">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-border px-3 py-3">
         <SegmentedChoice
           label="แสดงยอดขาย"

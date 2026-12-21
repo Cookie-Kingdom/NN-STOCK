@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Badge } from "@/components/atoms/Badge";
 import { Stat } from "@/components/atoms/Stat";
 import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
@@ -31,20 +32,20 @@ const openBaht = (x: Money) => (
   <span className={cn(x.isPositive() && "text-warning")}>{x.format()}</span>
 );
 
-type Figure = { amount: Money; note: ReactNode };
+/** `note`: a trend under the figure, nothing that explains it. */
+type Figure = { amount: Money; note?: ReactNode };
 
-/** The money cards of Accounting and Finance, worded the same on both: what was left before
- *  the period (ยอดยกมา), what came in and went out in it, and what is left of the three
- *  (เงินคงเหลือ = ยอดยกมา + เงินเข้า − เงินออก); then what is still to come in and to pay,
- *  as of today. Without `received` (a Manager's, who is not shown money in) only the money
- *  out and what is still to pay. Each page works out its own figures and notes. The groups are sections,
- *  not divs: a test finds a figure as the div holding its label. */
+/** The money cards of Overview, Accounting and Finance, worded the same on each: what was left
+ *  before the period (ยอดยกมา), what came in and went out in it, and what is left of the three
+ *  (เงินคงเหลือ = ยอดยกมา + เงินเข้า − เงินออก); then what is still to pay as of today, with
+ *  how many items wait. Without `received` (a Manager's, who is not shown money in) only the
+ *  money out and what is still to pay. Each page works out its own figures. The groups are
+ *  sections, not divs: a test finds a figure as the div holding its label. */
 export function MoneySummary({
   period,
   carried,
   received,
   paid,
-  toReceive,
   toPay,
 }: {
   /** The period the first four cards count, as a name: "พ.ย. 2569". */
@@ -52,19 +53,21 @@ export function MoneySummary({
   carried?: Money;
   received?: Figure;
   paid: Figure;
-  /** `value` replaces the figure when it is not known (ยังไม่ได้จด). */
-  toReceive?: Figure & { value?: ReactNode };
-  toPay: Figure;
+  /** `count`: the items still to pay, shown as a pill while there are any. */
+  toPay: { amount: Money; count: number };
 }) {
   const head = "m-0 mb-3 text-label text-text-secondary";
   return (
-    <section className="grid gap-x-4 gap-y-5 xl:grid-cols-6">
+    // Five equal columns with money in: four cards of the period, one still to pay.
+    <section
+      className={cn(
+        "grid gap-x-4 gap-y-5",
+        received ? "xl:grid-cols-5" : "xl:grid-cols-2",
+      )}
+    >
       <section
         aria-label="สรุปเงินของช่วงนี้"
-        className={cn(
-          "flex flex-col",
-          received ? "xl:col-span-4" : "xl:col-span-3",
-        )}
+        className={cn("flex flex-col", received && "xl:col-span-4")}
       >
         <h3 className={head}>{period}</h3>
         <section
@@ -73,13 +76,7 @@ export function MoneySummary({
             received && "grid-cols-2 lg:grid-cols-4",
           )}
         >
-          {carried && (
-            <Stat
-              label="ยอดยกมา"
-              value={balanceBaht(carried)}
-              note={`เงินคงเหลือรวมทุกเดือนก่อน ${period}`}
-            />
-          )}
+          {carried && <Stat label="ยอดยกมา" value={balanceBaht(carried)} />}
           {received && (
             <Stat
               label="เงินเข้า"
@@ -98,36 +95,27 @@ export function MoneySummary({
               value={balanceBaht(
                 carried.plus(received.amount).minus(paid.amount),
               )}
-              note="ยอดยกมา + เงินเข้า − เงินออก"
             />
           )}
         </section>
       </section>
-      <section
-        aria-label="ยอดที่ยังค้าง"
-        className={cn(
-          "flex flex-col",
-          received ? "xl:col-span-2" : "xl:col-span-3",
-        )}
-      >
+      <section aria-label="ยอดที่ยังค้าง" className="flex flex-col">
         <h3 className={head}>ยังค้างอยู่ ณ วันนี้</h3>
+        {/* Below xl the card keeps the width of one card above it. */}
         <section
           className={cn(
             "grid flex-1 auto-rows-fr gap-3 md:gap-4",
-            toReceive && "grid-cols-2",
+            received && "grid-cols-2 lg:grid-cols-4 xl:grid-cols-1",
           )}
         >
-          {toReceive && (
-            <Stat
-              label="ยังไม่ได้รับ"
-              value={toReceive.value ?? openBaht(toReceive.amount)}
-              note={toReceive.note}
-            />
-          )}
           <Stat
             label="ยังไม่ได้จ่าย"
             value={openBaht(toPay.amount)}
-            note={toPay.note}
+            note={
+              toPay.count > 0 && (
+                <Badge tone="warning">รอจ่าย {toPay.count} รายการ</Badge>
+              )
+            }
           />
         </section>
       </section>

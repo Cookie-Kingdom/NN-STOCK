@@ -145,7 +145,6 @@ export function BranchMeatStock({ ws }: { ws: Workspace }) {
     <div className="flex flex-col gap-4">
       {pending.length > 0 && <PendingTransfers ws={ws} rows={pending} />}
       <DailySheet ws={ws} sheet="meat" />
-      <Caption>วัสดุอยู่ที่หน้า Inventory</Caption>
     </div>
   );
 }
@@ -283,20 +282,6 @@ export function BranchStock({ ws }: { ws: Workspace }) {
           </StockTable>
         </DayCard>
       )}
-      {/* A line per subject, close together: one note, not four. */}
-      <div className="flex flex-col gap-1">
-        <Caption>
-          {
-            '"รอยืนยันรับสินค้า" คือของที่ส่งมาให้สาขา จะเข้ายอดของสาขาเมื่อกด "ยืนยันรับ"'
-          }
-        </Caption>
-        <Caption>
-          {
-            '"สินทรัพย์อื่นของสาขา" คือของที่ซื้อเข้าหรือจัดสรรมาให้สาขา ไม่อยู่ในใบสต๊อกรายวัน ตัวเลขสีแดงคือยอดติดลบ'
-          }
-        </Caption>
-        <Caption>เนื้อและวัตถุดิบอยู่ที่หน้า Stock</Caption>
-      </div>
     </div>
   );
 }

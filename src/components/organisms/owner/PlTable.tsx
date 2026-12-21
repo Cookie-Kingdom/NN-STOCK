@@ -159,14 +159,7 @@ export function PlTable({
     </tr>
   );
   return (
-    <FigureCard
-      title={full ? `P&L ราย${span}` : "ยอดจ่ายแยกหมวด"}
-      note={
-        full
-          ? `ยอดตาม${span}ที่จ่ายเงิน เป็นตัวเลขประมาณสำหรับบริหาร ไม่ใช่งบสำหรับยื่นภาษี`
-          : `ยอดตาม${span}ที่จ่ายเงิน`
-      }
-    >
+    <FigureCard title={full ? `P&L ราย${span}` : "ยอดจ่ายแยกหมวด"}>
       <FigureTable>
         <thead>
           <tr>
@@ -204,7 +197,7 @@ export function PlTable({
             ? line("กำไรจากการดำเนินงาน", a.profit, b.profit, true)
             : line("รวมยอดจ่าย", paid(a).negate(), paid(b).negate(), true)}
           {line(
-            `${names[capexCategory] ?? capexCategory} (ไม่รวมในยอดข้างบน)`,
+            names[capexCategory] ?? capexCategory,
             a.capex.negate(),
             b.capex.negate(),
           )}

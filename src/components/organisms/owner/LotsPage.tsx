@@ -104,8 +104,7 @@ type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
  *  row has a button per file attached to its notes, named by the file.
  *  A PO tab lists its POs as cards, each with its 「Archive」 / 「Unarchive」 (asked first), and
  *  opens the one picked at the right (the tab's newest live PO until one is picked); the
- *  ใบรับสินค้า and ใบเสนอราคา tabs list the saved documents, each opening its dialog, with a hint
- *  at the right.
+ *  ใบรับสินค้า and ใบเสนอราคา tabs list the saved documents, each opening its dialog.
  *  Under 1000px the page opens on the cards and shows a PO only once one is picked; the list
  *  then folds to that card and 「เปลี่ยน PO」 brings the tabs back. Every form of the page is a
  *  button where it belongs: the three create buttons at the top, a round and the Chef House
@@ -233,9 +232,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     return (
       <div className="flex flex-col gap-4">
         {actions}
-        <EmptyState
-          text={`ยังไม่มี PO รมควันและ PO เนื้อ${actions ? " สร้างได้จากปุ่มด้านบน" : ""}`}
-        />
+        <EmptyState text="ยังไม่มี PO รมควันและ PO เนื้อ" />
       </div>
     );
 
@@ -454,17 +451,6 @@ export function LotsPage({ ws }: { ws: Workspace }) {
             </details>
           )}
         </Panel>
-        {papers && (
-          // A document opens in its dialog, so the right only says so; a phone has the cards alone.
-          <EmptyState
-            className="max-[1000px]:hidden"
-            text={
-              papers.length
-                ? `กดการ์ด${groupLabel[tab]}เพื่อเปิดเอกสาร`
-                : `ยังไม่มี${groupLabel[tab]} สร้างได้จากปุ่มด้านบน`
-            }
-          />
-        )}
         {lot && (
           // key: picking another PO re-mounts the panel, so its content fades in.
           // A wide screen: the PO's notes sit beside its figures, not under them.
@@ -491,10 +477,6 @@ export function LotsPage({ ws }: { ws: Workspace }) {
                   <h3 id="lot-log" className={section}>
                     บันทึกของ PO นี้ ({notes.length})
                   </h3>
-                  <p className="m-0 mt-0.5 text-caption text-text-secondary">
-                    ทุกอย่างที่จดไว้ใน PO นี้ กดที่แถวเพื่อดูรายละเอียด
-                    {account.role !== "manager" && " แก้ไข หรือลบ"}
-                  </p>
                 </div>
                 {notes.map((e) => (
                   <NoteRow key={e.id} entry={e} ws={ws} dated />
@@ -833,9 +815,6 @@ function RoundCard({
           }
         >
           <strong className="block font-semibold">ต้องจดหลังรมควัน</strong>
-          <span className="text-body-sm">
-            เนื้อรอบนี้จะจัดสรรไปสาขาได้เมื่อจดน้ำหนักหลังรมควันแล้ว
-          </span>
         </Notice>
       )}
       <div className="grid grid-cols-3 gap-2 max-sm:grid-cols-1">
@@ -944,7 +923,7 @@ function ArchiveControl({
         >
           {archiveId
             ? `ย้าย ${lot.poId} กลับไปอยู่ในรายการ PO ปกติ จดต่อได้ และแจ้งเตือนของ PO นี้จะกลับมาในกระดิ่ง`
-            : `ย้าย ${lot.poId} ไปอยู่ใน Archived จดเพิ่มไม่ได้ และแจ้งเตือนของ PO นี้จะไม่ขึ้นในกระดิ่ง ตัวเลขทุกตัวเหมือนเดิม`}
+            : `ย้าย ${lot.poId} ไปอยู่ใน Archived จดเพิ่มไม่ได้ และแจ้งเตือนของ PO นี้จะไม่ขึ้นในกระดิ่ง`}
         </ConfirmDialog>
       )}
     </>
@@ -1203,11 +1182,7 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
           ))}
         </ol>
       ) : (
-        <Small>
-          {ws.account.role === "manager"
-            ? "ยังไม่มีรอบส่ง"
-            : 'ยังไม่มีรอบส่ง เพิ่มได้จากปุ่ม "+ ส่งไปรมควัน (รอบใหม่)"'}
-        </Small>
+        <Small>ยังไม่มีรอบส่ง</Small>
       )}
       <h3 className={section}>สรุปทั้ง PO</h3>
       <dl className={facts}>
@@ -1253,13 +1228,7 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
         </Fact>
       </dl>
       <Documents>
-        {documents.length ? (
-          documents
-        ) : (
-          <Small>
-            จะขึ้นเมื่อมี PO รมควัน, Packing List, รอบส่ง หรือไฟล์แนบ
-          </Small>
-        )}
+        {documents.length ? documents : <Small>ยังไม่มีเอกสาร</Small>}
       </Documents>
     </>
   );

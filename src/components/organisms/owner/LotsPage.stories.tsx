@@ -264,8 +264,7 @@ export const Documents: Story = {
 };
 
 /** PO รมควันแรกถูก Archive: ออกจากรายการไปอยู่ใน「Archived (1)」ท้ายแท็บ PO รมควัน (แท็บ PO เนื้อ
- *  ไม่มี) กดเปิดแล้วเลือกได้เหมือน PO ปกติ มีป้าย「Archived」กับปุ่ม「Unarchive」ไม่มีปุ่มจด
- *  ตัวเลขทุกตัวเหมือนเดิม */
+ *  ไม่มี) กดเปิดแล้วเลือกได้เหมือน PO ปกติ มีป้าย「Archived」กับปุ่ม「Unarchive」ไม่มีปุ่มจด */
 export const ArchivedPo: Story = {
   parameters: { db: archivedLotDb },
   play: async (context) => {
@@ -477,16 +476,13 @@ export const Wide: Story = {
   parameters: { ...wide.parameters, db: twoRoundsDb },
 };
 
-/** แท็บ「ใบรับสินค้า」: การ์ดใบที่บันทึกแล้ว ด้านขวาไม่มี PO มีแค่คำบอกให้กดการ์ด กดการ์ดแล้วเปิด
- *  เอกสารใบนั้น ดู แก้ พิมพ์ หรือลบได้ */
+/** แท็บ「ใบรับสินค้า」: การ์ดใบที่บันทึกแล้ว ด้านขวาไม่มี PO กดการ์ดแล้วเปิดเอกสารใบนั้น ดู แก้
+ *  พิมพ์ หรือลบได้ */
 export const GoodsReceipts: Story = {
   parameters: { db: receiptsDb },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await tab(canvasElement, "ใบรับสินค้า");
-    await expect(
-      canvas.getByText("กดการ์ดใบรับสินค้าเพื่อเปิดเอกสาร"),
-    ).toBeVisible();
     await expect(canvas.queryByRole("heading", { name: /^SO-/ })).toBeNull();
     await userEvent.click(
       canvas.getByRole("button", { name: /GR-\d{4}-0001/ }),
@@ -507,7 +503,7 @@ export const GoodsReceiptsPhone: Story = {
   play: async ({ canvasElement }) => tab(canvasElement, "ใบรับสินค้า"),
 };
 
-/** แท็บ「ใบเสนอราคา」: การ์ดใบที่บันทึกแล้ว ด้านขวามีแค่คำบอกให้กดการ์ด กดการ์ดแล้วเปิดเอกสารใบนั้น */
+/** แท็บ「ใบเสนอราคา」: การ์ดใบที่บันทึกแล้ว กดการ์ดแล้วเปิดเอกสารใบนั้น */
 export const Quotations: Story = {
   parameters: { db: quotationsDb },
   play: async ({ canvasElement }) => {
@@ -516,9 +512,6 @@ export const Quotations: Story = {
       canvas.getByRole("button", { name: "+ สร้างใบเสนอราคา" }),
     ).toBeVisible();
     await tab(canvasElement, "ใบเสนอราคา");
-    await expect(
-      canvas.getByText("กดการ์ดใบเสนอราคาเพื่อเปิดเอกสาร"),
-    ).toBeVisible();
     await userEvent.click(
       canvas.getByRole("button", { name: /QT-\d{4}-0001/ }),
     );

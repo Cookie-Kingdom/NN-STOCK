@@ -187,7 +187,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(smoke.nth(13)).toHaveText("รอจ่าย");
   // The cards: every PO still to pay, at its whole amount; nothing paid this month.
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿127,000.00");
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 3 รายการ");
+  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("รอจ่าย 3 รายการ");
   await expect(card(page, "เงินออก")).toContainText("฿0.00");
   await expect(card(page, "เงินออก")).toContainText("เดือนก่อนไม่มีเงินออก");
   await expect(
@@ -210,7 +210,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(smoke.nth(12)).toHaveText("฿0.00");
   // Only the unpaid ฿25,000 of the second PO plus ฿22,000 for smoking stays reserved.
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿47,000.00");
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 2 รายการ");
+  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("รอจ่าย 2 รายการ");
   await expect(card(page, "เงินออก")).toContainText("฿80,000.00");
   await expect(totals).toHaveText([
     "รวม 3 รายการ",
@@ -266,7 +266,7 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await expect(card(page, "เงินออก")).toContainText("฿500.00");
   // A hand-jotted row holds no PO budget.
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿0.00");
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 0 รายการ");
+  await expect(card(page, "ยังไม่ได้จ่าย")).not.toContainText("รอจ่าย");
 
   await press(ink, "แก้ไข");
   await expect(popupTitle(page)).toHaveText("แก้ไข: บันทึกค่าใช้จ่าย");
@@ -312,7 +312,7 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await expect(cells(page, "ป้ายไวนิล").nth(13)).toHaveText("ยกเลิก");
   await expect(card(page, "เงินออก")).toContainText("฿650.00");
   await expect(ledger(page).locator("tfoot").getByRole("cell")).toHaveText([
-    "รวม 2 รายการ (ไม่รวมที่ยกเลิก)",
+    "รวม 2 รายการ",
     "฿0.00",
     money(650),
     "",
@@ -439,7 +439,7 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
 
   // PO รอจ่าย: the count of the card, and both filters in one press; a second press clears them.
   const waiting = page.getByRole("button", { name: "PO รอจ่าย (1)" });
-  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("PO รอจ่าย 1 รายการ");
+  await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("รอจ่าย 1 รายการ");
   await expect(waiting).toHaveAttribute("aria-pressed", "false");
   await waiting.click();
   await expect(waiting).toHaveAttribute("aria-pressed", "true");

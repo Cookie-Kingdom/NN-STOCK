@@ -64,11 +64,8 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
   const cash = cashBetween(db, key, `${key}~`);
   const cashBefore = cashBetween(db, "", key);
   const summary = ledgerSummary(ledgerRows(db), today.slice(0, 7));
-  const owed = Money.sum(
-    advances(db)
-      .map((person) => person.left)
-      .filter((left) => left.isPositive()),
-  );
+  const owing = advances(db).filter((person) => person.left.isPositive());
+  const owed = Money.sum(owing.map((person) => person.left));
   const netSales = now.sales.minus(now.gp);
   // The chart's own span: the page's period until another is picked.
   const range = useChartRange(period.start, period.end);
@@ -149,27 +146,17 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
           received={{
             amount: cash.received,
             note: (
-              <span className="flex flex-col items-start gap-1.5">
-                <span>รายได้หลังหัก GP</span>
-                <Delta
-                  now={net(now)}
-                  before={net(before)}
-                  versus={period.versus}
-                />
-              </span>
+              <Delta
+                now={net(now)}
+                before={net(before)}
+                versus={period.versus}
+              />
             ),
           }}
-          paid={{
-            amount: cash.paid,
-            note: `รวมพนักงานสำรองจ่าย ${cash.advanced.format()} · คืนเงินไม่หักซ้ำ`,
-          }}
-          toReceive={{
-            amount: summary.pendingIn.amount,
-            note: `รอรับ ${summary.pendingIn.count} รายการ`,
-          }}
+          paid={{ amount: cash.paid }}
           toPay={{
             amount: summary.reserved.plus(owed),
-            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${owed.format()}`,
+            count: summary.waiting + owing.length,
           }}
         />
       </Panel>
@@ -254,10 +241,7 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
                 <td className={td}>
                   <span className="flex items-center gap-2.5">
                     <i className="size-3 shrink-0 rounded-[3px] bg-border-strong" />
-                    <span>
-                      <strong className="block font-semibold">ส่วนกลาง</strong>
-                      <Caption>รายได้อื่นที่ไม่ผูกกับ Project</Caption>
-                    </span>
+                    <strong className="block font-semibold">ส่วนกลาง</strong>
                   </span>
                 </td>
                 <Num className="font-semibold">{central.format()}</Num>
@@ -362,10 +346,7 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
           </div>
         </FigureCard>
         <div className="grid gap-4">
-          <FigureCard
-            title="ยอดขายแยกสาขา"
-            note="ตามที่สาขาจด · หลังหัก GP ช่องทางขาย"
-          >
+          <FigureCard title="ยอดขายแยกสาขา">
             <Bars
               total={Money.sum(Object.values(byBranch))}
               rows={[
@@ -381,10 +362,7 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
             />
           </FigureCard>
           {!now.otherIncome.isZero() && (
-            <FigureCard
-              title="รายได้อื่นแยกรายการ"
-              note="นับเมื่อได้รับเงินแล้ว"
-            >
+            <FigureCard title="รายได้อื่นแยกรายการ">
               <Bars
                 total={now.otherIncome}
                 rows={Object.entries(now.byIncome)

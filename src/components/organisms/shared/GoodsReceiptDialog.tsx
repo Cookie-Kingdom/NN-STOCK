@@ -6,7 +6,6 @@ import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
-import { Caption } from "@/components/atoms/Text";
 import { AddressFields } from "@/components/molecules/AddressFields";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
@@ -323,16 +322,7 @@ export function GoodsReceiptDialog({
             aria-label="Preview ใบรับสินค้า"
             className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:overflow-auto"
           >
-            <div>
-              <h3 className="m-0 text-label text-text-secondary">Preview</h3>
-              <Caption className="block">
-                {clean
-                  ? "เอกสารตามข้อมูลที่บันทึกแล้ว"
-                  : saved
-                    ? "ตัวอย่างเปลี่ยนตามข้อมูลที่กรอก เลขที่เอกสารคงเดิมเมื่อบันทึกการแก้ไข"
-                    : "ตัวอย่างเปลี่ยนตามข้อมูลที่กรอก พิมพ์ก่อนบันทึกได้ แต่เลขที่เอกสารอาจเปลี่ยนเมื่อบันทึก"}
-              </Caption>
-            </div>
+            <h3 className="m-0 text-label text-text-secondary">Preview</h3>
             <style>{RECEIPT_CSS}</style>
             <div
               ref={frame}

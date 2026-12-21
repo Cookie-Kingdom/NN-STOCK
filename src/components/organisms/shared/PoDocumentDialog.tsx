@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { Input } from "@/components/atoms/Input";
-import { Caption } from "@/components/atoms/Text";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
   DocumentPrintButton,
@@ -296,10 +295,6 @@ export function PoDocumentDialog({
                     rule: true,
                   },
                 ],
-                note:
-                  kind === "smokeOrder" && !values.serviceRate && rate
-                    ? "ค่ารมต่อ กก. คิดตามขั้นน้ำหนักใน Settings"
-                    : "",
               }}
             />
           </div>
@@ -307,14 +302,7 @@ export function PoDocumentDialog({
             aria-label="Preview เอกสาร PO"
             className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:overflow-auto"
           >
-            <div>
-              <h3 className="m-0 text-label text-text-secondary">Preview</h3>
-              <Caption className="block">
-                {clean
-                  ? "เอกสารตามข้อมูลที่บันทึกแล้ว"
-                  : "ตัวอย่างเปลี่ยนตามข้อมูลที่กรอก พิมพ์ก่อนบันทึกได้ แต่เลขที่เอกสารอาจเปลี่ยนเมื่อบันทึก"}
-              </Caption>
-            </div>
+            <h3 className="m-0 text-label text-text-secondary">Preview</h3>
             <style>{RECEIPT_CSS}</style>
             <div
               ref={frame}

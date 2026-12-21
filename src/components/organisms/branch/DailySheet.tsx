@@ -253,10 +253,6 @@ function DailyForm({
               : `ยังไม่บันทึก${day}`}
         </Badge>
       </div>
-      <Caption>
-        กรอกแค่รับเพิ่ม ใช้ไป และ waste · คงเหลือ = ยกมา + รับเพิ่ม − ใช้ไป −
-        ตัดจากยอดขาย
-      </Caption>
       <DayCard
         aria-label="ใบสต๊อกรายวัน"
         title="รายการสินค้า"
@@ -439,12 +435,6 @@ function DailyForm({
             </tr>
           )}
         </StockTable>
-        <Caption className="block px-5 py-3 max-md:px-4">
-          “ใช้ไป” รวม waste แล้ว · ช่อง waste บันทึกเพื่อดูของเสียเท่านั้น
-          ไม่หักสต๊อกซ้ำ · “ตัดจากยอดขาย” เว็บตัดให้เองจากยอดขายและกล่องที่แจก
-          ตามส่วนประกอบของสินค้าใน Settings ไม่ต้องพิมพ์ซ้ำใน “ใช้ไป” ·
-          ยกเว้นเนื้อ เว็บไม่ตัดให้ ชั่งแล้วกรอกน้ำหนักที่ใช้ไปเองใน “ใช้ไป”
-        </Caption>
         {locked ? (
           <div className="border-t border-border px-5 py-1 max-md:px-4">
             <ReadRow
@@ -490,10 +480,7 @@ function DailyForm({
           </div>
         )}
         <Caption className="block border-t border-border px-5 py-3 max-md:px-4">
-          {items.length} รายการสินค้า ·{" "}
-          {note
-            ? "แก้ไขวันเดิม ไม่ตัดสต๊อกซ้ำ"
-            : "ยกยอดคงเหลือไปวันถัดไปอัตโนมัติ"}
+          {items.length} รายการสินค้า
         </Caption>
       </DayCard>
     </form>

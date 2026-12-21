@@ -97,9 +97,6 @@ test("15 · V2-CAL-02 the P&L counts a payment in the month it is dated, and อ
   ]);
   await openPage(page, "Overview", true);
   const pl = region(page, "P&L รายเดือน");
-  await expect(pl).toContainText(
-    "ยอดตามเดือนที่จ่ายเงิน เป็นตัวเลขประมาณสำหรับบริหาร ไม่ใช่งบสำหรับยื่นภาษี",
-  );
   await expect(pl.getByRole("columnheader")).toHaveText([
     "รายการ",
     thisMonth.name,
@@ -120,7 +117,7 @@ test("15 · V2-CAL-02 the P&L counts a payment in the month it is dated, and อ
     "กำไรจากการดำเนินงาน",
   );
   await expect(pl.getByRole("row").last().getByRole("cell")).toHaveText([
-    "อุปกรณ์/ลงทุน (ไม่รวมในยอดข้างบน)",
+    "อุปกรณ์/ลงทุน",
     "−฿12,900.00",
     "—",
     "—",
@@ -164,7 +161,6 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/overview$/);
   const gifts = figure(page, "กล่องแจกเดือนนี้");
   const profit = figure(page, "กำไรจากการดำเนินงาน");
-  await expect(gifts).toContainText("ไม่นับในกำไร–ขาดทุน");
   const before = Number((await gifts.innerText()).match(/^([\d,]+) กล่อง/)![1]);
   const ownBefore = await profit.innerText();
   const lineBefore = await line(page, /^กำไรจากการดำเนินงาน/).allInnerTexts();
@@ -341,8 +337,6 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
     ["Grab", "฿490.00", "ยังไม่ได้จด", "ยังไม่ได้จด", "รับเงิน"],
     { useInnerText: true },
   );
-  await expect(money(page, "ยังไม่ได้รับ")).toHaveText("ยังไม่ได้จด");
-  await expect(region(page, "เงินของเดือน")).toContainText("ไม่มีรายการรอรับ");
 
   // 「รับเงิน」 opens a sales receipt of the channel on what it owes; it paid ฿3,000.00 of it.
   await page.getByRole("button", { name: "รับเงิน LINE MAN" }).click();
@@ -357,7 +351,6 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
     ["LINE MAN", "฿3,150.00", "฿3,000.00", "฿150.00", "รับเงิน"],
     { useInnerText: true },
   );
-  await expect(money(page, "ยังไม่ได้รับ")).toHaveText("฿150.00");
   await expect(money(page, "เงินเข้า")).toHaveText("฿3,000.00");
 
   // Grab's receipt is still awaited (รอรับ): it owes all of it, and it is not money yet.
@@ -367,10 +360,6 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   await expect(channel("Grab")).toHaveText(
     ["Grab", "฿490.00", "฿0.00", "฿490.00", "รับเงิน"],
     { useInnerText: true },
-  );
-  await expect(money(page, "ยังไม่ได้รับ")).toHaveText("฿640.00");
-  await expect(region(page, "เงินของเดือน")).toContainText(
-    "รอรับอีก 1 รายการ ฿490.00",
   );
   await expect(money(page, "เงินเข้า")).toHaveText("฿3,000.00");
 
@@ -383,7 +372,6 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   const byChannel = region(page, "ยอดขายแยกช่องทางขาย");
   await expect(byChannel).toContainText(/LINE MAN\s*฿3,000.00 100%/);
   await expect(byChannel).toContainText(/Grab\s*฿0.00/);
-  await expect(byChannel).toContainText("หัก GP 30% แล้ว");
 });
 
 test("Finance: money out of pocket counts in paid expenses once, while reimbursement reduces the staff balance", async ({

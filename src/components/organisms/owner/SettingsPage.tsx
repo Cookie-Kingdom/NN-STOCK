@@ -183,18 +183,6 @@ const titles: Record<Section, string> = {
   suppliers: lists.suppliers.title,
   opening: "ยอดเงินยกมา",
 };
-const listNotes: Record<OrderedList, string> = {
-  channels:
-    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
-  categories:
-    "หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
-  meats:
-    "เนื้อดิบใช้รหัส RM และเนื้อปรุงสุกใช้รหัส CM เลือกประเภทตอนเพิ่มรายการ รหัสและประเภทเดิมเปลี่ยนไม่ได้ PO รมควันเลือกเนื้อดิบที่ใช้และเนื้อปรุงสุกที่ได้รับกลับ สต๊อกรวมตามรหัสและเก็บรายละเอียด Lot ชนิดที่ลบแล้วยังเก็บประวัติและกู้คืนได้",
-  suppliers:
-    "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้ แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
-  products:
-    "สินค้าแต่ละรายการมีช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขายหรือแจก 1 ชิ้น เว็บตัดสต๊อกของสาขาตามส่วนประกอบให้เอง แยกจาก “ใช้ไป” ที่สาขาพิมพ์ แก้ส่วนประกอบแล้วยอดย้อนหลังคิดใหม่ตามล่าสุด สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้ รหัสสินค้าออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ กดรูปดินสอเพื่อแก้ไข",
-};
 /** A list as its rows are stored: every value a string, the rows deleted (`removed`) too. */
 const rowsOf = (db: Database, section: ListSection): Values[] =>
   section === "channels"
@@ -647,7 +635,7 @@ export function SettingsPage({
   );
   const removedMark = (row: { removed?: unknown }) =>
     row.removed ? <Badge className="ml-2">ลบแล้ว</Badge> : null;
-  const card = (section: Section, note: ReactNode, children?: ReactNode) => (
+  const card = (section: Section, children?: ReactNode) => (
     <DayCard
       key={section}
       aria-label={titles[section]}
@@ -682,9 +670,6 @@ export function SettingsPage({
         )
       }
     >
-      <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-        {note}
-      </p>
       {section in lists ? (
         preview(rowsOf(db, section as ListSection))
       ) : (
@@ -1030,12 +1015,8 @@ export function SettingsPage({
         <>
           {account.role !== "manager" && (
             <div className="flex min-w-0 flex-col gap-4">
-              {card(
-                "numbers",
-                "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
-                plain("numbers", numbers),
-              )}
-              {card("meats", listNotes.meats)}
+              {card("numbers", plain("numbers", numbers))}
+              {card("meats")}
               <DayCard
                 aria-label={productsTitle}
                 title={productsTitle}
@@ -1049,9 +1030,6 @@ export function SettingsPage({
                   </Button>
                 }
               >
-                <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                  {listNotes.products}
-                </p>
                 {preview(productRows)}
               </DayCard>
             </div>
@@ -1076,12 +1054,6 @@ export function SettingsPage({
                 </Button>
               }
             >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา ต่อจากเนื้อ
-                ค่าใช้จ่ายประเภท &quot;วัตถุดิบ&quot; ในหน้า Accounting
-                ที่ชื่อยังไม่มีในรายการจะถูกเพิ่มให้เอง รหัส (ING)
-                ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
-              </p>
               {preview(ingredientList(db.config))}
             </DayCard>
             <DayCard
@@ -1097,12 +1069,6 @@ export function SettingsPage({
                 </Button>
               }
             >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                รายการของใบสต๊อกรายวันหน้า Inventory ของสาขา
-                รวมรายการที่สาขาเพิ่มเอง &quot;หน่วยนับ&quot;
-                คือหน่วยของตัวเลขในใบสต๊อก เว้นว่างจะเป็น &quot;ชิ้น&quot; SKU
-                ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
-              </p>
               {preview(materialList(db))}
             </DayCard>
           </div>
@@ -1111,21 +1077,16 @@ export function SettingsPage({
         <>
           <div className="flex min-w-0 flex-col gap-4">
             <div className="flex min-w-0 flex-col gap-4">
-              {card("channels", listNotes.channels)}
-              {card("categories", listNotes.categories)}
+              {card("channels")}
+              {card("categories")}
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            {card("suppliers", listNotes.suppliers)}
+            {card("suppliers")}
             <RemovedProjects ws={ws} />
-            {card(
-              "opening",
-              `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${projectName(db.config, shopProject)} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
-              opening(),
-            )}
+            {card("opening", opening())}
             {card(
               "header",
-              "หัวเอกสารของ PO เนื้อ, PO รมควัน, Packing List และใบขนส่ง",
               plain(
                 "header",
                 header,
@@ -1161,14 +1122,10 @@ export function SettingsPage({
       {listOpen && (
         <Dialog
           title={listOpen === "products" ? productsTitle : titles[listOpen]}
-          subtitle="ดู เพิ่ม แก้ไข และจัดลำดับรายการ"
           size="lg"
           onClose={closeList}
         >
           <div className="min-h-0 overflow-y-auto">
-            <p className="m-0 px-5 pt-3 pb-4 text-body-sm text-text-secondary">
-              {listNotes[listOpen]}
-            </p>
             {error && !removing && (
               <p
                 role="alert"

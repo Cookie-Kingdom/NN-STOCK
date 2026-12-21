@@ -143,9 +143,6 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   await expect(figures).toContainText(
     `เฉลี่ยกล่องละ ฿315.00 · ขายเฉลี่ยวันละ ฿${perDay}`,
   );
-  await expect(pl).toContainText(
-    "ยอดตามเดือนที่จ่ายเงิน เป็นตัวเลขประมาณสำหรับบริหาร ไม่ใช่งบสำหรับยื่นภาษี",
-  );
   await expect(line(/^ยอดขาย/)).toHaveText(["฿3,150.00", "100%", "—"]);
   await expect(pl.getByRole("row", { name: /^GP / })).toHaveCount(0);
   await expect(line(/^กำไรจากการดำเนินงาน/)).toHaveText([
@@ -155,9 +152,7 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   ]);
   // The channel card sums the receipts by channel.
   const byChannel = region(page, "ยอดขายแยกช่องทางขาย");
-  await expect(byChannel).toContainText("ยอดรับเงินค่าขาย ช่องทางหัก GP แล้ว");
   await expect(byChannel).toContainText(/LINE MAN\s*฿3,150.00 100%/);
-  await expect(byChannel).toContainText("หัก GP 10% แล้ว");
   await expect(region(page, "จากรายได้ถึงกำไร")).not.toContainText(
     "หัก GP ช่องทางขาย",
   );
@@ -170,9 +165,6 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   await expect(received(page)).toHaveText("฿3,150.00");
   await expect(region(page, "ตัวเลขของปี")).toContainText("฿3,150.00");
   const yearPl = region(page, "P&L รายปี");
-  await expect(yearPl).toContainText(
-    "ยอดตามปีที่จ่ายเงิน เป็นตัวเลขประมาณสำหรับบริหาร ไม่ใช่งบสำหรับยื่นภาษี",
-  );
   await expect(line(/^กำไรจากการดำเนินงาน/, yearPl)).toHaveText([
     "฿3,150.00",
     "100%",
@@ -234,7 +226,6 @@ test("Overview: the branches' share is what they jotted, after GP on the shop's 
   await expect(project.nth(3)).toHaveText("฿2,700.00");
   await expect(project.nth(4)).toHaveText("75%");
   await expect(central).toHaveCount(0);
-  await expect(byBranch).toContainText("ตามที่สาขาจด · หลังหัก GP ช่องทางขาย");
   await expect(byBranch).toContainText(/ศาลาแดง\s*฿2,700.00 75%/);
   await expect(byBranch).toContainText(/มีนบุรี\s*฿900.00 25%/);
   await expect(shopProfit).toHaveText("฿2,700.00");
@@ -254,8 +245,6 @@ test("Overview: the branches' share is what they jotted, after GP on the shop's 
     "75%",
     "—",
   ]);
-  await expect(byBranch).toContainText("ตามที่สาขาจด");
-  await expect(byBranch).not.toContainText("หลังหัก GP");
   await expect(byBranch).toContainText(/ศาลาแดง\s*฿3,000.00 75%/);
   await expect(byBranch).toContainText(/มีนบุรี\s*฿1,000.00 25%/);
 

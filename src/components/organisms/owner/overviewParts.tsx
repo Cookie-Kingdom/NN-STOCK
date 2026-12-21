@@ -52,7 +52,7 @@ export function Bars({
   rows,
 }: {
   total: Money;
-  rows: { name: string; value: Money; note?: string }[];
+  rows: { name: string; value: Money }[];
 }) {
   const max = Math.max(1, ...rows.map((row) => row.value.baht));
   return (
@@ -72,7 +72,6 @@ export function Bars({
               style={{ width: `${(row.value.baht / max) * 100}%` }}
             />
           </div>
-          {row.note && <Caption className="mt-1 block">{row.note}</Caption>}
         </div>
       ))}
     </div>

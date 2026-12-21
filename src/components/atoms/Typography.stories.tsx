@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { Caption, Footnote, Muted } from "./Text";
+import { Caption, Muted } from "./Text";
 
 const meta = { title: "Atoms/Typography" } satisfies Meta;
 
@@ -15,7 +15,6 @@ export const Scale: StoryObj = {
       <p>ข้อความปกติ 1,234.50 กก.</p>
       <Muted>Muted: ข้อความรอง</Muted>
       <Caption>Caption: บรรทัดเล็กใต้ช่องกรอกหรือในช่องตาราง</Caption>
-      <Footnote>Footnote: หมายเหตุท้ายตาราง</Footnote>
     </div>
   ),
 };

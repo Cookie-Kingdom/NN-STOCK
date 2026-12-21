@@ -9,7 +9,7 @@ import { DatabaseErrorToast, Toast } from "@/components/molecules/Toast";
 import { AppSidebar } from "@/components/organisms/workspace/AppSidebar";
 import { Composer } from "@/components/organisms/workspace/Composer";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { descriptionFor, pages } from "@/lib/nav";
+import { pages } from "@/lib/nav";
 import { kindsForPage, titles } from "@/lib/store";
 
 /** The layout of every signed-in page: the sidebar (a top bar and bottom tabs on a phone)
@@ -34,7 +34,6 @@ export function WorkspaceShell({
       <main className="mx-auto flex w-full min-w-0 flex-col gap-6 px-8 pt-7 pb-16 max-lg:gap-4 max-lg:px-4 max-lg:pt-5 max-lg:pb-24">
         <PageHeading
           title={page.label}
-          description={descriptionFor(ws.account, ws.tab)}
           action={
             // Lots and the Owner's Inventory draw their own jot buttons on the page; Overview,
             // Daily Log and Settings have none.

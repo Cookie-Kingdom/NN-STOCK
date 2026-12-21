@@ -135,11 +135,7 @@ export function AddItemDialog({
     onAdded({ item: row.name, itemType: lists[list].itemType });
   };
   return (
-    <Dialog
-      title="เพิ่มสินค้า"
-      subtitle="รหัสออกให้อัตโนมัติตอนบันทึก และใช้ชื่อนี้ร่วมกับ Settings"
-      onClose={saving ? () => {} : onClose}
-    >
+    <Dialog title="เพิ่มสินค้า" onClose={saving ? () => {} : onClose}>
       <form
         noValidate
         className="flex min-h-0 flex-auto flex-col"
@@ -348,11 +344,7 @@ export function MaterialsDialog({
     <Dialog
       size="lg"
       title={title}
-      subtitle={
-        addOnly
-          ? `ทั้งหมด ${shown.length} รายการ กด「เพิ่ม${what}」เพื่อเพิ่มรายการใหม่ ${code}ออกให้อัตโนมัติตอนบันทึก`
-          : `ทั้งหมด ${shown.length} รายการ กด「แก้ไข」ของแถวเพื่อแก้ชื่อและหน่วยนับ ส่วน${code}ออกให้อัตโนมัติตอนบันทึก`
-      }
+      subtitle={`ทั้งหมด ${shown.length} รายการ`}
       onClose={onClose}
     >
       <div className="flex items-center gap-2 border-b border-border px-6.5 py-3 max-md:px-4">

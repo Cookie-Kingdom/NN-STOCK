@@ -71,7 +71,7 @@ const folded = (pairs: [string, ReactNode][]) => (
 
 /** The project's money as it really moved, both ways, by month or by year. From the top: the
  *  cash position (what came in, what left the shop, what is left of the two, and what is
- *  still to receive and to pay as of today), then whose pocket the money out left
+ *  still to pay as of today), then whose pocket the money out left
  *  (V2-PAY-08); a span picked on two calendars as a chart (the months around the period first;
  *  by day up to 62 days); what was paid in each category;
  *  what each sales channel still owes (V2-CAL-25) with the button that jots its receipt, what
@@ -118,11 +118,10 @@ export function FinancePage({
   const due = receivables(db);
   const unpaid = openOf(balances);
   const owed = openOf(advanced);
-  // Only the channels with a receipt jotted: what another one was paid is not known.
-  const known = due.channels.filter(
-    (c) => (c.key || !c.sold.isZero()) && c.jotted,
-  );
-  const unreceived = openOf(known);
+  // The suppliers and people still to pay.
+  const waiting = [...balances, ...advanced].filter((x) =>
+    x.left.isPositive(),
+  ).length;
   /* The chart opens on the month and the five before it, or a year as its twelve months,
    * never past today (a future bar would read as a real ฿0).
    * ponytail: a bar reads the whole log once: one pass that buckets by date if a long log
@@ -294,18 +293,13 @@ export function FinancePage({
       </tr>
     );
   };
-  // A quiet figure under the lead ones: the label, figure and note of a `Stat`, unboxed.
-  const line = (label: string, value: ReactNode, note?: string) => (
+  // A quiet figure under the lead ones: the label and figure of a `Stat`, unboxed.
+  const line = (label: string, value: ReactNode) => (
     <div>
       <small className="block text-caption text-text-secondary">{label}</small>
       <strong className="mt-1 block text-body font-semibold tabular-nums">
         {value}
       </strong>
-      {note && (
-        <small className="mt-0.5 block text-caption text-text-secondary">
-          {note}
-        </small>
-      )}
     </div>
   );
 
@@ -318,56 +312,20 @@ export function FinancePage({
           period={periodName(key)}
           {...(!outOnly && {
             carried,
-            received: {
-              amount: cash.received,
-              note: `ค่าขาย ${cash.salesReceived.format()} · รายได้อื่น ${cash.otherReceived.format()}`,
-            },
-            toReceive: {
-              amount: unreceived,
-              // No receipt jotted for any channel that sold: there is no figure to give.
-              value:
-                !known.length && due.channels.some((c) => !c.sold.isZero()) ? (
-                  <MissingMark />
-                ) : undefined,
-              note: due.pending.count
-                ? `รอรับอีก ${due.pending.count} รายการ ${due.pending.amount.format()}`
-                : "ไม่มีรายการรอรับ",
-            },
+            received: { amount: cash.received },
           })}
-          paid={{
-            amount: cash.paid,
-            note: `บริษัทจ่ายเอง ${cash.company.format()} · พนักงานสำรองจ่าย ${cash.advanced.format()} · คืนเงินไม่หักซ้ำ`,
-          }}
-          toPay={{
-            amount: unpaid.plus(owed),
-            note: `ค้างผู้ขาย ${unpaid.format()} · ค้างคืนพนักงาน ${owed.format()}`,
-          }}
+          paid={{ amount: cash.paid }}
+          toPay={{ amount: unpaid.plus(owed), count: waiting }}
         />
         <section className="mt-5 border-t border-border pt-4">
           <h3 className="m-0 mb-3 text-label text-text-secondary">
             เงินออกของ{span}นี้ ใครเป็นคนจ่าย
           </h3>
           <section className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-3 max-md:grid-cols-2">
-            {line(
-              "ยอดจ่ายทั้งหมด",
-              flowBaht(cash.paid, "out"),
-              `ค่าใช้จ่ายทั้ง${span} รวมหมวดอุปกรณ์/ลงทุน`,
-            )}
+            {line("ยอดจ่ายทั้งหมด", flowBaht(cash.paid, "out"))}
             {line("บริษัทจ่ายเอง", flowBaht(cash.company, "out"))}
-            {line(
-              "พนักงานสำรองจ่าย",
-              cash.advanced.format(),
-              outOnly
-                ? "จ่ายไปแล้ว รวมในยอดจ่ายทั้งหมด แม้ยังไม่ได้คืนพนักงาน"
-                : "จ่ายไปแล้ว หักจากเงินคงเหลือแล้ว แม้ยังไม่ได้คืนพนักงาน",
-            )}
-            {line(
-              "เงินคืนพนักงาน",
-              flowBaht(cash.repaid, "out"),
-              outOnly
-                ? "ลดหนี้พนักงาน ไม่นับเป็นเงินออกซ้ำ"
-                : "ลดหนี้พนักงาน ไม่หักเงินคงเหลือซ้ำ",
-            )}
+            {line("พนักงานสำรองจ่าย", cash.advanced.format())}
+            {line("เงินคืนพนักงาน", flowBaht(cash.repaid, "out"))}
           </section>
         </section>
       </Panel>
@@ -390,10 +348,7 @@ export function FinancePage({
         {shop && (
           <div className="flex min-w-0 flex-col gap-4">
             {!outOnly && (
-              <FigureCard
-                title="ยอดค้างรับแยกช่องทางขาย"
-                note="ยอดขายทั้งหมดหลังหัก GP หักเงินที่รับแล้ว นับถึงวันนี้"
-              >
+              <FigureCard title="ยอดค้างรับแยกช่องทางขาย">
                 {due.channels.length ? (
                   <FigureTable paginate>
                     <thead>
@@ -487,10 +442,7 @@ export function FinancePage({
                 )}
               </FigureCard>
             )}
-            <FigureCard
-              title="ยอดค้างจ่ายแยกผู้ขาย"
-              note="ยอดตามใบทั้งหมดหักเงินที่จ่ายแล้ว นับถึงวันนี้"
-            >
+            <FigureCard title="ยอดค้างจ่ายแยกผู้ขาย">
               {balances.length ? (
                 <FigureTable paginate>
                   <thead>
@@ -533,10 +485,7 @@ export function FinancePage({
                 </Muted>
               )}
             </FigureCard>
-            <FigureCard
-              title="เงินที่พนักงานสำรองจ่าย"
-              note="ยอดสำรองจ่ายหักยอดที่คืนแล้ว นับถึงวันนี้"
-            >
+            <FigureCard title="เงินที่พนักงานสำรองจ่าย">
               {advanced.length ? (
                 <FigureTable paginate>
                   <thead>
@@ -611,7 +560,7 @@ export function FinancePage({
       {shop && !outOnly && <BranchSalesSummary db={db} period={key} />}
       <FigureCard
         title={`รายการ${flowTitle}ล่าสุด`}
-        note={`${latest.length} รายการ จากทุกช่วงเวลา`}
+        note={`${latest.length} รายการ`}
       >
         {!outOnly && (
           <div className="border-b border-border px-5 py-3 max-md:px-4">

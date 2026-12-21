@@ -6,7 +6,7 @@ import type { Workspace } from "../../src/components/organisms/workspace/useWork
 import { mutate, seed } from "../../src/lib/store";
 import { shopProject } from "../../src/lib/store/ledger";
 
-it("shows project cash and pending receipts without company or other project money", () => {
+it("shows project cash without company or other project money", () => {
   let db = seed;
   for (const [purpose, project, amount, status] of [
     ["project", shopProject, "300", "paid"],
@@ -41,8 +41,6 @@ it("shows project cash and pending receipts without company or other project mon
     .split('aria-label="รายได้รวม"')[0];
   const text = summary.replace(/<[^>]*>/g, "");
   expect(text).toContain("เงินเข้า฿300");
-  expect(text).toContain("ยังไม่ได้รับ฿40");
-  expect(text).toContain("รอรับ 1 รายการ");
   expect(text).toContain("ช่วงก่อนไม่มีรายได้");
   expect(text).not.toMatch(/9,000|8,000|7,000/);
 });

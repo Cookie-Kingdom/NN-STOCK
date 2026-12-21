@@ -20,7 +20,6 @@ import { SearchSelect } from "@/components/atoms/Combobox";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { ActionWithError } from "@/components/molecules/ActionWithError";
 import { EmptyState } from "@/components/molecules/EmptyState";
-import { Notice } from "@/components/molecules/Notice";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import {
   TablePagination,
@@ -289,7 +288,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const { from, to } = range;
   const month = today.slice(0, 7);
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a filter.
-  const { all, live, summary, cash, before, previous, owed } = useMemo(() => {
+  const { all, live, summary, cash, before, previous, owing } = useMemo(() => {
     // The table, its filter and the sheet name a project, not its slug.
     const all = ledgerRows(db).map((row) => ({
       ...row,
@@ -304,11 +303,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
       cash: cashBetween(db, month, `${month}~`),
       before: cashBetween(db, "", month),
       previous: cashBetween(db, shiftKey(month, -1), `${shiftKey(month, -1)}~`),
-      owed: Money.sum(
-        advances(db)
-          .map((person) => person.left)
-          .filter((left) => left.isPositive()),
-      ),
+      owing: advances(db).filter((person) => person.left.isPositive()),
     };
   }, [db, month]);
   const word = search.trim().toLowerCase();
@@ -551,13 +546,6 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Notice className="my-0 text-body-sm">
-        PO เนื้อและ PO รมควันจากหน้า Lots อยู่ในตารางนี้เป็นรายการรอจ่าย
-        ยอดจ่ายจริงคิดจากรายการจ่ายเงินให้ผู้ขาย รายการจ่ายเงินอื่นจากหน้า
-        Finance ขึ้นเองเป็นแถวจ่ายแล้ว
-        {!outOnly &&
-          " ส่วนเงินที่ได้รับจดจากปุ่ม 「บันทึกรายรับ」 ขึ้นเป็นแถวรายรับ"}
-      </Notice>
       <Panel aria-label="สรุปเงิน">
         <MoneySummary
           period={periodName(month)}
@@ -573,32 +561,25 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                 "เดือนก่อนไม่มีเงินเข้า",
               ),
             },
-            toReceive: {
-              amount: summary.pendingIn.amount,
-              note: `รอรับ ${summary.pendingIn.count} รายการ`,
-            },
           })}
           paid={{
             amount: cash.paid,
-            note: `รวมพนักงานสำรองจ่าย ${cash.advanced.format()} · ${versus(cash.paid, previous.paid, "เดือนก่อนไม่มีเงินออก")} · คืนเงินไม่หักซ้ำ`,
+            note: versus(cash.paid, previous.paid, "เดือนก่อนไม่มีเงินออก"),
           }}
           toPay={{
-            amount: summary.reserved.plus(owed),
-            note: `PO รอจ่าย ${summary.waiting} รายการ · ค้างคืนพนักงาน ${owed.format()}`,
+            amount: summary.reserved.plus(
+              Money.sum(owing.map((person) => person.left)),
+            ),
+            count: summary.waiting + owing.length,
           }}
         />
       </Panel>
       <Panel aria-label={flowTitle}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div>
-            <h2 className="m-0 text-label text-text-secondary">
-              {flowTitle}
-              {stepName[by].name}
-            </h2>
-            <Caption>
-              คิดจากทุกรายการในบัญชี ไม่เปลี่ยนตามตัวกรองของตาราง
-            </Caption>
-          </div>
+          <h2 className="m-0 text-label text-text-secondary">
+            {flowTitle}
+            {stepName[by].name}
+          </h2>
           <ChartRange range={range} max={today} />
         </div>
         <CashFlowChart
@@ -797,9 +778,6 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                       className={cn(td, tf, at)}
                     >
                       รวม {counted.length} รายการ
-                      {counted.length < rows.length && (
-                        <Caption as="span"> (ไม่รวมที่ยกเลิก)</Caption>
-                      )}
                     </td>
                   ))}
                   <Num className={cn(tf, narrow.md)}>{reserved.format()}</Num>
