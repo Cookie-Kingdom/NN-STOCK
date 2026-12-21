@@ -21,6 +21,7 @@ import {
   cashOpening,
   ledgerRows,
   ledgerSummary,
+  projectName,
 } from "@/lib/store";
 import { shopProject } from "@/lib/store/ledger";
 import { Money } from "@/lib/units";
@@ -216,7 +217,7 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
                   <i className="size-3 shrink-0 rounded-[3px] bg-accent" />
                   <span>
                     <strong className="block font-semibold">
-                      {shopProject}
+                      {projectName(db.config, shopProject)}
                     </strong>
                     <Caption>
                       {live(salesChannels(db.config))

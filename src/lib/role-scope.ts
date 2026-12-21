@@ -113,7 +113,7 @@ export const branchScope: {
 /* What a Manager receives: everything but the shop's money in. An allow-list, so a kind, a sale's
  * value or a setting not named here is not sent.
  *
- * The same JSON sits in manager_scope_rules() (migration 20261220000000_manager_role.sql) and
+ * The same JSON sits in manager_scope_rules() (latest: migration 20261221000000_projects.sql) and
  * tests/unit/manager.test.ts checks the two are equal, so change both. `scopeManager` is the JS
  * port of scope_manager_state() there.
  *
@@ -248,6 +248,7 @@ export const managerScope: {
     "logoData",
     "logoStorageKey",
     "logoName",
+    "projects",
   ],
 };
 

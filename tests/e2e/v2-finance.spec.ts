@@ -161,7 +161,7 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   // interest (five days ago) and its office paper (฿650.00 twenty days ago, ฿260.00 four days ago),
   // each while it is this month's.
   await openPage(page, "Overview", true);
-  await expect(page).toHaveURL(/\/owner\/nn-x-lm\/overview$/);
+  await expect(page).toHaveURL(/\/owner\/delivery\/overview$/);
   const gifts = figure(page, "กล่องแจกเดือนนี้");
   const profit = figure(page, "กำไรจากการดำเนินงาน");
   await expect(gifts).toContainText("ไม่นับในกำไร–ขาดทุน");
@@ -482,9 +482,9 @@ test("Finance: money out of pocket counts in paid expenses once, while reimburse
 });
 
 for (const { project, paragon, kind } of [
-  { project: "Nerdnuea x LINE MAN", paragon: false, kind: "income" },
-  { project: "Nerdnuea x Paragon", paragon: true, kind: "income" },
-  { project: "Nerdnuea x Paragon", paragon: true, kind: "expense" },
+  { project: "delivery", paragon: false, kind: "income" },
+  { project: "nn-x-prg", paragon: true, kind: "income" },
+  { project: "nn-x-prg", paragon: true, kind: "expense" },
 ] as const) {
   test(`Finance: ${project} ${kind} keeps its project preset and backdated save-and-continue in the saved totals`, async ({
     page,
@@ -493,7 +493,7 @@ for (const { project, paragon, kind } of [
     await signInAs(page, "owner");
     await openPage(page, "Finance", paragon);
     await expect(page).toHaveURL(
-      paragon ? /\/owner\/nn-x-prg\/finance$/ : /\/owner\/nn-x-lm\/finance$/,
+      paragon ? /\/owner\/nn-x-prg\/finance$/ : /\/owner\/delivery\/finance$/,
     );
     await jot(page, kind === "income" ? "บันทึกรายรับ" : "บันทึกค่าใช้จ่าย");
     const purpose = kind === "income" ? /^รายรับของ/ : /^ค่าใช้จ่ายของ/;
@@ -503,7 +503,10 @@ for (const { project, paragon, kind } of [
         "data-value",
         "project",
       );
-      await expect(form(page).getByLabel(/^Project/)).toHaveValue(project);
+      await expect(form(page).getByLabel(/^Project/)).toHaveAttribute(
+        "data-value",
+        project,
+      );
       if (value === "125.25") {
         await fill(page, [theDate, lastMonth.lastDay]);
       } else {

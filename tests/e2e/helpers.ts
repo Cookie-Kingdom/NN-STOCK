@@ -51,17 +51,18 @@ export async function signInAs(page: Page, account: AccountKey) {
 export const nav = (page: Page) =>
   page.getByRole("navigation", { name: "หน้า", exact: true });
 
-/** The pages of the menu, without the button that folds their section. */
+/** The pages of the menu, without the button that folds their section or 「สร้างโปรเจกต์」. */
 export const pageButtons = (page: Page) =>
-  nav(page).locator("button:not([aria-expanded])").filter({ visible: true });
+  nav(page)
+    .locator("button:not([aria-expanded]):not([aria-haspopup])")
+    .filter({ visible: true });
 
 /** Opens a page by its (English) name and waits for its heading. */
 export async function openPage(page: Page, name: string, project = false) {
-  // The Owner has two pages named Overview and two named Settings: the shop's, and
-  // (`project`) the project's. The shop's Overview is the first, its Settings the last.
+  // The Owner has two pages named Overview, Settings and Finance: the shop's (Delivery's for
+  // Finance) first, and (`project`) the project's (Paragon's for Finance) last.
   const buttons = nav(page).getByRole("button", { name, exact: true });
-  const shopFirst = name !== "Settings";
-  await (project === shopFirst ? buttons.last() : buttons.first()).click();
+  await (project ? buttons.last() : buttons.first()).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
 }
 

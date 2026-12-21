@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
-import { navFor, pagePath, tabAt } from "@/lib/nav";
+import { notFound, redirect } from "next/navigation";
+import { navFor, oldProjectPath, pagePath, tabAt } from "@/lib/nav";
 
 const account = { path: "/manager", role: "manager" } as const;
 
@@ -15,6 +15,9 @@ export const generateStaticParams = () =>
 export default async function ManagerPage({
   params,
 }: PageProps<"/manager/[...path]">) {
-  if (tabAt(account, `/manager/${(await params).path.join("/")}`)) return null;
+  const at = `/manager/${(await params).path.join("/")}`;
+  if (tabAt(account, at)) return null;
+  // Delivery's address before it was named Delivery (/manager/nn-x-lm/lots).
+  if (oldProjectPath(at) !== at) redirect(oldProjectPath(at));
   notFound();
 }

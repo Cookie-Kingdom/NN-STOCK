@@ -14,7 +14,7 @@ import {
 import { scopeDatabase } from "../../src/lib/role-scope";
 
 const owner = { role: "owner" } as const;
-const project = "Nerdnuea x LINE MAN";
+const project = "delivery";
 const opening = {
   id: "start",
   date: "2026-10-01",
@@ -60,9 +60,7 @@ describe("native opening cash", () => {
     let db = configure([opening]);
     expect(cashOpening(db, "2026-09-30")).toEqual(Money.zero);
     expect(cashOpening(db, "2026-10-01", project)).toEqual(Money.of(1000));
-    expect(cashOpening(db, "2026-12-31", "Nerdnuea x Paragon")).toEqual(
-      Money.zero,
-    );
+    expect(cashOpening(db, "2026-12-31", "nn-x-prg")).toEqual(Money.zero);
     expect(cashOpening(scopeDatabase(db, ["ศาลาแดง"]), "2026-12-31")).toEqual(
       Money.zero,
     );
@@ -109,7 +107,7 @@ describe("native opening cash", () => {
         left: Money.of(40),
       },
     ]);
-    expect(advances(db, "Nerdnuea x Paragon")).toEqual([]);
+    expect(advances(db, "nn-x-prg")).toEqual([]);
     db = mutate(
       db,
       owner,
@@ -125,7 +123,7 @@ describe("native opening cash", () => {
     expect(
       cashBetween(db, "", "2026~").net.plus(cashOpening(db, "2026~")),
     ).toEqual(Money.of(1190));
-    expect(advances(db, "Nerdnuea x Paragon")).toEqual([]);
+    expect(advances(db, "nn-x-prg")).toEqual([]);
     expect(monthPl(db, "2026").opex).toEqual(Money.of(140));
   });
 

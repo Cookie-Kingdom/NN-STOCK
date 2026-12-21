@@ -109,7 +109,7 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   await page.keyboard.press("ArrowRight");
   await expect(shop.getByRole("status")).toContainText("฿3,150.00");
   const projects = region(page, "รายได้แต่ละ Project");
-  const project = projects.getByRole("row", { name: /^Nerdnuea x LINE MAN/ });
+  const project = projects.getByRole("row", { name: /^Delivery/ });
   await expect(project.getByRole("cell").nth(1)).toHaveText("฿3,150.00");
   await expect(project.getByRole("cell").nth(3)).toHaveText("฿3,150.00");
   await expect(project.getByRole("cell").nth(4)).toHaveText("100%");
@@ -128,7 +128,7 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
 
   // The project's own Overview: the same ฿3,150. It opens on the month.
   await openPage(page, "Overview", true);
-  await expect(page).toHaveURL(/\/owner\/nn-x-lm\/overview$/);
+  await expect(page).toHaveURL(/\/owner\/delivery\/overview$/);
   await expect(revenue.getByRole("heading")).toHaveCount(0);
   await expect(received(page)).toHaveText("+฿3,150.00");
   await revenue.getByText("ดูเป็นตาราง").click();
@@ -199,7 +199,7 @@ test("Overview: the branches' share is what they jotted, after GP on the shop's 
   const shop = region(page, "รายได้หลังหัก GP");
   const projects = region(page, "รายได้แต่ละ Project");
   const project = projects
-    .getByRole("row", { name: /^Nerdnuea x LINE MAN/ })
+    .getByRole("row", { name: /^Delivery/ })
     .getByRole("cell");
   const central = projects.getByRole("row", { name: /^ส่วนกลาง/ });
   const byBranch = region(page, "ยอดขายแยกสาขา");

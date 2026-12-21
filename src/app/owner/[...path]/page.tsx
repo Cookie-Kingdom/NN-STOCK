@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { navFor, pagePath, tabAt } from "@/lib/nav";
+import { navFor, oldProjectPath, pagePath, tabAt } from "@/lib/nav";
 
 const account = { path: "/owner", role: "owner" } as const;
 
@@ -9,9 +9,10 @@ const account = { path: "/owner", role: "owner" } as const;
  * sidebar's concurrent prefetches read it half-written ("Unexpected end of JSON input"). */
 export const generateStaticParams = () =>
   process.env.NODE_ENV === "production"
-    ? navFor(account).map((tab) => ({
-        path: pagePath(account, tab).split("/").slice(2),
-      }))
+    ? navFor(account)
+        // A project's Finance is at any project's slug: rendered on its first visit.
+        .filter((tab) => tab !== "projectFinance")
+        .map((tab) => ({ path: pagePath(account, tab).split("/").slice(2) }))
     : [];
 
 // ponytail: renders nothing, the layout's workspace reads the page from the URL.
@@ -20,6 +21,9 @@ export default async function OwnerPage({
 }: PageProps<"/owner/[...path]">) {
   const path = (await params).path.join("/");
   if (tabAt(account, `/owner/${path}`)) return null;
+  // Delivery's address before it was named Delivery (/owner/nn-x-lm/lots).
+  const moved = oldProjectPath(`/owner/${path}`);
+  if (moved !== `/owner/${path}`) redirect(moved);
   // An address from before the pages were named after the menu (/owner/log).
   const old = navFor(account).find((tab) => tab === path);
   if (old) redirect(pagePath(account, old));

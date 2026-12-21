@@ -168,7 +168,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(first.nth(4)).toHaveText("วัตถุดิบ");
   await expect(first.nth(7)).toHaveText("Foodiva");
   await expect(first.nth(8)).toHaveText("โปรเจกต์");
-  await expect(first.nth(9)).toHaveText("Nerdnuea x LINE MAN");
+  await expect(first.nth(9)).toHaveText("Delivery");
   await expect(first.nth(10)).toHaveText("100 กก.");
   await expect(first.nth(11)).toHaveText("฿70,000.00");
   await expect(first.nth(12)).toHaveText("฿0.00");
@@ -293,7 +293,7 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
     [/^ประเภทสินค้า/, "อื่นๆ"],
     [/^รายการ/, "ค่าโดเมน"],
     [/^ค่าใช้จ่ายของ/, "โปรเจกต์"],
-    [/^Project/, "งานอีเวนต์"],
+    [/^Project/, "Nerdnuea x Paragon"],
   );
   await expense(
     page,
@@ -302,7 +302,7 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
     [/^ยอดจ่ายจริง/, "900"],
     [/^สถานะ/, "ยกเลิก"],
   );
-  await expect(cells(page, "ค่าโดเมน").nth(9)).toHaveText("งานอีเวนต์");
+  await expect(cells(page, "ค่าโดเมน").nth(9)).toHaveText("Nerdnuea x Paragon");
   await expect(cells(page, "ค่าโดเมน").nth(12)).toHaveText("—");
   await expect(cells(page, "ค่าโดเมน").nth(13)).toHaveText("รอจ่าย");
   await expect(cells(page, "ป้ายไวนิล").nth(13)).toHaveText("ยกเลิก");
@@ -368,7 +368,7 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
     [/^รายการ/, "ซองข้าวเหนียว"],
     [/^รายละเอียด/, "ขนาด 8x12"],
     [/^ค่าใช้จ่ายของ/, "โปรเจกต์"],
-    [/^Project/, "งานอีเวนต์"],
+    [/^Project/, "Nerdnuea x Paragon"],
   );
   await expect(shown(page)).toHaveText("3 จาก 3 รายการ");
   const search = page.getByLabel("ค้นหา");
@@ -405,16 +405,16 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
   // Project: the names in the ledger, and ส่วนกลาง for a row with none.
   expect(await choices(project)).toEqual([
     "ทั้งหมด",
-    "งานอีเวนต์",
     "ส่วนกลาง",
-    "Nerdnuea x LINE MAN",
+    "Delivery",
+    "Nerdnuea x Paragon",
   ]);
-  await pick(project, "งานอีเวนต์");
+  await pick(project, "Nerdnuea x Paragon");
   await expect(ledgerRows(page)).toHaveCount(1);
   await expect(ledgerRows(page)).toContainText("ซองข้าวเหนียว");
   await pick(project, "ส่วนกลาง");
   await expect(ledgerRows(page)).toContainText(["หมึกพิมพ์"]);
-  await pick(project, "Nerdnuea x LINE MAN");
+  await pick(project, "Delivery");
   await expect(ledgerRows(page)).toContainText([PO1]);
   await pick(project, "ทั้งหมด");
 

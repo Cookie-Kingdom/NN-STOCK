@@ -4,9 +4,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { startTransition, useMemo, useOptimistic, useState } from "react";
 import type { Account } from "@/lib/accounts";
 import { today as bangkokToday } from "@/lib/format";
-import { pagePath, paragonProject, tabAt, type Tab } from "@/lib/nav";
+import { pagePath, projectAt, tabAt, type Tab } from "@/lib/nav";
 import { useDatabase, useDatabaseLoaded } from "@/lib/persistence";
 import {
+  projects,
   shopProject,
   todos,
   type Entry,
@@ -40,13 +41,24 @@ export function useWorkspace(account: Account) {
   const loaded = useDatabaseLoaded();
   const router = useRouter();
   const today = bangkokToday();
-  // The page is the one at the URL: /owner/nn-x-lm/lots → "lots". One the account does not
-  // have (a branch on Overview) is its home page instead.
-  const page = tabAt(account, usePathname()) ?? account.homeTab;
+  // The page is the one at the URL: /owner/delivery/lots → "lots". One the account does not
+  // have (a branch on Overview), or the Finance of a project there is none of, is its home
+  // page instead (once loaded: a project added since is not in the seed).
+  const pathname = usePathname();
+  const at = tabAt(account, pathname);
+  const atProject = at === "projectFinance" ? projectAt(pathname) : "";
+  const page =
+    !at ||
+    (at === "projectFinance" &&
+      loaded &&
+      (atProject === shopProject ||
+        !projects(db.config).some((p) => p.slug === atProject)))
+      ? { tab: account.homeTab, project: "" }
+      : { tab: at, project: atProject };
   /* The URL stays the source of truth, but the menu and the page switch on the click's own
    * frame instead of waiting for the route payload. The optimistic value reverts when the
    * transition settles, by which time the segment matches. */
-  const [tab, showTab] = useOptimistic(page);
+  const [{ tab, project }, showTab] = useOptimistic(page);
   const [draft, setDraft] = useState<(Draft & { seq: number }) | null>(null);
   const [toast, show] = useState<ToastState>({ id: 0, message: "" });
   const [deleting, setDeleting] = useState<Entry | null>(null);
@@ -59,24 +71,25 @@ export function useWorkspace(account: Account) {
   const jot = (preset: Draft) =>
     setDraft((last) => ({
       ...preset,
-      // Paragon Finance is that project's money; Finance's income is the shop project's.
+      // A project's Finance is that project's money; Finance's income is the shop project's.
       values:
-        tab === "paragonFinance" &&
+        tab === "projectFinance" &&
         (preset.kind === "expense" || preset.kind === "income")
-          ? { purpose: "project", project: paragonProject, ...preset.values }
+          ? { purpose: "project", project, ...preset.values }
           : tab === "finance" && preset.kind === "income"
             ? { purpose: "project", project: shopProject, ...preset.values }
             : preset.values,
       seq: (last?.seq ?? 0) + 1,
     }));
-  const setTab = (next: Tab) => {
+  /** Goes to page `next`; `projectFinance` takes the slug of its project. */
+  const setTab = (next: Tab, nextProject = "") => {
     // A form and a toast belong to the page they were opened on.
     setDraft(null);
     say({ message: "" });
     setFocusLot("");
     startTransition(() => {
-      showTab(next);
-      router.push(pagePath(account, next));
+      showTab({ tab: next, project: nextProject });
+      router.push(pagePath(account, next, nextProject));
     });
   };
   // Not while the seed stands in for the server payload: it would list a week of days.
@@ -92,6 +105,8 @@ export function useWorkspace(account: Account) {
     /** `YYYY-MM-DD`, Bangkok: what every derived function takes as `today`. */
     today,
     tab,
+    /** The slug of the project whose Finance is in view (`projectFinance`), else "". */
+    project,
     setTab,
     focusLot,
     /** Goes to the Lots page with the PO (or Lot) `lotId` picked. */

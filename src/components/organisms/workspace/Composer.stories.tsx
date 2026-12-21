@@ -7,7 +7,6 @@ import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
 import { latestDatabase, saveDatabase } from "@/lib/persistence";
-import { paragonProject } from "@/lib/nav";
 import {
   ingredientList,
   liveEntries,
@@ -298,11 +297,11 @@ export const SingleNoteSubmissionDark: Story = {
 export const FinanceIncomeContinue: Story = {
   args: { open: { kind: "income", date: "2026-01-03" } },
   parameters: {
-    nextjs: { navigation: { pathname: "/owner/nn-x-lm/finance" } },
+    nextjs: { navigation: { pathname: "/owner/delivery/finance" } },
   },
   play: async ({ canvas, userEvent, parameters }) => {
     const project = parameters.nextjs.navigation.pathname.includes("nn-x-prg")
-      ? paragonProject
+      ? "nn-x-prg"
       : shopProject;
     const before = latestDatabase().entries.length;
     for (let count = 1; count <= 2; count++) {

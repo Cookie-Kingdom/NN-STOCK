@@ -2133,7 +2133,7 @@ describe("figures (V2-CAL)", () => {
           qty: "10",
           // Into the project's (the central) warehouse.
           purpose: "project",
-          project: "Nerdnuea x LINE MAN",
+          project: "delivery",
           ...values,
         },
         "",
@@ -2753,8 +2753,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     ]);
     expect(
       finance(d).every(
-        (row) =>
-          row.purpose === "project" && row.project === "Nerdnuea x LINE MAN",
+        (row) => row.purpose === "project" && row.project === "delivery",
       ),
     ).toBe(true);
     expect(() => pay(seed, { category: "rent", source: "po" })).toThrow();
@@ -2772,7 +2771,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       {
         item: "กล่องบรรจุ",
         qty: Quantity.of(10),
-        project: "Nerdnuea x LINE MAN",
+        project: "delivery",
       },
     ]);
     expect(projectAssets(d)).toEqual([]);
@@ -2842,7 +2841,7 @@ describe("Inventory: what the project owns", () => {
         d,
         owner,
         "expense",
-        { purpose: "project", project: "Nerdnuea x LINE MAN", ...values },
+        { purpose: "project", project: "delivery", ...values },
         "",
         "2026-01-05",
       );
@@ -2865,7 +2864,7 @@ describe("Inventory: what the project owns", () => {
     });
     // Not the project's: the office's, another project's, a cancelled one.
     d = buy(d, { itemType: "สินทรัพย์", item: "โต๊ะ", purpose: "company" });
-    d = buy(d, { itemType: "สินทรัพย์", item: "ป้าย", project: "งานอื่น" });
+    d = buy(d, { itemType: "สินทรัพย์", item: "ป้าย", project: "nn-x-prg" });
     d = buy(d, { itemType: "สินทรัพย์", item: "พัดลม", status: "cancelled" });
     for (const itemType of [
       "ค่าแรง",
@@ -2918,7 +2917,7 @@ describe("central warehouse: stock per place", () => {
       d,
       owner,
       "expense",
-      { purpose: "project", project: "Nerdnuea x LINE MAN", ...values },
+      { purpose: "project", project: "delivery", ...values },
       "",
       date,
     );
@@ -2949,7 +2948,7 @@ describe("central warehouse: stock per place", () => {
     // Not stock: the office's, another project's, a cancelled one, one with no quantity.
     d = buy(d, { item: "กล่องบรรจุ", qty: "9", purpose: "company" });
     expect(last(d).values.warehouse).toBeUndefined();
-    d = buy(d, { item: "กล่องบรรจุ", qty: "9", project: "งานอื่น" });
+    d = buy(d, { item: "กล่องบรรจุ", qty: "9", project: "nn-x-prg" });
     d = buy(d, { item: "กล่องบรรจุ", qty: "9", status: "cancelled" });
     d = buy(d, { item: "กล่องบรรจุ" });
     // A ledger item has no code: no line.
@@ -3580,7 +3579,7 @@ describe("income (V2-PAY-09)", () => {
       d,
     );
     d = income(
-      { item: "x", amount: "7", purpose: "project", project: "อื่น" },
+      { item: "x", amount: "7", purpose: "project", project: "nn-x-prg" },
       d,
     );
     expect(monthPl(d, month).otherIncome).toEqual(Money.of(547));
@@ -3635,7 +3634,7 @@ describe("income (V2-PAY-09)", () => {
     let d = income({ item: "ดอกเบี้ยรับ", amount: "40" });
     d = income({ item: "x", amount: "500", ...mine }, d);
     d = income(
-      { item: "x", amount: "7", purpose: "project", project: "อื่น" },
+      { item: "x", amount: "7", purpose: "project", project: "nn-x-prg" },
       d,
     );
     d = income(

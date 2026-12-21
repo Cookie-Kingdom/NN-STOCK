@@ -31,6 +31,7 @@ import {
   placeLabel,
   places,
   projectAssets,
+  projectName,
   shopProject,
   stockLines,
   titles,
@@ -229,7 +230,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     <div className="flex flex-col gap-4">
       <Panel className={figureGrid} aria-label="สรุปวัสดุบรรจุภัณฑ์ของ Project">
         <Stat
-          label={`มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า ${shopProject}`}
+          label={`มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า ${projectName(db.config, shopProject)}`}
           value={Money.sum(
             [...bought.values()].map((row) => row.paid),
           ).format()}
@@ -449,7 +450,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
               >
                 {rows.length
                   ? "ไม่พบรายการที่ค้นหา"
-                  : `ยังไม่มีวัสดุบรรจุภัณฑ์ของ ${shopProject} เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting`}
+                  : `ยังไม่มีวัสดุบรรจุภัณฑ์ของ ${projectName(db.config, shopProject)} เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting`}
               </Cell>
             </tr>
           )}

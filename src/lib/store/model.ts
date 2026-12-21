@@ -285,9 +285,9 @@ export const placeLabel = (place: string) =>
     : place === foodivaPlace
       ? "Foodiva"
       : `สาขา${place}`;
-/** The project every PO belongs to: the sidebar section of the shop's pages (nav.ts). What an
- *  `expense` buys for it is its stock (stockMoves). */
-export const shopProject = "Nerdnuea x LINE MAN";
+/** The project every PO belongs to, by its slug (`config.projects`): the sidebar section of the
+ *  shop's pages (nav.ts). What an `expense` buys for it is its stock (stockMoves). */
+export const shopProject = "delivery";
 /** Kinds jotted on a PO รมควัน. Sent with `lotId === ""` they open a new one. */
 export const batchKinds: EntryKind[] = noteKinds.filter(
   (kind) => kindInfo[kind].lot === "batch",
@@ -473,6 +473,12 @@ const listDefaults = {
   salesChannels: JSON.stringify([
     { key: "lineMan", name: "LINE MAN", gp: "10" },
   ]),
+  /* โปรเจกต์: Delivery (the shop's pages) and Paragon until the Owner adds one (projects). A
+   * note names its project by `slug`, which is also its address (/owner/<slug>/…). */
+  projects: JSON.stringify([
+    { slug: "delivery", name: "Delivery" },
+    { slug: "nn-x-prg", name: "Nerdnuea x Paragon" },
+  ]),
   // The shop's daily stock sheet, in its order: name, unit.
   materialList: JSON.stringify(
     [
@@ -537,6 +543,45 @@ export const salesChannels = (config: Values): Channel[] =>
     gp: Number(c.gp) || 0,
     ...removedOf(c),
   }));
+export type Project = { slug: string; name: string };
+/** โปรเจกต์ (Delivery first): each a section of the sidebar at /<route>/<slug>/…. */
+export const projects = (config: Values): Project[] =>
+  list(config, "projects").map((p) => ({ slug: p.slug, name: p.name }));
+/** A note's project as the pages show it: its name, or what is stored when no project has that
+ *  slug (a name saved before the slugs). */
+export const projectName = (config: Values, value: string) =>
+  projects(config).find((p) => p.slug === value)?.name ?? value;
+/** The first segments of the pages' addresses under /owner and /branch (nav.ts) and Delivery's
+ *  old address: a project's slug is never one of them. */
+export const reservedSlugs = [
+  "overview",
+  "daily-log",
+  "lots",
+  "stock",
+  "inventory",
+  "sales",
+  "finance",
+  "settings",
+  "accounting",
+  "nn-x-lm",
+];
+/** A new project's slug: its name in a-z 0-9 and dashes ("Nerdnuea x ICONSIAM" →
+ *  `nerdnuea-x-iconsiam`), then `-2`, `-3`… past one taken; a name with none of them (Thai) is
+ *  `project-1`, `project-2`… */
+export function newProjectSlug(config: Values, name: string) {
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const taken = new Set([
+    ...reservedSlugs,
+    ...projects(config).map((p) => p.slug),
+  ]);
+  for (let n = 1; ; n++) {
+    const slug = !base ? `project-${n}` : n === 1 ? base : `${base}-${n}`;
+    if (!taken.has(slug)) return slug;
+  }
+}
 /** V2-CAL-01: the money of a sale brought in from the shop's old books, already after the
  *  channel's GP: counted in the sales, GP 0. Not a channel of Settings (`checkConfig` refuses
  *  the key) and not a field of the sale form: nobody jots it, only imported entries carry it. */

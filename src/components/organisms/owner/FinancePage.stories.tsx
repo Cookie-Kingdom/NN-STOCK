@@ -78,7 +78,7 @@ export const OpeningAfterReimbursement: Story = {
 
 /** Paragon shows only its Accounting income and expenses, with other project data present. */
 export const Paragon: Story = {
-  args: { project: "Nerdnuea x Paragon" },
+  args: { project: "nn-x-prg" },
   parameters: { db: paragonFinanceDb(today()) },
 };
 

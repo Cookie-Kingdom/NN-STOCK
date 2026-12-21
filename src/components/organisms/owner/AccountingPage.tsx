@@ -39,6 +39,7 @@ import {
   editBlock,
   ledgerPurposes,
   ledgerRows,
+  projectName,
   ledgerSources,
   ledgerStatuses,
   ledgerSummary,
@@ -246,7 +247,11 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const month = today.slice(0, 7);
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a filter.
   const { all, live, summary, cash, before, previous, owed } = useMemo(() => {
-    const all = ledgerRows(db);
+    // The table, its filter and the sheet name a project, not its slug.
+    const all = ledgerRows(db).map((row) => ({
+      ...row,
+      project: projectName(db.config, row.project),
+    }));
     return {
       all,
       // A Finance row is of the note it was worked out from (a payment, a branch's sale or

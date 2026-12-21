@@ -34,7 +34,7 @@ const expense = (item: string, sku: string, amount: string) => ({
   qty: "2",
   itemType: "อื่นๆ",
   purpose: "project",
-  project: "Nerdnuea x LINE MAN",
+  project: "delivery",
   status: "paid",
 });
 

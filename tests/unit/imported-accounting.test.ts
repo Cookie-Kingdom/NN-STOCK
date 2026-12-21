@@ -34,7 +34,7 @@ const start = () =>
       source: "advance",
       payer: "พี่หญิง",
       purpose: "project",
-      project: "Nerdnuea x LINE MAN",
+      project: "delivery",
       importedAccounting: JSON.stringify(original),
     },
     "",

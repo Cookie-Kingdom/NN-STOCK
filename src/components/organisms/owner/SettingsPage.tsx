@@ -62,6 +62,7 @@ import {
   restoreConfigRow,
   salesChannels,
   seed,
+  projectName,
   shopProject,
   type ConfigList,
   type Database,
@@ -221,7 +222,8 @@ const newRowId = (section: ListSection) =>
  *  counts both; the project's Finance only its own (`cashOpening`). */
 const openingScopes = [
   { purpose: "company", project: "", label: "บริษัท" },
-  { purpose: "project", project: shopProject, label: shopProject },
+  // Labelled by the project's name in config (projectName).
+  { purpose: "project", project: shopProject, label: "" },
 ];
 const sameScope = (row: Values, scope: (typeof openingScopes)[number]) =>
   row.purpose === scope.purpose && row.project === scope.project;
@@ -297,7 +299,7 @@ const logoOf = (values: Values) =>
 /** What the web reckons with and what the documents print (spec section 8), Owner only.
  *  One section is open at a time; 「บันทึก」 saves that section as its own `config` note, and
  *  a value `mutate` refuses is said beside the buttons. */
-/** The project's own settings (/owner/nn-x-lm/settings): the figures, the kinds of meat, the
+/** The project's own settings (/owner/delivery/settings): the figures, the kinds of meat, the
  *  product list, the ingredients and the materials. The rest is the shop's (/owner/settings).
  *  A Manager gets the last two alone, to add what the shop buys: the other settings are not
  *  sent to it, and what its copy holds in their place is the seed's. */
@@ -903,7 +905,9 @@ export function SettingsPage({
       right={["ยอดเงิน (บาท)"]}
     >
       {openingDraft(db.config).map((row, at) => {
-        const { label, purpose } = openingScopes[at];
+        const { purpose } = openingScopes[at];
+        const label =
+          openingScopes[at].label || projectName(db.config, shopProject);
         const key = `opening:${purpose}`;
         const open = rowEdit.editing(key);
         const values = open ? rowEdit.draft : row;
@@ -1105,7 +1109,7 @@ export function SettingsPage({
             {card("suppliers", listNotes.suppliers)}
             {card(
               "opening",
-              `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${shopProject} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
+              `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${projectName(db.config, shopProject)} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
               opening(),
             )}
             {card(

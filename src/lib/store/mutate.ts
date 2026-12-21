@@ -33,6 +33,9 @@ import {
   isProductKey,
   productMoney,
   salesChannels,
+  projects,
+  newProjectSlug,
+  reservedSlugs,
   isMeatEntry,
   isMeatItem,
   isRoundKind,
@@ -829,6 +832,7 @@ const settingLists: Record<string, { label: string; id: string }> = {
   meatTypes: { label: "รายการเนื้อ", id: "id" },
   ingredientList: { label: "รายชื่อวัตถุดิบ", id: "id" },
   suppliers: { label: "รายชื่อผู้ขาย", id: "id" },
+  projects: { label: "โปรเจกต์", id: "slug" },
 };
 /** The rows of list `key` of `config`, as stored (the seed's when none is). */
 function storedList(config: Values, key: string): Values[] {
@@ -837,6 +841,27 @@ function storedList(config: Values, key: string): Values[] {
     if (Array.isArray(rows)) return rows;
   } catch {}
   return [];
+}
+/** A new project (a row of `projects` with no slug) gets one from its name (`newProjectSlug`);
+ *  a list that does not read is left for `checkConfig` to refuse. */
+function withSlugs(db: Database, value: string) {
+  let rows: unknown;
+  try {
+    rows = JSON.parse(value);
+  } catch {}
+  if (!Array.isArray(rows)) return value;
+  const taken = [...projects(db.config), ...rows.filter((row) => row?.slug)];
+  return JSON.stringify(
+    rows.map((row) => {
+      if (!row || row.slug) return row;
+      const slug = newProjectSlug(
+        { projects: JSON.stringify(taken) },
+        String(row.name ?? ""),
+      );
+      taken.push({ slug, name: "" });
+      return { ...row, slug };
+    }),
+  );
 }
 /** The settings of a `config` entry, checked: whatever a figure or a form reads must be
  *  readable. `before` is the settings it is saved over (the material list as it stands): a row
@@ -1024,6 +1049,20 @@ function checkConfig(v: Values, before: Values) {
       assert(
         seeded.every((id) => ids.includes(id)),
         `${label}: หมวดตั้งต้นต้องอยู่ในรายการ (ลบได้ด้วยการซ่อน)`,
+      );
+    }
+    if (key === "projects") {
+      // A project stays (its notes and its address name it); a new slug is an address.
+      const had = projects(before).map((p) => p.slug);
+      assert(
+        had.every((slug) => ids.includes(slug)) &&
+          ids.every(
+            (slug) =>
+              had.includes(slug) ||
+              (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) &&
+                !reservedSlugs.includes(slug)),
+          ),
+        broken,
       );
     }
   }
@@ -1627,6 +1666,7 @@ export function mutate(
     // An unchanged legacy logo (a data URL, up to ~1.4 MB) would be copied into every
     // config entry of the append-only log. Left out, the merge below keeps it.
     if (v.logoData === db.config.logoData) delete v.logoData;
+    if (v.projects !== undefined) v.projects = withSlugs(db, v.projects);
     checkConfig(v, settingsNow(db));
     if (v.materialList !== undefined) {
       // V2-LED-03: a material keeps its code (whatever is sent), a new one gets the next

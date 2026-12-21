@@ -19,6 +19,7 @@ import {
   places,
   productKey,
   products,
+  projects,
   salesChannels,
   saleTotal,
   sheets,
@@ -52,7 +53,6 @@ import {
   jotSources,
   ledgerStatuses,
   incomeStatuses,
-  shopProject,
 } from "./store/ledger";
 export type Field = {
   key: string;
@@ -228,6 +228,14 @@ const select = (
   type: "select",
   options: Object.entries(labels).map(([value, label]) => ({ value, label })),
   ...extra,
+});
+/** The projects a ledger note picks from (`config.projects`, by slug), and the one an edited
+ *  note holds when no project has it (a name saved before the slugs). */
+const projectChoices = (db: Database, kept = "") => ({
+  ...Object.fromEntries(projects(db.config).map((p) => [p.slug, p.name])),
+  ...(kept && !projects(db.config).some((p) => p.slug === kept)
+    ? { [kept]: kept }
+    : {}),
 });
 const choices = (list: string[]) =>
   list.map((value) => ({ value, label: value }));
@@ -960,7 +968,7 @@ export function fields(
           when: (values) => values.source === "advance",
         }),
         text("reference", "เลขที่อ้างอิง (PO / ใบเสร็จ)"),
-        // Typed: a new category or project is simply a new name (ledgerChoices lists it next time).
+        // Typed: a new category is simply a new name (ledgerChoices lists it next time).
         core(
           text("itemType", "ประเภทสินค้า", {
             options: choices(ledgerChoices(db, "itemType", defaultLedgerTypes)),
@@ -977,9 +985,8 @@ export function fields(
         number("qty", "จำนวนซื้อ"),
         select("purpose", "ค่าใช้จ่ายของ", ledgerPurposes),
         // บริษัทส่วนกลาง has no project: the field is not shown, and not saved.
-        text("project", "Project", {
+        select("project", "Project", projectChoices(db, kept.project), {
           when: (values) => values.purpose === "project",
-          options: choices(ledgerChoices(db, "project", [shopProject])),
         }),
         // Where what was bought is kept; none typed (an old row) is the central warehouse.
         placeField("warehouse", "คลัง", {
@@ -1017,15 +1024,8 @@ export function fields(
         }),
         text("reference", "เลขที่อ้างอิง"),
         select("purpose", "รายรับของ", ledgerPurposes),
-        // The projects of both ledger forms: an income is often for one that has expenses.
-        text("project", "Project", {
+        select("project", "Project", projectChoices(db, kept.project), {
           when: (values) => values.purpose === "project",
-          options: choices([
-            ...new Set([
-              ...ledgerChoices(db, "project", [shopProject]),
-              ...ledgerChoices(db, "project", [], "income"),
-            ]),
-          ]),
         }),
         core(number("amount", "ยอดรับจริง", "บาท")),
         select("status", "สถานะ", incomeStatuses),

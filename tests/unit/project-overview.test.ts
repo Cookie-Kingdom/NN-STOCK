@@ -13,7 +13,7 @@ it("shows project cash and pending receipts without company or other project mon
     ["project", shopProject, "40", "pending"],
     ["company", "", "9000", "paid"],
     ["company", "", "8000", "pending"],
-    ["project", "Other", "7000", "pending"],
+    ["project", "nn-x-prg", "7000", "pending"],
   ]) {
     db = mutate(
       db,

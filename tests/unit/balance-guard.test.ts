@@ -634,7 +634,7 @@ describe("no weight or stock balance goes below zero", () => {
         item: "กล่องบรรจุ",
         qty: "2",
         purpose: "project",
-        project: "Nerdnuea x LINE MAN",
+        project: "delivery",
         warehouse: "ศาลาแดง",
       },
       "",

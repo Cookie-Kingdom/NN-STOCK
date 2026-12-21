@@ -74,7 +74,7 @@ const errorOf = (run: () => unknown) => {
 describe("what a Manager receives", () => {
   test("managerScope equals the rule JSON in the migration", () => {
     expect(managerScope).toEqual(
-      tagged("supabase/migrations/20261220000000_manager_role.sql", "rules"),
+      tagged("supabase/migrations/20261221000000_projects.sql", "rules"),
     );
   });
 
@@ -244,7 +244,7 @@ describe("what a Manager may write", () => {
         itemType: "วัสดุบรรจุภัณฑ์",
         item: "ถุงกระดาษ",
         purpose: "project",
-        project: "Nerdnuea x LINE MAN",
+        project: "delivery",
         warehouse: "มีนบุรี",
         qty: "10",
         amount: "50",

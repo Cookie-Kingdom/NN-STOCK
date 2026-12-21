@@ -83,7 +83,7 @@ export const Filter: Story = {
     variant: "filter",
     options: [
       { value: "", label: "ทั้งหมด" },
-      { value: "Nerdnuea x LINE MAN" },
+      { value: "Delivery" },
       { value: "งานอีเวนต์" },
       { value: "ส่วนกลาง" },
     ],

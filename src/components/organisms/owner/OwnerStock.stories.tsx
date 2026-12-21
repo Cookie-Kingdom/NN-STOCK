@@ -158,7 +158,7 @@ export const PackagingOnly: Story = {
       "expense",
       {
         purpose: "project",
-        project: "Nerdnuea x LINE MAN",
+        project: "delivery",
         itemType: "ค่าแรง",
         item: "ค่าแรงพนักงานทดสอบ",
         amount: "215451",

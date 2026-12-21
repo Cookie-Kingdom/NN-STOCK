@@ -20,10 +20,8 @@ import { DailyLog } from "@/components/organisms/shared/DailyLog";
 import { useWorkspace } from "@/components/organisms/workspace/useWorkspace";
 import { WorkspaceShell } from "@/components/templates/WorkspaceShell";
 import type { Account } from "@/lib/accounts";
-import { paragonProject } from "@/lib/nav";
-
-const ParagonFinance = ({ ws }: { ws: ReturnType<typeof useWorkspace> }) => (
-  <FinancePage ws={ws} project={paragonProject} />
+const ProjectFinance = ({ ws }: { ws: ReturnType<typeof useWorkspace> }) => (
+  <FinancePage ws={ws} project={ws.project} />
 );
 
 /** The one workspace of every account: the shell, and the page of the tab in view. Which
@@ -42,14 +40,14 @@ export function Workspace({ account }: { account: Account }) {
     // A branch's only (`navFor`).
     sales: BranchSales,
     finance: FinancePage,
-    paragonFinance: ParagonFinance,
+    projectFinance: ProjectFinance,
     accounting: AccountingPage,
     projectSettings: ProjectSettingsPage,
     settings: SettingsPage,
   }[ws.tab];
   return (
     <WorkspaceShell ws={ws}>
-      <Page key={ws.tab} ws={ws} />
+      <Page key={`${ws.tab}/${ws.project}`} ws={ws} />
     </WorkspaceShell>
   );
 }
