@@ -87,7 +87,7 @@ export function SheetStatus({
 }
 
 /** One item at one branch on `today`, as its daily sheet reads (`branchItem`): what is left
- *  (red below zero; the latest balance, and that it is, while today's sheet is not saved) and
+ *  (red below zero; the latest balance while today's sheet is not saved, which the head's capsule says) and
  *  today's waste with its reason, each in the item's unit. Two cells, or `stacked` one cell
  *  with the waste under the balance (the Inventory table has no room for a column more). */
 export function SheetCells({
@@ -123,7 +123,6 @@ export function SheetCells({
     <>
       <Cell right tone={remaining.isNegative() ? "danger" : undefined}>
         {remaining.format()}
-        {!saved && <span className={under}>ยังไม่บันทึกวันนี้</span>}
         {stacked && waste.isPositive() && (
           <span className={under}>Waste {wasted}</span>
         )}

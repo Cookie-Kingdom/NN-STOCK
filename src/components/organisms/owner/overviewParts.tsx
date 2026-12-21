@@ -21,25 +21,28 @@ import { percent, share } from "./PlTable";
  * never reaches another page. */
 
 /** How a figure moved against the like-for-like span before it: green up, red down, and
- *  never the colour alone (an arrow and a word). `versus` names that span. */
+ *  never the colour alone (an arrow and a word). `versus` names that span, `none` is said
+ *  when that span had nothing, and `upIsBad` swaps the colours for money out. */
 export function Delta({
   now,
   before,
   versus,
+  none = "ช่วงก่อนไม่มีรายได้",
+  upIsBad = false,
 }: {
   now: Money;
   before: Money;
   versus?: string;
+  none?: string;
+  upIsBad?: boolean;
 }) {
   const chip = "gap-1 whitespace-normal [&>svg]:size-3.5 [&>svg]:shrink-0";
   if (before.isZero())
-    return now.isZero() ? null : (
-      <Badge className={chip}>ช่วงก่อนไม่มีรายได้</Badge>
-    );
+    return now.isZero() ? null : <Badge className={chip}>{none}</Badge>;
   const change = (now.minus(before).baht / before.baht) * 100;
   const up = change >= 0;
   return (
-    <Badge className={chip} tone={up ? "success" : "danger"}>
+    <Badge className={chip} tone={up !== upIsBad ? "success" : "danger"}>
       {up ? <ArrowUpRight /> : <ArrowDownRight />}
       {up ? "เพิ่ม" : "ลด"} {percent(Math.abs(change))} {versus}
     </Badge>

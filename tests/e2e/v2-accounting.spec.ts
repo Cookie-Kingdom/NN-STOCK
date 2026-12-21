@@ -189,7 +189,8 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿127,000.00");
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("รอจ่าย 3 รายการ");
   await expect(card(page, "เงินออก")).toContainText("฿0.00");
-  await expect(card(page, "เงินออก")).toContainText("เดือนก่อนไม่มีเงินออก");
+  // Nothing this month nor the one before: no comparison pill.
+  await expect(card(page, "เงินออก")).not.toContainText("เดือนก่อน");
   await expect(
     page.getByRole("button", { name: "PO รอจ่าย (3)" }),
   ).toBeVisible();

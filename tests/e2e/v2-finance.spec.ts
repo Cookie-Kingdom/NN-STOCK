@@ -204,7 +204,8 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   // × 0.12 + ฿25.00 a box.
   const value = (before + 4) * ((170000 / 104) * 0.12 + 25);
   await expect(gifts).toContainText(`${before + 4} กล่อง`);
-  await expect(gifts).toContainText(
+  // The cost is the capsule under the figure, in the same card.
+  await expect(gifts.locator("..")).toContainText(
     `ต้นทุนประมาณ ฿${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
   );
   await expect(profit).toHaveText(ownBefore);

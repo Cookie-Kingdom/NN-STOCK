@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/atoms/Badge";
 import { Panel } from "@/components/atoms/Panel";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption } from "@/components/atoms/Text";
@@ -33,8 +34,6 @@ import { ChartRange, useChartRange } from "./ChartRange";
 import { RevenueChart } from "./RevenueChart";
 import { Bars, Delta, usePeriod } from "./overviewParts";
 import { MoneySummary } from "./MoneySummary";
-
-const hint = "mt-1 block text-caption font-normal text-text-secondary";
 
 /** The project's Financial Overview: cash, outstanding balances and operating results by
  *  month or year. Revenue against the like-for-like span before it, a chart over a span picked on two calendars (the period until another is picked; a bar a day up to 62 days, else a month),
@@ -208,26 +207,35 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
             </span>
           }
           note={
-            !now.income.isZero() &&
-            `${share(now.profit, now.income)} ของรายได้รวม`
+            !now.income.isZero() && (
+              <Badge>{share(now.profit, now.income)} ของรายได้รวม</Badge>
+            )
           }
         />
         <Stat
           label={several ? "สินค้าที่ขาย" : "กล่องที่ขาย"}
           value={now.boxes.format()}
-          note={`เฉลี่ย${piece}ละ ${now.boxes.isZero() ? "—" : Money.of(now.sales.baht / now.boxes.value).format()} · ขายเฉลี่ยวันละ ${Money.of(now.sales.baht / period.days).format()}`}
+          note={
+            <span className="flex flex-wrap gap-1.5">
+              <Badge>
+                เฉลี่ย{piece}ละ{" "}
+                {now.boxes.isZero()
+                  ? "—"
+                  : Money.of(now.sales.baht / now.boxes.value).format()}
+              </Badge>
+              <Badge>
+                ขายเฉลี่ยวันละ {Money.of(now.sales.baht / period.days).format()}
+              </Badge>
+            </span>
+          }
         />
         <Stat
           label={`${several ? "สินค้าแจก" : "กล่องแจก"}${current ? `${span}นี้` : ` ${period.name}`}`}
-          value={
-            <>
-              {gifts.boxes.format()}
-              {gifts.value !== null && (
-                <small className={hint}>
-                  ต้นทุนประมาณ {gifts.value.format()}
-                </small>
-              )}
-            </>
+          value={gifts.boxes.format()}
+          note={
+            gifts.value !== null && (
+              <Badge>ต้นทุนประมาณ {gifts.value.format()}</Badge>
+            )
           }
         />
       </Panel>

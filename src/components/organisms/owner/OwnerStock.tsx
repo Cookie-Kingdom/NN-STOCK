@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
+import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
 import { Panel } from "@/components/atoms/Panel";
@@ -238,7 +239,14 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         <Stat
           label="วัสดุบรรจุภัณฑ์ที่ซื้อ"
           value={`${plainNumber(bought.size)} รายการ`}
-          note={`${plainNumber(new Set([...bought.values()].map((row) => row.type)).size)} ประเภท`}
+          note={
+            <Badge>
+              {plainNumber(
+                new Set([...bought.values()].map((row) => row.type)).size,
+              )}{" "}
+              ประเภท
+            </Badge>
+          }
         />
         {/* The page's jot button (the shell draws none here): a tile of the row, so it is
             as easy to find as the figures. */}
@@ -426,11 +434,6 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                   className={cn("whitespace-nowrap", wide("วันที่ซื้อล่าสุด"))}
                 >
                   {row.times ? dateLabel(row.lastDate) : none}
-                  {row.times > 1 && (
-                    <span className="block text-caption text-text-secondary">
-                      ซื้อ {row.times} ครั้ง
-                    </span>
-                  )}
                 </Cell>
                 <Cell right className="max-xl:hidden">
                   {row.qty?.digits() ?? none}

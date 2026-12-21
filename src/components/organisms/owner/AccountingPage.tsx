@@ -29,7 +29,7 @@ import { AttachmentList } from "@/components/organisms/shared/AttachmentList";
 import { grid, td, tf, th } from "@/components/organisms/shared/tableCell";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { dateLabel, plainNumber } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import { periodName, rangeBuckets, shiftKey, stepName } from "@/lib/period";
 import {
   advances,
@@ -52,6 +52,7 @@ import { cn } from "@/lib/utils";
 import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { balanceBaht, flowBaht, MoneySummary } from "./MoneySummary";
+import { Delta } from "./overviewParts";
 import { Num } from "./PlTable";
 
 const statusTone: Record<LedgerStatus, "warning" | "success" | "danger"> = {
@@ -91,17 +92,6 @@ const directions = { in: "รายรับ", out: "รายจ่าย" } as
 const directionColumn = "รายรับ / รายจ่าย";
 /** Money in with its sign ("+฿1,850"); `format` already signs a negative. */
 const signed = (x: Money) => `${x.isPositive() ? "+" : ""}${x.format()}`;
-/** How `now` moved against the month before: `none` when that month had nothing. */
-const versus = (now: Money, before: Money, none: string) => {
-  const change = before.isZero()
-    ? null
-    : (now.minus(before).baht / before.baht) * 100;
-  return change === null
-    ? none
-    : change
-      ? `${change > 0 ? "มากกว่า" : "น้อยกว่า"}เดือนก่อน ${plainNumber(Math.round(Math.abs(change) * 10) / 10)}%`
-      : "เท่ากับเดือนก่อน";
-};
 const sourceColumn = "ที่มา / ประเภทบิล";
 const statusColumn = "สถานะ";
 const columns: Column[] = [
@@ -555,16 +545,27 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
               .plus(cashOpening(db, `${month}~`)),
             received: {
               amount: cash.received,
-              note: versus(
-                cash.received,
-                previous.received,
-                "เดือนก่อนไม่มีเงินเข้า",
+              note: (
+                <Delta
+                  now={cash.received}
+                  before={previous.received}
+                  versus="จากเดือนก่อน"
+                  none="เดือนก่อนไม่มีเงินเข้า"
+                />
               ),
             },
           })}
           paid={{
             amount: cash.paid,
-            note: versus(cash.paid, previous.paid, "เดือนก่อนไม่มีเงินออก"),
+            note: (
+              <Delta
+                now={cash.paid}
+                before={previous.paid}
+                versus="จากเดือนก่อน"
+                none="เดือนก่อนไม่มีเงินออก"
+                upIsBad
+              />
+            ),
           }}
           toPay={{
             amount: summary.reserved.plus(

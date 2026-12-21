@@ -91,10 +91,10 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   // cooked meat (CM-), never the raw.
   await expect(stockRow(shelves, "เนื้อรมควัน")).toHaveText([
     "CM-0001",
-    "เนื้อรมควัน-",
+    "เนื้อรมควัน",
     "0 กก.",
-    "0 กก.ยังไม่บันทึกวันนี้",
-    "0 กก.ยังไม่บันทึกวันนี้",
+    "0 กก.",
+    "0 กก.",
     "—",
     "0 กก.",
     "ยังไม่ตั้งยอด",
@@ -125,7 +125,7 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
     .getByRole("cell");
   // Nothing was bought into the central warehouse, and nothing is on its way.
   await expect(boxes.nth(3)).toHaveText("0");
-  await expect(boxes.nth(5)).toHaveText("0 กล่องยังไม่บันทึกวันนี้");
+  await expect(boxes.nth(5)).toHaveText("0 กล่อง");
   await expect(boxes.nth(6)).toHaveText("—");
   await expect(boxes.nth(7)).toHaveText("0");
   // No branch set it and nothing moved it: not "หมด".
@@ -466,7 +466,7 @@ test("12 · V2-BR-09 a branch starts empty, takes meat in and saves the day's sh
   await openPage(page, "Stock");
   const meat = stockRow(region(page, "เนื้อปรุงสุก (กก.)"), "เนื้อรมควัน");
   await expect(meat.nth(3)).toHaveText("14 กก.Waste 0.5 กก.ขอบไหม้");
-  await expect(meat.nth(4)).toHaveText("0 กก.ยังไม่บันทึกวันนี้");
+  await expect(meat.nth(4)).toHaveText("0 กก.");
   await expect(region(page, "Waste ย้อนหลัง 7 วัน")).toContainText("ขอบไหม้");
   await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("spinbutton")).toHaveCount(0);

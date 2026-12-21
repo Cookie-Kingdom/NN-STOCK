@@ -75,7 +75,8 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   await openPage(page, "Overview", true);
   await expect(received(page)).toHaveText("฿0.00");
   const figures = region(page, "ตัวเลขของเดือน");
-  await expect(figures).toContainText("เฉลี่ยกล่องละ — · ขายเฉลี่ยวันละ ฿0.00");
+  await expect(figures).toContainText("เฉลี่ยกล่องละ —");
+  await expect(figures).toContainText("ขายเฉลี่ยวันละ ฿0.00");
   const pl = region(page, "P&L รายเดือน");
   /** A P&L line's cells after its name: the period, its share of the revenue, the one before. */
   const line = (name: RegExp, table = pl) =>
@@ -140,9 +141,8 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   await expect(figures).toContainText("10 กล่อง");
   // ฿3,150.00 over its 10 boxes, and over the days of the month gone by.
   const perDay = Math.round(3150 / +today.slice(8)).toLocaleString("en-US");
-  await expect(figures).toContainText(
-    `เฉลี่ยกล่องละ ฿315.00 · ขายเฉลี่ยวันละ ฿${perDay}`,
-  );
+  await expect(figures).toContainText("เฉลี่ยกล่องละ ฿315.00");
+  await expect(figures).toContainText(`ขายเฉลี่ยวันละ ฿${perDay}`);
   await expect(line(/^ยอดขาย/)).toHaveText(["฿3,150.00", "100%", "—"]);
   await expect(pl.getByRole("row", { name: /^GP / })).toHaveCount(0);
   await expect(line(/^กำไรจากการดำเนินงาน/)).toHaveText([

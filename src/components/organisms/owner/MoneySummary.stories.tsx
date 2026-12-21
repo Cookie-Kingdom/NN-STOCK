@@ -3,6 +3,7 @@ import { Panel } from "@/components/atoms/Panel";
 import { phone } from "@/components/organisms/workspace/storyWorkspace";
 import { Money } from "@/lib/units";
 import { MoneySummary } from "./MoneySummary";
+import { Delta } from "./overviewParts";
 
 const meta = {
   title: "Organisms/Owner/MoneySummary",
@@ -10,8 +11,27 @@ const meta = {
   args: {
     period: "พ.ย. 2569",
     carried: Money.of(52400),
-    received: { amount: Money.of(31800), note: "มากกว่าเดือนก่อน 12.5%" },
-    paid: { amount: Money.of(24650), note: "น้อยกว่าเดือนก่อน 3%" },
+    received: {
+      amount: Money.of(31800),
+      note: (
+        <Delta
+          now={Money.of(31800)}
+          before={Money.of(28267)}
+          versus="จากเดือนก่อน"
+        />
+      ),
+    },
+    paid: {
+      amount: Money.of(24650),
+      note: (
+        <Delta
+          now={Money.of(24650)}
+          before={Money.of(25412)}
+          versus="จากเดือนก่อน"
+          upIsBad
+        />
+      ),
+    },
     toPay: { amount: Money.of(127000), count: 3 },
   },
   decorators: [
@@ -34,7 +54,7 @@ export const Default: Story = {};
 export const Negative: Story = {
   args: {
     carried: Money.of(-8200),
-    received: { amount: Money.zero, note: "เดือนก่อนไม่มีเงินเข้า" },
+    received: { amount: Money.zero },
     toPay: { amount: Money.zero, count: 0 },
   },
 };
