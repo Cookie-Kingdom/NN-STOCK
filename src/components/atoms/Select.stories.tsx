@@ -136,3 +136,24 @@ export const InTable: Story = {
     await expect(canvas.getByRole("listbox")).toHaveAttribute("popover");
   },
 };
+
+/** Near the bottom of a form's scrolling body, over its action row: on a touch screen the
+ *  list opens in the page under the box, and the body scrolls once so the whole list is
+ *  in view, clear of the row (check with a touch device in the viewport toolbar). */
+export const InScrollBox: Story = {
+  args: LongList.args,
+  render: function Render(args) {
+    const [value, setValue] = useState(args.value);
+    return (
+      <div className="flex h-96 w-72 flex-col rounded-lg border border-border bg-surface">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="h-64" />
+          <Select {...args} value={value} onChange={setValue} />
+        </div>
+        <div className="border-t border-border p-4 text-body-sm">
+          ปุ่มของฟอร์ม
+        </div>
+      </div>
+    );
+  },
+};

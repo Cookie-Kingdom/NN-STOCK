@@ -673,6 +673,23 @@ export const ExpenseOfMaterial: Story = {
   },
 };
 
+/** เลือกประเภทสินค้าแล้ว ช่องรายการเหลือแค่ของประเภทนั้น: 「วัตถุดิบ」 เห็นข้าวเหนียวดิบ ไม่เห็นกล่องบรรจุ
+ *  (วัสดุบรรจุภัณฑ์) · ชื่อที่เคยจดขึ้นตามประเภทที่จดไว้ · ยังพิมพ์ชื่อนอกรายการได้ */
+export const ExpenseItemsOfType: Story = {
+  args: { open: { kind: "expense", values: { itemType: "วัตถุดิบ" } } },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("combobox", { name: /^รายการ/ }),
+    );
+    await expect(
+      canvas.getByRole("option", { name: /ข้าวเหนียวดิบ/ }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("option", { name: /กล่องบรรจุ/ }),
+    ).toBeNull();
+  },
+};
+
 /** บันทึกไม่ผ่าน: ยอดที่ไม่ใช่ตัวเลข กดบันทึกแล้วข้อความที่เว็บไม่รับอยู่เหนือแถบปุ่ม เห็นเสมอไม่ต้องเลื่อนหา */
 export const SaveError: Story = {
   args: {

@@ -18,7 +18,7 @@ import { AddressFields } from "@/components/molecules/AddressFields";
 import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
 import { attachmentsOf } from "@/lib/attachment-name";
-import type { Field } from "@/lib/forms";
+import { fieldOptions, type Field } from "@/lib/forms";
 import type { Values } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -120,7 +120,7 @@ export function EntryFieldControl({
   const onChange = (event: { target: { value: string } }) =>
     set(f.key, event.target.value);
   const pick = (next: string) => set(f.key, next);
-  const options = f.options ?? [];
+  const options = fieldOptions(f, values);
   const Pick = f.search ? SearchSelect : Select;
   // A number is typed as text: `mutate` says why it refuses one, the browser would not.
   const input = {

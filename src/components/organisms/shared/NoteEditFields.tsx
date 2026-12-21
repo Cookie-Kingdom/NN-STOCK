@@ -3,7 +3,7 @@
 import { EditCell } from "@/components/molecules/EditCell";
 import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { today } from "@/lib/format";
-import { fields, type Field } from "@/lib/forms";
+import { dropFiltered, fieldOptions, fields, type Field } from "@/lib/forms";
 import {
   isNoteKind,
   skuName,
@@ -89,7 +89,7 @@ export function NoteEditCell({
   autoFocus?: boolean;
 }) {
   const value = edit.draft[f.key] ?? "";
-  const options = f.options ?? [];
+  const options = fieldOptions(f, edit.draft);
   return (
     <EditCell
       editing
@@ -152,7 +152,23 @@ export function NoteEditGrid({
             {f.label}
             {f.unit && ` (${f.unit})`}
           </span>
-          <NoteEditCell field={f} edit={edit} autoFocus={index === 0} />
+          <NoteEditCell
+            field={f}
+            edit={{
+              ...edit,
+              // Another ประเภทสินค้า drops a รายการ picked of the old one.
+              set: (key, value) => {
+                const next = dropFiltered(
+                  list,
+                  { ...edit.draft, [key]: value },
+                  key,
+                );
+                for (const [k, v] of Object.entries(next))
+                  if (k === key || v !== edit.draft[k]) edit.set(k, v);
+              },
+            }}
+            autoFocus={index === 0}
+          />
         </div>
       ))}
     </div>

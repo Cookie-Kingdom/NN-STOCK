@@ -319,7 +319,7 @@ describe("a ledger item", () => {
     const offered = fields("expense", d, owner)
       .find((f) => f.key === "item")!
       .options!.find((o) => o.value === "ตู้เย็น");
-    expect(offered).toEqual({ value: "ตู้เย็น", label: "ตู้เย็น" });
+    expect(offered).toMatchObject({ value: "ตู้เย็น", label: "ตู้เย็น" });
     // A new material still gets the next MAT- code.
     const rows = materialList(d);
     const high = Math.max(...rows.map((m) => Number(m.sku.slice(4))));

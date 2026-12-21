@@ -6,6 +6,7 @@ import {
   companyPayer,
   incomeTypes,
   ingredientList,
+  ingredientType,
   live,
   meatItem,
   meatTypeName,
@@ -85,7 +86,15 @@ export type Field = {
     | "address";
   /** A select's choices (a `poLines` field's POs: one per PO line, `line` its id; a
    *  `lineTerms` field's lines); on a text field, suggestions (a `<datalist>`). */
-  options?: { value: string; label: string; line?: string }[];
+  options?: {
+    value: string;
+    label: string;
+    line?: string;
+    groups?: string[];
+  }[];
+  /** The key of the field whose value narrows `options` to those whose `groups` hold it
+   *  (`fieldOptions`); empty, all of them. */
+  filterBy?: string;
   /** The fields of each row of an `orderLines` / `lineTerms` field. */
   columns?: Field[];
   /** A text field that takes only one of its `options` (searched, not added to). */
@@ -165,20 +174,55 @@ const productFields = (db: Database, kept: Values): Field[] => {
 const skuOptions = (db: Database, kept: Values) =>
   skuCatalogue(db)
     .filter((item) => !item.removed || item.sku === kept.sku)
-    .map((item) => ({ value: item.name, label: item.sku }));
+    .map((item) => ({
+      value: item.name,
+      label: item.sku,
+      // The ประเภทสินค้า its list is bought as (AddItemDialog's lists).
+      groups: [item.ingredient ? ingredientType : "วัสดุบรรจุภัณฑ์"],
+    }));
 /** An expense's `item` choices: the catalogue's (`skuOptions`), then every name typed on an
- *  expense before that none of them goes by, with no code (a ledger item has none). */
+ *  expense before that none of them goes by, with no code (a ledger item has none), each in
+ *  the ประเภทสินค้า it was saved with. */
 const itemOptions = (db: Database, kept: Values) => {
   const coded = skuOptions(db, kept);
   const named = new Set(coded.map((o) => o.value.trim().toLowerCase()));
+  const typesOf = new Map<string, string[]>();
+  for (const e of entries(db, "expense")) {
+    const name = e.values.item?.trim();
+    const type = e.values.itemType?.trim();
+    if (name && type) typesOf.set(name, [...(typesOf.get(name) ?? []), type]);
+  }
   return [
     ...coded,
     ...choices(
       ledgerChoices(db, "item").filter(
         (name) => !named.has(name.toLowerCase()),
       ),
-    ),
+    ).map((o) => ({ ...o, groups: typesOf.get(o.value) ?? [] })),
   ];
+};
+/** A field's `options`, narrowed by its `filterBy` field's value (trimmed, any case). */
+export const fieldOptions = (f: Field, values: Values) => {
+  const by = f.filterBy && values[f.filterBy]?.trim().toLowerCase();
+  return (f.options ?? []).filter(
+    (o) => !by || o.groups?.some((g) => g.trim().toLowerCase() === by),
+  );
+};
+/** `values` once its `key` has changed: each field of `list` narrowed by it (`filterBy`) is
+ *  emptied when it holds one of its options that the new value no longer offers. A typed
+ *  name none of its options goes by stays. */
+export const dropFiltered = (list: Field[], values: Values, key: string) => {
+  const next = { ...values };
+  for (const f of list) {
+    const has = (o: { value: string }) => o.value === next[f.key];
+    if (
+      f.filterBy === key &&
+      f.options?.some(has) &&
+      !fieldOptions(f, next).some(has)
+    )
+      next[f.key] = "";
+  }
+  return next;
 };
 /** The units a 「หน่วยนับ」 field suggests (a material's, a product's): the usual ones, then
  *  every material's own. A typed one stands too. */
@@ -975,8 +1019,10 @@ export function fields(
           }),
         ),
         text("item", "รายการ", {
-          // Every item with a code (picking one links it), then the names typed before.
+          // Every item with a code (picking one links it), then the names typed before;
+          // a ประเภทสินค้า picked shows only its own.
           options: itemOptions(db, kept),
+          filterBy: "itemType",
         }),
         text("detail", "รายละเอียด / สเปก"),
         text("vendor", "ผู้ขาย / ร้านค้า", {

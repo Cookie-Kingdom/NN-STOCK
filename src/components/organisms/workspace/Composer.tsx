@@ -47,7 +47,13 @@ import { attachmentsOf } from "@/lib/attachment-name";
 import { saveAttachment } from "@/lib/attachment-store";
 import { plainNumber, thaiDay } from "@/lib/format";
 import { Money, Quantity, Weight, kgUnit } from "@/lib/units";
-import { attachmentFolder, defaults, fields, type Field } from "@/lib/forms";
+import {
+  attachmentFolder,
+  defaults,
+  dropFiltered,
+  fields,
+  type Field,
+} from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLots,
@@ -397,7 +403,8 @@ function NoteForm({
   const set = (key: string, value: string) => {
     typed.current.add(key);
     setValues((last) => {
-      const v = { ...last, [key]: value };
+      // Another ประเภทสินค้า drops a รายการ picked of the old one.
+      const v = dropFiltered(visible, { ...last, [key]: value }, key);
       if (kind !== "dispatch" || key !== "lineId") return v;
       // Another line of the PO รมควัน: the kg it has left, and PO เนื้อ of its raw kind.
       if (!typed.current.has("dispatchKg")) {

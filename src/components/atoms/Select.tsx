@@ -85,12 +85,17 @@ export function useDropdown(
       document.removeEventListener("touchstart", press, opts);
     };
   }, [watch, anchor]);
+  /** An inline list has been brought into view since it opened. */
+  const seen = useRef(false);
   // No dependency list: the list is placed again after every render while it is open,
   // because typing in a Combobox changes its height.
   useLayoutEffect(() => {
     const el = list.current;
     const control = anchor.current;
-    if (!open || !el || !control) return;
+    if (!open || !el || !control) {
+      seen.current = false;
+      return;
+    }
     // Once per render (the active row moved), never on a scroll; inside the list only:
     // scrollIntoView would also scroll the page under an inline list.
     const row = el.querySelector<HTMLElement>("[data-active]");
@@ -100,7 +105,13 @@ export function useDropdown(
       row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight
     )
       el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight;
-    if (!el.popover) return;
+    if (!el.popover) {
+      // Once as it opens: what scrolls it (a form's body, the page) moves the whole list
+      // into view, clear of the form's action row below it.
+      if (!seen.current) el.scrollIntoView({ block: "nearest" });
+      seen.current = true;
+      return;
+    }
     if (!el.matches(":popover-open")) el.showPopover();
     const place = () => {
       const box = control.getBoundingClientRect();
@@ -164,8 +175,8 @@ export function OptionList({
   active: number;
   mark?: string;
   /** In the page under the control, in place of the top layer: the control's wrapper
-   *  is `relative`. A touch screen's, at one height, never moved to fit the screen; not
-   *  in a `ScrollX`, which would clip it. */
+   *  is `relative`. A touch screen's, at one height: as it opens, its scroll box brings
+   *  it into view (`useDropdown`); not in a `ScrollX`, which would clip it. */
   inline?: boolean;
   onActive: (index: number) => void;
   onChoose: (index: number) => void;

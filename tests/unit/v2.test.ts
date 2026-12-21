@@ -2346,7 +2346,9 @@ describe("SKU: materials and ledger items", () => {
     // The form offers every item, the materials included, each under its SKU.
     expect(
       fields("expense", d, owner).find((f) => f.key === "item")!.options,
-    ).toContainEqual({ value: "ซองข้าวเหนียว", label: "MAT-0003" });
+    ).toContainEqual(
+      expect.objectContaining({ value: "ซองข้าวเหนียว", label: "MAT-0003" }),
+    );
   });
 
   it("a material added in Settings takes the next MAT- number, whatever the save sends", () => {
