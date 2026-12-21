@@ -79,6 +79,11 @@ export function ProjectSettings({
   };
   return (
     <DayCard aria-label="โปรเจกต์" title="โปรเจกต์" className="xl:max-w-2xl">
+      <p className="mx-5 mt-3 mb-1 text-caption text-text-secondary max-md:mx-4">
+        {shop
+          ? "ชื่อใหม่ขึ้นในเมนูและบันทึกเดิมทั้งหมด โปรเจกต์ของร้านลบไม่ได้"
+          : "ชื่อใหม่ขึ้นในเมนูและบันทึกเดิมทั้งหมด ลบแล้วยอดที่จดไว้ยังนับ และกู้คืนได้ใน Settings ของร้าน"}
+      </p>
       <form
         noValidate
         className="flex flex-col gap-3 px-5 pt-2 pb-4 max-md:px-4"
@@ -177,6 +182,9 @@ export function RemovedProjects({ ws }: { ws: Workspace }) {
   };
   return (
     <DayCard aria-label="โปรเจกต์ที่ลบแล้ว" title="โปรเจกต์ที่ลบแล้ว">
+      <p className="mx-5 mt-3 mb-1 text-caption text-text-secondary max-md:mx-4">
+        ลบถาวรได้เมื่อไม่มีบันทึกใดใช้โปรเจกต์นั้น
+      </p>
       {error && (
         <p
           role="alert"

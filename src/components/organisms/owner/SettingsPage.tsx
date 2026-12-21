@@ -183,6 +183,35 @@ const titles: Record<Section, string> = {
   suppliers: lists.suppliers.title,
   opening: "ยอดเงินยกมา",
 };
+/** A line under a card's title: what the list feeds, and what a change or delete does. */
+const notes: Record<
+  Section | "products" | "ingredients" | "materials",
+  string
+> = {
+  numbers: "ตัวเลขในหน้าอื่นคิดใหม่ตามค่าที่แก้ในนี้",
+  meats:
+    "เนื้อดิบรหัส RM เนื้อปรุงสุกรหัส CM เลือกตอนเพิ่ม บันทึกแล้วเปลี่ยนรหัสและประเภทไม่ได้",
+  products:
+    "แต่ละสินค้าเป็นช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขาย 1 ชิ้นตัดสต๊อกสาขาตามส่วนประกอบ",
+  ingredients:
+    "รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา รหัส ING ออกให้ตอนบันทึก",
+  materials:
+    "รายการในใบสต๊อกหน้า Inventory ของสาขา หน่วยนับเว้นว่างเป็น「ชิ้น」 SKU ออกให้ตอนบันทึก",
+  channels:
+    "แต่ละช่องทางเป็นช่องยอดเงินในฟอร์มยอดขาย ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
+  categories:
+    "หมวดของฟอร์มจ่ายเงิน ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
+  suppliers:
+    "ผู้ขายในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่พิมพ์บนใบ PO ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
+  header: "หัวของใบ PO เนื้อ, PO รมควัน, Packing List และใบขนส่ง",
+  opening:
+    "เงินที่มีก่อนเริ่มใช้เว็บ ไม่นับเป็นรายรับ เข้า「ยอดยกมา」ตั้งแต่เดือนของวันที่ที่ใส่",
+};
+const Note = ({ children }: { children: ReactNode }) => (
+  <p className="mx-5 mt-3 mb-1 text-caption text-text-secondary max-md:mx-4">
+    {children}
+  </p>
+);
 /** A list as its rows are stored: every value a string, the rows deleted (`removed`) too. */
 const rowsOf = (db: Database, section: ListSection): Values[] =>
   section === "channels"
@@ -670,6 +699,7 @@ export function SettingsPage({
         )
       }
     >
+      <Note>{notes[section]}</Note>
       {section in lists ? (
         preview(rowsOf(db, section as ListSection))
       ) : (
@@ -1030,6 +1060,7 @@ export function SettingsPage({
                   </Button>
                 }
               >
+                <Note>{notes.products}</Note>
                 {preview(productRows)}
               </DayCard>
             </div>
@@ -1054,6 +1085,7 @@ export function SettingsPage({
                 </Button>
               }
             >
+              <Note>{notes.ingredients}</Note>
               {preview(ingredientList(db.config))}
             </DayCard>
             <DayCard
@@ -1069,6 +1101,7 @@ export function SettingsPage({
                 </Button>
               }
             >
+              <Note>{notes.materials}</Note>
               {preview(materialList(db))}
             </DayCard>
           </div>
@@ -1126,6 +1159,9 @@ export function SettingsPage({
           onClose={closeList}
         >
           <div className="min-h-0 overflow-y-auto">
+            <p className="m-0 px-5 pt-3 pb-4 text-body-sm text-text-secondary">
+              {notes[listOpen]}
+            </p>
             {error && !removing && (
               <p
                 role="alert"

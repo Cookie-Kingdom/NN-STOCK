@@ -154,6 +154,7 @@ const columns: Column[] = [
     hide: "xl",
     filter: "pick",
     values: (row) => [projectOf(row)],
+    search: true,
   },
   {
     name: "จำนวนซื้อ",

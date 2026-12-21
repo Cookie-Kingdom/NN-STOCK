@@ -1012,6 +1012,7 @@ export function fields(
         select("purpose", "ค่าใช้จ่ายของ", ledgerPurposes),
         // บริษัทส่วนกลาง has no project: the field is not shown, and not saved.
         select("project", "Project", projectChoices(db, kept.project), {
+          search: true,
           when: (values) => values.purpose === "project",
         }),
         // Where what was bought is kept; none typed (an old row) is the central warehouse.
@@ -1051,6 +1052,7 @@ export function fields(
         text("reference", "เลขที่อ้างอิง"),
         select("purpose", "รายรับของ", ledgerPurposes),
         select("project", "Project", projectChoices(db, kept.project), {
+          search: true,
           when: (values) => values.purpose === "project",
         }),
         core(number("amount", "ยอดรับจริง", "บาท")),

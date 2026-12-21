@@ -245,12 +245,15 @@ export function ProductDialog({
     <Dialog
       size="md"
       title={isNew ? "เพิ่มสินค้า" : `แก้ไขสินค้า: ${product.name}`}
+      subtitle={`ขายหรือแจก 1 ${unit} ตัดสต๊อกสาขาตามส่วนประกอบในนี้`}
       onClose={onClose}
     >
       <div className="min-h-0 flex-auto overflow-y-auto px-6.5 max-md:px-4">
-        {draft.code && (
-          <Caption className="mt-4.5 block">รหัสสินค้า {draft.code}</Caption>
-        )}
+        <Caption className="mt-4.5 block">
+          {draft.code
+            ? `รหัสสินค้า ${draft.code}`
+            : "รหัสสินค้าออกให้ตอนบันทึก"}
+        </Caption>
         <FormGrid>
           <FormField label="ชื่อสินค้า">
             <Input
@@ -292,6 +295,7 @@ export function ProductDialog({
           <h3 className="m-0 text-label text-text-secondary">
             ราคาขายแยกตามช่องทางขาย
           </h3>
+          <Caption>เว้นว่างใช้ราคาขายด้านบน</Caption>
           {channels.map((channel) => (
             <div
               key={channel.key}
@@ -321,7 +325,9 @@ export function ProductDialog({
           <h3 className="m-0 text-label text-text-secondary">
             ส่วนประกอบต่อ 1 {unit}
           </h3>
-          {draft.items.length === 0 && <Caption>ยังไม่ตั้งส่วนประกอบ</Caption>}
+          {draft.items.length === 0 && (
+            <Caption>ยังไม่ตั้งส่วนประกอบ ขายแล้วไม่ตัดสต๊อก</Caption>
+          )}
           {draft.items.map((item) => {
             // A material since removed from the list still reads by its id.
             const known = all.find((x) => x.id === item.id);
@@ -379,6 +385,9 @@ export function ProductDialog({
           />
           หยุดขาย
         </label>
+        <Caption className="mb-4.5 block">
+          หยุดขายแล้วไม่ขึ้นในฟอร์มยอดขายและกล่องแจกใหม่ ยอดที่จดไว้ยังนับ
+        </Caption>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border px-6.5 py-3 max-md:px-4">
         {error && (

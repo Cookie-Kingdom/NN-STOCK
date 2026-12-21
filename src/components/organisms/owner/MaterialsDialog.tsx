@@ -344,7 +344,7 @@ export function MaterialsDialog({
     <Dialog
       size="lg"
       title={title}
-      subtitle={`ทั้งหมด ${shown.length} รายการ`}
+      subtitle={`ทั้งหมด ${shown.length} รายการ · ${code} ออกให้ตอนบันทึก ไม่เปลี่ยนเมื่อแก้ชื่อ`}
       onClose={onClose}
     >
       <div className="flex items-center gap-2 border-b border-border px-6.5 py-3 max-md:px-4">
