@@ -158,7 +158,6 @@ function DraftDialog({ ws }: { ws: Workspace }) {
         onClose={ws.closeDraft}
       />
     );
-  // 「บันทึกและจดต่อ」 bumps `seq`: a fresh form in a fresh dialog.
   return (
     <NoteForm
       key={draft.seq}
@@ -450,7 +449,7 @@ function NoteForm({
       ? salePreview(db, branch, values, date, target)
       : [];
 
-  const save = async (again: boolean) => {
+  const save = async () => {
     setError("");
     const next = await run(async () => {
       const input: Values = { ...values };
@@ -500,15 +499,14 @@ function NoteForm({
     ws.setToast(
       `${target ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}${notes.length > 1 ? ` ${notes.length} รายการ` : ""}${missing ? ` · ${missingText} ${missing} ช่อง` : ""}`,
     );
-    if (again) ws.jot({ kind, lotId: saved.at(-1)?.lotId, date });
-    else ws.closeDraft();
+    ws.closeDraft();
   };
 
   return (
     <>
       <Dialog
         size={size}
-        // Not while saving: the save closes (or reopens) the form itself when it lands.
+        // Not while saving: the save closes the form itself when it lands.
         onClose={saving ? () => {} : ws.closeDraft}
         title={`${target ? "แก้ไข: " : ""}${
           kind === "transfer" && (lotId || values.meatType)
@@ -534,7 +532,7 @@ function NoteForm({
           className="flex min-h-0 flex-auto flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            save(false);
+            save();
           }}
         >
           {/* With a rail the form and the rail scroll on their own from md up; below md they
@@ -675,15 +673,6 @@ function NoteForm({
             >
               ยกเลิก
             </Button>
-            {!target && (
-              <Button
-                tone="success"
-                disabled={saving || !!gap}
-                onClick={() => save(true)}
-              >
-                บันทึกและจดต่อ
-              </Button>
-            )}
             <SaveButton saving={saving} disabled={!!gap} />
           </FormFooter>
         </form>

@@ -52,7 +52,7 @@ import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
-import { MoneySummary } from "./MoneySummary";
+import { balanceBaht, flowBaht, MoneySummary } from "./MoneySummary";
 import { Num } from "./PlTable";
 
 const statusTone: Record<LedgerStatus, "warning" | "success" | "danger"> = {
@@ -92,9 +92,6 @@ const directions = { in: "รายรับ", out: "รายจ่าย" } as
 const directionColumn = "รายรับ / รายจ่าย";
 /** Money in with its sign ("+฿1,850"); `format` already signs a negative. */
 const signed = (x: Money) => `${x.isPositive() ? "+" : ""}${x.format()}`;
-/** The colour of a signed figure: green above zero, red below (the sign says it too). */
-const signTone = (x: Money) =>
-  x.isPositive() ? "text-success" : x.isNegative() ? "text-danger" : "";
 /** How `now` moved against the month before: `none` when that month had nothing. */
 const versus = (now: Money, before: Money, none: string) => {
   const change = before.isZero()
@@ -811,17 +808,15 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                       {!outOnly && (
                         <>
                           <Caption as="span">รวมรับ</Caption>
-                          <span className={signTone(totalIn)}>
-                            {signed(totalIn)}
-                          </span>
+                          {flowBaht(totalIn, "in")}
                         </>
                       )}
                       <Caption as="span">รวมจ่าย</Caption>
-                      <span>{totalOut.format()}</span>
+                      {flowBaht(totalOut, "out")}
                       {!outOnly && (
                         <>
                           <Caption as="span">สุทธิ</Caption>
-                          <span className={signTone(net)}>{signed(net)}</span>
+                          {balanceBaht(net)}
                         </>
                       )}
                     </span>

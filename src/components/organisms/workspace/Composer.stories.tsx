@@ -209,7 +209,7 @@ export const LegacySmokeOrder: Story = (() => {
   };
 })();
 
-/** Project preset stays on Paragon when saving and jotting another expense. */
+/** An expense opened on Paragon's Finance starts on the Paragon project. */
 export const ParagonExpense: Story = {
   args: { open: { kind: "expense" } },
   parameters: {
@@ -230,31 +230,22 @@ export const AdvancedExpense: Story = {
  *  「ที่มา / ประเภทบิล」 ต่อจากผู้จ่าย ตัวเลือกเดียวกับฟอร์มบันทึกค่าใช้จ่าย เริ่มที่เงินโอน เว้นว่างได้ */
 export const Pay: Story = {};
 
-/** Repeated clicks save once; continue keeps the date, a fresh open uses today. */
-export const ContinueSavedDate: Story = {
+/** Repeated clicks save once and close the form; a fresh open uses today. */
+export const RepeatedSaveOnce: Story = {
   args: {
     open: { kind: "pay", date: "2026-01-03", values: { amount: "123" } },
   },
   play: async ({ canvas, userEvent }) => {
     const before = latestDatabase().entries.length;
-    const form = await canvas.findByRole("form", { name: "จดบันทึก" });
-    const again = await canvas.findByRole("button", { name: "บันทึกและจดต่อ" });
-    again.click();
-    again.click();
+    await canvas.findByRole("form", { name: "จดบันทึก" });
+    const save = await canvas.findByRole("button", { name: "บันทึก" });
+    save.click();
+    save.click();
     await waitFor(async () => {
       await expect(latestDatabase().entries).toHaveLength(before + 1);
-      await expect(form).not.toBeInTheDocument();
-      const continued = within(canvas.getByRole("form", { name: "จดบันทึก" }));
-      await expect(continued.getByLabelText("วันที่")).toHaveAttribute(
-        "data-value",
-        "2026-01-03",
-      );
-      await expect(continued.getByLabelText(/^ยอดค้างชำระ/)).toHaveValue("");
+      await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
     });
     await expect(latestDatabase().entries.at(-1)?.date).toBe("2026-01-03");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "ยกเลิก" }),
-    );
     await userEvent.click(
       await canvas.findByRole("button", { name: "จดใหม่" }),
     );
@@ -267,8 +258,8 @@ export const ContinueSavedDate: Story = {
     );
   },
 };
-export const ContinueSavedDateDark: Story = {
-  ...ContinueSavedDate,
+export const RepeatedSaveOnceDark: Story = {
+  ...RepeatedSaveOnce,
   globals: { theme: "dark" },
 };
 
@@ -294,7 +285,8 @@ export const SingleNoteSubmissionDark: Story = {
   globals: { theme: "dark" },
 };
 
-export const FinanceIncomeContinue: Story = {
+/** A project's income keeps its project preset on the backdated save and on the reopened form. */
+export const FinanceIncomeReopen: Story = {
   args: { open: { kind: "income", date: "2026-01-03" } },
   parameters: {
     nextjs: { navigation: { pathname: "/owner/nn-x-delivery/finance" } },
@@ -304,36 +296,42 @@ export const FinanceIncomeContinue: Story = {
       ? "nn-x-prg"
       : shopProject;
     const before = latestDatabase().entries.length;
-    for (let count = 1; count <= 2; count++) {
-      const form = await canvas.findByRole("form", { name: "จดบันทึก" });
+    for (const [count, date] of [
+      [1, "2026-01-03"],
+      [2, today()],
+    ] as const) {
+      if (count > 1)
+        await userEvent.click(
+          await canvas.findByRole("button", { name: "จดใหม่" }),
+        );
+      await canvas.findByRole("form", { name: "จดบันทึก" });
       await userEvent.click(
-        await canvas.findByRole("button", { name: "บันทึกและจดต่อ" }),
+        await canvas.findByRole("button", { name: "บันทึก" }),
       );
       await waitFor(async () => {
         await expect(latestDatabase().entries).toHaveLength(before + count);
-        await expect(form).not.toBeInTheDocument();
+        await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
       });
-      await canvas.findByRole("form", { name: "จดบันทึก" });
       await expect(latestDatabase().entries.at(-1)).toMatchObject({
         kind: "income",
-        date: "2026-01-03",
+        date,
         values: { purpose: "project", project },
       });
     }
   },
 };
-export const FinanceIncomeContinueDark: Story = {
-  ...FinanceIncomeContinue,
+export const FinanceIncomeReopenDark: Story = {
+  ...FinanceIncomeReopen,
   globals: { theme: "dark" },
 };
-export const ParagonIncomeContinue: Story = {
-  ...FinanceIncomeContinue,
+export const ParagonIncomeReopen: Story = {
+  ...FinanceIncomeReopen,
   parameters: {
     nextjs: { navigation: { pathname: "/owner/nn-x-prg/finance" } },
   },
 };
-export const ParagonIncomeContinueDark: Story = {
-  ...ParagonIncomeContinue,
+export const ParagonIncomeReopenDark: Story = {
+  ...ParagonIncomeReopen,
   globals: { theme: "dark" },
 };
 
@@ -633,7 +631,7 @@ export const GiftBoxes: Story = {
   },
 };
 
-/** แก้ไขการส่งไปรม: ฟอร์มเดิมพร้อมค่าที่จดไว้ บรรทัดใต้ชื่อบอกว่าแก้บันทึกของวันไหน ไม่มีปุ่ม บันทึกและจดต่อ
+/** แก้ไขการส่งไปรม: ฟอร์มเดิมพร้อมค่าที่จดไว้ บรรทัดใต้ชื่อบอกว่าแก้บันทึกของวันไหน
  *  (PO เนื้อ / PO รมควัน เปิดเป็นเอกสาร PO ดู PoDocumentDialog) */
 export const Edit: Story = {
   args: {

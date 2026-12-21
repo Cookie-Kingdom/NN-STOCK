@@ -92,7 +92,7 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   // LINE MAN pays the ฿3,500.00 less its 10% GP.
   await receipt(page, "3150");
   await openPage(page, "Overview");
-  await expect(received(page)).toHaveText("+฿3,150.00");
+  await expect(received(page)).toHaveText("฿3,150.00");
   await expect(shop).not.toContainText("ยังไม่มีรายได้ในช่วงนี้");
   await expect(
     page.getByRole("status").filter({ hasText: monthName }),
@@ -122,7 +122,7 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   await expect(
     page.getByRole("status").filter({ hasText: yearName }),
   ).toBeVisible();
-  await expect(received(page)).toHaveText("+฿3,150.00");
+  await expect(received(page)).toHaveText("฿3,150.00");
   await expect(region(page, "P&L รายปี")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "ปีถัดไป" })).toBeDisabled();
 
@@ -130,7 +130,7 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   await openPage(page, "Overview", true);
   await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/overview$/);
   await expect(revenue.getByRole("heading")).toHaveCount(0);
-  await expect(received(page)).toHaveText("+฿3,150.00");
+  await expect(received(page)).toHaveText("฿3,150.00");
   await revenue.getByText("ดูเป็นตาราง").click();
   await expect(revenue.getByRole("row", todayRow)).toContainText("฿3,150.00");
   await expect(region(page, "รายได้แต่ละ Project")).toHaveCount(0);
@@ -167,7 +167,7 @@ test("Overview: the sales receipts are the revenue of the month and of the year,
   await expect(
     page.getByRole("status").filter({ hasText: yearName }),
   ).toBeVisible();
-  await expect(received(page)).toHaveText("+฿3,150.00");
+  await expect(received(page)).toHaveText("฿3,150.00");
   await expect(region(page, "ตัวเลขของปี")).toContainText("฿3,150.00");
   const yearPl = region(page, "P&L รายปี");
   await expect(yearPl).toContainText(
@@ -229,7 +229,7 @@ test("Overview: the branches' share is what they jotted, after GP on the shop's 
 
   // The shop's Overview: the receipt is the revenue; the branches are their sales after GP.
   await openPage(page, "Overview");
-  await expect(received(page)).toHaveText("+฿3,600.00");
+  await expect(received(page)).toHaveText("฿3,600.00");
   await expect(project.nth(1)).toHaveText("฿3,600.00");
   await expect(project.nth(3)).toHaveText("฿2,700.00");
   await expect(project.nth(4)).toHaveText("75%");
@@ -242,7 +242,7 @@ test("Overview: the branches' share is what they jotted, after GP on the shop's 
 
   // The project's own Overview: the same revenue; the branches before the GP.
   await openPage(page, "Overview", true);
-  await expect(received(page)).toHaveText("+฿3,600.00");
+  await expect(received(page)).toHaveText("฿3,600.00");
   await expect(figures.locator("div > small:first-child")).toHaveText([
     "กำไรจากการดำเนินงาน",
     "กล่องที่ขาย",
@@ -272,7 +272,7 @@ test("Overview: the branches' share is what they jotted, after GP on the shop's 
 
   // The shop's Overview: 3,600 + 600. The project's row and ส่วนกลาง add up to it.
   await openPage(page, "Overview");
-  await expect(received(page)).toHaveText("+฿4,200.00");
+  await expect(received(page)).toHaveText("฿4,200.00");
   await expect(shop.getByRole("heading")).toHaveCount(0);
   await expect(project.nth(1)).toHaveText("฿3,600.00");
   await expect(project.nth(3)).toHaveText("฿2,700.00");
@@ -288,7 +288,7 @@ test("Overview: the branches' share is what they jotted, after GP on the shop's 
 
   // The project's has none of it.
   await openPage(page, "Overview", true);
-  await expect(received(page)).toHaveText("+฿3,600.00");
+  await expect(received(page)).toHaveText("฿3,600.00");
   await expect(line(/^กำไรจากการดำเนินงาน/)).toHaveText([
     "฿2,700.00",
     "75%",

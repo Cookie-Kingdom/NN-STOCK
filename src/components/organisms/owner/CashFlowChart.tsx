@@ -16,10 +16,9 @@ function niceStep(range: number) {
   return [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw)!;
 }
 
-/** Money in less money out, with its sign: "+฿1,200", "−฿300", "฿0". */
-const signed = (x: Money) => `${x.isPositive() ? "+" : ""}${x.format()}`;
-const netTone = (x: Money) =>
-  x.isPositive() ? "in" : x.isNegative() ? "out" : undefined;
+/** The tone of money in less money out: a balance, red below zero and blue otherwise (its
+ *  figure has a minus below zero and never a plus). */
+const netTone = (x: Money) => (x.isNegative() ? "out" : "net");
 const moved = (bar: FlowBar) => !bar.in.isZero() || !bar.out.isZero();
 
 /** Money in and money out of each bucket as a pair of bars on one baht axis (in on the left
@@ -67,7 +66,7 @@ export function CashFlowChart({
   const every = Math.ceil(bars.length / 12);
   const bar =
     "absolute w-[30%] max-w-5 min-w-[3px] rounded-t-sm transition-[height] duration-(--motion-slow) ease-(--ease-enter)";
-  const figure = (name: string, text: string, tone?: "in" | "out") => (
+  const figure = (name: string, text: string, tone: "in" | "out" | "net") => (
     <span className="flex justify-between gap-4">
       <span className="text-text-secondary">{name}</span>
       <b
@@ -75,6 +74,7 @@ export function CashFlowChart({
           "font-medium",
           tone === "in" && "text-success",
           tone === "out" && "text-danger",
+          tone === "net" && "text-accent",
         )}
       >
         {text}
@@ -230,14 +230,10 @@ export function CashFlowChart({
               }}
             >
               <b className="mb-1 text-body-sm font-semibold">{active.title}</b>
+              {!outOnly && figure("เงินเข้า", active.in.format(), "in")}
+              {figure("เงินออก", active.out.format(), "out")}
               {!outOnly &&
-                figure("เงินเข้า", signed(active.in), netTone(active.in))}
-              {figure(
-                "เงินออก",
-                active.out.negate().format(),
-                netTone(active.out.negate()),
-              )}
-              {!outOnly && figure("สุทธิ", signed(nets[at]), netTone(nets[at]))}
+                figure("สุทธิ", nets[at].format(), netTone(nets[at]))}
             </div>
           )}
         </div>
@@ -269,13 +265,11 @@ export function CashFlowChart({
           {months.map((flow, i) => (
             <tr key={i}>
               <td className={td}>{flow.title}</td>
-              {!outOnly && <Num tone={netTone(flow.in)}>{signed(flow.in)}</Num>}
-              <Num tone={netTone(flow.out.negate())}>
-                {flow.out.negate().format()}
-              </Num>
+              {!outOnly && <Num tone="in">{flow.in.format()}</Num>}
+              <Num tone="out">{flow.out.format()}</Num>
               {!outOnly && (
                 <Num tone={netTone(flow.in.minus(flow.out))}>
-                  {signed(flow.in.minus(flow.out))}
+                  {flow.in.minus(flow.out).format()}
                 </Num>
               )}
             </tr>

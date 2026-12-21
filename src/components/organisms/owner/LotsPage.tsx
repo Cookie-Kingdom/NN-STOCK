@@ -951,14 +951,36 @@ function ArchiveControl({
   );
 }
 
-function PoPayment({ ws, lot }: { ws: Workspace; lot: Lot }) {
+/** A PO head's payment badge, then its action buttons (`children` after 「จ่ายเงิน」), which
+ *  take their own full row below sm and sit in the head's line from sm up. */
+function PoPayment({
+  ws,
+  lot,
+  children,
+}: {
+  ws: Workspace;
+  lot: Lot;
+  children: ReactNode;
+}) {
   const row = ledgerRows(ws.db).find(
     (row) => row.origin === "po" && row.id === lot.id,
   );
-  if (!row) return null;
+  const actions = (pay?: ReactNode) => (
+    <div className={cn(buttons, "w-full empty:hidden sm:contents")}>
+      {pay}
+      {children}
+    </div>
+  );
+  if (!row) return actions();
   const paid = row.paid ?? Money.zero;
   const left = (row.poAmount ?? Money.zero).minus(paid);
-  if (row.status === "paid") return <Badge tone="success">จ่ายเงินแล้ว</Badge>;
+  if (row.status === "paid")
+    return (
+      <>
+        <Badge tone="success">จ่ายเงินแล้ว</Badge>
+        {actions()}
+      </>
+    );
   return (
     <>
       <Badge tone="warning">
@@ -967,22 +989,24 @@ function PoPayment({ ws, lot }: { ws: Workspace; lot: Lot }) {
           : "ยังไม่จ่ายเงิน"}
       </Badge>
       {/* An archived PO is jotted on no more. */}
-      {!archivedLots(ws.db).has(lot.id) && (
-        <Button
-          size="sm"
-          onClick={() =>
-            ws.jot({
-              kind: "pay",
-              values: {
-                category: lot.kind === "shipment" ? "smoke" : "meat",
-                supplier: row.vendor,
-                amount: left.isPositive() ? String(left.baht) : "",
-              },
-            })
-          }
-        >
-          จ่ายเงิน
-        </Button>
+      {actions(
+        !archivedLots(ws.db).has(lot.id) && (
+          <Button
+            size="sm"
+            onClick={() =>
+              ws.jot({
+                kind: "pay",
+                values: {
+                  category: lot.kind === "shipment" ? "smoke" : "meat",
+                  supplier: row.vendor,
+                  amount: left.isPositive() ? String(left.baht) : "",
+                },
+              })
+            }
+          >
+            จ่ายเงิน
+          </Button>
+        ),
       )}
     </>
   );
@@ -1044,13 +1068,18 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
         <Badge tone={info.complete ? "success" : "warning"}>
           {info.complete ? "จดครบแล้ว" : `${missingText} ${info.yellow} อย่าง`}
         </Badge>
-        <PoPayment ws={ws} lot={lot} />
-        {order && can("smokeOrder") && (
-          <Button size="sm" variant="primary" onClick={() => ws.edit(order.id)}>
-            แก้ไข PO
-          </Button>
-        )}
-        <LotActions ws={ws} lot={lot} />
+        <PoPayment ws={ws} lot={lot}>
+          {order && can("smokeOrder") && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => ws.edit(order.id)}
+            >
+              แก้ไข PO
+            </Button>
+          )}
+          <LotActions ws={ws} lot={lot} />
+        </PoPayment>
         {archivedLots(db).has(lot.id) && <Badge>Archived</Badge>}
       </div>
       {info.lines.length > 1 ? (
@@ -1273,17 +1302,18 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
             {missingText} {empty.length} ช่อง
           </Badge>
         )}
-        <PoPayment ws={ws} lot={po} />
-        {purchase && can("purchase") && (
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => ws.edit(purchase.id)}
-          >
-            แก้ไข PO
-          </Button>
-        )}
-        <LotActions ws={ws} lot={po} />
+        <PoPayment ws={ws} lot={po}>
+          {purchase && can("purchase") && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => ws.edit(purchase.id)}
+            >
+              แก้ไข PO
+            </Button>
+          )}
+          <LotActions ws={ws} lot={po} />
+        </PoPayment>
         {archivedLots(ws.db).has(po.id) && <Badge>Archived</Badge>}
       </div>
       <dl className={facts}>

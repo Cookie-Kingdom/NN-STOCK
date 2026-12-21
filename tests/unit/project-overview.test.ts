@@ -40,7 +40,7 @@ it("shows project cash and pending receipts without company or other project mon
     .split('aria-label="สรุปเงิน"')[1]
     .split('aria-label="รายได้รวม"')[0];
   const text = summary.replace(/<[^>]*>/g, "");
-  expect(text).toContain("เงินเข้า+฿300");
+  expect(text).toContain("เงินเข้า฿300");
   expect(text).toContain("ยังไม่ได้รับ฿40");
   expect(text).toContain("รอรับ 1 รายการ");
   expect(text).toContain("ช่วงก่อนไม่มีรายได้");

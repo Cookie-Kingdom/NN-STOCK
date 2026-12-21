@@ -48,7 +48,7 @@ import { cn } from "@/lib/utils";
 import { BranchSalesSummary } from "./BranchSalesSummary";
 import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
-import { MoneySummary, outBaht } from "./MoneySummary";
+import { flowBaht, MoneySummary } from "./MoneySummary";
 import { FigureCard, FigureTable, Num, PlTable, cardGrid } from "./PlTable";
 import { usePeriod } from "./overviewParts";
 
@@ -350,10 +350,10 @@ export function FinancePage({
           <section className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-3 max-md:grid-cols-2">
             {line(
               "ยอดจ่ายทั้งหมด",
-              outBaht(cash.paid),
+              flowBaht(cash.paid, "out"),
               `ค่าใช้จ่ายทั้ง${span} รวมหมวดอุปกรณ์/ลงทุน`,
             )}
-            {line("บริษัทจ่ายเอง", outBaht(cash.company))}
+            {line("บริษัทจ่ายเอง", flowBaht(cash.company, "out"))}
             {line(
               "พนักงานสำรองจ่าย",
               cash.advanced.format(),
@@ -363,7 +363,7 @@ export function FinancePage({
             )}
             {line(
               "เงินคืนพนักงาน",
-              outBaht(cash.repaid),
+              flowBaht(cash.repaid, "out"),
               outOnly
                 ? "ลดหนี้พนักงาน ไม่นับเป็นเงินออกซ้ำ"
                 : "ลดหนี้พนักงาน ไม่หักเงินคงเหลือซ้ำ",

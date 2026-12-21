@@ -3,22 +3,29 @@ import { Stat } from "@/components/atoms/Stat";
 import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
-/** Money with its sign and tone: green and "+" in, red and "−" out, a plain zero. */
-export const signedBaht = (x: Money) =>
-  x.isPositive() ? (
-    <span className="whitespace-nowrap text-success">+{x.format()}</span>
-  ) : x.isNegative() ? (
-    <span className="whitespace-nowrap text-danger">{x.format()}</span>
-  ) : (
-    x.format()
-  );
-/** Money out, red and with its minus; nothing out is a plain zero. */
-export const outBaht = (x: Money) =>
-  x.isZero() ? (
-    x.format()
-  ) : (
-    <span className="whitespace-nowrap text-danger">{x.negate().format()}</span>
-  );
+/** A balance (ยอดยกมา, เงินคงเหลือ): a minus below zero, never a plus; red below zero, blue
+ *  otherwise. */
+export const balanceBaht = (x: Money) => (
+  <span
+    className={cn(
+      "whitespace-nowrap",
+      x.isNegative() ? "text-danger" : "text-accent",
+    )}
+  >
+    {x.format()}
+  </span>
+);
+/** Money under a label that already says เงินเข้า or เงินออก: no sign, green in, red out. */
+export const flowBaht = (x: Money, way: "in" | "out") => (
+  <span
+    className={cn(
+      "whitespace-nowrap",
+      way === "in" ? "text-success" : "text-danger",
+    )}
+  >
+    {x.format()}
+  </span>
+);
 /** A figure still open: amber while there is any. */
 const openBaht = (x: Money) => (
   <span className={cn(x.isPositive() && "text-warning")}>{x.format()}</span>
@@ -69,22 +76,26 @@ export function MoneySummary({
           {carried && (
             <Stat
               label="ยอดยกมา"
-              value={signedBaht(carried)}
+              value={balanceBaht(carried)}
               note={`เงินคงเหลือรวมทุกเดือนก่อน ${period}`}
             />
           )}
           {received && (
             <Stat
               label="เงินเข้า"
-              value={signedBaht(received.amount)}
+              value={flowBaht(received.amount, "in")}
               note={received.note}
             />
           )}
-          <Stat label="เงินออก" value={outBaht(paid.amount)} note={paid.note} />
+          <Stat
+            label="เงินออก"
+            value={flowBaht(paid.amount, "out")}
+            note={paid.note}
+          />
           {carried && received && (
             <Stat
               label="เงินคงเหลือ"
-              value={signedBaht(
+              value={balanceBaht(
                 carried.plus(received.amount).minus(paid.amount),
               )}
               note="ยอดยกมา + เงินเข้า − เงินออก"

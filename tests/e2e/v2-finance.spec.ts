@@ -358,7 +358,7 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
     { useInnerText: true },
   );
   await expect(money(page, "ยังไม่ได้รับ")).toHaveText("฿150.00");
-  await expect(money(page, "เงินเข้า")).toHaveText("+฿3,000.00");
+  await expect(money(page, "เงินเข้า")).toHaveText("฿3,000.00");
 
   // Grab's receipt is still awaited (รอรับ): it owes all of it, and it is not money yet.
   await page.getByRole("button", { name: "รับเงิน Grab" }).click();
@@ -372,7 +372,7 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Product is a money field of t
   await expect(region(page, "เงินของเดือน")).toContainText(
     "รอรับอีก 1 รายการ ฿490.00",
   );
-  await expect(money(page, "เงินเข้า")).toHaveText("+฿3,000.00");
+  await expect(money(page, "เงินเข้า")).toHaveText("฿3,000.00");
 
   // The project's Overview: the receipt in hand is the revenue, by channel; no GP line.
   await openPage(page, "Overview", true);
@@ -412,11 +412,11 @@ test("Finance: money out of pocket counts in paid expenses once, while reimburse
     );
     await save(page);
   }
-  await expect(money(page, "ยอดจ่ายทั้งหมด")).toHaveText("−฿500.00");
-  await expect(money(page, "บริษัทจ่ายเอง")).toHaveText("−฿100.00");
+  await expect(money(page, "ยอดจ่ายทั้งหมด")).toHaveText("฿500.00");
+  await expect(money(page, "บริษัทจ่ายเอง")).toHaveText("฿100.00");
   await expect(money(page, "พนักงานสำรองจ่าย")).toHaveText("฿400.00");
   await expect(money(page, "เงินคืนพนักงาน")).toHaveText("฿0.00");
-  await expect(money(page, "เงินออก")).toHaveText("−฿500.00");
+  await expect(money(page, "เงินออก")).toHaveText("฿500.00");
   await expect(money(page, "ยังไม่ได้จ่าย")).toHaveText("฿400.00");
   await expect(
     region(page, "ยอดจ่ายแยกหมวด").getByRole("row", { name: /^รวมยอดจ่าย/ }),
@@ -446,12 +446,12 @@ test("Finance: money out of pocket counts in paid expenses once, while reimburse
   await expect(rows(page, "reimburse")).toContainText("น้องฝน");
   await expect(rows(page, "reimburse")).toContainText("−฿250.00");
   // Reimbursement reduces the staff balance; the expenses paid remain ฿500.
-  await expect(money(page, "เงินคืนพนักงาน")).toHaveText("−฿250.00");
-  await expect(money(page, "เงินออก")).toHaveText("−฿500.00");
-  await expect(money(page, "ยอดจ่ายทั้งหมด")).toHaveText("−฿500.00");
+  await expect(money(page, "เงินคืนพนักงาน")).toHaveText("฿250.00");
+  await expect(money(page, "เงินออก")).toHaveText("฿500.00");
+  await expect(money(page, "ยอดจ่ายทั้งหมด")).toHaveText("฿500.00");
   await expect(money(page, "ยังไม่ได้จ่าย")).toHaveText("฿150.00");
   await page.getByRole("radio", { name: "ปี", exact: true }).click();
-  await expect(money(page, "เงินออก", "ปี")).toHaveText("−฿500.00");
+  await expect(money(page, "เงินออก", "ปี")).toHaveText("฿500.00");
 
   // The profit counted the ฿500.00 when it was paid: paying back takes nothing more off it.
   await openPage(page, "Overview", true);
@@ -468,7 +468,7 @@ for (const { project, paragon, kind } of [
   { project: "nn-x-prg", paragon: true, kind: "income" },
   { project: "nn-x-prg", paragon: true, kind: "expense" },
 ] as const) {
-  test(`Finance: ${project} ${kind} keeps its project preset and backdated save-and-continue in the saved totals`, async ({
+  test(`Finance: ${project} ${kind} keeps its project preset on each reopened form, and two backdated saves count in the saved totals`, async ({
     page,
   }) => {
     await start(page, "seed");
@@ -479,10 +479,11 @@ for (const { project, paragon, kind } of [
         ? /\/owner\/nn-x-prg\/finance$/
         : /\/owner\/nn-x-delivery\/finance$/,
     );
-    await jot(page, kind === "income" ? "บันทึกรายรับ" : "บันทึกค่าใช้จ่าย");
     const purpose = kind === "income" ? /^รายรับของ/ : /^ค่าใช้จ่ายของ/;
     const amount = kind === "income" ? /^ยอดรับจริง/ : /^ยอดจ่ายจริง/;
     for (const value of ["125.25", "74.75"]) {
+      // A save closes the form: each note opens it again from the page.
+      await jot(page, kind === "income" ? "บันทึกรายรับ" : "บันทึกค่าใช้จ่าย");
       await expect(form(page).getByLabel(purpose)).toHaveAttribute(
         "data-value",
         "project",
@@ -491,15 +492,8 @@ for (const { project, paragon, kind } of [
         "data-value",
         project,
       );
-      if (value === "125.25") {
-        await fill(page, [theDate, lastMonth.lastDay]);
-      } else {
-        await expect(form(page).getByLabel(theDate)).toHaveAttribute(
-          "data-value",
-          lastMonth.lastDay,
-        );
-        await expect(form(page).getByLabel(amount)).toHaveValue("");
-      }
+      await expect(form(page).getByLabel(amount)).toHaveValue("");
+      await fill(page, [theDate, lastMonth.lastDay]);
       if (kind === "income") {
         await fill(
           page,
@@ -514,12 +508,7 @@ for (const { project, paragon, kind } of [
         );
       }
       await fill(page, [amount, value]);
-      if (value === "125.25") {
-        await form(page)
-          .getByRole("button", { name: "บันทึกและจดต่อ", exact: true })
-          .click();
-        await expect(form(page).getByLabel(amount)).toHaveValue("");
-      } else await save(page);
+      await save(page);
     }
 
     // Reload checks persisted notes; this month's cash stays zero for backdated entries.
@@ -530,7 +519,7 @@ for (const { project, paragon, kind } of [
     await page.getByRole("button", { name: "เดือนก่อนหน้า" }).click();
     await expect(
       money(page, kind === "income" ? "เงินเข้า" : "เงินออก"),
-    ).toHaveText(kind === "income" ? "+฿200.00" : "−฿200.00");
+    ).toHaveText("฿200.00");
     const date = new Date(`${lastMonth.lastDay}T00:00:00Z`).toLocaleDateString(
       "th-TH",
       { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },

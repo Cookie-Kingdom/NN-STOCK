@@ -19,11 +19,13 @@ import { cn } from "@/lib/utils";
 const tones = {
   in: "text-success",
   out: "text-danger",
+  net: "text-accent",
   warning: "bg-warning-subtle text-warning",
   ok: "bg-success-subtle text-success",
 };
 
-/** A right-aligned figure cell. `in` / `out` colour the figure (money in, money out);
+/** A right-aligned figure cell. `in` / `out` / `net` colour the figure (money in, money out,
+ *  a balance not below zero);
  *  `warning` / `ok` fill the cell (not jotted or not paid yet, paid in full). */
 export function Num({
   tone,

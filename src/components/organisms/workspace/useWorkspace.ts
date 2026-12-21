@@ -69,7 +69,7 @@ export function useWorkspace(account: Account) {
   const say = (next: Omit<ToastState, "id">) =>
     show((last) => ({ ...next, id: last.id + 1 }));
   /** Opens the composer on `preset.kind`'s form (or `preset.editId`'s edit). Each call
-   *  is a fresh form (`seq`), so "save and jot another" starts empty. */
+   *  is a fresh form (`seq`), so reopening after a save starts empty. */
   const jot = (preset: Draft) =>
     setDraft((last) => ({
       ...preset,
