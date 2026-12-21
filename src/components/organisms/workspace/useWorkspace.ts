@@ -41,7 +41,7 @@ export function useWorkspace(account: Account) {
   const loaded = useDatabaseLoaded();
   const router = useRouter();
   const today = bangkokToday();
-  // The page is the one at the URL: /owner/delivery/lots → "lots". One the account does not
+  // The page is the one at the URL: /owner/nn-x-delivery/lots → "lots". One the account does not
   // have (a branch on Overview), or the Finance of a project there is none of, is its home
   // page instead (once loaded: a project added since is not in the seed).
   const pathname = usePathname();

@@ -233,7 +233,7 @@ export function importedAccountingDb(on = day): Database {
       payer: "พี่หญิง",
       status: "paid",
       purpose: "project",
-      project: "delivery",
+      project: "nn-x-delivery",
       importedAccounting: JSON.stringify({
         sourceLabel: "พี่หญิงออกก่อน (ยังไม่จ่ายคืน)",
         itemType: "ค่าแรง",
@@ -254,7 +254,7 @@ export function importedAccountingDb(on = day): Database {
       amount: "730",
       status: "paid",
       purpose: "project",
-      project: "delivery",
+      project: "nn-x-delivery",
       importedAccounting: JSON.stringify({
         statusLabel: "รอยืนยันเหตุผลการโอน",
       }),
@@ -278,7 +278,7 @@ export function cashOpeningDb(on = day): Database {
           date: `${on.slice(0, 7)}-01`,
           amount: "1000",
           purpose: "project",
-          project: "delivery",
+          project: "nn-x-delivery",
           note: "Opening cash from prior books",
         },
       ]),
@@ -318,7 +318,7 @@ export function cashOpeningDb(on = day): Database {
       db,
       owner,
       kind,
-      { ...values, purpose: "project", project: "delivery" },
+      { ...values, purpose: "project", project: "nn-x-delivery" },
       "",
       on,
     );

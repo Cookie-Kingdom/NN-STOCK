@@ -192,6 +192,7 @@ describe("what a Manager may write", () => {
       "stock",
       "log",
       "projectSettings",
+      "projectFinance",
     ]);
     expect(barFor(manager)).toEqual(["accounting", "finance", "stock", "log"]);
   });
@@ -244,7 +245,7 @@ describe("what a Manager may write", () => {
         itemType: "วัสดุบรรจุภัณฑ์",
         item: "ถุงกระดาษ",
         purpose: "project",
-        project: "delivery",
+        project: "nn-x-delivery",
         warehouse: "มีนบุรี",
         qty: "10",
         amount: "50",

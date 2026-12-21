@@ -287,7 +287,7 @@ export const placeLabel = (place: string) =>
       : `สาขา${place}`;
 /** The project every PO belongs to, by its slug (`config.projects`): the sidebar section of the
  *  shop's pages (nav.ts). What an `expense` buys for it is its stock (stockMoves). */
-export const shopProject = "delivery";
+export const shopProject = "nn-x-delivery";
 /** Kinds jotted on a PO รมควัน. Sent with `lotId === ""` they open a new one. */
 export const batchKinds: EntryKind[] = noteKinds.filter(
   (kind) => kindInfo[kind].lot === "batch",
@@ -473,10 +473,10 @@ const listDefaults = {
   salesChannels: JSON.stringify([
     { key: "lineMan", name: "LINE MAN", gp: "10" },
   ]),
-  /* โปรเจกต์: Delivery (the shop's pages) and Paragon until the Owner adds one (projects). A
+  /* โปรเจกต์: Nerdnuea x Delivery (the shop's pages) and Paragon until the Owner adds one (projects). A
    * note names its project by `slug`, which is also its address (/owner/<slug>/…). */
   projects: JSON.stringify([
-    { slug: "delivery", name: "Delivery" },
+    { slug: "nn-x-delivery", name: "Nerdnuea x Delivery" },
     { slug: "nn-x-prg", name: "Nerdnuea x Paragon" },
   ]),
   // The shop's daily stock sheet, in its order: name, unit.
@@ -544,14 +544,14 @@ export const salesChannels = (config: Values): Channel[] =>
     ...removedOf(c),
   }));
 export type Project = { slug: string; name: string };
-/** โปรเจกต์ (Delivery first): each a section of the sidebar at /<route>/<slug>/…. */
+/** โปรเจกต์ (Nerdnuea x Delivery first): each a section of the sidebar at /<route>/<slug>/…. */
 export const projects = (config: Values): Project[] =>
   list(config, "projects").map((p) => ({ slug: p.slug, name: p.name }));
 /** A note's project as the pages show it: its name, or what is stored when no project has that
  *  slug (a name saved before the slugs). */
 export const projectName = (config: Values, value: string) =>
   projects(config).find((p) => p.slug === value)?.name ?? value;
-/** The first segments of the pages' addresses under /owner and /branch (nav.ts) and Delivery's
+/** The first segments of the pages' addresses under /owner and /branch (nav.ts) and Nerdnuea x Delivery's
  *  old address: a project's slug is never one of them. */
 export const reservedSlugs = [
   "overview",

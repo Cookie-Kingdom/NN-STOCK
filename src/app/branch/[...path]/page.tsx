@@ -20,7 +20,7 @@ export default async function BranchPage({
 }: PageProps<"/branch/[...path]">) {
   const path = (await params).path.join("/");
   if (tabAt(account, `/branch/${path}`)) return null;
-  // Delivery's address before it was named Delivery (/branch/nn-x-lm/lots).
+  // Nerdnuea x Delivery's address when it was Nerdnuea x LINE MAN (/branch/nn-x-lm/lots).
   const moved = oldProjectPath(`/branch/${path}`);
   if (moved !== `/branch/${path}`) redirect(moved);
   // An address from before the pages were named after the menu (/branch/log).

@@ -24,7 +24,7 @@ const pagesOf = {
     "Overview",
     "Accounting",
     "Settings",
-    // Delivery's, under its heading.
+    // Nerdnuea x Delivery's, under its heading.
     "Overview",
     "Lots",
     "Stock",
@@ -71,7 +71,7 @@ test("1 · V2-ACC-09 Owner has 11 pages, Branch 4, all named in English", async 
   }
   await signInAs(page, "owner");
   await openPage(page, "Overview", true);
-  await expect(page).toHaveURL(/\/owner\/delivery\/overview$/);
+  await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/overview$/);
   // The catalogue lists are on Product, the numbers on Settings, outside every project.
   await openPage(page, "Product");
   await expect(page).toHaveURL(/\/owner\/product$/);

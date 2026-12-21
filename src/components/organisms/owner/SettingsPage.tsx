@@ -299,7 +299,7 @@ const logoOf = (values: Values) =>
 /** What the web reckons with and what the documents print (spec section 8), Owner only.
  *  One section is open at a time; 「บันทึก」 saves that section as its own `config` note, and
  *  a value `mutate` refuses is said beside the buttons. */
-/** The project's own settings (/owner/delivery/settings): the figures, the kinds of meat, the
+/** The project's own settings (/owner/nn-x-delivery/settings): the figures, the kinds of meat, the
  *  product list, the ingredients and the materials. The rest is the shop's (/owner/settings).
  *  A Manager gets the last two alone, to add what the shop buys: the other settings are not
  *  sent to it, and what its copy holds in their place is the seed's. */

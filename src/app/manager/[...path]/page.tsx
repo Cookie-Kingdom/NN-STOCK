@@ -6,9 +6,10 @@ const account = { path: "/manager", role: "manager" } as const;
 // No build-time list in `next dev`: see src/app/owner/[...path]/page.tsx.
 export const generateStaticParams = () =>
   process.env.NODE_ENV === "production"
-    ? navFor(account).map((tab) => ({
-        path: pagePath(account, tab).split("/").slice(2),
-      }))
+    ? navFor(account)
+        // A project's Finance is at any project's slug: rendered on its first visit.
+        .filter((tab) => tab !== "projectFinance")
+        .map((tab) => ({ path: pagePath(account, tab).split("/").slice(2) }))
     : [];
 
 // Renders nothing: the layout's workspace reads the page from the URL.
@@ -17,7 +18,7 @@ export default async function ManagerPage({
 }: PageProps<"/manager/[...path]">) {
   const at = `/manager/${(await params).path.join("/")}`;
   if (tabAt(account, at)) return null;
-  // Delivery's address before it was named Delivery (/manager/nn-x-lm/lots).
+  // Nerdnuea x Delivery's address when it was Nerdnuea x LINE MAN (/manager/nn-x-lm/lots).
   if (oldProjectPath(at) !== at) redirect(oldProjectPath(at));
   notFound();
 }

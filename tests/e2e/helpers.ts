@@ -59,7 +59,7 @@ export const pageButtons = (page: Page) =>
 
 /** Opens a page by its (English) name and waits for its heading. */
 export async function openPage(page: Page, name: string, project = false) {
-  // The Owner has two pages named Overview, Settings and Finance: the shop's (Delivery's for
+  // The Owner has two pages named Overview, Settings and Finance: the shop's (Nerdnuea x Delivery's for
   // Finance) first, and (`project`) the project's (Paragon's for Finance) last.
   const buttons = nav(page).getByRole("button", { name, exact: true });
   await (project ? buttons.last() : buttons.first()).click();

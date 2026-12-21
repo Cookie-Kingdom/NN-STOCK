@@ -39,7 +39,10 @@ export const EmptyDark: Story = { globals: { theme: "dark" } };
 /** ชื่อที่มีโปรเจกต์ใช้อยู่แล้ว (ตัวพิมพ์เล็กใหญ่ไม่นับ) ขึ้นข้อความแดงทันที และกดบันทึกไม่ได้ */
 export const NameTaken: Story = {
   play: async ({ canvas, userEvent }) => {
-    await userEvent.type(canvas.getByLabelText("ชื่อโปรเจกต์"), "delivery");
+    await userEvent.type(
+      canvas.getByLabelText("ชื่อโปรเจกต์"),
+      "nerdnuea x delivery",
+    );
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
       "มีรายการนี้อยู่แล้ว",
     );

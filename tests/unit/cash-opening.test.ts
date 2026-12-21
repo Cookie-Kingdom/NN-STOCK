@@ -14,7 +14,7 @@ import {
 import { scopeDatabase } from "../../src/lib/role-scope";
 
 const owner = { role: "owner" } as const;
-const project = "delivery";
+const project = "nn-x-delivery";
 const opening = {
   id: "start",
   date: "2026-10-01",

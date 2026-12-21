@@ -1,6 +1,6 @@
--- 2026-12-21: projects by slug. "Nerdnuea x LINE MAN" is now Delivery, and the Owner can add a
+-- 2026-12-21: projects by slug. "Nerdnuea x LINE MAN" is now Nerdnuea x Delivery, and the Owner can add a
 -- project (config.projects, a JSON string list of { slug, name }). A note names its project by
--- slug: 'delivery' for Delivery, 'nn-x-prg' for Nerdnuea x Paragon.
+-- slug: 'nn-x-delivery' for Nerdnuea x Delivery, 'nn-x-prg' for Nerdnuea x Paragon.
 --
 -- NEVER `supabase db push` this on prod (its schema_migrations holds the old history): run it by
 -- hand in the SQL editor, as postgres. It is safe to run again: the data update changes nothing
@@ -8,11 +8,11 @@
 --
 -- 1. manager_scope_rules: the Manager receives config.projects (the sidebar's names).
 --    JS port: managerScope in src/lib/role-scope.ts (tests/unit/manager.test.ts reads the JSON below).
---    A branch's scope is unchanged: it gets Delivery's name from the seed (normalize).
+--    A branch's scope is unchanged: it gets Nerdnuea x Delivery's name from the seed (normalize).
 -- 2. One data update of the app_state row. save_app_state refuses any change to an entry already
 --    saved, so the clients never rewrite them; this does, once:
 --    * in every entry's values, `project`, `from.project` and `to.project`: 'Nerdnuea x LINE MAN'
---      → 'delivery', 'Nerdnuea x Paragon' (any case, trimmed) → 'nn-x-prg';
+--      → 'nn-x-delivery', 'Nerdnuea x Paragon' (any case, trimmed) → 'nn-x-prg';
 --    * the same inside the `cashOpeningBalances` JSON string (config, and each `config` entry);
 --    * config.projects set to the seed's list when absent;
 --    * revision + 1, so every open client reloads (its next save would be stale). The
@@ -48,7 +48,7 @@ revoke all on function public.manager_scope_rules() from public, anon, authentic
 create function pg_temp.project_slug(v text) returns text
 language sql immutable as $$
   select case lower(btrim(v))
-    when 'nerdnuea x line man' then 'delivery'
+    when 'nerdnuea x line man' then 'nn-x-delivery'
     when 'nerdnuea x paragon' then 'nn-x-prg'
     else v end
 $$;
@@ -93,7 +93,7 @@ with next as (
       pg_temp.project_values(coalesce(s.payload -> 'config', '{}'::jsonb))
         || case when s.payload -> 'config' ? 'projects' then '{}'::jsonb
           else jsonb_build_object('projects',
-            '[{"slug":"delivery","name":"Delivery"},{"slug":"nn-x-prg","name":"Nerdnuea x Paragon"}]')
+            '[{"slug":"nn-x-delivery","name":"Nerdnuea x Delivery"},{"slug":"nn-x-prg","name":"Nerdnuea x Paragon"}]')
           end
     ) as payload
   from public.app_state s

@@ -297,7 +297,7 @@ export const SingleNoteSubmissionDark: Story = {
 export const FinanceIncomeContinue: Story = {
   args: { open: { kind: "income", date: "2026-01-03" } },
   parameters: {
-    nextjs: { navigation: { pathname: "/owner/delivery/finance" } },
+    nextjs: { navigation: { pathname: "/owner/nn-x-delivery/finance" } },
   },
   play: async ({ canvas, userEvent, parameters }) => {
     const project = parameters.nextjs.navigation.pathname.includes("nn-x-prg")

@@ -2133,7 +2133,7 @@ describe("figures (V2-CAL)", () => {
           qty: "10",
           // Into the project's (the central) warehouse.
           purpose: "project",
-          project: "delivery",
+          project: "nn-x-delivery",
           ...values,
         },
         "",
@@ -2753,7 +2753,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
     ]);
     expect(
       finance(d).every(
-        (row) => row.purpose === "project" && row.project === "delivery",
+        (row) => row.purpose === "project" && row.project === "nn-x-delivery",
       ),
     ).toBe(true);
     expect(() => pay(seed, { category: "rent", source: "po" })).toThrow();
@@ -2771,7 +2771,7 @@ describe("ledger: Finance rows (V2-LED-18)", () => {
       {
         item: "กล่องบรรจุ",
         qty: Quantity.of(10),
-        project: "delivery",
+        project: "nn-x-delivery",
       },
     ]);
     expect(projectAssets(d)).toEqual([]);
@@ -2841,7 +2841,7 @@ describe("Inventory: what the project owns", () => {
         d,
         owner,
         "expense",
-        { purpose: "project", project: "delivery", ...values },
+        { purpose: "project", project: "nn-x-delivery", ...values },
         "",
         "2026-01-05",
       );
@@ -2917,7 +2917,7 @@ describe("central warehouse: stock per place", () => {
       d,
       owner,
       "expense",
-      { purpose: "project", project: "delivery", ...values },
+      { purpose: "project", project: "nn-x-delivery", ...values },
       "",
       date,
     );

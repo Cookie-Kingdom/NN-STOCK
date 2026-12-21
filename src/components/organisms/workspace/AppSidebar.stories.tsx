@@ -23,7 +23,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: Overview, Accounting, Settings ของร้านอยู่บนสุด · ล่างลงมาเป็นกลุ่ม「โปรเจกต์」: Overview, Lots, Stock, Inventory, Daily Log, Finance, Settings อยู่ใต้หัวข้อ "Delivery" และ Finance ใต้หัวข้อ "Nerdnuea x Paragon" แต่ละหัวข้อขนาดเท่าปุ่มหน้าอื่นและกดพับ/กางได้ (หน้าในกลุ่มเยื้องเข้ามาหลังเส้นนำทางใต้ไอคอนหัวข้อ เลื่อนพับลงอย่างนุ่มนวล ลูกศรหมุนตาม) · กระดิ่งเปิดรายการที่ยังไม่ได้จด (รายการเดียวกับกล่องในหน้า Daily Log) · แถวสุดท้ายของกลุ่มคือ「สร้างโปรเจกต์」 (popup: CreateProjectDialog) */
+/** Owner: Overview, Accounting, Settings ของร้านอยู่บนสุด · ล่างลงมาเป็นกลุ่ม「โปรเจกต์」: Overview, Lots, Stock, Inventory, Daily Log, Finance, Settings อยู่ใต้หัวข้อ "Nerdnuea x Delivery" และ Finance ใต้หัวข้อ "Nerdnuea x Paragon" แต่ละหัวข้อขนาดเท่าปุ่มหน้าอื่นและกดพับ/กางได้ (หน้าในกลุ่มเยื้องเข้ามาหลังเส้นนำทางใต้ไอคอนหัวข้อ เลื่อนพับลงอย่างนุ่มนวล ลูกศรหมุนตาม) · กระดิ่งเปิดรายการที่ยังไม่ได้จด (รายการเดียวกับกล่องในหน้า Daily Log) · แถวสุดท้ายของกลุ่มคือ「สร้างโปรเจกต์」 (popup: CreateProjectDialog) */
 export const Owner: Story = {};
 
 /** Paragon's group holds its Finance alone (the Owner's only), at /owner/nn-x-prg/finance. */
@@ -33,7 +33,7 @@ export const Paragon: Story = {
   },
 };
 
-/** สาขา: สี่หน้า (Sales, Stock, Inventory, Daily Log) ใต้หัวข้อ "Delivery" */
+/** สาขา: สี่หน้า (Sales, Stock, Inventory, Daily Log) ใต้หัวข้อ "Nerdnuea x Delivery" */
 export const Branch: Story = {
   args: { account: "saladaeng" },
   parameters: { db: dbFor("saladaeng") },
@@ -46,7 +46,7 @@ const openMenu: Story["play"] = async ({ canvas, userEvent }) => {
 /** จอ 390px, Owner (สิบหน้า): แถบบน (ชื่อบัญชี กระดิ่ง ธีม ออกจากระบบ) และแถบติดขอบล่างที่มีสี่แท็บ (Overview, Lots, Daily Log, Finance) กับปุ่ม "เมนู" · ไม่เลื่อนซ้ายขวา */
 export const Phone: Story = { ...phone };
 
-/** กด "เมนู": แผ่นขึ้นจากเหนือแถบล่าง มีทุกหน้าเรียงเหมือนแถบเมนูของจอกว้าง · หน้าของร้านก่อน แล้วกลุ่ม「โปรเจกต์」: หน้าใต้หัวข้อ "Delivery" และ "Nerdnuea x Paragon" เรียงสองคอลัมน์หลังเส้นนำทาง ปิดท้ายด้วย「สร้างโปรเจกต์」 · ปิดด้วย Escape กดพื้นหลัง หรือกด "เมนู" อีกครั้ง */
+/** กด "เมนู": แผ่นขึ้นจากเหนือแถบล่าง มีทุกหน้าเรียงเหมือนแถบเมนูของจอกว้าง · หน้าของร้านก่อน แล้วกลุ่ม「โปรเจกต์」: หน้าใต้หัวข้อ "Nerdnuea x Delivery" และ "Nerdnuea x Paragon" เรียงสองคอลัมน์หลังเส้นนำทาง ปิดท้ายด้วย「สร้างโปรเจกต์」 · ปิดด้วย Escape กดพื้นหลัง หรือกด "เมนู" อีกครั้ง */
 export const PhoneMenu: Story = { ...phone, play: openMenu };
 
 /** จอ 390px, สาขา: สี่หน้าเป็นสี่แท็บ (Sales, Stock, Inventory, Daily Log) ไม่มีปุ่ม "เมนู" */

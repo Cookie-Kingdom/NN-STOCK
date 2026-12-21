@@ -161,7 +161,7 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   // interest (five days ago) and its office paper (฿650.00 twenty days ago, ฿260.00 four days ago),
   // each while it is this month's.
   await openPage(page, "Overview", true);
-  await expect(page).toHaveURL(/\/owner\/delivery\/overview$/);
+  await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/overview$/);
   const gifts = figure(page, "กล่องแจกเดือนนี้");
   const profit = figure(page, "กำไรจากการดำเนินงาน");
   await expect(gifts).toContainText("ไม่นับในกำไร–ขาดทุน");
@@ -482,7 +482,7 @@ test("Finance: money out of pocket counts in paid expenses once, while reimburse
 });
 
 for (const { project, paragon, kind } of [
-  { project: "delivery", paragon: false, kind: "income" },
+  { project: "nn-x-delivery", paragon: false, kind: "income" },
   { project: "nn-x-prg", paragon: true, kind: "income" },
   { project: "nn-x-prg", paragon: true, kind: "expense" },
 ] as const) {
@@ -493,7 +493,9 @@ for (const { project, paragon, kind } of [
     await signInAs(page, "owner");
     await openPage(page, "Finance", paragon);
     await expect(page).toHaveURL(
-      paragon ? /\/owner\/nn-x-prg\/finance$/ : /\/owner\/delivery\/finance$/,
+      paragon
+        ? /\/owner\/nn-x-prg\/finance$/
+        : /\/owner\/nn-x-delivery\/finance$/,
     );
     await jot(page, kind === "income" ? "บันทึกรายรับ" : "บันทึกค่าใช้จ่าย");
     const purpose = kind === "income" ? /^รายรับของ/ : /^ค่าใช้จ่ายของ/;

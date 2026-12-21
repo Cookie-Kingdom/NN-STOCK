@@ -43,7 +43,7 @@ const openTabClass =
 
 /** The workspace's frame. From lg up a 256px column: brand, the account's pages (the shop's on
  *  top, then under 「โปรเจกต์」 each project as a page-sized header that expands and collapses,
- *  its pages indented behind a guide line: Delivery's Overview, Lots, Inventory, Daily Log and
+ *  its pages indented behind a guide line: Nerdnuea x Delivery's Overview, Lots, Inventory, Daily Log and
  *  Finance, `pages[].group`, and every other project's Finance; the Owner's last row,
  *  「สร้างโปรเจกต์」, opens `CreateProjectDialog`), then the bell, the theme
  *  switch, the account, "สลับบัญชี" and sign-out. "สลับบัญชี" opens the accounts saved on
@@ -64,7 +64,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
   const all = navFor(account);
   const bar = barFor(account);
   const hasMenu = bar.length < all.length;
-  // The shop's pages on top, then each project's: Delivery's, then the Finance of every other.
+  // The shop's pages on top, then each project's: Nerdnuea x Delivery's, then the Finance of every other.
   const top = all.filter((id) => !pages[id].group);
   const groups = [
     {

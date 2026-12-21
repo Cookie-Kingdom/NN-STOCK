@@ -168,7 +168,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(first.nth(4)).toHaveText("วัตถุดิบ");
   await expect(first.nth(7)).toHaveText("Foodiva");
   await expect(first.nth(8)).toHaveText("โปรเจกต์");
-  await expect(first.nth(9)).toHaveText("Delivery");
+  await expect(first.nth(9)).toHaveText("Nerdnuea x Delivery");
   await expect(first.nth(10)).toHaveText("100 กก.");
   await expect(first.nth(11)).toHaveText("฿70,000.00");
   await expect(first.nth(12)).toHaveText("฿0.00");
@@ -406,7 +406,7 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
   expect(await choices(project)).toEqual([
     "ทั้งหมด",
     "ส่วนกลาง",
-    "Delivery",
+    "Nerdnuea x Delivery",
     "Nerdnuea x Paragon",
   ]);
   await pick(project, "Nerdnuea x Paragon");
@@ -414,7 +414,7 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
   await expect(ledgerRows(page)).toContainText("ซองข้าวเหนียว");
   await pick(project, "ส่วนกลาง");
   await expect(ledgerRows(page)).toContainText(["หมึกพิมพ์"]);
-  await pick(project, "Delivery");
+  await pick(project, "Nerdnuea x Delivery");
   await expect(ledgerRows(page)).toContainText([PO1]);
   await pick(project, "ทั้งหมด");
 

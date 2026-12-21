@@ -21,7 +21,7 @@ export default async function OwnerPage({
 }: PageProps<"/owner/[...path]">) {
   const path = (await params).path.join("/");
   if (tabAt(account, `/owner/${path}`)) return null;
-  // Delivery's address before it was named Delivery (/owner/nn-x-lm/lots).
+  // Nerdnuea x Delivery's address when it was Nerdnuea x LINE MAN (/owner/nn-x-lm/lots).
   const moved = oldProjectPath(`/owner/${path}`);
   if (moved !== `/owner/${path}`) redirect(moved);
   // An address from before the pages were named after the menu (/owner/log).

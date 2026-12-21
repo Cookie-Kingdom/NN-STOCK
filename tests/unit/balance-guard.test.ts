@@ -634,7 +634,7 @@ describe("no weight or stock balance goes below zero", () => {
         item: "กล่องบรรจุ",
         qty: "2",
         purpose: "project",
-        project: "delivery",
+        project: "nn-x-delivery",
         warehouse: "ศาลาแดง",
       },
       "",
