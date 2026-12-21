@@ -3,10 +3,16 @@ import { accountById } from "@/lib/accounts";
 import { fields } from "@/lib/forms";
 import { oldProjectPath, pagePath, pages, tabAt } from "@/lib/nav";
 import {
+  live,
+  liveEntries,
   mutate,
   newProjectSlug,
   projectName,
   projects,
+  purgeBlock,
+  purgeConfigRow,
+  restoreConfigRow,
+  shopProject,
   reservedSlugs,
   seed,
   type Database,
@@ -153,5 +159,197 @@ describe("a project's addresses", () => {
     );
     expect(oldProjectPath("/branch/nn-x-lm")).toBe("/branch/nn-x-delivery");
     expect(oldProjectPath("/owner/settings")).toBe("/owner/settings");
+  });
+});
+
+describe("a project's Settings: rename, delete, restore, delete for good", () => {
+  const save = (
+    db: Database,
+    change: (p: ReturnType<typeof projects>[number]) => object,
+    slug = "nn-x-prg",
+    by = owner,
+  ) =>
+    mutate(
+      db,
+      by,
+      "config",
+      {
+        projects: JSON.stringify(
+          projects(db.config).map((p) =>
+            p.slug === slug ? { ...p, ...change(p) } : p,
+          ),
+        ),
+      },
+      "",
+      day,
+    );
+  const removed = save(seed, () => ({ removed: "1" }));
+  const expenseOf = (db: Database) =>
+    mutate(
+      db,
+      owner,
+      "expense",
+      {
+        itemType: "การตลาด",
+        item: "บูธ",
+        amount: "100",
+        status: "paid",
+        purpose: "project",
+        project: "nn-x-prg",
+      },
+      "",
+      day,
+    );
+  const choices = (db: Database) =>
+    fields("expense", db, owner, "", {})
+      .find((f) => f.key === "project")!
+      .options!.map((o) => o.value);
+
+  test("a rename keeps the slug; a name another project holds is refused", () => {
+    const db = save(seed, () => ({ name: "Paragon Pop-up" }));
+    expect(projects(db.config)[1]).toEqual({
+      slug: "nn-x-prg",
+      name: "Paragon Pop-up",
+    });
+    expect(
+      errorOf(() => save(seed, () => ({ name: "nerdnuea x delivery" }))),
+    ).toMatch("มีรายการนี้อยู่แล้ว");
+  });
+  test("the shop's project may be renamed, never deleted", () => {
+    const db = save(seed, () => ({ name: "NN Delivery" }), shopProject);
+    expect(projectName(db.config, shopProject)).toBe("NN Delivery");
+    expect(
+      errorOf(() => save(seed, () => ({ removed: "1" }), shopProject)),
+    ).toBe("ลบโปรเจกต์ของร้านไม่ได้");
+  });
+  test("a delete flags it removed: off the pickers, its name still shown", () => {
+    expect(projects(removed.config)[1]).toEqual({
+      slug: "nn-x-prg",
+      name: "Nerdnuea x Paragon",
+      removed: "1",
+    });
+    expect(live(projects(removed.config)).map((p) => p.slug)).toEqual([
+      shopProject,
+    ]);
+    expect(choices(removed)).not.toContain("nn-x-prg");
+    expect(projectName(removed.config, "nn-x-prg")).toBe("Nerdnuea x Paragon");
+    // A new note may not name it.
+    expect(errorOf(() => expenseOf(removed))).not.toBe("");
+  });
+  test("an edited note keeps its deleted project, by name", () => {
+    const db = save(expenseOf(seed), () => ({ removed: "1" }));
+    const note = db.entries.at(-2)!;
+    const options = fields("expense", db, owner, "", note.values).find(
+      (f) => f.key === "project",
+    )!.options!;
+    expect(options).toContainEqual({
+      value: "nn-x-prg",
+      label: "Nerdnuea x Paragon",
+    });
+  });
+  test("restore brings it back", () => {
+    const db = restoreConfigRow(removed, owner, "projects", "nn-x-prg", day);
+    expect(projects(db.config)[1]).toEqual({
+      slug: "nn-x-prg",
+      name: "Nerdnuea x Paragon",
+    });
+  });
+  test("delete for good: only a deleted project no note names", () => {
+    expect(purgeBlock(seed, "projects", "nn-x-prg")).toBe(
+      "ลบรายการนี้ก่อน จึงลบถาวรได้",
+    );
+    const used = save(expenseOf(seed), () => ({ removed: "1" }));
+    expect(purgeBlock(used, "projects", "nn-x-prg")).toMatch("ลบถาวรไม่ได้");
+    expect(
+      errorOf(() => purgeConfigRow(used, owner, "projects", "nn-x-prg", day)),
+    ).toMatch("ลบถาวรไม่ได้");
+    expect(purgeBlock(removed, "projects", "nn-x-prg")).toBe(undefined);
+    const db = purgeConfigRow(removed, owner, "projects", "nn-x-prg", day);
+    expect(projects(db.config).map((p) => p.slug)).toEqual([shopProject]);
+  });
+  test("an edit that once named it, or an opening balance, blocks delete for good", () => {
+    const withNote = expenseOf(seed);
+    const note = withNote.entries.at(-1)!;
+    const edited = mutate(
+      withNote,
+      owner,
+      "entryEdit",
+      { targetId: note.id, values: JSON.stringify({ project: shopProject }) },
+      "",
+      day,
+    );
+    // No live note names it now: only the edit's history does.
+    expect(
+      liveEntries(edited).some((e) => e.values.project === "nn-x-prg"),
+    ).toBe(false);
+    expect(
+      purgeBlock(
+        save(edited, () => ({ removed: "1" })),
+        "projects",
+        "nn-x-prg",
+      ),
+    ).toMatch("ลบถาวรไม่ได้");
+    const opening = mutate(
+      seed,
+      owner,
+      "config",
+      {
+        cashOpeningBalances: JSON.stringify([
+          {
+            id: "o1",
+            date: day,
+            amount: "100",
+            purpose: "project",
+            project: "nn-x-prg",
+          },
+        ]),
+      },
+      "",
+      day,
+    );
+    expect(
+      purgeBlock(
+        save(opening, () => ({ removed: "1" })),
+        "projects",
+        "nn-x-prg",
+      ),
+    ).toMatch("ลบถาวรไม่ได้");
+  });
+  test("a live project is never dropped by a save", () => {
+    expect(
+      errorOf(() =>
+        mutate(
+          seed,
+          owner,
+          "config",
+          { projects: JSON.stringify(projects(seed.config).slice(0, 1)) },
+          "",
+          day,
+        ),
+      ),
+    ).toBe("โปรเจกต์: อ่านรายการไม่ได้");
+  });
+  test("the Manager may not rename or delete", () => {
+    const manager = accountById("manager")!;
+    for (const change of [() => ({ name: "X" }), () => ({ removed: "1" })])
+      expect(errorOf(() => save(seed, change, "nn-x-prg", manager))).toBe(
+        "บัญชีนี้ไม่มีสิทธิ์จดรายการนี้",
+      );
+  });
+  test("its Settings page is /owner/<slug>/settings, the Owner's only", () => {
+    expect(pagePath(owner, "projectConfig", "nn-x-prg")).toBe(
+      "/owner/nn-x-prg/settings",
+    );
+    expect(tabAt(owner, "/owner/nn-x-prg/settings")).toBe("projectConfig");
+    // The shop's project keeps its own Settings; a reserved slug is no project.
+    expect(tabAt(owner, `/owner/${shopProject}/settings`)).toBe(
+      "projectSettings",
+    );
+    expect(tabAt(owner, "/owner/settings")).toBe("settings");
+    expect(tabAt(owner, "/owner/nn-x-lm/settings")).toBe(undefined);
+    expect(tabAt(owner, "/owner/lots/settings")).toBe(undefined);
+    expect(tabAt(accountById("manager")!, "/manager/nn-x-prg/settings")).toBe(
+      undefined,
+    );
   });
 });

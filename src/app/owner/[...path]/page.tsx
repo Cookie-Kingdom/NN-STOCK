@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { navFor, oldProjectPath, pagePath, tabAt } from "@/lib/nav";
+import { navFor, oldProjectPath, pagePath, pages, tabAt } from "@/lib/nav";
 
 const account = { path: "/owner", role: "owner" } as const;
 
@@ -10,8 +10,8 @@ const account = { path: "/owner", role: "owner" } as const;
 export const generateStaticParams = () =>
   process.env.NODE_ENV === "production"
     ? navFor(account)
-        // A project's Finance is at any project's slug: rendered on its first visit.
-        .filter((tab) => tab !== "projectFinance")
+        // A project's Finance and Settings are at any project's slug: rendered on its first visit.
+        .filter((tab) => pages[tab].group !== "project")
         .map((tab) => ({ path: pagePath(account, tab).split("/").slice(2) }))
     : [];
 

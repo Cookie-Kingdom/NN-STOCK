@@ -10,6 +10,7 @@ import { FinancePage } from "@/components/organisms/owner/FinancePage";
 import { LotsPage } from "@/components/organisms/owner/LotsPage";
 import { OverviewPage } from "@/components/organisms/owner/OverviewPage";
 import { ProjectOverviewPage } from "@/components/organisms/owner/ProjectOverviewPage";
+import { ProjectConfigPage } from "@/components/organisms/owner/ProjectSettings";
 import { OwnerMeatStock } from "@/components/organisms/owner/OwnerMeatStock";
 import { OwnerStock } from "@/components/organisms/owner/OwnerStock";
 import {
@@ -41,6 +42,7 @@ export function Workspace({ account }: { account: Account }) {
     sales: BranchSales,
     finance: FinancePage,
     projectFinance: ProjectFinance,
+    projectConfig: ProjectConfigPage,
     accounting: AccountingPage,
     projectSettings: ProjectSettingsPage,
     settings: SettingsPage,

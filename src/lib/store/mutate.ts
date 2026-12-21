@@ -54,6 +54,7 @@ import {
   payCategories,
   payrollCategory,
   seed,
+  shopProject,
   type Actor,
   type Database,
   type Entry,
@@ -1052,13 +1053,19 @@ function checkConfig(v: Values, before: Values) {
       );
     }
     if (key === "projects") {
-      // A project stays (its notes and its address name it); a new slug is an address.
-      const had = projects(before).map((p) => p.slug);
+      /* A live project stays (its notes and its address name it): it is deleted as `removed`
+       * first, and only then dropped (`purgeConfigRow`). A new slug is an address. The shop's
+       * project is never deleted. */
       assert(
-        had.every((slug) => ids.includes(slug)) &&
+        !rows.find((row) => row.slug === shopProject)?.removed,
+        "ลบโปรเจกต์ของร้านไม่ได้",
+      );
+      const had = projects(before);
+      assert(
+        had.every((p) => p.removed || ids.includes(p.slug)) &&
           ids.every(
             (slug) =>
-              had.includes(slug) ||
+              had.some((p) => p.slug === slug) ||
               (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) &&
                 !reservedSlugs.includes(slug)),
           ),
@@ -2166,7 +2173,8 @@ function listRows(db: Database, key: ConfigList): Values[] {
   } catch {}
   return [];
 }
-const rowKey = (key: ConfigList) => (key === "salesChannels" ? "key" : "id");
+const rowKey = (key: ConfigList) =>
+  key === "salesChannels" ? "key" : key === "projects" ? "slug" : "id";
 function saveList(
   db: Database,
   by: Actor,
@@ -2237,7 +2245,22 @@ const fixedRows: Partial<Record<ConfigList, string[]>> = {
   salesChannels: ["lineMan"],
   products: [boxProduct],
   payCategories: payCategories(seed.config).map((c) => c.id),
+  projects: [shopProject],
 };
+/** What names project `slug`: a live note's `project`, an edit's old or new one (`from.project`,
+ *  `to.project`, kept in the history) and an opening cash balance (`cashOpeningBalances`). */
+const projectUses = (db: Database, slug: string) =>
+  liveEntries(db).filter(
+    (e) => e.kind !== "config" && e.values.project === slug,
+  ).length +
+  db.entries.filter(
+    (e) =>
+      e.kind === "entryEdit" &&
+      (e.values["from.project"] === slug || e.values["to.project"] === slug),
+  ).length +
+  cashOpeningBalances(db.config.cashOpeningBalances ?? "[]").filter(
+    (row) => row.project === slug,
+  ).length;
 /** The live notes that name a row by one of `tokens` (its id, its code): as a value
  *  (`meatType`, `category`, `item`, `sku`, `channel`) or as the end of a key (`used.<id>`,
  *  `product.<id>`, a channel's `sales.` key). A Settings save and a branch's sheet row
@@ -2277,10 +2300,12 @@ export function purgeBlock(
               (e.kind === "expense" &&
                 norm(e.values.vendor) === norm(row.name))),
         ).length
-      : notesNaming(
-          db,
-          [id, key === "products" ? "" : row.sku || row.code].filter(Boolean),
-        );
+      : key === "projects"
+        ? projectUses(db, id)
+        : notesNaming(
+            db,
+            [id, key === "products" ? "" : row.sku || row.code].filter(Boolean),
+          );
   if (used) return inUse(used);
   const product = products(db.config).find((p) => p.items.has(id));
   if (key !== "products" && product)

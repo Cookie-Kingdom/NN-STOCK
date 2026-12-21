@@ -229,12 +229,12 @@ const select = (
   options: Object.entries(labels).map(([value, label]) => ({ value, label })),
   ...extra,
 });
-/** The projects a ledger note picks from (`config.projects`, by slug), and the one an edited
- *  note holds when no project has it (a name saved before the slugs). */
+/** The projects a ledger note picks from (`config.projects` not deleted, by slug), and the one an
+ *  edited note holds when it is not one of them (deleted, or a name saved before the slugs). */
 const projectChoices = (db: Database, kept = "") => ({
-  ...Object.fromEntries(projects(db.config).map((p) => [p.slug, p.name])),
-  ...(kept && !projects(db.config).some((p) => p.slug === kept)
-    ? { [kept]: kept }
+  ...Object.fromEntries(live(projects(db.config)).map((p) => [p.slug, p.name])),
+  ...(kept && !live(projects(db.config)).some((p) => p.slug === kept)
+    ? { [kept]: projects(db.config).find((p) => p.slug === kept)?.name ?? kept }
     : {}),
 });
 const choices = (list: string[]) =>

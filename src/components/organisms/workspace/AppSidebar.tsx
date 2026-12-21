@@ -28,7 +28,7 @@ import {
   type Tab,
 } from "@/lib/nav";
 import { signOut } from "@/lib/session";
-import { projectName, projects, shopProject } from "@/lib/store";
+import { live, projectName, projects, shopProject } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 /** A page's row in the sidebar and in the phone's menu; `tabClass` turns it into a bottom tab
@@ -44,7 +44,7 @@ const openTabClass =
 /** The workspace's frame. From lg up a 256px column: brand, the account's pages (the shop's on
  *  top, then under 「โปรเจกต์」 each project as a page-sized header that expands and collapses,
  *  its pages indented behind a guide line: Nerdnuea x Delivery's Overview, Lots, Inventory, Daily Log and
- *  Finance, `pages[].group`, and every other project's Finance; the Owner's last row,
+ *  Finance, `pages[].group`, and every other live project's Finance (and its Settings, the Owner's); the Owner's last row,
  *  「สร้างโปรเจกต์」, opens `CreateProjectDialog`), then the bell, the theme
  *  switch, the account, "สลับบัญชี" and sign-out. "สลับบัญชี" opens the accounts saved on
  *  this device (`SavedAccounts`) and "เพิ่มบัญชี", in a panel hung on the button the way the
@@ -64,8 +64,10 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
   const all = navFor(account);
   const bar = barFor(account);
   const hasMenu = bar.length < all.length;
-  // The shop's pages on top, then each project's: Nerdnuea x Delivery's, then the Finance of every other.
+  // The shop's pages on top, then each project's: Nerdnuea x Delivery's, then those of every other.
   const top = all.filter((id) => !pages[id].group);
+  // Every other project's pages: its Finance, and its Settings for the Owner.
+  const projectTabs = all.filter((id) => pages[id].group === "project");
   const groups = [
     {
       slug: shopProject,
@@ -74,20 +76,20 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
         .filter((id) => pages[id].group === shopGroup)
         .map((id) => ({ id, project: "" })),
     },
-    ...(all.includes("projectFinance")
-      ? projects(ws.db.config)
-          .filter((p) => p.slug !== shopProject)
-          .map((p) => ({
-            ...p,
-            items: [{ id: "projectFinance" as Tab, project: p.slug }],
-          }))
-      : []),
+    // Not a deleted one (`removed`): it is restored from the shop's Settings.
+    ...live(projects(ws.db.config))
+      .filter((p) => p.slug !== shopProject)
+      .map((p) => ({
+        slug: p.slug,
+        name: p.name,
+        items: projectTabs.map((id) => ({ id, project: p.slug })),
+      })),
   ].filter((group) => group.items.length > 0);
   const creates = account.role === "owner";
   const slugs = groups.map((group) => group.slug).join("/");
-  /** Page `id` (of `project`, for a project's Finance) is the one open. */
+  /** Page `id` (of `project`, for a project's Finance or Settings) is the one open. */
   const isOpen = (id: Tab, project = "") =>
-    tab === id && (id !== "projectFinance" || ws.project === project);
+    tab === id && (pages[id].group !== "project" || ws.project === project);
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -103,10 +105,10 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
    * lagging behind the pressed page. */
   useEffect(() => {
     for (const id of navFor(account))
-      if (id !== "projectFinance") router.prefetch(pagePath(account, id));
-    if (navFor(account).includes("projectFinance"))
-      for (const slug of slugs.split("/").slice(1))
-        router.prefetch(pagePath(account, "projectFinance", slug));
+      if (pages[id].group !== "project") router.prefetch(pagePath(account, id));
+      else
+        for (const slug of slugs.split("/").slice(1))
+          router.prefetch(pagePath(account, id, slug));
   }, [account, router, slugs]);
 
   const pageButton = (id: Tab, project = "") => {
@@ -316,7 +318,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
                   <Store size={18} className="flex-none" />
                   {name}
                 </p>
-                <div className="ml-5.25 grid grid-cols-2 gap-0.5 border-l border-border pl-2">
+                <div className="ml-5.25 grid grid-cols-2 gap-0.5 border-l border-border pl-2 sm:max-w-md">
                   {items.map((item) => pageRow(item.id, item.project))}
                 </div>
               </div>

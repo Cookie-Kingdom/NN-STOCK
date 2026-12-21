@@ -26,6 +26,7 @@ export type Tab =
   | "sales"
   | "finance"
   | "projectFinance"
+  | "projectConfig"
   | "accounting"
   | "projectSettings"
   | "settings";
@@ -35,7 +36,7 @@ export type Tab =
 export const shopGroup = shopProject;
 
 /** Every page: its name (English, V2-ACC-09), the line under it, its icon and, for a page
- *  of a project, `group`: Nerdnuea x Delivery's slug, or "project" for the Finance of any other. */
+ *  of a project, `group`: Nerdnuea x Delivery's slug, or "project" for the Finance and Settings of any other. */
 export const pages: Record<
   Tab,
   { label: string; description: string; icon: LucideIcon; group?: string }
@@ -99,6 +100,13 @@ export const pages: Record<
     icon: Wallet,
     group: "project",
   },
+  // The Settings of a project other than Nerdnuea x Delivery, the Owner's: /owner/<slug>/settings.
+  projectConfig: {
+    label: "Settings",
+    description: "ชื่อโปรเจกต์ และการลบโปรเจกต์",
+    icon: SlidersHorizontal,
+    group: "project",
+  },
   // The same name as the shop's, as the Overview is: /owner/nn-x-delivery/settings.
   projectSettings: {
     label: "Settings",
@@ -140,7 +148,7 @@ export const descriptionFor = (account: Pick<Account, "role">, tab: Tab) =>
           ? "วัสดุและสินทรัพย์อื่นของสาขา"
           : pages[tab].description;
 
-/** The pages an account has, in menu order: the Owner eleven, a Manager eight (no Overview: it
+/** The pages an account has, in menu order: the Owner twelve, a Manager eight (no Overview: it
  *  reads the sales; every project's Finance, as the Owner), a branch four, Sales first (it is a branch's only, and what a branch jots
  *  most). */
 export const navFor = (account: Pick<Account, "role">): Tab[] =>
@@ -167,6 +175,7 @@ export const navFor = (account: Pick<Account, "role">): Tab[] =>
           "finance",
           "projectSettings",
           "projectFinance",
+          "projectConfig",
           "accounting",
           "settings",
         ];
@@ -184,21 +193,21 @@ export const barFor = (account: Pick<Account, "role">): Tab[] => {
 
 /** A page's address under an account's route: the menu name in lowercase with dashes, behind
  *  its project's slug when it is a project's page (`/owner/nn-x-delivery/daily-log`,
- *  `/owner/nn-x-prg/finance` for `projectFinance` of `project`, `/owner/settings`). */
+ *  `/owner/nn-x-prg/finance` for `projectFinance` of `project`, as `projectConfig`, `/owner/settings`). */
 export const pagePath = (
   account: Pick<Account, "path">,
   tab: Tab,
   project = "",
 ) => {
   const { group, label } = pages[tab];
-  const slug = tab === "projectFinance" ? project : group ? shopProject : "";
+  const slug = group === "project" ? project : group ? shopProject : "";
   return `${account.path}${slug ? `/${slug}` : ""}/${label.toLowerCase().replaceAll(" ", "-")}`;
 };
 
 /** The project slug of an address: the segment after the route (`/owner/<slug>/finance`). */
 export const projectAt = (pathname: string) => pathname.split("/")[2] ?? "";
 
-/** The page of the account at `pathname`, if it is one of its pages. A `projectFinance` is
+/** The page of the account at `pathname`, if it is one of its pages. A `projectFinance` (or `projectConfig`) is
  *  of any slug but Nerdnuea x Delivery's and a reserved one (`nn-x-lm` goes to `oldProjectPath`):
  *  whether a project has it is the workspace's to say (`config.projects`). */
 export const tabAt = (
@@ -210,7 +219,7 @@ export const tabAt = (
     (tab) =>
       pagePath(account, tab, project) === pathname &&
       !(
-        tab === "projectFinance" &&
+        pages[tab].group === "project" &&
         (project === shopProject || reservedSlugs.includes(project))
       ),
   );

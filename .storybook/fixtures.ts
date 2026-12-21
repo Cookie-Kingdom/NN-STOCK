@@ -7,6 +7,7 @@ import {
   meatTypes,
   mutate,
   payCategories,
+  projects,
   salesChannels,
   seed,
   suppliers,
@@ -372,6 +373,31 @@ export function paragonFinanceDb(on = day): Database {
         on,
       ),
     sampleData(on),
+  );
+}
+
+/** Paragon Finance's sample with two projects deleted (`removed`): Paragon, which its notes
+ *  still name (no 「ลบถาวร」), and "Nerdnuea x ICONSIAM", which no note names. */
+export function removedProjectsDb(on = day): Database {
+  const db = paragonFinanceDb(on);
+  return mutate(
+    db,
+    { role: "owner" },
+    "config",
+    {
+      projects: JSON.stringify([
+        ...projects(db.config).map((p) =>
+          p.slug === "nn-x-prg" ? { ...p, removed: "1" } : p,
+        ),
+        {
+          slug: "nerdnuea-x-iconsiam",
+          name: "Nerdnuea x ICONSIAM",
+          removed: "1",
+        },
+      ]),
+    },
+    "",
+    on,
   );
 }
 

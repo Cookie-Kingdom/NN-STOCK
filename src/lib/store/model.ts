@@ -543,10 +543,15 @@ export const salesChannels = (config: Values): Channel[] =>
     gp: Number(c.gp) || 0,
     ...removedOf(c),
   }));
-export type Project = { slug: string; name: string };
-/** โปรเจกต์ (Nerdnuea x Delivery first): each a section of the sidebar at /<route>/<slug>/…. */
+export type Project = { slug: string; name: string } & Removed;
+/** โปรเจกต์ (Nerdnuea x Delivery first): each a section of the sidebar at /<route>/<slug>/….
+ *  A deleted one (`removed`) is on no sidebar and no picker (`live`); its notes still name it. */
 export const projects = (config: Values): Project[] =>
-  list(config, "projects").map((p) => ({ slug: p.slug, name: p.name }));
+  list(config, "projects").map((p) => ({
+    slug: p.slug,
+    name: p.name,
+    ...removedOf(p),
+  }));
 /** A note's project as the pages show it: its name, or what is stored when no project has that
  *  slug (a name saved before the slugs). */
 export const projectName = (config: Values, value: string) =>

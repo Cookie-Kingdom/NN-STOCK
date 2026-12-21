@@ -4,9 +4,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { startTransition, useMemo, useOptimistic, useState } from "react";
 import type { Account } from "@/lib/accounts";
 import { today as bangkokToday } from "@/lib/format";
-import { pagePath, projectAt, tabAt, type Tab } from "@/lib/nav";
+import { pagePath, pages, projectAt, tabAt, type Tab } from "@/lib/nav";
 import { useDatabase, useDatabaseLoaded } from "@/lib/persistence";
 import {
+  live,
   projects,
   shopProject,
   todos,
@@ -42,17 +43,18 @@ export function useWorkspace(account: Account) {
   const router = useRouter();
   const today = bangkokToday();
   // The page is the one at the URL: /owner/nn-x-delivery/lots → "lots". One the account does not
-  // have (a branch on Overview), or the Finance of a project there is none of, is its home
-  // page instead (once loaded: a project added since is not in the seed).
+  // have (a branch on Overview), or the Finance or Settings of a project there is none of (or
+  // one deleted), is its home page instead (once loaded: a project added since is not in the seed).
   const pathname = usePathname();
   const at = tabAt(account, pathname);
-  const atProject = at === "projectFinance" ? projectAt(pathname) : "";
+  const ofProject = !!at && pages[at].group === "project";
+  const atProject = ofProject ? projectAt(pathname) : "";
   const page =
     !at ||
-    (at === "projectFinance" &&
+    (ofProject &&
       loaded &&
       (atProject === shopProject ||
-        !projects(db.config).some((p) => p.slug === atProject)))
+        !live(projects(db.config)).some((p) => p.slug === atProject)))
       ? { tab: account.homeTab, project: "" }
       : { tab: at, project: atProject };
   /* The URL stays the source of truth, but the menu and the page switch on the click's own
@@ -81,7 +83,7 @@ export function useWorkspace(account: Account) {
             : preset.values,
       seq: (last?.seq ?? 0) + 1,
     }));
-  /** Goes to page `next`; `projectFinance` takes the slug of its project. */
+  /** Goes to page `next`; a project's Finance or Settings takes the slug of its project. */
   const setTab = (next: Tab, nextProject = "") => {
     // A form and a toast belong to the page they were opened on.
     setDraft(null);
@@ -105,7 +107,7 @@ export function useWorkspace(account: Account) {
     /** `YYYY-MM-DD`, Bangkok: what every derived function takes as `today`. */
     today,
     tab,
-    /** The slug of the project whose Finance is in view (`projectFinance`), else "". */
+    /** The slug of the project whose Finance or Settings is in view, else "". */
     project,
     setTab,
     focusLot,

@@ -40,6 +40,7 @@ import {
   ingredientsTitle,
   materialsTitle,
 } from "./MaterialsDialog";
+import { ProjectSettings, RemovedProjects } from "./ProjectSettings";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
@@ -302,10 +303,17 @@ const logoOf = (values: Values) =>
 /** The project's own settings (/owner/nn-x-delivery/settings): the figures, the kinds of meat, the
  *  product list, the ingredients and the materials. The rest is the shop's (/owner/settings).
  *  A Manager gets the last two alone, to add what the shop buys: the other settings are not
- *  sent to it, and what its copy holds in their place is the seed's. */
-export const ProjectSettingsPage = ({ ws }: { ws: Workspace }) => (
-  <SettingsPage ws={ws} project />
-);
+ *  sent to it, and what its copy holds in their place is the seed's. The Owner's has the
+ *  project's name on top (`ProjectSettings`: rename only, the shop's project is never deleted). */
+export const ProjectSettingsPage = ({ ws }: { ws: Workspace }) =>
+  ws.account.role === "owner" ? (
+    <div className="flex flex-col gap-4">
+      <ProjectSettings ws={ws} project={shopProject} />
+      <SettingsPage ws={ws} project />
+    </div>
+  ) : (
+    <SettingsPage ws={ws} project />
+  );
 
 export function SettingsPage({
   ws,
@@ -1107,6 +1115,7 @@ export function SettingsPage({
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             {card("suppliers", listNotes.suppliers)}
+            <RemovedProjects ws={ws} />
             {card(
               "opening",
               `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${projectName(db.config, shopProject)} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
