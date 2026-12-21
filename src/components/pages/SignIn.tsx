@@ -38,11 +38,7 @@ export function SignIn() {
     else setSignedIn(true);
   }
   return (
-    <AuthShell
-      title="เข้าสู่ระบบ"
-      description="ใช้อีเมลและรหัสผ่านที่ Owner ออกให้"
-      footnote="ยังไม่มีบัญชี? ติดต่อ Owner เพื่อสร้างบัญชีและกำหนดสิทธิ์"
-    >
+    <AuthShell title="เข้าสู่ระบบ">
       <div className="mt-5.5 empty:hidden">
         <SavedAccounts
           heading={

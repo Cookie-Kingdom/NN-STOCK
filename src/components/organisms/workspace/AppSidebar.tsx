@@ -18,21 +18,18 @@ import { ThemeToggle } from "@/components/molecules/ThemeToggle";
 import { AppBrand } from "@/components/organisms/workspace/AppHeader";
 import { NotificationPopover } from "@/components/organisms/workspace/NotificationPopover";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { barFor, navFor, pagePath, pages, type Tab } from "@/lib/nav";
+import { CreateProjectDialog } from "@/components/organisms/workspace/CreateProjectDialog";
+import {
+  barFor,
+  navFor,
+  pagePath,
+  pages,
+  shopGroup,
+  type Tab,
+} from "@/lib/nav";
 import { signOut } from "@/lib/session";
+import { live, projectName, projects, shopProject } from "@/lib/store";
 import { cn } from "@/lib/utils";
-
-/** The account's pages cut into runs: a section's pages together, each page outside one alone. */
-function sections(ids: Tab[]) {
-  const runs: { group?: string; ids: Tab[] }[] = [];
-  for (const id of ids) {
-    const group = pages[id].group;
-    const last = runs.at(-1);
-    if (group && last?.group === group) last.ids.push(id);
-    else runs.push({ group, ids: [id] });
-  }
-  return runs;
-}
 
 /** A page's row in the sidebar and in the phone's menu; `tabClass` turns it into a bottom tab
  *  below lg (phones and iPad portrait). */
@@ -44,9 +41,11 @@ const idleClass = "text-text-secondary hover:bg-bg hover:text-text-primary";
 const openTabClass =
   "max-lg:bg-transparent max-lg:text-accent max-lg:shadow-[inset_0_3px_0_var(--color-accent)]";
 
-/** The workspace's frame. From lg up a 256px column: brand, the account's pages (Lots, Inventory,
- *  Daily Log and Finance under the "Nerdnuea x LINE MAN" section, `pages[].group`: a page-sized header that
- *  expands and collapses, its pages indented behind a guide line), then the bell, the theme
+/** The workspace's frame. From lg up a 256px column: brand, the account's pages (the shop's on
+ *  top, then under 「โปรเจกต์」 each project as a page-sized header that expands and collapses,
+ *  its pages indented behind a guide line: Nerdnuea x Delivery's Overview, Lots, Inventory, Daily Log and
+ *  Finance, `pages[].group`, and every other live project's Finance (and its Settings, the Owner's); the Owner's last row,
+ *  「สร้างโปรเจกต์」, opens `CreateProjectDialog`), then the bell, the theme
  *  switch, the account, "สลับบัญชี" and sign-out. "สลับบัญชี" opens the accounts saved on
  *  this device (`SavedAccounts`) and "เพิ่มบัญชี", in a panel hung on the button the way the
  *  bell's is. Sign-out asks first (a confirm): it sits beside "สลับบัญชี", and a slip there
@@ -54,16 +53,43 @@ const openTabClass =
  *  theme, สลับบัญชี, sign-out) and the pages become tabs fixed to the bottom of the screen: all of them
  *  for a branch, four for an account with more than five (`barFor`), beside a fifth button,
  *  "เมนู". That one opens a sheet over the page, above the bar, listing every page the way
- *  the sidebar does: the section's heading as a label, its pages in two columns behind the
+ *  the sidebar does (「สร้างโปรเจกต์」 too): a project's heading as a label, its pages in two columns behind the
  *  guide line. The sheet is a native `popover`, as the bell's panel is: the browser owns
  *  Escape, a tap outside and a second press on "เมนู". */
 export function AppSidebar({ ws }: { ws: Workspace }) {
   const { account, tab, setTab } = ws;
   const router = useRouter();
   const [closed, setClosed] = useState<string[]>([]);
+  const [creating, setCreating] = useState(false);
   const all = navFor(account);
   const bar = barFor(account);
   const hasMenu = bar.length < all.length;
+  // The shop's pages on top, then each project's: Nerdnuea x Delivery's, then those of every other.
+  const top = all.filter((id) => !pages[id].group);
+  // Every other project's pages: its Finance, and its Settings for the Owner.
+  const projectTabs = all.filter((id) => pages[id].group === "project");
+  const groups = [
+    {
+      slug: shopProject,
+      name: projectName(ws.db.config, shopProject),
+      items: all
+        .filter((id) => pages[id].group === shopGroup)
+        .map((id) => ({ id, project: "" })),
+    },
+    // Not a deleted one (`removed`): it is restored from the shop's Settings.
+    ...live(projects(ws.db.config))
+      .filter((p) => p.slug !== shopProject)
+      .map((p) => ({
+        slug: p.slug,
+        name: p.name,
+        items: projectTabs.map((id) => ({ id, project: p.slug })),
+      })),
+  ].filter((group) => group.items.length > 0);
+  const creates = account.role === "owner";
+  const slugs = groups.map((group) => group.slug).join("/");
+  /** Page `id` (of `project`, for a project's Finance or Settings) is the one open. */
+  const isOpen = (id: Tab, project = "") =>
+    tab === id && (pages[id].group !== "project" || ws.project === project);
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -75,14 +101,65 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
   const [leaving, setLeaving] = useState(false);
   const leavingId = useId();
   /* The pages are buttons, not <Link>s, so nothing prefetches them on its own. Every page
-   * route is static and renders nothing, so warming all of them up front is cheap and keeps
-   * the URL from lagging behind the pressed page. */
+   * route renders nothing, so warming all of them up front is cheap and keeps the URL from
+   * lagging behind the pressed page. */
   useEffect(() => {
-    for (const id of navFor(account)) router.prefetch(pagePath(account, id));
-  }, [account, router]);
+    for (const id of navFor(account))
+      if (pages[id].group !== "project") router.prefetch(pagePath(account, id));
+      else
+        for (const slug of slugs.split("/").slice(1))
+          router.prefetch(pagePath(account, id, slug));
+  }, [account, router, slugs]);
+
+  const pageButton = (id: Tab, project = "") => {
+    const page = pages[id];
+    const selected = isOpen(id, project);
+    return (
+      <button
+        type="button"
+        key={`${id}/${project}`}
+        aria-current={selected ? "page" : undefined}
+        onClick={() => setTab(id, project)}
+        className={cn(
+          rowClass,
+          tabClass,
+          /* five share the bar by the length of their names, so the longest fits 320px */
+          hasMenu ? "max-lg:flex-auto" : "max-lg:flex-1",
+          !bar.includes(id) && "max-lg:hidden",
+          selected ? cn("bg-accent text-accent-fg", openTabClass) : idleClass,
+        )}
+      >
+        <page.icon size={18} aria-hidden />
+        {page.label}
+      </button>
+    );
+  };
+  const pageRow = (id: Tab, project = "") => {
+    const page = pages[id];
+    const selected = isOpen(id, project);
+    return (
+      <button
+        type="button"
+        key={`${id}/${project}`}
+        aria-current={selected ? "page" : undefined}
+        onClick={() => {
+          setTab(id, project);
+          menu.current?.hidePopover();
+        }}
+        className={cn(
+          rowClass,
+          "min-w-0",
+          selected ? "bg-accent text-accent-fg" : idleClass,
+        )}
+      >
+        <page.icon size={18} aria-hidden className="flex-none" />
+        <span className="min-w-0 truncate">{page.label}</span>
+      </button>
+    );
+  };
 
   return (
-    <aside className="sticky top-0 z-10 flex h-dvh flex-col gap-6 border-r border-border bg-surface px-3 py-6 max-lg:h-auto max-lg:flex-row max-lg:items-center max-lg:gap-1 max-lg:border-r-0 max-lg:border-b max-lg:px-4 max-lg:py-2 lg:overflow-y-auto">
+    <aside className="sticky top-0 z-10 flex h-dvh flex-col gap-6 border-r border-border bg-surface px-3 py-6 max-lg:h-auto max-lg:flex-row max-lg:items-center max-lg:gap-1 max-lg:border-r-0 max-lg:border-b max-lg:px-4 max-lg:py-2 lg:overflow-y-auto max-lg:[@media(max-height:500px)]:static">
       <div className="px-2 max-lg:mr-auto max-lg:min-w-0 max-lg:px-0">
         <AppBrand
           compact
@@ -97,58 +174,41 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
         aria-label="หน้า"
         className="flex flex-col gap-0.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:flex-row max-lg:gap-0 max-lg:border-t max-lg:border-border max-lg:bg-surface max-lg:pb-[env(safe-area-inset-bottom)]"
       >
-        {sections(all).map(({ group, ids: own }, i, runs) => {
-          const pageButton = (id: Tab) => {
-            const page = pages[id];
-            const selected = tab === id;
-            return (
-              <button
-                type="button"
-                key={id}
-                aria-current={selected ? "page" : undefined}
-                onClick={() => setTab(id)}
-                className={cn(
-                  /* the first page after a section steps away from it */
-                  !group && runs[i - 1]?.group && id === own[0] && "lg:mt-3",
-                  rowClass,
-                  tabClass,
-                  /* five share the bar by the length of their names, so the longest fits 320px */
-                  hasMenu ? "max-lg:flex-auto" : "max-lg:flex-1",
-                  !bar.includes(id) && "max-lg:hidden",
-                  selected
-                    ? cn("bg-accent text-accent-fg", openTabClass)
-                    : idleClass,
-                )}
-              >
-                <page.icon size={18} aria-hidden />
-                {page.label}
-              </button>
-            );
-          };
-          if (!group) return own.map(pageButton);
-          const folded = closed.includes(group);
+        {top.map((id) => pageButton(id))}
+        {groups.length > 0 && (
+          <p
+            key="projects"
+            className={cn(
+              "m-0 px-3 pt-2.5 pb-1 text-caption text-text-secondary max-lg:hidden",
+              top.length > 0 && "mt-3",
+            )}
+          >
+            โปรเจกต์
+          </p>
+        )}
+        {groups.map(({ slug, name, items }) => {
+          const folded = closed.includes(slug);
           return [
             <button
               type="button"
-              key={`group-${group}`}
+              key={`group-${slug}`}
               aria-expanded={!folded}
               onClick={() =>
                 setClosed((c) =>
-                  folded ? c.filter((g) => g !== group) : [...c, group],
+                  folded ? c.filter((g) => g !== slug) : [...c, slug],
                 )
               }
               className={cn(
                 rowClass,
                 "hover:bg-bg hover:text-text-primary max-lg:hidden",
                 /* a folded section still says it holds the open page */
-                folded && own.includes(tab)
+                folded && items.some((item) => isOpen(item.id, item.project))
                   ? "text-accent"
                   : "text-text-secondary",
-                i > 0 && "mt-3",
               )}
             >
               <Store size={18} aria-hidden className="flex-none" />
-              <span className="min-w-0 flex-1 whitespace-nowrap">{group}</span>
+              <span className="min-w-0 flex-1 py-1 leading-snug">{name}</span>
               <ChevronDown
                 size={16}
                 aria-hidden
@@ -164,7 +224,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
              * header's icon and indents the pages so their icons sit under the header's label.
              * Below lg both wrappers are `contents`, so the pages stay plain bottom tabs. */
             <div
-              key={`pages-${group}`}
+              key={`pages-${slug}`}
               className={cn(
                 "max-lg:contents lg:grid lg:transition-[grid-template-rows] lg:duration-(--motion-base) lg:ease-(--ease-standard)",
                 folded ? "lg:grid-rows-[0fr]" : "lg:grid-rows-[1fr]",
@@ -176,11 +236,23 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
                   folded && "lg:invisible",
                 )}
               >
-                {own.map(pageButton)}
+                {items.map((item) => pageButton(item.id, item.project))}
               </div>
             </div>,
           ];
         })}
+        {creates && (
+          <button
+            type="button"
+            key="create"
+            aria-haspopup="dialog"
+            onClick={() => setCreating(true)}
+            className={cn(rowClass, idleClass, "max-lg:hidden")}
+          >
+            <Plus size={18} aria-hidden className="flex-none" />
+            สร้างโปรเจกต์
+          </button>
+        )}
         {hasMenu && (
           <button
             type="button"
@@ -225,46 +297,46 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
           className="inset-x-0 top-auto bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] m-0 max-h-[calc(100dvh-4.5rem-env(safe-area-inset-bottom))] w-auto max-w-none translate-y-2 overflow-y-auto overscroll-contain rounded-t-lg border-t border-border bg-surface p-3 text-text-primary opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-(--motion-fast) ease-(--ease-exit) backdrop:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] backdrop:bg-text-primary/55 open:translate-y-0 open:opacity-100 open:duration-(--motion-base) open:ease-(--ease-enter) open:backdrop:animate-fade-in lg:hidden dark:backdrop:bg-black/65 starting:open:translate-y-2 starting:open:opacity-0"
         >
           <div className="flex flex-col gap-0.5">
-            {sections(all).map(({ group, ids: own }) => {
-              const pageRow = (id: Tab) => {
-                const page = pages[id];
-                const selected = tab === id;
-                return (
-                  <button
-                    type="button"
-                    key={id}
-                    aria-current={selected ? "page" : undefined}
-                    onClick={() => {
-                      setTab(id);
-                      menu.current?.hidePopover();
-                    }}
-                    className={cn(
-                      rowClass,
-                      "min-w-0",
-                      selected ? "bg-accent text-accent-fg" : idleClass,
-                    )}
-                  >
-                    <page.icon size={18} aria-hidden className="flex-none" />
-                    <span className="min-w-0 truncate">{page.label}</span>
-                  </button>
-                );
-              };
-              if (!group) return own.map(pageRow);
-              return (
-                <div key={group} role="group" aria-label={group}>
-                  <p
-                    aria-hidden
-                    className="m-0 flex min-h-9 items-center gap-3 px-3 text-label text-text-secondary"
-                  >
-                    <Store size={18} className="flex-none" />
-                    {group}
-                  </p>
-                  <div className="ml-5.25 grid grid-cols-2 gap-0.5 border-l border-border pl-2">
-                    {own.map(pageRow)}
-                  </div>
+            {top.map((id) => pageRow(id))}
+            {groups.length > 0 && (
+              <p
+                aria-hidden
+                className={cn(
+                  "m-0 px-3 pt-2.5 pb-1 text-caption text-text-secondary",
+                  top.length > 0 && "mt-1",
+                )}
+              >
+                โปรเจกต์
+              </p>
+            )}
+            {groups.map(({ slug, name, items }) => (
+              <div key={slug} role="group" aria-label={name}>
+                <p
+                  aria-hidden
+                  className="m-0 flex min-h-9 items-center gap-3 px-3 text-label text-text-secondary"
+                >
+                  <Store size={18} className="flex-none" />
+                  {name}
+                </p>
+                <div className="ml-5.25 grid grid-cols-2 gap-0.5 border-l border-border pl-2 sm:max-w-md">
+                  {items.map((item) => pageRow(item.id, item.project))}
                 </div>
-              );
-            })}
+              </div>
+            ))}
+            {creates && (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  menu.current?.hidePopover();
+                  setCreating(true);
+                }}
+                className={cn(rowClass, idleClass)}
+              >
+                <Plus size={18} aria-hidden className="flex-none" />
+                สร้างโปรเจกต์
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -358,6 +430,9 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
           </div>
         </div>
       </div>
+      {creating && (
+        <CreateProjectDialog ws={ws} onClose={() => setCreating(false)} />
+      )}
     </aside>
   );
 }

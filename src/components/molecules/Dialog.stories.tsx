@@ -68,7 +68,7 @@ export const Confirm: Story = {
     <Dialog {...args}>
       <div className="flex flex-col gap-4 px-6.5 pt-3 pb-6 max-md:px-4 max-md:pb-4">
         <p id="confirm-text" className="m-0 text-body-sm text-text-secondary">
-          ตัวเลขที่คิดจากบันทึกนี้จะเปลี่ยนตาม บันทึกที่ลบยังดูได้ใน Daily Log
+          ยอดขาย · 12 ธ.ค. 2569 · 1,250.00 บาท
         </p>
         <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
           <Button tone="danger" data-autofocus onClick={args.onClose}>

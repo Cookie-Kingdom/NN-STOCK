@@ -9,6 +9,7 @@ import {
   purchaseLots,
   renameLot,
   roundsOf,
+  seed,
   shipments,
   type Database,
   type NoteKind,
@@ -89,17 +90,25 @@ export const documentsDb: Database = (() => {
 })();
 
 const owner = { role: "owner" as const };
-/** The sample's PO เนื้อ 2 (150 kg, 100 sent): what a new round draws its 50 kg from. */
-const po2 = () => purchaseLots(sampleDb)[1].id;
-/** `db` with a new round of `kg` on `lotId`, drawn from PO เนื้อ 2; and its id. */
+/** `db` with a new round of `kg` on `lotId`, drawn from a PO เนื้อ bought for it (the sample's
+ *  two hold too little); and its id. */
 function round(db: Database, lotId: string, kg: number) {
+  db = mutate(
+    db,
+    owner,
+    "purchase",
+    { supplier: "Foodiva", orderedKg: String(kg), price: "700" },
+    "",
+    today(),
+  );
+  const poLotId = db.entries.at(-1)!.lotId;
   db = mutate(
     db,
     owner,
     "dispatch",
     {
       dispatchKg: String(kg),
-      poLines: JSON.stringify([{ poLotId: po2(), kg: String(kg) }]),
+      poLines: JSON.stringify([{ poLotId, kg: String(kg) }]),
     },
     lotId,
     today(),
@@ -165,6 +174,30 @@ export const invoiceOverrideDb: Database = (() => {
   return db;
 })();
 
+/** A third PO เนื้อ whose Foodiva invoice carries two files. */
+export const attachedFilesDb: Database = (() => {
+  const db = mutate(
+    sampleDb,
+    owner,
+    "purchase",
+    { supplier: "Foodiva", orderedKg: "100", wasteKg: "10", price: "700" },
+    "",
+    today(),
+  );
+  return mutate(
+    db,
+    owner,
+    "meatInvoice",
+    {
+      invoiceNumber: "INV-F-1004",
+      netPayable: "70000",
+      attachment: "invoice-1004.pdf\nslip.jpg",
+    },
+    db.lots.at(-1)!.id,
+    today(),
+  );
+})();
+
 /** The sample with its first PO รมควัน and first PO เนื้อ carried over from the old workbook. */
 export const oldLotsDb: Database = (() => {
   const old = [shipments(sampleDb)[0].id, purchaseLots(sampleDb)[0].id];
@@ -200,8 +233,9 @@ export const meatTypesDb: Database = (() => {
     "config",
     {
       meatTypes: JSON.stringify([
-        { id: "meat", name: "เนื้อ" },
-        { id: "meat-wagyu", name: "วากิว · ใบพาย" },
+        ...meatTypes(sampleDb.config),
+        { id: "meat-wagyu", name: "วากิว · ใบพาย", stage: "raw" },
+        { id: "meat-wagyu-cooked", name: "วากิวรมควัน", stage: "cooked" },
       ]),
     },
     "",
@@ -224,7 +258,11 @@ export const meatTypesDb: Database = (() => {
     db,
     owner,
     "smokeOrder",
-    { rawKg: "300", meatType: "meat-wagyu" },
+    {
+      rawKg: "300",
+      meatType: "meat-wagyu",
+      outputMeatType: "meat-wagyu-cooked",
+    },
     "",
     today(),
   );
@@ -338,9 +376,8 @@ export const multiLineDb: Database = (() => {
     "config",
     {
       meatTypes: JSON.stringify([
-        ...meatTypes(sampleDb.config),
-        // The sample predates cooked types: line 1 needs its cooked kind too.
-        { id: "meat-cooked", name: "เนื้อรมควัน", stage: "cooked" },
+        // The sample has no cooked kind: the seed's เนื้อ and เนื้อรมควัน.
+        ...meatTypes(seed.config),
         { id: "meat-wagyu", name: "วากิว", stage: "raw" },
         { id: "meat-wagyu-cooked", name: "วากิวรมควัน", stage: "cooked" },
       ]),

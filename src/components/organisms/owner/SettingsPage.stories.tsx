@@ -4,19 +4,26 @@ import { expect, within } from "storybook/test";
 import { Caption } from "@/components/atoms/Text";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
-import { accountById } from "@/lib/accounts";
+import { accountById, type AccountId } from "@/lib/accounts";
 import { fields } from "@/lib/forms";
 import { today } from "@/lib/format";
 import { mutate } from "@/lib/store";
 import { SettingsPage } from "./SettingsPage";
 
 /** The page, and under it what the sale form now asks for: a channel added above shows here. */
-const Settings = ({ project = false }: { project?: boolean }) => (
-  <WithWorkspace account="owner">
+const Settings = ({
+  project = false,
+  account = "owner",
+}: {
+  project?: boolean;
+  account?: AccountId;
+}) => (
+  <WithWorkspace account={account}>
     {(ws) => (
       <div className="flex flex-col gap-4">
         <SettingsPage ws={ws} project={project} />
@@ -107,7 +114,7 @@ export const AddCookedProduct: Story = {
  *  (MaterialsDialog) */
 export const Default: Story = {};
 
-/** หน้า Settings ของโปรเจกต์ (/owner/nn-x-lm/settings): ตัวเลขสำหรับคำนวณ
+/** หน้า Settings ของโปรเจกต์ (/owner/nn-x-delivery/settings): ตัวเลขสำหรับคำนวณ
  *  รายการเนื้อ (คอลัมน์รหัส RM-0001) รายการสินค้า รายชื่อวัตถุดิบ (2 รายการ) และรายชื่อวัสดุ ·
  *  「รายการสินค้า」: แถวละสินค้า ชื่อ ส่วนประกอบในบรรทัดเดียวใต้ชื่อ ราคา และต้นทุนอื่น ·
  *  ไอคอน「แก้ไข」ท้ายแถวเปิด popup (ชื่อ หน่วยนับ ราคาแยกช่องทาง ส่วนประกอบ และหยุดขาย) · ยังไม่เคยตั้งจะมี「กล่องมาตรฐาน」รายการเดียว「ยังไม่ตั้งส่วนประกอบ」
@@ -538,10 +545,10 @@ const opening = {
   ),
 };
 /** 「ยอดเงินยกมา」(หน้า Settings ของร้าน): แถวบริษัท 250,000.00 บาท วันที่ 1 ของเดือนนี้
- *  และแถว Nerdnuea x LINE MAN ที่ยังไม่ตั้ง (「—」) */
+ *  และแถว Nerdnuea x Delivery ที่ยังไม่ตั้ง (「—」) */
 export const CashOpening: Story = { parameters: opening };
 
-/** กด「แก้ไข」ของแถว Nerdnuea x LINE MAN: ช่องวันที่ ยอดเงิน และหมายเหตุในแถว ·
+/** กด「แก้ไข」ของแถว Nerdnuea x Delivery: ช่องวันที่ ยอดเงิน และหมายเหตุในแถว ·
  *  ใส่ยอดเงินแต่ไม่ใส่วันที่แล้ว「✓ บันทึก」ขึ้นข้อความสีแดง「ยอดเงินยกมา: ใส่ทั้งวันที่และยอดเงิน」
  *  ใต้ปุ่ม · ล้างทั้งแถวแล้วบันทึกเพื่อไม่ตั้งยอด */
 export const EditCashOpening: Story = {
@@ -675,5 +682,20 @@ export const EditDocumentInfo: Story = {
     await expect(
       within(card).getByRole("textbox", { name: "ที่อยู่" }),
     ).toHaveValue(line);
+  },
+};
+
+/** Manager: เฉพาะรายชื่อวัตถุดิบและรายชื่อวัสดุ เปิดดูและเพิ่มได้ รายการเดิมไม่มีปุ่ม */
+export const Manager: Story = {
+  args: { project: true, account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvas, userEvent }) => {
+    const open = canvas.getAllByRole("button", { name: "เปิดรายการ" });
+    await expect(open).toHaveLength(2);
+    await userEvent.click(open[1]);
+    await canvas.findByRole("button", { name: "เพิ่มวัสดุ" });
+    await expect(
+      canvas.queryByRole("button", { name: /แก้ไข|ลบ|เลื่อน/ }),
+    ).toBeNull();
   },
 };

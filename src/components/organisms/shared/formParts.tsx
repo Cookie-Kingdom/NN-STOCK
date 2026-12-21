@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { Spinner } from "@/components/atoms/Spinner";
-import { Caption } from "@/components/atoms/Text";
 import { FormError } from "@/components/molecules/FormError";
 import { FormGrid } from "@/components/molecules/FormGrid";
 import { thaiDay } from "@/lib/format";
@@ -32,13 +31,11 @@ const groupOf = (f: Field): Group =>
  *  when `narrow`). `quiet` is the lighter look of the optional last section. */
 export function Section({
   title,
-  hint,
   quiet,
   narrow,
   children,
 }: {
   title: string;
-  hint?: string;
   quiet?: boolean;
   narrow?: boolean;
   children: ReactNode;
@@ -52,7 +49,6 @@ export function Section({
         )}
       >
         {title}
-        {hint && <Caption className="font-normal">{hint}</Caption>}
       </h3>
       <FormGrid
         className={cn("my-0 items-start gap-4", narrow && "grid-cols-1")}
@@ -128,7 +124,6 @@ export function FieldSections({
               ? "เอกสารแนบ และหมายเหตุ"
               : "ข้อมูลเพิ่มเติม และหมายเหตุ"
           }
-          hint="ไม่บังคับ จดเพิ่มทีหลังได้"
         >
           {list("extra")}
         </Section>
@@ -140,7 +135,7 @@ export function FieldSections({
 export type Figure = {
   label: string;
   value: string;
-  tone?: "success" | "warning";
+  tone?: "success" | "warning" | "primary" | "danger";
   /** Starts a new block: a rule above it. */
   rule?: boolean;
 };
@@ -172,6 +167,8 @@ export function FiguresPanel({
                 "m-0 text-right font-semibold tabular-nums",
                 row.tone === "success" && "text-success",
                 row.tone === "warning" && "text-warning",
+                row.tone === "primary" && "text-primary",
+                row.tone === "danger" && "text-danger",
               )}
             >
               {row.value}
@@ -222,15 +219,9 @@ export function FormFooter({
           {blocked ? (
             <span className="font-medium text-warning">{blocked}</span>
           ) : missing ? (
-            <>
-              <span className="font-medium text-warning">
-                {missingText} {missing} ช่อง
-              </span>
-              <span className="text-text-secondary">
-                {" "}
-                บันทึกก่อนแล้วเติมทีหลังได้
-              </span>
-            </>
+            <span className="font-medium text-warning">
+              {missingText} {missing} ช่อง
+            </span>
           ) : missing === 0 ? (
             <span className="inline-flex items-center gap-1.5 font-medium text-success">
               <Check size={16} aria-hidden />

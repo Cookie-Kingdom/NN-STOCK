@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
+import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
 import { Panel } from "@/components/atoms/Panel";
@@ -22,7 +23,7 @@ import {
 import { td, tf } from "@/components/organisms/shared/tableCell";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, qty } from "@/lib/format";
+import { dateLabel, plainNumber } from "@/lib/format";
 import {
   branchItem,
   branches,
@@ -31,6 +32,7 @@ import {
   placeLabel,
   places,
   projectAssets,
+  projectName,
   shopProject,
   stockLines,
   titles,
@@ -38,6 +40,7 @@ import {
   type Material,
   type ProjectAsset,
 } from "@/lib/store";
+import { Money, Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { SheetCells, SheetStatus, WasteWeekCard } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
@@ -66,8 +69,8 @@ const statuses = ["พร้อมใช้", "หมด", unset, negative];
 const none = <Muted as="span">—</Muted>;
 const blank = <Cell right>{none}</Cell>;
 /** What was sent and waits for the branch to confirm: a dash with nothing on its way. */
-const Transit = ({ n }: { n: number }) => (
-  <Cell right>{n ? qty(n) : none}</Cell>
+const Transit = ({ n }: { n: Quantity }) => (
+  <Cell right>{n.isZero() ? none : n.digits()}</Cell>
 );
 
 /** A row of the table: what was bought under its SKU (`times` 0: never), its ประเภทสินค้า,
@@ -78,7 +81,7 @@ const Transit = ({ n }: { n: number }) => (
 type Row = ProjectAsset & {
   type: string;
   material?: Material;
-  held: Record<string, number>;
+  held: Record<string, Quantity>;
   unset: boolean;
 };
 
@@ -118,9 +121,9 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         const row = bought.get(asset.key);
         // One row per item: bought under a second ประเภท, it adds to the first.
         if (row) {
-          row.paid += asset.paid;
+          row.paid = row.paid.plus(asset.paid);
           row.times += asset.times;
-          if (asset.qty !== null) row.qty = (row.qty ?? 0) + asset.qty;
+          if (asset.qty) row.qty = row.qty?.plus(asset.qty) ?? asset.qty;
         } else
           bought.set(asset.key, {
             ...asset,
@@ -139,7 +142,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           vendor: "",
           lastDate: "",
           qty: null,
-          paid: 0,
+          paid: Money.zero,
           times: 0,
           type: "วัสดุ",
         }),
@@ -162,14 +165,15 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
             ? branches.map((b) => [b, branchItem(db, b, material.id, today)])
             : [],
         );
-        const held = {
+        const zero = Quantity.zero(material?.unit);
+        const held: Row["held"] = {
           ...Object.fromEntries(
             places.map((p) => [
               placeLabel(p),
-              sheets.get(p)?.remaining ?? line?.at[p] ?? 0,
+              sheets.get(p)?.remaining ?? line?.at[p] ?? zero,
             ]),
           ),
-          [transit]: line?.inTransit ?? 0,
+          [transit]: line?.inTransit ?? zero,
         };
         return {
           ...row,
@@ -177,7 +181,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           unset:
             !!material &&
             [...sheets.values()].every((sheet) => !sheet.set) &&
-            Object.values(held).every((n) => n === 0),
+            Object.values(held).every((n) => n.isZero()),
         };
       })
       // A material deleted in Settings only while it has a figure or a purchase.
@@ -189,17 +193,16 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     (e.kind === "transfer" || e.kind === "stockAdjust") &&
     !!e.values.sku &&
     !ingredients.has(e.values.sku);
-  const totalOf = (row: Row) =>
-    Object.values(row.held).reduce((a, n) => a + n, 0);
+  const totalOf = (row: Row) => Quantity.sum(Object.values(row.held));
   /** A material's status; "" for anything else. */
   const statusOf = (row: Row) =>
     !row.material
       ? ""
       : row.unset
         ? unset
-        : totalOf(row) <= 0
-          ? "หมด"
-          : "พร้อมใช้";
+        : totalOf(row).isPositive()
+          ? "พร้อมใช้"
+          : "หมด";
   const types = [...new Set(rows.map((row) => row.type))];
   const word = search.trim().toLowerCase();
   const shown = rows.filter(
@@ -207,9 +210,9 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       (!type || row.type === type) &&
       (!status ||
         (status === negative
-          ? Object.values(row.held).some((n) => n < 0)
+          ? Object.values(row.held).some((n) => n.isNegative())
           : statusOf(row) === status)) &&
-      (!place || row.held[place] !== 0) &&
+      (!place || !row.held[place].isZero()) &&
       (!word ||
         [row.item, row.sku, row.detail, row.vendor].some((text) =>
           text.toLowerCase().includes(word),
@@ -219,25 +222,31 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     shown.length,
     [type, status, place, word].join("|"),
   );
-  const sum = (list: { paid: number }[]) =>
-    list.reduce((a, row) => a + row.paid, 0);
   const columns = [...what, ...where, ...cost, action];
   // A phone keeps the name and where it is.
   const wideOnly = ["SKU", "รายละเอียด / สเปก", ...cost];
-  const wide = (column: string) => wideOnly.includes(column) && "max-md:hidden";
+  const wide = (column: string) => wideOnly.includes(column) && "max-xl:hidden";
 
   return (
     <div className="flex flex-col gap-4">
       <Panel className={figureGrid} aria-label="สรุปวัสดุบรรจุภัณฑ์ของ Project">
         <Stat
-          label={`มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า ${shopProject}`}
-          value={baht(sum([...bought.values()]))}
-          note="ยอดจ่ายจริงเฉพาะวัสดุบรรจุภัณฑ์จาก Accounting ไม่รวมรายการที่ยกเลิก"
+          label={`มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า ${projectName(db.config, shopProject)}`}
+          value={Money.sum(
+            [...bought.values()].map((row) => row.paid),
+          ).format()}
         />
         <Stat
           label="วัสดุบรรจุภัณฑ์ที่ซื้อ"
-          value={`${qty(bought.size)} รายการ`}
-          note={`${qty(new Set([...bought.values()].map((row) => row.type)).size)} ประเภท`}
+          value={`${plainNumber(bought.size)} รายการ`}
+          note={
+            <Badge>
+              {plainNumber(
+                new Set([...bought.values()].map((row) => row.type)).size,
+              )}{" "}
+              ประเภท
+            </Badge>
+          }
         />
         {/* The page's jot button (the shell draws none here): a tile of the row, so it is
             as easy to find as the figures. */}
@@ -266,31 +275,40 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <TableFilter label="ประเภท">
-          <Select
-            variant="filter"
-            value={type}
-            onChange={setType}
-            options={[all, ...types.map((value) => ({ value }))]}
-          />
-        </TableFilter>
-        <TableFilter label="สถานะ">
-          <Select
-            variant="filter"
-            value={status}
-            onChange={setStatus}
-            options={[all, ...statuses.map((value) => ({ value }))]}
-          />
-        </TableFilter>
-        {/* The rows that hold something there (a balance that is not zero). */}
-        <TableFilter label="ที่เก็บ">
-          <Select
-            variant="filter"
-            value={place}
-            onChange={setPlace}
-            options={[all, ...[...heads, transit].map((value) => ({ value }))]}
-          />
-        </TableFilter>
+        {/* A phone: a label column and full-width selects. Wider: the three on one row. */}
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 max-md:basis-full md:flex md:gap-x-5">
+          <TableFilter label="ประเภท" className="max-md:contents">
+            <Select
+              variant="filter"
+              className="max-md:flex-1"
+              value={type}
+              onChange={setType}
+              options={[all, ...types.map((value) => ({ value }))]}
+            />
+          </TableFilter>
+          <TableFilter label="สถานะ" className="max-md:contents">
+            <Select
+              variant="filter"
+              className="max-md:flex-1"
+              value={status}
+              onChange={setStatus}
+              options={[all, ...statuses.map((value) => ({ value }))]}
+            />
+          </TableFilter>
+          {/* The rows that hold something there (a balance that is not zero). */}
+          <TableFilter label="ที่เก็บ" className="max-md:contents">
+            <Select
+              variant="filter"
+              className="max-md:flex-1"
+              value={place}
+              onChange={setPlace}
+              options={[
+                all,
+                ...[...heads, transit].map((value) => ({ value })),
+              ]}
+            />
+          </TableFilter>
+        </div>
       </div>
       <DayCard
         aria-label="รายการทั้งหมด"
@@ -311,6 +329,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
           columns={columns}
           right={[...heads, transit, "รวม", "จำนวนซื้อ", action]}
           wideOnly={wideOnly}
+          wideAt="xl"
           foot={
             shown.length > 0 && (
               <tr>
@@ -347,10 +366,10 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                 >
                   {row.sku || none}
                 </Cell>
-                <Cell className="font-semibold md:min-w-32">
+                <Cell className="min-w-28 font-semibold md:min-w-32">
                   {row.item || none}
                 </Cell>
-                <Cell className="min-w-24 max-md:hidden">
+                <Cell className="min-w-24 max-xl:hidden">
                   {row.detail || none}
                 </Cell>
                 {open ? (
@@ -390,9 +409,9 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                       tone={
                         row.unset
                           ? undefined
-                          : totalOf(row) <= 0
-                            ? "danger"
-                            : "success"
+                          : totalOf(row).isPositive()
+                            ? "success"
+                            : "danger"
                       }
                       className={cn(
                         "whitespace-nowrap",
@@ -408,21 +427,16 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                     <Cell>{none}</Cell>
                   </>
                 )}
-                <Cell className="min-w-24 max-md:hidden">
+                <Cell className="min-w-24 max-xl:hidden">
                   {row.vendor || none}
                 </Cell>
                 <Cell
                   className={cn("whitespace-nowrap", wide("วันที่ซื้อล่าสุด"))}
                 >
                   {row.times ? dateLabel(row.lastDate) : none}
-                  {row.times > 1 && (
-                    <span className="block text-caption text-text-secondary">
-                      ซื้อ {row.times} ครั้ง
-                    </span>
-                  )}
                 </Cell>
-                <Cell right className="max-md:hidden">
-                  {row.qty === null ? none : qty(row.qty)}
+                <Cell right className="max-xl:hidden">
+                  {row.qty?.digits() ?? none}
                 </Cell>
                 <Cell right className="py-1.5">
                   {row.sku ? (
@@ -448,7 +462,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
               >
                 {rows.length
                   ? "ไม่พบรายการที่ค้นหา"
-                  : `ยังไม่มีวัสดุบรรจุภัณฑ์ของ ${shopProject} เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting`}
+                  : `ยังไม่มีวัสดุบรรจุภัณฑ์ของ ${projectName(db.config, shopProject)} เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting`}
               </Cell>
             </tr>
           )}
@@ -457,11 +471,6 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       </DayCard>
       <WasteWeekCard db={db} sheet="materials" today={today} />
       <StockNotes ws={ws} title="บันทึกการจัดสรรและปรับยอด" pick={fedBy} />
-      <Caption>
-        {
-          "หนึ่งแถวคือหนึ่งรายการ ทั้งวัสดุจาก Settings และวัสดุบรรจุภัณฑ์ที่ซื้อเข้า Project จากหน้า Accounting โดยรวมทุกครั้งที่ซื้อไว้ในแถวเดียว ค่าใช้จ่ายประเภทอื่นยังอยู่ใน Accounting ยอดคลังกลางคือยอดซื้อเข้าลบยอดที่จัดสรรออก ระหว่างส่งคือของที่ส่งแล้วและรอสาขากดยืนยันรับ ช่องรวมนับของระหว่างส่งด้วย ตัวเลขสีแดงคือยอดติดลบ ยอดวัสดุของสาขาคือคงเหลือตามใบสต๊อกรายวันที่ผู้ดูแลสาขาบันทึก (ยอดยกมา + รับเข้า − ใช้ไป − ตัดจากยอดขายตามส่วนประกอบของสินค้าใน Settings) ตามหน่วยของวัสดุนั้น สถานะ ยังไม่ตั้งยอด คือวัสดุที่ยังไม่มีสาขาใดตั้งยอดและยังไม่เคยมีรับเข้าหรือใช้ไป ใต้ตัวเลขคือ Waste ของวันนี้และสาเหตุ วันที่ยังไม่บันทึกจะเป็นยอดล่าสุดที่ยกมา ไอคอนแก้ไขท้ายแถวเปิดช่องยอดคงเหลือของคลังกลางและแต่ละสาขาในแถว พร้อมปุ่มบันทึกและยกเลิก ใช้วันที่ปัจจุบันอัตโนมัติ ยอดที่ตั้งเป็นยอดสิ้นวันนั้นและคงอยู่แม้มีการตั้งยอดหรือบันทึกย้อนหลัง บันทึกการจัดสรรและปรับยอดท้ายหน้าแก้ไขหรือลบได้ เนื้อและวัตถุดิบอยู่ที่หน้า Stock"
-        }
-      </Caption>
     </div>
   );
 }

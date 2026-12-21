@@ -9,7 +9,7 @@ import { DatabaseErrorToast, Toast } from "@/components/molecules/Toast";
 import { AppSidebar } from "@/components/organisms/workspace/AppSidebar";
 import { Composer } from "@/components/organisms/workspace/Composer";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { descriptionFor, pages } from "@/lib/nav";
+import { pages } from "@/lib/nav";
 import { kindsForPage, titles } from "@/lib/store";
 
 /** The layout of every signed-in page: the sidebar (a top bar and bottom tabs on a phone)
@@ -24,15 +24,16 @@ export function WorkspaceShell({
   children: ReactNode;
 }) {
   const page = pages[ws.tab];
-  const paragon = ws.tab === "paragonFinance";
-  const kinds = kindsForPage(ws.account, paragon ? "accounting" : ws.tab);
+  const kinds = kindsForPage(
+    ws.account,
+    ws.tab === "projectFinance" ? "accounting" : ws.tab,
+  );
   return (
     <div className="grid min-h-dvh grid-cols-[256px_minmax(0,1fr)] items-start bg-bg text-body text-text-primary tabular-nums max-lg:block">
       <AppSidebar ws={ws} />
       <main className="mx-auto flex w-full min-w-0 flex-col gap-6 px-8 pt-7 pb-16 max-lg:gap-4 max-lg:px-4 max-lg:pt-5 max-lg:pb-24">
         <PageHeading
           title={page.label}
-          description={descriptionFor(ws.account, ws.tab)}
           action={
             // Lots and the Owner's Inventory draw their own jot buttons on the page; Overview,
             // Daily Log and Settings have none.
@@ -51,7 +52,7 @@ export function WorkspaceShell({
                     variant="primary"
                     // Not while the seed stands in for the server payload: a form would read it.
                     disabled={!ws.loaded}
-                    // `jot` presets the project of Finance's and Paragon Finance's forms.
+                    // `jot` presets the project of Finance's and a project Finance's forms.
                     onClick={() => ws.jot({ kind })}
                   >
                     {titles[kind]}
@@ -65,7 +66,7 @@ export function WorkspaceShell({
         {!ws.loaded ? (
           <LoadingPanel />
         ) : (
-          <div key={ws.tab} className="animate-fade-in">
+          <div key={`${ws.tab}/${ws.project}`} className="animate-fade-in">
             {children}
           </div>
         )}

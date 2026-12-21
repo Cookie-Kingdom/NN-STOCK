@@ -88,7 +88,7 @@ export function EditCell({
         // Reserve every choice plus the chevron before useStableColumns locks the widths.
         <span
           aria-hidden
-          className="invisible grid min-w-28 pr-10 pl-2 text-body-sm whitespace-nowrap max-md:text-body [&>*]:col-start-1 [&>*]:row-start-1"
+          className="invisible grid min-w-28 pr-10 pl-2 text-body-sm whitespace-nowrap max-md:text-body pointer-coarse:text-body [&>*]:col-start-1 [&>*]:row-start-1"
         >
           <span>{readValue || placeholder}</span>
           {options.map((option) => (

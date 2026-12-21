@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
@@ -25,6 +25,7 @@ import {
   type Figure,
   type Figures,
 } from "@/components/organisms/shared/formParts";
+import { AddItemDialog } from "@/components/organisms/owner/MaterialsDialog";
 import {
   lotLabel,
   noteAmount,
@@ -44,12 +45,26 @@ import type {
 } from "@/components/organisms/workspace/useWorkspace";
 import { attachmentsOf } from "@/lib/attachment-name";
 import { saveAttachment } from "@/lib/attachment-store";
-import { baht, qty, thaiDay } from "@/lib/format";
-import { attachmentFolder, defaults, fields, type Field } from "@/lib/forms";
+import { plainNumber, thaiDay } from "@/lib/format";
+import { Money, Quantity, Weight, kgUnit } from "@/lib/units";
+import {
+  attachmentFolder,
+  defaults,
+  dropFiltered,
+  fields,
+  type Field,
+} from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLots,
+  branchItem,
   capacityWarning,
+  sameKg,
+  centralMeatStock,
+  centralPlace,
+  foodivaPlace,
+  placeLabel,
+  places,
   defaultRound,
   dispatchLines,
   isProductKey,
@@ -86,10 +101,6 @@ import {
 } from "@/lib/store";
 import { ledgerStatuses } from "@/lib/store/ledger";
 import { cn } from "@/lib/utils";
-
-/** A kg the web works out, as typed into a field: at most two decimals. */
-const kgValue = (x: number) => String(Math.round(x * 100) / 100);
-const kgText = (x: number) => `${qty(x)} กก.`;
 
 /** The workspace's dialogs, floating over the page so it stays where it was: the note being
  *  jotted, and the confirm a 「ลบ」 opens. */
@@ -146,7 +157,6 @@ function DraftDialog({ ws }: { ws: Workspace }) {
         onClose={ws.closeDraft}
       />
     );
-  // 「บันทึกและจดต่อ」 bumps `seq`: a fresh form in a fresh dialog.
   return (
     <NoteForm
       key={draft.seq}
@@ -158,7 +168,7 @@ function DraftDialog({ ws }: { ws: Workspace }) {
   );
 }
 
-/** The step between 「ลบ」 and the delete: which note it is, what follows, and focus on
+/** The step between 「ลบ」 and the delete: which note it is, and focus on
  *  「ยกเลิก」. Confirming deletes as before, with 「เลิกทำ」 on the toast. */
 function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
   const { db } = ws;
@@ -185,7 +195,10 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
       onClose={close}
     >
       <div className="flex flex-col gap-4 px-6.5 pt-3 pb-6 max-md:px-4 max-md:pb-4">
-        <dl className="m-0 flex flex-col gap-2 rounded-md border border-border bg-bg px-4 py-3">
+        <dl
+          id={textId}
+          className="m-0 flex flex-col gap-2 rounded-md border border-border bg-bg px-4 py-3"
+        >
           {rows.map(([label, value]) => (
             <div key={label} className="flex items-baseline gap-3">
               <dt className="w-20 shrink-0 text-body-sm text-text-secondary">
@@ -197,9 +210,6 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
             </div>
           ))}
         </dl>
-        <p id={textId} className="m-0 text-body-sm text-text-secondary">
-          ตัวเลขที่คิดจากบันทึกนี้จะเปลี่ยนตาม บันทึกที่ลบยังดูได้ใน Daily Log
-        </p>
         <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
           <Button tone="danger" data-autofocus onClick={close}>
             ยกเลิก
@@ -243,7 +253,9 @@ function NoteForm({
     ? account
     : target.role === "branch" && !target.actor
       ? { role: "branch", branch: target.branch }
-      : { role: "owner" };
+      : account.role === "manager"
+        ? account
+        : { role: "owner" };
   // Newest first. A PO kind goes on a PO เนื้อ, the other lot kinds on a PO รมควัน.
   // A branch's receipt lists no old lot: one holds no stock, so its receipt adds none.
   // An archived PO is offered to no new note; an edit on one keeps it (the picker adds `lotId`).
@@ -281,20 +293,22 @@ function NoteForm({
         lineId ||
         (lines.length > 1
           ? (
-              lines.find(
-                (l) => remainingKg(db, lot, target?.id, l.id) > 0.005,
+              lines.find((l) =>
+                remainingKg(db, lot, target?.id, l.id).isPositive(),
               ) ?? lines[0]
             ).id
           : undefined);
       const left = remainingKg(db, lot, target?.id, line);
       return {
         ...(line && { lineId: line }),
-        ...(left > 0 && { dispatchKg: kgValue(left) }),
+        ...(left.isPositive() && { dispatchKg: String(left.rounded().value) }),
       };
     }
     if (kind === "ownerWasteReceive") {
       const waste = poTerms(db, lot).wasteKg;
-      return waste > 0 ? { receivedKg: kgValue(waste) } : {};
+      return waste.isPositive()
+        ? { receivedKg: String(waste.rounded().value) }
+        : {};
     }
     return {};
   };
@@ -315,7 +329,9 @@ function NoteForm({
       v.item = skuName(db, v.sku, v.item);
     // A dispatch saved with one PO เนื้อ (poLotId) opens as one line.
     if (kind === "dispatch" && !v.poLines && v.poLotId)
-      v.poLines = JSON.stringify(dispatchLines(v));
+      v.poLines = JSON.stringify(
+        dispatchLines(v).map((line) => ({ ...line, kg: line.kg.value })),
+      );
     return v;
   });
   /** A dispatch keeps only the PO เนื้อ rows whose line is of the raw kind its PO รมควัน line
@@ -385,16 +401,28 @@ function NoteForm({
   const set = (key: string, value: string) => {
     typed.current.add(key);
     setValues((last) => {
-      const v = { ...last, [key]: value };
+      // Another ประเภทสินค้า drops a รายการ picked of the old one.
+      const v = dropFiltered(visible, { ...last, [key]: value }, key);
       if (kind !== "dispatch" || key !== "lineId") return v;
       // Another line of the PO รมควัน: the kg it has left, and PO เนื้อ of its raw kind.
       if (!typed.current.has("dispatchKg")) {
         const left = remainingKg(db, lotId, target?.id, value || undefined);
-        v.dispatchKg = left > 0 ? kgValue(left) : "";
+        v.dispatchKg = left.isPositive() ? String(left.rounded().value) : "";
       }
       return keepRaw(v, lotId);
     });
   };
+  /** 「+ เพิ่มสินค้า」 of an expense's รายการ: the text typed when it was pressed, null when the
+   *  add form is closed; its field takes the focus back then (no keyboard on a touch screen). */
+  const [adding, setAdding] = useState<string | null>(null);
+  const itemField = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    const field = itemField.current;
+    if (adding !== null || !field) return;
+    itemField.current = null;
+    if (matchMedia("(pointer: coarse)").matches) field.inputMode = "none";
+    field.focus();
+  }, [adding]);
   const onFile = (key: string, picked: File[]) =>
     setFiles((last) => ({ ...last, [key]: picked }));
 
@@ -408,8 +436,10 @@ function NoteForm({
           (p) => !p.removed || typedPeople.some((row) => productQty(p, row)),
         ),
       )
-    : noteFigures(kind, db, lotId, values, target);
+    : noteFigures(kind, db, lotId, values, date, target);
   const size = figures || shown.length > 8 ? "lg" : "md";
+  // No rail while there is nothing to show in it (e.g. no round picked yet).
+  const rail = figures?.rows.length || figures?.note ? figures : null;
   // A sale's products are not jotted only when none has a count (as `mutate` lists them).
   const core = visible.filter(
     (f) => f.core && !(counts.includes(f) && counts.some((x) => values[x.key])),
@@ -420,7 +450,7 @@ function NoteForm({
       ? salePreview(db, branch, values, date, target)
       : [];
 
-  const save = async (again: boolean) => {
+  const save = async () => {
     setError("");
     const next = await run(async () => {
       const input: Values = { ...values };
@@ -470,178 +500,199 @@ function NoteForm({
     ws.setToast(
       `${target ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}${notes.length > 1 ? ` ${notes.length} รายการ` : ""}${missing ? ` · ${missingText} ${missing} ช่อง` : ""}`,
     );
-    if (again) ws.jot({ kind, lotId: saved.at(-1)?.lotId, date });
-    else ws.closeDraft();
+    ws.closeDraft();
   };
 
   return (
-    <Dialog
-      size={size}
-      // Not while saving: the save closes (or reopens) the form itself when it lands.
-      onClose={saving ? () => {} : ws.closeDraft}
-      title={`${target ? "แก้ไข: " : ""}${titles[kind]}${
-        // A meat transfer has no lot picker: the title says which PO รมควัน.
-        kind === "transfer" && lotId
-          ? ` · เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`
-          : ""
-      }`}
-      subtitle={[
-        target && `แก้ไขบันทึกของ ${thaiDay(target.date)}`,
-        lotId && lotLabel(db, lotId),
-        !target && date && fullDay(date),
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-    >
-      <form
-        aria-label="จดบันทึก"
-        noValidate
-        className="flex min-h-0 flex-auto flex-col"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save(false);
-        }}
+    <>
+      <Dialog
+        size={size}
+        // Not while saving: the save closes the form itself when it lands.
+        onClose={saving ? () => {} : ws.closeDraft}
+        title={`${target ? "แก้ไข: " : ""}${
+          kind === "transfer" && (lotId || values.meatType)
+            ? "จัดสรรเนื้อ"
+            : titles[kind]
+        }${
+          // A meat transfer has no lot picker: the title says which PO รมควัน.
+          kind === "transfer" && lotId
+            ? ` · เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`
+            : ""
+        }`}
+        subtitle={[
+          target && `แก้ไขบันทึกของ ${thaiDay(target.date)}`,
+          lotId && lotLabel(db, lotId),
+          !target && date && fullDay(date),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       >
-        {/* With a rail the form and the rail scroll on their own from md up; below md they
-            stack in one scroll area, the rail as a box under the form. */}
-        <div
-          className={cn(
-            "min-h-0 flex-auto overflow-auto",
-            figures &&
-              "md:grid md:grid-cols-[minmax(0,1fr)_17.5rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden",
-          )}
+        <form
+          aria-label="จดบันทึก"
+          noValidate
+          className="flex min-h-0 flex-auto flex-col"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
         >
-          <div className="flex flex-col gap-5 p-6.5 max-md:p-4 md:overflow-auto">
-            <FieldSections
-              whenTitle={info.lot ? "เมื่อไร และของ PO ไหน" : undefined}
-              shown={shown}
-              narrow={size === "md"}
-              when={
-                <>
-                  <FormField label="วันที่">
-                    <DatePicker
-                      title="วันที่"
-                      max={today}
-                      value={date}
-                      onChange={setDate}
-                    />
-                  </FormField>
-                  {info.lot && (
-                    <FormField
-                      label={info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}
-                    >
-                      <SearchSelect
-                        value={lotId}
-                        onChange={pickLot}
-                        placeholder={
-                          !lots.length
-                            ? `ยังไม่มี ${info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}`
-                            : undefined
-                        }
-                        options={[
-                          // An edit moves a note to another lot; it never clears one.
-                          ...(info.lot === "optional" && !target?.lotId
-                            ? [{ value: "", label: "ไม่ระบุ PO รมควัน" }]
-                            : []),
-                          ...(lotId && !lots.some((lot) => lot.id === lotId)
-                            ? [{ value: lotId, label: lotLabel(db, lotId) }]
-                            : []),
-                          ...lots.map((lot) => ({
-                            value: lot.id,
-                            label: lot.poId,
-                          })),
-                        ]}
+          {/* With a rail the form and the rail scroll on their own from md up; below md they
+            stack in one scroll area, the rail as a box under the form. */}
+          <div
+            className={cn(
+              "min-h-0 flex-auto overflow-auto",
+              rail &&
+                "md:grid md:grid-cols-[minmax(0,1fr)_17.5rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden",
+            )}
+          >
+            <div className="flex flex-col gap-5 p-6.5 max-md:p-4 md:overflow-auto">
+              <FieldSections
+                whenTitle={info.lot ? "เมื่อไร และของ PO ไหน" : undefined}
+                shown={shown}
+                narrow={size === "md"}
+                when={
+                  <>
+                    <FormField label="วันที่">
+                      <DatePicker
+                        title="วันที่"
+                        max={today}
+                        value={date}
+                        onChange={setDate}
                       />
                     </FormField>
-                  )}
-                </>
-              }
-              render={(f, first) =>
-                f.type === "poLines" ? (
-                  <PoLinesControl
-                    key={f.key}
-                    field={f}
-                    db={db}
-                    lotId={lotId}
-                    values={values}
-                    set={set}
-                    exceptId={target?.id}
-                  />
-                ) : f === counts[0] ? (
-                  <SaleRowsControl
-                    key={f.key}
-                    fields={counts}
-                    values={values}
-                    set={set}
-                    autoFocus={first}
-                    preview={preview}
-                  />
-                ) : multi && f.key === "influencer" ? (
-                  <GiftRowsControl
-                    key={f.key}
-                    fields={visible.filter((x) => isGiftKey(x.key))}
-                    rows={people}
-                    write={setPeople}
-                  />
-                ) : (
-                  <EntryFieldControl
-                    key={f.key}
-                    field={f}
-                    autoFocus={first}
-                    values={values}
-                    set={set}
-                    files={files[f.key]}
-                    onFile={onFile}
-                    onFileError={setError}
-                  />
-                )
-              }
-            />
+                    {info.lot && (
+                      <FormField
+                        label={info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}
+                      >
+                        <SearchSelect
+                          value={lotId}
+                          onChange={pickLot}
+                          placeholder={
+                            !lots.length
+                              ? `ยังไม่มี ${info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}`
+                              : undefined
+                          }
+                          options={[
+                            // An edit moves a note to another lot; it never clears one.
+                            ...(info.lot === "optional" && !target?.lotId
+                              ? [{ value: "", label: "ไม่ระบุ PO รมควัน" }]
+                              : []),
+                            ...(lotId && !lots.some((lot) => lot.id === lotId)
+                              ? [{ value: lotId, label: lotLabel(db, lotId) }]
+                              : []),
+                            ...lots.map((lot) => ({
+                              value: lot.id,
+                              label: lot.poId,
+                            })),
+                          ]}
+                        />
+                      </FormField>
+                    )}
+                  </>
+                }
+                render={(f, first) =>
+                  f.type === "poLines" ? (
+                    <PoLinesControl
+                      key={f.key}
+                      field={f}
+                      db={db}
+                      lotId={lotId}
+                      values={values}
+                      set={set}
+                      exceptId={target?.id}
+                    />
+                  ) : f === counts[0] ? (
+                    <SaleRowsControl
+                      key={f.key}
+                      fields={counts}
+                      values={values}
+                      set={set}
+                      autoFocus={first}
+                      preview={preview}
+                    />
+                  ) : multi && f.key === "influencer" ? (
+                    <GiftRowsControl
+                      key={f.key}
+                      fields={visible.filter((x) => isGiftKey(x.key))}
+                      rows={people}
+                      write={setPeople}
+                    />
+                  ) : (
+                    <EntryFieldControl
+                      key={f.key}
+                      field={f}
+                      autoFocus={first}
+                      values={values}
+                      set={set}
+                      files={files[f.key]}
+                      onFile={onFile}
+                      onFileError={setError}
+                      add={
+                        kind === "expense" && f.key === "item"
+                          ? {
+                              label: "+ เพิ่มสินค้า",
+                              onAdd: (typed, field) => {
+                                itemField.current = field;
+                                setAdding(typed);
+                              },
+                            }
+                          : undefined
+                      }
+                    />
+                  )
+                }
+              />
+            </div>
+            {rail && (
+              <FiguresPanel
+                figures={rail}
+                className="p-6.5 max-md:m-4 max-md:rounded-lg max-md:border max-md:border-border max-md:p-4 md:overflow-auto md:border-l md:border-border"
+              />
+            )}
           </div>
-          {figures && (
-            <FiguresPanel
-              figures={figures}
-              className="p-6.5 max-md:m-4 max-md:rounded-lg max-md:border max-md:border-border max-md:p-4 md:overflow-auto md:border-l md:border-border"
-            />
-          )}
-        </div>
-        <FormFooter
-          stack={size === "md"}
-          missing={
-            core.length
-              ? notes.reduce(
-                  (a, row) =>
-                    a +
-                    core.filter((f) => !(row[f.key] ?? values[f.key])).length,
-                  0,
-                )
-              : undefined
-          }
-          blocked={gap && `บันทึกไม่ได้ เพราะ${gap}`}
-          error={error}
-        >
-          <Button
-            tone="danger"
-            variant="link"
-            className="min-h-11 px-2"
-            disabled={saving}
-            onClick={ws.closeDraft}
+          <FormFooter
+            stack={size === "md"}
+            missing={
+              core.length
+                ? notes.reduce(
+                    (a, row) =>
+                      a +
+                      core.filter((f) => !(row[f.key] ?? values[f.key])).length,
+                    0,
+                  )
+                : undefined
+            }
+            blocked={gap && `บันทึกไม่ได้ เพราะ${gap}`}
+            error={error}
           >
-            ยกเลิก
-          </Button>
-          {!target && (
             <Button
-              tone="success"
-              disabled={saving || !!gap}
-              onClick={() => save(true)}
+              tone="danger"
+              variant="link"
+              className="min-h-11 px-2"
+              disabled={saving}
+              onClick={ws.closeDraft}
             >
-              บันทึกและจดต่อ
+              ยกเลิก
             </Button>
-          )}
-          <SaveButton saving={saving} disabled={!!gap} />
-        </FormFooter>
-      </form>
-    </Dialog>
+            <SaveButton saving={saving} disabled={!!gap} />
+          </FormFooter>
+        </form>
+      </Dialog>
+      {/* Beside the note's dialog, not in it: its form would submit the note's. */}
+      {adding !== null && (
+        <AddItemDialog
+          ws={ws}
+          name={adding}
+          itemType={values.itemType}
+          onAdded={({ item, itemType }) => {
+            set("item", item);
+            set("itemType", itemType);
+            setAdding(null);
+          }}
+          onClose={() => setAdding(null)}
+        />
+      )}
+    </>
   );
 }
 
@@ -651,15 +702,18 @@ const isGiftKey = (key: string) =>
 
 /** 「ตัวเลขสรุป」 of a gift-box form: the people typed so far and what they get in all. */
 function giftFigures(rows: Values[], list: Product[]): Figures {
-  const fees = rows.reduce((a, row) => a + (Number(row.shippingFee) || 0), 0);
+  const fees = Money.sum(rows.map((row) => Money.of(Number(row.shippingFee))));
   return {
     rows: [
-      { label: "จำนวนคน", value: `${qty(rows.length)} คน` },
+      { label: "จำนวนคน", value: `${plainNumber(rows.length)} คน` },
       ...list.map((product) => ({
         label: list.length > 1 ? product.name : "กล่องที่แจก",
-        value: `${qty(rows.reduce((a, row) => a + productQty(product, row), 0))} ${product.unit}`,
+        value: Quantity.sum(
+          rows.map((row) => Quantity.of(productQty(product, row))),
+          product.unit,
+        ).format(),
       })),
-      { label: "ค่าส่ง", value: baht(fees), rule: true },
+      { label: "ค่าส่ง", value: fees.format(), rule: true },
     ],
   };
 }
@@ -791,7 +845,6 @@ function SaleRowsControl({
   const none = !counts.some((f) => values[f.key]);
   const grid =
     "grid grid-cols-[minmax(0,1fr)_6rem_2.75rem_auto] gap-2 max-md:grid-cols-[minmax(0,1fr)_4.5rem_2.5rem_auto]";
-  const signed = (x: number) => `${x < 0 ? "−" : ""}${qty(Math.abs(x))}`;
   return (
     <div className={fieldClassName(true, "flex flex-col gap-2")}>
       {/* The controls name themselves; these head the columns for the eye. */}
@@ -873,20 +926,21 @@ function SaleRowsControl({
                 <span className="[overflow-wrap:anywhere]">{line.name}</span>
                 {line.weigh ? (
                   <span className="col-span-2 text-right text-text-secondary">
-                    ไม่ตัดอัตโนมัติ · ชั่งแล้วกรอกน้ำหนักที่ใช้ไปเองในหน้า Stock
+                    ไม่ตัดอัตโนมัติ
                   </span>
                 ) : (
                   <>
                     <span className="text-right text-text-secondary">
-                      ตัด {qty(line.take)} {line.unit}
+                      ตัด {line.take.format()}
                     </span>
                     <span
                       className={cn(
                         "text-right font-medium",
-                        line.left < 0 && "text-danger",
+                        line.left.isNegative() && "text-danger",
                       )}
                     >
-                      เหลือ {signed(line.left)} {line.unit}
+                      เหลือ {line.left.isNegative() && "−"}
+                      {line.left.abs().format()}
                     </span>
                   </>
                 )}
@@ -919,19 +973,20 @@ function formLines(json = ""): Line[] {
  *  An empty dispatchKg becomes the lines' total (mutate fills it in). */
 function lineCheck(values: Values) {
   const rows = formLines(values.poLines);
-  const total = rows.reduce((a, row) => a + (Number(row.kg) || 0), 0);
-  const target = Number(values.dispatchKg) || 0;
-  const left = target - total;
-  const even = !target || Math.abs(left) < 0.005;
+  const total = Quantity.sum(
+    rows.map((row) => Weight.of(Number(row.kg))),
+    kgUnit,
+  );
+  const target = Weight.of(Number(values.dispatchKg));
+  const left = target.minus(total);
+  const even = target.isZero() || sameKg(total, target);
   const gap = !rows.length
     ? "ยังไม่ได้เลือก PO เนื้อ"
     : even
       ? rows.every((row) => row.poLotId && row.kg.trim())
         ? ""
         : "บรรทัด PO เนื้อยังไม่ครบ"
-      : left > 0
-        ? `ขาด ${kgText(left)}`
-        : `เกิน ${kgText(-left)}`;
+      : `${left.isPositive() ? "ขาด" : "เกิน"} ${left.abs().format()}`;
   return { total, target, gap };
 }
 
@@ -942,19 +997,73 @@ function noteFigures(
   db: Database,
   lotId: string,
   v: Values,
+  date: string,
   target?: Entry,
 ): Figures | null {
   const typed = (key: string) => v[key] && Number.isFinite(Number(v[key]));
+  if (kind === "transfer" && !lotId && v.meatType) {
+    // What each place holds of the meat now (without the note being edited) and after this.
+    const rest = target
+      ? { ...db, entries: db.entries.filter((e) => e.id !== target.id) }
+      : db;
+    const typedKg = Weight.parse(v.qty ?? "");
+    const kg = typeof typedKg === "string" ? null : typedKg;
+    const place = (at: string | undefined, sign: 1 | -1): Figures["rows"] => {
+      if (!at || !places.includes(at))
+        return [
+          { label: "คงเหลือตอนนี้", value: "—" },
+          { label: "หลังจัดสรร", value: "—" },
+        ];
+      const now =
+        at === centralPlace
+          ? centralMeatStock(rest, v.meatType)
+          : branchItem(rest, at, v.meatType, date).remaining;
+      const after = kg && (sign > 0 ? now.plus(kg) : now.minus(kg));
+      return [
+        // Blue for what is held now; red where it drops, green where it grows.
+        {
+          label: `${placeLabel(at)} คงเหลือตอนนี้`,
+          value: now.format(),
+          tone: "primary",
+        },
+        {
+          label: `${placeLabel(at)} หลังจัดสรร`,
+          // Below zero is refused on save (balanceBlock): say how much is missing.
+          value: !after
+            ? "—"
+            : after.isNegative() && after.lt(now)
+              ? `ไม่พอ ขาด ${after.abs().format()}`
+              : after.format(),
+          tone:
+            !after || after.compare(now) === 0
+              ? undefined
+              : after.lt(now)
+                ? "danger"
+                : "success",
+        },
+      ];
+    };
+    const [toNow, ...toRest] = place(v.to, 1);
+    // An old note's Foodiva (or none) is คลังกลาง, as `mutate` reads it.
+    const from = !v.from || v.from === foodivaPlace ? centralPlace : v.from;
+    return {
+      rows: [...place(from, -1), { ...toNow, rule: true }, ...toRest],
+    };
+  }
   if (kind === "dispatch") {
     // Whether the PO เนื้อ lines add up, and what the PO รมควัน has room for.
     const lines = lineCheck(v);
     const kg = lines.target;
     const line = v.lineId || undefined;
     const room = lotId ? remainingKg(db, lotId, target?.id, line) : null;
+    const after = room?.minus(kg);
     return {
       rows: [
-        { label: "น้ำหนักรวมจาก PO เนื้อ", value: kgText(lines.total) },
-        { label: "น้ำหนักที่ส่ง", value: kg ? kgText(kg) : "—" },
+        { label: "น้ำหนักรวมจาก PO เนื้อ", value: lines.total.format() },
+        {
+          label: "น้ำหนักที่ส่ง",
+          value: kg.isZero() ? "—" : kg.format(),
+        },
         {
           label: "ส่วนต่าง",
           value: lines.gap || "ครบ",
@@ -962,13 +1071,13 @@ function noteFigures(
         },
         {
           label: "PO รมควันรับได้อีก",
-          value: room === null ? "—" : kgText(room),
+          value: room?.format({ signed: true }) ?? "—",
           rule: true,
         },
         {
           label: "คงเหลือหลังส่งรอบนี้",
-          value: room === null ? "—" : kgText(room - kg),
-          tone: room !== null && room - kg < 0 ? "warning" : undefined,
+          value: after?.format({ signed: true }) ?? "—",
+          tone: after?.isNegative() ? "warning" : undefined,
         },
       ],
       note:
@@ -982,25 +1091,23 @@ function noteFigures(
     const round = lotId
       ? roundsOf(db, lotId).find((r) => r.dispatch.id === v.dispatchId)
       : undefined;
-    if (!round)
-      return { rows: [], note: "ตัวเลขจะขึ้นเมื่อเลือกรอบส่งไปรมควัน" };
+    if (!round) return { rows: [] };
     if (kind === "cmReceive") {
-      const got = typed("receivedKg") ? Number(v.receivedKg) : null;
-      const diff = got === null ? 0 : got - round.sentKg;
-      const same = Math.abs(diff) < 0.005;
+      const got = typed("receivedKg") ? Weight.of(Number(v.receivedKg)) : null;
+      const diff = got?.minus(round.sentKg);
+      const same = got && sameKg(got, round.sentKg);
       return {
         rows: [
-          { label: "น้ำหนักที่ส่งรอบนี้", value: kgText(round.sentKg) },
-          { label: "น้ำหนักรับจริง", value: got === null ? "—" : kgText(got) },
+          { label: "น้ำหนักที่ส่งรอบนี้", value: round.sentKg.format() },
+          { label: "น้ำหนักรับจริง", value: got?.format() ?? "—" },
           {
             label: "ส่วนต่างจากที่ส่ง",
-            value:
-              got === null
-                ? "—"
-                : same
-                  ? "ตรงกัน"
-                  : `${diff > 0 ? "+" : "−"}${kgText(Math.abs(diff))}`,
-            tone: got === null ? undefined : same ? "success" : "warning",
+            value: !diff
+              ? "—"
+              : same
+                ? "ตรงกัน"
+                : `${diff.isPositive() ? "+" : "−"}${diff.abs().format()}`,
+            tone: !diff ? undefined : same ? "success" : "warning",
             rule: true,
           },
         ],
@@ -1008,31 +1115,31 @@ function noteFigures(
     }
     // The base: what Chef House received this round, else what was sent.
     const base = round.received ? round.receivedKg : round.sentKg;
-    const smoked = typed("smokedKg") ? Number(v.smokedKg) : null;
-    const waste = smoked === null ? 0 : base - smoked;
+    const smoked = typed("smokedKg") ? Weight.of(Number(v.smokedKg)) : null;
+    const waste = smoked && base.minus(smoked);
     return {
       rows: [
         {
           label: round.received
             ? "น้ำหนักที่ Chef House รับ"
             : "น้ำหนักที่ส่งรอบนี้",
-          value: kgText(base),
+          value: base.format(),
         },
         {
           label: "น้ำหนักหลังรมควัน",
-          value: smoked === null ? "—" : kgText(smoked),
+          value: smoked?.format() ?? "—",
         },
         {
           label: "Waste",
-          value: smoked === null ? "—" : kgText(waste),
+          value: waste?.format({ signed: true }) ?? "—",
           rule: true,
         },
         {
           label: "Waste %",
           value:
-            smoked === null || base <= 0
-              ? "—"
-              : `${qty((waste / base) * 100)}%`,
+            waste && base.isPositive()
+              ? `${plainNumber((waste.value / base.value) * 100)}%`
+              : "—",
         },
       ],
     };
@@ -1044,10 +1151,10 @@ function noteFigures(
       target?.values,
       v.itemType === ingredientType,
     );
-    const amount = Number(v.amount) || 0;
+    const amount = Money.of(Number(v.amount));
     // As the ledger reads a row: a status typed, else paid once it has an amount.
     const status = (v.status ||
-      (amount ? "paid" : "pending")) as keyof typeof ledgerStatuses;
+      (amount.isZero() ? "pending" : "paid")) as keyof typeof ledgerStatuses;
     return {
       rows: [
         // Only an item with a code (a material, an ingredient); a ledger item has none.
@@ -1064,39 +1171,46 @@ function noteFigures(
         },
         {
           label: "ยอดค้างจ่าย",
-          value: baht(status === "pending" ? amount : 0),
-          tone: status === "pending" && amount ? "warning" : undefined,
+          value: (status === "pending" ? amount : Money.zero).format(),
+          tone:
+            status === "pending" && !amount.isZero() ? "warning" : undefined,
         },
       ],
     };
   }
   if (kind === "pay") {
-    const amount = Number(v.amount) || 0;
-    const rows: Figure[] = [{ label: "ยอดจ่ายครั้งนี้", value: baht(amount) }];
-    if (!v.supplier)
-      return { rows, note: "ยอดค้างจ่ายก่อนและหลังจ่ายจะขึ้นเมื่อใส่ผู้ขาย" };
+    const money = (values: Values | undefined, key: string) =>
+      Money.of(Number(values?.[key]));
+    const amount = money(v, "amount");
+    const rows: Figure[] = [
+      { label: "ยอดจ่ายครั้งนี้", value: amount.format() },
+    ];
+    if (!v.supplier) return { rows };
     const balance = supplierBalances(db).find((b) => b.supplier === v.supplier);
     // An edit: the saved balance already counts this payment (and its bill), so take the
     // saved one back out before laying what is typed over it.
     const own =
       balance && target?.values.supplier === v.supplier
-        ? (Number(target.values.amount) || 0) -
-          (Number(target.values.fullAmount) || 0)
-        : 0;
-    const before = (balance?.left ?? 0) + own + (Number(v.fullAmount) || 0);
-    const after = before - amount;
+        ? money(target?.values, "amount").minus(
+            money(target?.values, "fullAmount"),
+          )
+        : Money.zero;
+    const before = (balance?.left ?? Money.zero)
+      .plus(own)
+      .plus(money(v, "fullAmount"));
+    const after = before.minus(amount);
     return {
       rows: [
         ...rows,
         {
           label: `ยอดค้างจ่าย ${v.supplier} ก่อนจ่าย`,
-          value: baht(before),
+          value: before.format(),
           rule: true,
         },
         {
           label: "ยอดค้างจ่ายหลังจ่าย",
-          value: baht(after),
-          tone: after > 0 ? "warning" : "success",
+          value: after.format(),
+          tone: after.isPositive() ? "warning" : "success",
         },
       ],
     };
@@ -1134,7 +1248,7 @@ function PoLinesControl({
     row.poLotId ? choiceOf(row.poLotId, row.poLineId) : "";
   const held = (poLotId: string, poLineId = "L1") =>
     poInfo(db, poLotId, exceptId).lines.find((line) => line.id === poLineId)
-      ?.heldKg ?? 0;
+      ?.heldKg ?? Weight.zero;
   // The PO lines of the raw kind the PO รมควัน line sends (every kind with no PO รมควัน) with
   // meat left, unless a row already names one.
   const raw = lotId ? orderLine(db, lotId, values.lineId)?.meatType : undefined;
@@ -1148,14 +1262,14 @@ function PoLinesControl({
         label: [
           lotLabel(db, lot.id),
           lines.length > 1 && meatTypeName(db.config, line.meatType),
-          `${qty(held(lot.id, line.id))} กก.`,
+          held(lot.id, line.id).format(),
         ]
           .filter(Boolean)
           .join(" · "),
         offered:
           !archived.has(lot.id) &&
           (!raw || line.meatType === raw) &&
-          held(lot.id, line.id) > 0.005,
+          held(lot.id, line.id).isPositive(),
       }));
     })
     .filter(
@@ -1165,15 +1279,15 @@ function PoLinesControl({
   const pick = (index: number, choice: string) => {
     const [poLotId = "", poLineId] = choice ? choice.split("|") : [];
     const kg = poLotId
-      ? kgValue(
+      ? String(
           prefillLineKg(
             db,
             poLotId,
             rows.filter((_, i) => i !== index),
-            Number(values.dispatchKg) || null,
+            Weight.of(Number(values.dispatchKg)),
             exceptId,
             poLineId,
-          ),
+          ).value,
         )
       : "";
     write(

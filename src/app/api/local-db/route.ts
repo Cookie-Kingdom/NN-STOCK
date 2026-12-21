@@ -24,7 +24,7 @@ const open = () =>
 const signedIn = async () =>
   accountById((await cookies()).get(LOCAL_ACCOUNT_COOKIE)?.value);
 
-/** Like load_app_state: a branch gets its role-scoped copy (src/lib/role-scope.ts); no, an
+/** Like load_app_state: a Manager and a branch get their role-scoped copy (src/lib/role-scope.ts); no, an
  * unknown or a retired account is refused. */
 export async function GET() {
   if (!enabled) return new Response(null, { status: 404 });
@@ -61,14 +61,16 @@ export async function PUT(request: Request) {
 
 export async function POST(request: Request) {
   if (!enabled) return new Response(null, { status: 404 });
-  const { db, saveState, appendState } = await open();
+  const { db, saveState, appendState, appendManagerState } = await open();
   const account = (await signedIn()) ?? null;
   const { payload, delta, expectedRevision } = await request.json();
   try {
     // Like save_app_state / append_entries, only the new revision goes back: never the payload.
-    const { revision } = delta
-      ? appendState(db, account, delta.entries, delta.lots, expectedRevision)
-      : saveState(db, account, payload, expectedRevision);
+    const { revision } = !delta
+      ? saveState(db, account, payload, expectedRevision)
+      : account?.role === "manager"
+        ? appendManagerState(db, account, delta.entries, expectedRevision)
+        : appendState(db, account, delta.entries, delta.lots, expectedRevision);
     return Response.json({ revision });
   } catch (error) {
     return Response.json(

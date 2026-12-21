@@ -1,12 +1,13 @@
 "use client";
 
 import { td, th } from "@/components/organisms/shared/tableCell";
-import { baht, qty } from "@/lib/format";
+import { plainNumber } from "@/lib/format";
+import type { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { ChartTable, Num } from "./PlTable";
 import { useChartPointer } from "./useChartPointer";
 
-export type FlowBar = { label: string; title: string; in: number; out: number };
+export type FlowBar = { label: string; title: string; in: Money; out: Money };
 
 /** The step of an axis of about four lines over `range`, as `RevenueChart` steps its own. */
 function niceStep(range: number) {
@@ -15,31 +16,37 @@ function niceStep(range: number) {
   return [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw)!;
 }
 
-/** Money in less money out, with its sign: "+฿1,200", "−฿300", "฿0". */
-const signed = (x: number) => `${x > 0 ? "+" : ""}${baht(x)}`;
-const netTone = (x: number) => (x > 0 ? "in" : x < 0 ? "out" : undefined);
+/** The tone of money in less money out: a balance, red below zero and blue otherwise (its
+ *  figure has a minus below zero and never a plus). */
+const netTone = (x: Money) => (x.isNegative() ? "out" : "net");
+const moved = (bar: FlowBar) => !bar.in.isZero() || !bar.out.isZero();
 
 /** Money in and money out of each bucket as a pair of bars on one baht axis (in on the left
  *  and green, out on the right and red), and what is left of the two as a line over them,
  *  which goes below zero when more left than came. Built as `RevenueChart` is: pointing at, tapping
  *  or dragging across a bucket, or the arrow keys while the chart has focus, shows its figures
  *  (`useChartPointer`: after a tap they stay until a tap outside the plot); the table under it
- *  holds the figures of each month (`months`), whatever the bars' step. */
+ *  holds the figures of each month (`months`), whatever the bars' step. `outOnly` (a Manager,
+ *  who is not shown money in) draws the money out alone. */
 export function CashFlowChart({
   label,
   bars,
   months = bars,
+  outOnly = false,
 }: {
   /** What the chart shows, for a screen reader. */
   label: string;
   bars: FlowBar[];
   /** The table's rows, a month each: the bars themselves when they are months. */
   months?: FlowBar[];
+  outOnly?: boolean;
 }) {
   const { at, setAt, plotRef, plotProps } = useChartPointer(bars.length);
-  const nets = bars.map((bar) => bar.in - bar.out);
-  const empty = !bars.some((bar) => bar.in || bar.out);
-  const all = bars.flatMap((bar, i) => [bar.in, bar.out, nets[i]]);
+  const nets = bars.map((bar) => bar.in.minus(bar.out));
+  const empty = !bars.some(moved);
+  const all = bars.flatMap((bar, i) =>
+    outOnly ? [bar.out.baht] : [bar.in.baht, bar.out.baht, nets[i].baht],
+  );
   const high = Math.max(100, ...all);
   const low = Math.min(0, ...all);
   const step = niceStep(high - low);
@@ -53,16 +60,13 @@ export function CashFlowChart({
   );
   const active = bars[at];
   // Where the arrow keys start: the newest bucket with money in it.
-  const last = Math.max(
-    0,
-    bars.findLastIndex((bar) => bar.in || bar.out),
-  );
+  const last = Math.max(0, bars.findLastIndex(moved));
   const plot = "h-60 md:h-72";
   // A label on every n-th bucket only: a bar a day for two months would crowd the axis.
   const every = Math.ceil(bars.length / 12);
   const bar =
     "absolute w-[30%] max-w-5 min-w-[3px] rounded-t-sm transition-[height] duration-(--motion-slow) ease-(--ease-enter)";
-  const figure = (name: string, text: string, tone?: "in" | "out") => (
+  const figure = (name: string, text: string, tone: "in" | "out" | "net") => (
     <span className="flex justify-between gap-4">
       <span className="text-text-secondary">{name}</span>
       <b
@@ -70,6 +74,7 @@ export function CashFlowChart({
           "font-medium",
           tone === "in" && "text-success",
           tone === "out" && "text-danger",
+          tone === "net" && "text-accent",
         )}
       >
         {text}
@@ -80,18 +85,22 @@ export function CashFlowChart({
     <div className="@container">
       {/* The side of each bar is named too: green and red alone do not tell them apart. */}
       <div className="mb-3 flex flex-wrap gap-x-4.5 gap-y-1 text-caption text-text-secondary">
-        <span className="inline-flex items-center gap-1.5">
-          <i className="size-2.5 rounded-[3px] bg-success" />
-          เงินเข้า (แท่งซ้าย)
-        </span>
+        {!outOnly && (
+          <span className="inline-flex items-center gap-1.5">
+            <i className="size-2.5 rounded-[3px] bg-success" />
+            เงินเข้า (แท่งซ้าย)
+          </span>
+        )}
         <span className="inline-flex items-center gap-1.5">
           <i className="size-2.5 rounded-[3px] bg-danger" />
-          เงินออก (แท่งขวา)
+          {outOnly ? "เงินออก" : "เงินออก (แท่งขวา)"}
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <i className="h-0.5 w-4.5 rounded-full bg-text-primary" />
-          สุทธิ (เส้น)
-        </span>
+        {!outOnly && (
+          <span className="inline-flex items-center gap-1.5">
+            <i className="h-0.5 w-4.5 rounded-full bg-text-primary" />
+            สุทธิ (เส้น)
+          </span>
+        )}
       </div>
       <div
         role="group"
@@ -118,7 +127,7 @@ export function CashFlowChart({
               key={value}
               className="flex h-0 items-center justify-end text-caption text-text-secondary"
             >
-              {qty(value)}
+              {plainNumber(value)}
             </span>
           ))}
         </div>
@@ -149,21 +158,25 @@ export function CashFlowChart({
           <div className="absolute inset-0 flex">
             {bars.map((flow, i) => (
               <div key={i} className="relative flex-1">
-                {flow.in > 0 && (
+                {!outOnly && flow.in.isPositive() && (
                   <i
                     className={cn(bar, "right-1/2 mr-px bg-success")}
                     style={{
                       bottom: `${y(0)}%`,
-                      height: `${y(flow.in) - y(0)}%`,
+                      height: `${y(flow.in.baht) - y(0)}%`,
                     }}
                   />
                 )}
-                {flow.out > 0 && (
+                {flow.out.isPositive() && (
                   <i
-                    className={cn(bar, "left-1/2 ml-px bg-danger")}
+                    className={cn(
+                      bar,
+                      "bg-danger",
+                      outOnly ? "left-1/2 -translate-x-1/2" : "left-1/2 ml-px",
+                    )}
                     style={{
                       bottom: `${y(0)}%`,
-                      height: `${y(flow.out) - y(0)}%`,
+                      height: `${y(flow.out.baht) - y(0)}%`,
                     }}
                   />
                 )}
@@ -172,9 +185,11 @@ export function CashFlowChart({
           </div>
           {empty ? (
             <p className="absolute inset-0 m-0 grid place-items-center text-body-sm text-text-secondary">
-              ยังไม่มีเงินเข้า–ออกในช่วงนี้
+              {outOnly
+                ? "ยังไม่มีเงินออกในช่วงนี้"
+                : "ยังไม่มีเงินเข้า–ออกในช่วงนี้"}
             </p>
-          ) : (
+          ) : outOnly ? null : (
             <>
               <svg
                 aria-hidden
@@ -188,7 +203,7 @@ export function CashFlowChart({
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
                   points={nets
-                    .map((net, i) => `${x(i)},${100 - y(net)}`)
+                    .map((net, i) => `${x(i)},${100 - y(net.baht)}`)
                     .join(" ")}
                 />
               </svg>
@@ -196,7 +211,7 @@ export function CashFlowChart({
                 <i
                   key={i}
                   className="pointer-events-none absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-text-primary ring-2 ring-surface"
-                  style={{ left: `${x(i)}%`, bottom: `${y(net)}%` }}
+                  style={{ left: `${x(i)}%`, bottom: `${y(net.baht)}%` }}
                 />
               ))}
             </>
@@ -215,9 +230,10 @@ export function CashFlowChart({
               }}
             >
               <b className="mb-1 text-body-sm font-semibold">{active.title}</b>
-              {figure("เงินเข้า", signed(active.in), netTone(active.in))}
-              {figure("เงินออก", baht(-active.out), netTone(-active.out))}
-              {figure("สุทธิ", signed(nets[at]), netTone(nets[at]))}
+              {!outOnly && figure("เงินเข้า", active.in.format(), "in")}
+              {figure("เงินออก", active.out.format(), "out")}
+              {!outOnly &&
+                figure("สุทธิ", nets[at].format(), netTone(nets[at]))}
             </div>
           )}
         </div>
@@ -236,22 +252,26 @@ export function CashFlowChart({
         <thead>
           <tr>
             <th className={th}>เดือน</th>
-            {["เงินเข้า", "เงินออก", "สุทธิ"].map((name) => (
-              <th key={name} className={cn(th, "text-right")}>
-                {name}
-              </th>
-            ))}
+            {(outOnly ? ["เงินออก"] : ["เงินเข้า", "เงินออก", "สุทธิ"]).map(
+              (name) => (
+                <th key={name} className={cn(th, "text-right")}>
+                  {name}
+                </th>
+              ),
+            )}
           </tr>
         </thead>
         <tbody>
           {months.map((flow, i) => (
             <tr key={i}>
               <td className={td}>{flow.title}</td>
-              <Num tone={netTone(flow.in)}>{signed(flow.in)}</Num>
-              <Num tone={netTone(-flow.out)}>{baht(-flow.out)}</Num>
-              <Num tone={netTone(flow.in - flow.out)}>
-                {signed(flow.in - flow.out)}
-              </Num>
+              {!outOnly && <Num tone="in">{flow.in.format()}</Num>}
+              <Num tone="out">{flow.out.format()}</Num>
+              {!outOnly && (
+                <Num tone={netTone(flow.in.minus(flow.out))}>
+                  {flow.in.minus(flow.out).format()}
+                </Num>
+              )}
             </tr>
           ))}
         </tbody>

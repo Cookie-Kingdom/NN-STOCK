@@ -7,7 +7,6 @@ import { DatePicker } from "@/components/atoms/DatePicker";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
 import { Textarea } from "@/components/atoms/Textarea";
-import { Caption } from "@/components/atoms/Text";
 import { AddressFields } from "@/components/molecules/AddressFields";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
@@ -265,8 +264,11 @@ export function QuotationDialog({
                   <span className="mt-9 w-5 shrink-0 text-body-sm text-text-secondary tabular-nums">
                     {i + 1}
                   </span>
-                  <div className="grid min-w-0 flex-1 grid-cols-3 gap-x-3 gap-y-2">
-                    <FormField label="รายการ" className="col-span-3">
+                  <div className="grid min-w-0 flex-1 grid-cols-2 items-end gap-x-3 gap-y-2 sm:grid-cols-3">
+                    <FormField
+                      label="รายการ"
+                      className="col-span-2 sm:col-span-3"
+                    >
                       <Input
                         value={item.name}
                         onChange={(event) =>
@@ -274,7 +276,10 @@ export function QuotationDialog({
                         }
                       />
                     </FormField>
-                    <FormField label="รายละเอียด" className="col-span-3">
+                    <FormField
+                      label="รายละเอียด"
+                      className="col-span-2 sm:col-span-3"
+                    >
                       <Input
                         placeholder="เช่น (ราคาต่อกิโลกรัม)"
                         value={item.detail ?? ""}
@@ -283,7 +288,7 @@ export function QuotationDialog({
                         }
                       />
                     </FormField>
-                    <FormField label="หน่วยนับ">
+                    <FormField label="หน่วยนับ" className="max-sm:col-span-2">
                       <Input
                         value={item.unit}
                         onChange={(event) =>
@@ -348,16 +353,7 @@ export function QuotationDialog({
             aria-label="Preview ใบเสนอราคา"
             className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:overflow-auto"
           >
-            <div>
-              <h3 className="m-0 text-label text-text-secondary">Preview</h3>
-              <Caption className="block">
-                {clean
-                  ? "เอกสารตามข้อมูลที่บันทึกแล้ว"
-                  : saved
-                    ? "ตัวอย่างเปลี่ยนตามข้อมูลที่กรอก เลขที่เอกสารคงเดิมเมื่อบันทึกการแก้ไข"
-                    : "ตัวอย่างเปลี่ยนตามข้อมูลที่กรอก พิมพ์ก่อนบันทึกได้ แต่เลขที่เอกสารอาจเปลี่ยนเมื่อบันทึก"}
-              </Caption>
-            </div>
+            <h3 className="m-0 text-label text-text-secondary">Preview</h3>
             <style>{RECEIPT_CSS}</style>
             <div
               ref={frame}

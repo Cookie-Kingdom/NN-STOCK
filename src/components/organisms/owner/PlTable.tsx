@@ -4,7 +4,6 @@ import { PaginatedTable } from "@/components/molecules/PaginatedTable";
 import { Caption } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
-import { baht } from "@/lib/format";
 import { periodName, shiftKey } from "@/lib/period";
 import {
   capexCategory,
@@ -14,16 +13,19 @@ import {
   rentCategory,
   type Database,
 } from "@/lib/store";
+import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 const tones = {
   in: "text-success",
   out: "text-danger",
+  net: "text-accent",
   warning: "bg-warning-subtle text-warning",
   ok: "bg-success-subtle text-success",
 };
 
-/** A right-aligned figure cell. `in` / `out` colour the figure (money in, money out);
+/** A right-aligned figure cell. `in` / `out` / `net` colour the figure (money in, money out,
+ *  a balance not below zero);
  *  `warning` / `ok` fill the cell (not jotted or not paid yet, paid in full). */
 export function Num({
   tone,
@@ -87,7 +89,8 @@ export const ChartTable = ({ children }: { children: ReactNode }) => (
         className="transition-transform group-open:rotate-180"
       />
     </summary>
-    <div className="-mx-5 mt-2 max-md:-mx-2.5">
+    {/* On a phone the table meets the panel's edges and its cells close up, its figures step down to the caption size and its heads may wrap, so the last column fits. */}
+    <div className="-mx-5 mt-2 max-md:-mx-4 max-md:[&_td]:px-1.5! max-md:[&_td]:text-caption! max-md:[&_th]:px-1.5! max-md:[&_th]:whitespace-normal!">
       <FigureTable>{children}</FigureTable>
     </div>
   </details>
@@ -96,12 +99,14 @@ export const ChartTable = ({ children }: { children: ReactNode }) => (
 export const percent = (x: number) =>
   `${x.toLocaleString("th-TH", { maximumFractionDigits: Math.abs(x) < 10 ? 1 : 0 })}%`;
 /** `part` of `whole` as a percentage; nothing when there is no whole. */
-export const share = (part: number, whole: number) =>
-  whole ? percent((part / whole) * 100) : "";
+export const share = (part: Money, whole: Money) =>
+  whole.isZero() ? "" : percent((part.baht / whole.baht) * 100);
 
 /** Green in, red out, a dash for nothing. */
-const Money = ({ x }: { x: number }) => (
-  <Num tone={x > 0 ? "in" : x < 0 ? "out" : undefined}>{x ? baht(x) : "—"}</Num>
+const MoneyCell = ({ x }: { x: Money }) => (
+  <Num tone={x.isPositive() ? "in" : x.isNegative() ? "out" : undefined}>
+    {x.isZero() ? "—" : x.format()}
+  </Num>
 );
 
 /** The month (or the year: `month` is then `YYYY`) and the one before it, side by side
@@ -132,36 +137,29 @@ export function PlTable({
   const ids = [
     ...new Set([...Object.keys(a.byCategory), ...Object.keys(b.byCategory)]),
   ].filter((id) => id !== capexCategory);
-  const of = (pl: typeof a, id: string) => pl.byCategory[id] ?? 0;
-  const paid = (pl: typeof a) => ids.reduce((all, id) => all + of(pl, id), 0);
+  const of = (pl: typeof a, id: string) => pl.byCategory[id] ?? Money.zero;
+  const paid = (pl: typeof a) => Money.sum(ids.map((id) => of(pl, id)));
   /* This period's line as a share of this period's revenue, signed like the figure beside it.
    * `full` only: the categories alone are listed without the revenue.
    * Hidden on a phone, as the secondary columns of the other figure tables are. */
-  const ofIncome = (x: number) =>
+  const ofIncome = (x: Money) =>
     full && (
       <Num className="max-md:hidden">
-        {x && a.income
-          ? `${x < 0 ? "−" : ""}${share(Math.abs(x), a.income)}`
-          : "—"}
+        {x.isZero() || a.income.isZero()
+          ? "—"
+          : `${x.isNegative() ? "−" : ""}${share(x.isNegative() ? x.negate() : x, a.income)}`}
       </Num>
     );
-  const line = (name: string, x: number, y: number, total = false) => (
+  const line = (name: string, x: Money, y: Money, total = false) => (
     <tr key={name} className={cn(total && "bg-surface-sunken font-semibold")}>
       <td className={td}>{name}</td>
-      <Money x={x} />
+      <MoneyCell x={x} />
       {ofIncome(x)}
-      <Money x={y} />
+      <MoneyCell x={y} />
     </tr>
   );
   return (
-    <FigureCard
-      title={full ? `P&L ราย${span}` : "ยอดจ่ายแยกหมวด"}
-      note={
-        full
-          ? `ยอดตาม${span}ที่จ่ายเงิน เป็นตัวเลขประมาณสำหรับบริหาร ไม่ใช่งบสำหรับยื่นภาษี`
-          : `ยอดตาม${span}ที่จ่ายเงิน`
-      }
-    >
+    <FigureCard title={full ? `P&L ราย${span}` : "ยอดจ่ายแยกหมวด"}>
       <FigureTable>
         <thead>
           <tr>
@@ -181,27 +179,27 @@ export function PlTable({
         <tbody>
           {full && line("ยอดขาย", a.sales, b.sales)}
           {full &&
-            (a.otherIncome || b.otherIncome) !== 0 &&
+            !(a.otherIncome.isZero() && b.otherIncome.isZero()) &&
             line("รายได้อื่น", a.otherIncome, b.otherIncome)}
           {ids.map((id) =>
-            id === rentCategory && !of(a, id) ? (
+            id === rentCategory && of(a, id).isZero() ? (
               <tr key={id}>
                 <td className={td}>{names[id] ?? id}</td>
                 <Num tone="warning">{missingText}</Num>
-                {ofIncome(0)}
-                <Money x={-of(b, id)} />
+                {ofIncome(Money.zero)}
+                <MoneyCell x={of(b, id).negate()} />
               </tr>
             ) : (
-              line(names[id] ?? id, -of(a, id), -of(b, id))
+              line(names[id] ?? id, of(a, id).negate(), of(b, id).negate())
             ),
           )}
           {full
             ? line("กำไรจากการดำเนินงาน", a.profit, b.profit, true)
-            : line("รวมยอดจ่าย", -paid(a), -paid(b), true)}
+            : line("รวมยอดจ่าย", paid(a).negate(), paid(b).negate(), true)}
           {line(
-            `${names[capexCategory] ?? capexCategory} (ไม่รวมในยอดข้างบน)`,
-            -a.capex,
-            -b.capex,
+            names[capexCategory] ?? capexCategory,
+            a.capex.negate(),
+            b.capex.negate(),
           )}
         </tbody>
       </FigureTable>
@@ -212,4 +210,4 @@ export function PlTable({
 export const figureGrid =
   "grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4 max-md:grid-cols-2 max-md:gap-3";
 export const cardGrid =
-  "grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] items-start gap-4";
+  "grid items-start gap-4 xl:grid-cols-[repeat(auto-fit,minmax(360px,1fr))]";

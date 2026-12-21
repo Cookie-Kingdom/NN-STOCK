@@ -12,7 +12,7 @@ import {
 } from "@/components/molecules/TablePagination";
 import { TableFilter } from "@/components/molecules/TableFilter";
 import { td, tf, th } from "@/components/organisms/shared/tableCell";
-import { dateLabel, qty } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import { periodName } from "@/lib/period";
 import {
   branchSalesSummary,
@@ -20,10 +20,13 @@ import {
   products,
   type Database,
 } from "@/lib/store";
+import { Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { FigureCard, FigureTable, Num } from "./PlTable";
 
 const all = { value: "", label: "ทั้งหมด" };
+/* A narrower inset on a phone; `!` beats the table grid's own px-3 on its cells. */
+const tight = "max-md:px-1.5!";
 
 /** สรุปยอดขายสาขา: how many of each product each branch sold, per month (first) or per day of
  *  the page's period (`period`, a `YYYY-MM` or a `YYYY`): one row per month, branch and product,
@@ -44,7 +47,7 @@ export function BranchSalesSummary({
   // One row per product a day's branch sold, in the products' order.
   const sales = branchSalesSummary(db, period, by).rows.flatMap((row) =>
     list
-      .filter((p) => row.counts[p.id])
+      .filter((p) => row.counts[p.id]?.isZero() === false)
       .map((p) => ({
         key: row.key,
         branch: row.branch || noBranch,
@@ -84,7 +87,7 @@ export function BranchSalesSummary({
     `${period} ${by} ${at} ${of} ${what}`,
   );
   return (
-    <FigureCard title="สรุปยอดขายสาขา" note="ตามที่สาขาจด">
+    <FigureCard title="สรุปยอดขายสาขา">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-border px-3 py-3">
         <SegmentedChoice
           label="แสดงยอดขาย"
@@ -163,37 +166,41 @@ export function BranchSalesSummary({
           <FigureTable paginate={false}>
             <thead>
               <tr>
-                <th className={th}>{by === "day" ? "วันที่" : "เดือน"}</th>
-                <th className={th}>สาขา</th>
-                <th className={th}>สินค้า</th>
-                <th className={cn(th, "text-right")}>จำนวน</th>
+                <th className={cn(th, tight)}>
+                  {by === "day" ? "วันที่" : "เดือน"}
+                </th>
+                <th className={cn(th, tight)}>สาขา</th>
+                <th className={cn(th, tight)}>สินค้า</th>
+                <th className={cn(th, tight, "text-right")}>จำนวน</th>
               </tr>
             </thead>
             <tbody>
               {rows.slice(pagination.start, pagination.end).map((row) => (
                 <tr key={`${row.key} ${row.branch} ${row.product.id}`}>
-                  <td className={cn(td, "whitespace-nowrap")}>
+                  <td className={cn(td, tight, "whitespace-nowrap")}>
                     {label(row.key)}
                   </td>
-                  <td className={cn(td, "whitespace-nowrap")}>{row.branch}</td>
-                  <td className={td}>{row.product.name}</td>
-                  <Num>
-                    {qty(row.count)} {row.product.unit}
-                  </Num>
+                  <td className={cn(td, tight, "whitespace-nowrap")}>
+                    {row.branch}
+                  </td>
+                  <td className={cn(td, tight)}>{row.product.name}</td>
+                  <Num className={tight}>{row.count.format()}</Num>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <td className={cn(td, tf)} colSpan={3}>
+                <td className={cn(td, tf, tight)} colSpan={3}>
                   รวม
                 </td>
-                <Num className={tf}>
-                  {qty(rows.reduce((a, r) => a + r.count, 0))}
-                  {/* A unit only when every row counts the same product. */}
-                  {rows.every((r) => r.product === rows[0].product)
-                    ? ` ${rows[0].product.unit}`
-                    : ""}
+                <Num className={cn(tf, tight)}>
+                  {Quantity.sum(
+                    rows.map((r) => r.count),
+                    // A unit only when every row counts the same product.
+                    rows.every((r) => r.product === rows[0].product)
+                      ? rows[0].product.unit
+                      : "",
+                  ).format()}
                 </Num>
               </tr>
             </tfoot>

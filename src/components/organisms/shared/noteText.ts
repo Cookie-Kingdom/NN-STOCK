@@ -2,7 +2,8 @@
  *  yellow tags and the amount at the right. Pure, per kind. */
 import { addressText } from "@/lib/address";
 import { fields, type Field } from "@/lib/forms";
-import { baht, dateLabel, fmt, qty } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
+import { Money, Quantity, Weight, kgUnit } from "@/lib/units";
 import {
   dispatchLines,
   entries,
@@ -11,12 +12,12 @@ import {
   incomeTypes,
   ingredientList,
   isNoteKind,
+  isProductKey,
   isUnlinkedDispatch,
   legacySale,
   logRows,
   saleTotal,
   pieces,
-  pieceUnit,
   productKey,
   products,
   materialList,
@@ -46,9 +47,12 @@ import {
   type Database,
   type Entry,
   type EntryKind,
+  type PoLine,
   type Values,
 } from "@/lib/store";
 
+/** Typed baht, as money. */
+const money = (text = "") => Money.of(Number(text));
 const join = (...parts: (string | false | undefined)[]) =>
   parts.filter(Boolean).join(" · ");
 
@@ -71,9 +75,9 @@ const meatLabels = (db: Database, ids: string[]) =>
 /** A lot's kinds of meat in stock, by name (`meatLabel`): each line's, joined. */
 export const lotMeat = (db: Database, lotId: string) =>
   meatLabels(db, lotLines(db, lotId).map(lineMeatType));
-/** The sum of a key over lines. */
+/** The kg of a key over lines, added up, as text. */
 const lineSum = (lines: Values[], key: string) =>
-  lines.reduce((a, line) => a + (Number(line[key]) || 0), 0);
+  Quantity.sum(lines.map((line) => Weight.of(Number(line[key])))).format();
 
 /** `HH:mm` (Bangkok) of when an entry was jotted. */
 export const timeOf = (at: string) =>
@@ -103,13 +107,10 @@ export const entryWho = (e: Entry) =>
 export const isUnlinked = isUnlinkedDispatch;
 
 /** "PO-2026-0001 500 กก., PO-2026-0002 500 กก." of a list of PO เนื้อ lines. */
-export const linesText = (
-  db: Database,
-  lines: { poLotId: string; kg: number }[],
-) =>
+export const linesText = (db: Database, lines: PoLine[]) =>
   lines
     .map((line) =>
-      [lotLabel(db, line.poLotId), line.kg ? `${qty(line.kg)} กก.` : ""]
+      [lotLabel(db, line.poLotId), line.kg.isZero() ? "" : line.kg.format()]
         .filter(Boolean)
         .join(" "),
     )
@@ -121,9 +122,8 @@ export const receiptLinesText = (value: string) =>
     .map((line) =>
       [
         line.name,
-        line.qty &&
-          [qty(Number(line.qty)), line.unit].filter(Boolean).join(" "),
-        line.price && `× ${baht(Number(line.price))}`,
+        line.qty && Quantity.of(Number(line.qty), line.unit).format(),
+        line.price && `× ${money(line.price).format()}`,
       ]
         .filter(Boolean)
         .join(" "),
@@ -187,7 +187,7 @@ function lineTermsText(db: Database, f: Field, value: string) {
           .filter(([key]) => row?.[key])
           .map(
             ([key, label, unit]) =>
-              `${label} ${(unit === "บาท" ? fmt : qty)(Number(row[key]))} ${unit}`,
+              `${label} ${unit === "บาท" ? `${money(row[key]).digits()} บาท` : Weight.of(Number(row[key])).format()}`,
           )
           .join(" ")}`,
     )
@@ -231,7 +231,9 @@ export function fieldText(
     return f.options?.find((o) => o.value === value)?.label ?? value;
   if (f.type === "date") return dateLabel(value);
   if (f.type === "number" && Number.isFinite(Number(value)))
-    return `${(f.unit === "บาท" ? fmt : qty)(Number(value))}${f.unit ? ` ${f.unit}` : ""}`;
+    return f.unit === "บาท"
+      ? `${money(value).digits()} บาท`
+      : Quantity.of(Number(value), f.unit).format({ signed: true });
   return value;
 }
 
@@ -294,14 +296,18 @@ export function editDiff(
   ];
 }
 
-/** The yellow tags of a row: a dispatch with no PO เนื้อ, and each core field left empty. */
+/** The yellow tags of a row: a dispatch with no PO เนื้อ, and each core field left empty (of a
+ *  sale a Manager reads, its products only: the money is not sent to it). */
 export function noteTags(db: Database, e: Entry, by: Actor): string[] {
   const list = fieldsOf(db, e.kind, by, e.values);
   return [
     ...(isUnlinked(db, e) ? ["ยังไม่ได้เลือก PO เนื้อ"] : []),
-    ...missingKeys(e.values, e.kind).map(
-      (key) => `${missingText}: ${fieldLabel(list, key)}`,
-    ),
+    ...missingKeys(e.values, e.kind)
+      .filter(
+        (key) =>
+          by.role !== "manager" || e.kind !== "sale" || isProductKey(key),
+      )
+      .map((key) => `${missingText}: ${fieldLabel(list, key)}`),
   ];
 }
 
@@ -318,7 +324,9 @@ export const noteSub = (db: Database, e: Entry, by: Actor) =>
 export function noteLine(db: Database, e: Entry): string {
   const v = e.values;
   const has = (key: string) => (v[key] ?? "") !== "";
-  const n = (key: string) => qty(Number(v[key]));
+  /** A quantity as typed, in its unit; signed, as a change may be below zero. */
+  const n = (key: string, unit?: string) =>
+    Quantity.of(Number(v[key]), unit).format({ signed: true });
   /** A sale's or a gift's count of each product: "12 กล่อง", by name once there are several. */
   const list = products(db.config);
   const sold = list
@@ -326,7 +334,7 @@ export function noteLine(db: Database, e: Entry): string {
     .map((p) =>
       list.length > 1
         ? `${p.name} ${n(productKey(p.id))}`
-        : `${n(productKey(p.id))} กล่อง`,
+        : n(productKey(p.id), "กล่อง"),
     );
   // A round step: its dispatch round, by its transfer number.
   const dispatch = has("dispatchId")
@@ -349,20 +357,20 @@ export function noteLine(db: Database, e: Entry): string {
             lines.map((line) => line.meatType),
           ),
           `${lines.length} รายการ`,
-          `${qty(lineSum(lines, "orderedKg"))} กก.`,
+          lineSum(lines, "orderedKg"),
           lines.some((line) => line.slicedKg) &&
-            `สไลด์ ${qty(lineSum(lines, "slicedKg"))} กก.`,
+            `สไลด์ ${lineSum(lines, "slicedKg")}`,
           lines.some((line) => line.wasteKg) &&
-            `เนื้อรอรับ ${qty(lineSum(lines, "wasteKg"))} กก.`,
+            `เนื้อรอรับ ${lineSum(lines, "wasteKg")}`,
         );
       return join(
         v.supplier,
         meatLabel(db, v.meatType),
         has("orderedKg") &&
           has("price") &&
-          `${n("orderedKg")} กก. × ${fmt(Number(v.price))} บาท`,
-        has("slicedKg") && `สไลด์ ${n("slicedKg")} กก.`,
-        has("wasteKg") && `เนื้อรอรับ ${n("wasteKg")} กก.`,
+          `${n("orderedKg", kgUnit)} × ${money(v.price).digits()} บาท`,
+        has("slicedKg") && `สไลด์ ${n("slicedKg", kgUnit)}`,
+        has("wasteKg") && `เนื้อรอรับ ${n("wasteKg", kgUnit)}`,
         // Saved before Invoice Foodiva was its own note.
         has("invoiceNo") && `Invoice ${v.invoiceNo}`,
       );
@@ -370,9 +378,9 @@ export function noteLine(db: Database, e: Entry): string {
     case "meatInvoice":
       return join(
         has("invoiceNumber") && `Invoice ${v.invoiceNumber}`,
-        has("orderedKg") && `เนื้อ ${n("orderedKg")} กก.`,
-        has("wasteKg") && `เนื้อรอรับ ${n("wasteKg")} กก.`,
-        has("price") && `${fmt(Number(v.price))} บาท / กก.`,
+        has("orderedKg") && `เนื้อ ${n("orderedKg", kgUnit)}`,
+        has("wasteKg") && `เนื้อรอรับ ${n("wasteKg", kgUnit)}`,
+        has("price") && `${money(v.price).digits()} บาท / กก.`,
       );
     case "smokeOrder": {
       const lines = orderLines(v, "smokeOrder");
@@ -388,8 +396,8 @@ export function noteLine(db: Database, e: Entry): string {
         ),
         outputs.length > 0 &&
           `ได้รับกลับ ${outputs.map((id) => meatTypeName(db.config, id)).join(", ")}`,
-        has("serviceRate") && `${fmt(Number(v.serviceRate))} บาท / กก.`,
-        has("estimatedCost") && `ประมาณ ${baht(Number(v.estimatedCost))}`,
+        has("serviceRate") && `${money(v.serviceRate).digits()} บาท / กก.`,
+        has("estimatedCost") && `ประมาณ ${money(v.estimatedCost).format()}`,
         has("expectedFinishedDate") &&
           `คาดว่าเสร็จ ${dateLabel(v.expectedFinishedDate)}`,
       );
@@ -402,27 +410,23 @@ export function noteLine(db: Database, e: Entry): string {
       );
     case "central":
     case "smoked":
-      return join(round, has("boxes") && `${n("boxes")} กล่องรมควัน`, v.reason);
+      return join(round, has("boxes") && n("boxes", "กล่องรมควัน"), v.reason);
     case "smokingInvoice":
       return join(has("invoiceNumber") && `Invoice ${v.invoiceNumber}`);
     case "goodsReceipt": {
-      const money = receiptTotals(receiptLines(v.items), v);
-      return join(v.receiptNumber, v.vendor, money.priced && baht(money.total));
+      const { priced, total } = receiptTotals(receiptLines(v.items), v);
+      return join(v.receiptNumber, v.vendor, priced && total.format());
     }
     case "quotation": {
-      const money = receiptTotals(receiptLines(v.items), v);
-      return join(
-        v.quotationNumber,
-        v.customer,
-        money.priced && baht(money.total),
-      );
+      const { priced, total } = receiptTotals(receiptLines(v.items), v);
+      return join(v.quotationNumber, v.customer, priced && total.format());
     }
     case "taxInvoice": {
       const money = receiptTotals(receiptLines(v.items), v);
       return join(
         v.taxInvoiceNumber,
         v.customer,
-        money.priced && baht(money.total),
+        money.priced && money.total.format(),
       );
     }
     case "pay": {
@@ -437,7 +441,7 @@ export function noteLine(db: Database, e: Entry): string {
         item && has("qty") ? `${item} ${n("qty")} เข้าสาขา${e.branch}` : item,
         v.supplier,
         has("payer") && `จ่ายโดย ${v.payer}`,
-        has("fullAmount") && `ชำระบางส่วน ${baht(Number(v.fullAmount))}`,
+        has("fullAmount") && `ชำระบางส่วน ${money(v.fullAmount).format()}`,
       );
     }
     case "reimburse":
@@ -467,7 +471,8 @@ export function noteLine(db: Database, e: Entry): string {
       return join(
         skuName(db, v.sku, v.itemName),
         // Smoked meat goes by kg; a SKU by its own count.
-        has("qty") && (v.from === foodivaPlace ? `${n("qty")} กก.` : n("qty")),
+        has("qty") &&
+          n("qty", v.from === foodivaPlace || v.meatType ? kgUnit : ""),
         has("from") &&
           has("to") &&
           `${placeLabel(v.from)} → ${placeLabel(v.to)}`,
@@ -477,27 +482,27 @@ export function noteLine(db: Database, e: Entry): string {
       const sent = entries(db, "transfer").find((t) => t.id === v.transferId);
       return join(
         sent && skuName(db, sent.values.sku, sent.values.itemName),
-        sent?.values.qty && qty(Number(sent.values.qty)),
+        sent?.values.qty && Quantity.of(Number(sent.values.qty)).format(),
       );
     }
     case "smoke":
-      return join(has("wasteKg") && `Waste ${n("wasteKg")} กก.`, v.note);
+      return join(has("wasteKg") && `Waste ${n("wasteKg", kgUnit)}`, v.note);
     case "packingList":
       return join(
         has("invoiceNo") && `Invoice ${v.invoiceNo}`,
         v.product,
-        has("boxCount") && `${n("boxCount")} กล่อง`,
+        has("boxCount") && n("boxCount", "กล่อง"),
       );
     case "return":
       return join(
         round,
-        has("shippingFee") && `ค่าขนส่ง ${baht(Number(v.shippingFee))}`,
+        has("shippingFee") && `ค่าขนส่ง ${money(v.shippingFee).format()}`,
         v.plate,
         v.driverName,
       );
     case "foodivaReturnReceive":
       return join(
-        has("receivedBags") && `${n("receivedBags")} กล่องรมควัน`,
+        has("receivedBags") && n("receivedBags", "กล่องรมควัน"),
         v.reason,
       );
     case "ownerWasteReceive":
@@ -506,10 +511,10 @@ export function noteLine(db: Database, e: Entry): string {
       return join(
         ...sold,
         has(legacySale.key) &&
-          `${legacySale.name} ${baht(Number(v[legacySale.key]))}`,
-        has("chiliAddons") && `น้ำพริก ${n("chiliAddons")} หลอด`,
-        has("wasteKg") && `เนื้อเสีย ${n("wasteKg")} กก.`,
-        has("expense") && `ค่าใช้จ่ายสาขา ${baht(Number(v.expense))}`,
+          `${legacySale.name} ${money(v[legacySale.key]).format()}`,
+        has("chiliAddons") && `น้ำพริก ${n("chiliAddons", "หลอด")}`,
+        has("wasteKg") && `เนื้อเสีย ${n("wasteKg", kgUnit)}`,
+        has("expense") && `ค่าใช้จ่ายสาขา ${money(v.expense).format()}`,
       );
     case "meatStock":
       return join(meatTypeName(db.config, v.meatType), v.note);
@@ -536,8 +541,8 @@ export function noteLine(db: Database, e: Entry): string {
         v.influencer,
         // The box alone is the figure at the right of the row (noteAmount).
         ...(list.length > 1 ? sold : []),
-        has("chiliAddons") && `น้ำพริก ${n("chiliAddons")} หลอด`,
-        has("shippingFee") && `ค่าส่ง ${baht(Number(v.shippingFee))}`,
+        has("chiliAddons") && `น้ำพริก ${n("chiliAddons", "หลอด")}`,
+        has("shippingFee") && `ค่าส่ง ${money(v.shippingFee).format()}`,
       );
     /* A day's sheet: each row with a figure, in its unit. A sheet never named reads as both
      * (an item id is of one sheet only). An `opening` (retired 2026-10-14) is an old note's
@@ -550,7 +555,7 @@ export function noteLine(db: Database, e: Entry): string {
         .map((item) => {
           const figure = (key: string, label: string) =>
             has(`${key}.${item.id}`) &&
-            `${label} ${n(`${key}.${item.id}`)} ${item.unit}`;
+            `${label} ${n(`${key}.${item.id}`, item.unit)}`;
           const reason = v[`reason.${item.id}`];
           const said = [
             figure("qty", "ตั้งต้น"),
@@ -613,43 +618,46 @@ export function noteAmount(
     const lines = orderLines(v, "purchase");
     return lines.every((line) => line.orderedKg && line.price)
       ? {
-          text: baht(
+          text: Money.of(
             lines.reduce(
               (a, line) => a + Number(line.orderedKg) * Number(line.price),
               0,
             ),
-          ),
+          ).format(),
         }
       : null;
   }
   if (e.kind === "smokeOrder") {
     const lines = orderLines(v, "smokeOrder");
     return lines.some((line) => line.rawKg)
-      ? { text: `${qty(lineSum(lines, "rawKg"))} กก.` }
+      ? { text: lineSum(lines, "rawKg") }
       : null;
   }
   if (e.kind === "smokingInvoice" || e.kind === "meatInvoice")
-    return has("netPayable") ? { text: baht(Number(v.netPayable)) } : null;
+    return has("netPayable") ? { text: money(v.netPayable).format() } : null;
   if (e.kind === "pay" || e.kind === "reimburse" || e.kind === "expense")
     return has("amount")
-      ? { text: `−${baht(Number(v.amount))}`, tone: "out" }
+      ? { text: `−${money(v.amount).format()}`, tone: "out" }
       : null;
   if (e.kind === "income")
     return has("amount")
-      ? { text: `+${baht(Number(v.amount))}`, tone: "in" }
+      ? { text: `+${money(v.amount).format()}`, tone: "in" }
       : null;
   if (e.kind === "sale")
     return has(legacySale.key) ||
       has(saleTotal.key) ||
       salesChannels(db.config).some((channel) => has(channel.key))
-      ? { text: `+${baht(saleMoney(db.config, e).sales)}`, tone: "in" }
+      ? { text: `+${saleMoney(db.config, e).sales.format()}`, tone: "in" }
       : null;
   if (e.kind === "influencerBox") {
     const list = products(db.config);
     return list.some((p) => has(productKey(p.id)))
-      ? { text: `${qty(pieces(list, v))} ${pieceUnit(list)}` }
+      ? { text: pieces(list, v).format() }
       : null;
   }
   const key = kgKey[e.kind];
-  return key && has(key) ? { text: `${qty(Number(v[key]))} กก.` } : null;
+  return key && has(key)
+    ? // A correction of the central stock (`meatStock`) may be below zero.
+      { text: Weight.of(Number(v[key])).format({ signed: true }) }
+    : null;
 }

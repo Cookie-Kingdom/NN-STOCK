@@ -1,11 +1,12 @@
 /** The domain's shapes and fixed tables: types, entry kinds, titles, edit rules, settings, the seed. */
+import { Quantity } from "../units";
 export type Role = "owner" | "foodiva" | "cm" | "branch";
 /** Who can sign in and act: Foodiva and Chef House are stamps on old entries only. */
-export type ActingRole = "owner" | "branch";
+export type ActingRole = "owner" | "manager" | "branch";
 export type Values = Record<string, string>;
 /** Every entry kind in the log, the retired ones included (old entries keep them). A kind
  *  outside this list is a compile error. */
-const entryKinds = [
+export const entryKinds = [
   "meatStock",
   "purchase",
   "meatPayment",
@@ -191,14 +192,24 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
   // The ledger's hand-jotted rows (the PO rows are worked out, never jotted).
   accounting: ["expense", "income"],
 };
+/** The kinds a Manager jots: the money out, and the stock that is not meat (`isMeatEntry`). */
+export const managerKinds: EntryKind[] = [
+  "expense",
+  "pay",
+  "reimburse",
+  "stockAdjust",
+  "transfer",
+];
 /** The kinds an account may jot (V2-ACC): a branch its own kinds and its payments (never an
- *  `expense` or an `income`: the ledger is the Owner's), the Owner everything but a branch's kinds. `mutate`
- *  refuses the rest. */
+ *  `expense` or an `income`: the ledger is the Owner's), a Manager `managerKinds`, the Owner
+ *  everything but a branch's kinds. `mutate` refuses the rest. */
 export const kindsFor = (by: Actor): NoteKind[] =>
   noteKinds.filter((kind) =>
-    by.role === "branch"
-      ? kindInfo[kind].group === "branch" || kind === "pay"
-      : kindInfo[kind].group !== "branch",
+    by.role === "manager"
+      ? managerKinds.includes(kind)
+      : by.role === "branch"
+        ? kindInfo[kind].group === "branch" || kind === "pay"
+        : kindInfo[kind].group !== "branch",
   );
 /** The kinds the picker of `page` offers `by`, in the page's order. Overview, Daily Log,
  *  Settings and any other page: none. */
@@ -225,8 +236,9 @@ export type Entry = {
   at: string;
   values: Values;
   /** "owner": the Owner jotted a branch kind for the branch, on old entries only (no account
-   *  jots for a branch now). Absent: the role's own account. */
-  actor?: "owner";
+   *  jots for a branch now). "manager": the Manager saved it for the shop (`role: "owner"`).
+   *  Absent: the role's own account. */
+  actor?: "owner" | "manager";
 };
 export type Lot = {
   id: string;
@@ -249,6 +261,7 @@ export type Database = {
 };
 const roleName = {
   owner: "Owner",
+  manager: "Manager",
   foodiva: "Foodiva",
   cm: "Chef House",
   branch: "ผู้ดูแลสาขา",
@@ -273,9 +286,9 @@ export const placeLabel = (place: string) =>
     : place === foodivaPlace
       ? "Foodiva"
       : `สาขา${place}`;
-/** The project every PO belongs to: the sidebar section of the shop's pages (nav.ts). What an
- *  `expense` buys for it is its stock (stockMoves). */
-export const shopProject = "Nerdnuea x LINE MAN";
+/** The project every PO belongs to, by its slug (`config.projects`): the sidebar section of the
+ *  shop's pages (nav.ts). What an `expense` buys for it is its stock (stockMoves). */
+export const shopProject = "nn-x-delivery";
 /** Kinds jotted on a PO รมควัน. Sent with `lotId === ""` they open a new one. */
 export const batchKinds: EntryKind[] = noteKinds.filter(
   (kind) => kindInfo[kind].lot === "batch",
@@ -408,12 +421,15 @@ export const unpack = (prefix: string, values: Values): Values =>
   );
 /** Whose change (edit, delete, undo) of an entry counts when the log is read: the Owner's of
  *  any (a branch's note included, 2026-11-29), a branch's only of one stamped with its own
- *  branch. `entries()` ignores the rest, and so does append_entries. */
+ *  branch. `entries()` ignores the rest, and so does append_entries. An account acting as the
+ *  Manager may change only what the Manager saved; its entries are the shop's (`role: "owner"`),
+ *  so the log reads them as the Owner's. */
 export const canChange = (
-  by: { role: Role; branch?: string },
-  target: Pick<Entry, "role" | "branch">,
+  by: { role: Role | ActingRole; branch?: string },
+  target: Pick<Entry, "role" | "branch" | "actor">,
 ) =>
   by.role === "owner" ||
+  (by.role === "manager" && target.actor === "manager") ||
   (by.role === "branch" &&
     target.role === "branch" &&
     target.branch === by.branch);
@@ -458,6 +474,12 @@ const listDefaults = {
   ingredientList: "[]",
   salesChannels: JSON.stringify([
     { key: "lineMan", name: "LINE MAN", gp: "10" },
+  ]),
+  /* โปรเจกต์: Nerdnuea x Delivery (the shop's pages) and Paragon until the Owner adds one (projects). A
+   * note names its project by `slug`, which is also its address (/owner/<slug>/…). */
+  projects: JSON.stringify([
+    { slug: "nn-x-delivery", name: "Nerdnuea x Delivery" },
+    { slug: "nn-x-prg", name: "Nerdnuea x Paragon" },
   ]),
   // The shop's daily stock sheet, in its order: name, unit.
   materialList: JSON.stringify(
@@ -523,6 +545,50 @@ export const salesChannels = (config: Values): Channel[] =>
     gp: Number(c.gp) || 0,
     ...removedOf(c),
   }));
+export type Project = { slug: string; name: string } & Removed;
+/** โปรเจกต์ (Nerdnuea x Delivery first): each a section of the sidebar at /<route>/<slug>/….
+ *  A deleted one (`removed`) is on no sidebar and no picker (`live`); its notes still name it. */
+export const projects = (config: Values): Project[] =>
+  list(config, "projects").map((p) => ({
+    slug: p.slug,
+    name: p.name,
+    ...removedOf(p),
+  }));
+/** A note's project as the pages show it: its name, or what is stored when no project has that
+ *  slug (a name saved before the slugs). */
+export const projectName = (config: Values, value: string) =>
+  projects(config).find((p) => p.slug === value)?.name ?? value;
+/** The first segments of the pages' addresses under /owner and /branch (nav.ts) and Nerdnuea x Delivery's
+ *  old address: a project's slug is never one of them. */
+export const reservedSlugs = [
+  "overview",
+  "daily-log",
+  "lots",
+  "stock",
+  "inventory",
+  "sales",
+  "finance",
+  "settings",
+  "accounting",
+  "nn-x-lm",
+];
+/** A new project's slug: its name in a-z 0-9 and dashes ("Nerdnuea x ICONSIAM" →
+ *  `nerdnuea-x-iconsiam`), then `-2`, `-3`… past one taken; a name with none of them (Thai) is
+ *  `project-1`, `project-2`… */
+export function newProjectSlug(config: Values, name: string) {
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const taken = new Set([
+    ...reservedSlugs,
+    ...projects(config).map((p) => p.slug),
+  ]);
+  for (let n = 1; ; n++) {
+    const slug = !base ? `project-${n}` : n === 1 ? base : `${base}-${n}`;
+    if (!taken.has(slug)) return slug;
+  }
+}
 /** V2-CAL-01: the money of a sale brought in from the shop's old books, already after the
  *  channel's GP: counted in the sales, GP 0. Not a channel of Settings (`checkConfig` refuses
  *  the key) and not a field of the sale form: nobody jots it, only imported entries carry it. */
@@ -575,6 +641,16 @@ export const meatItem = "meat";
 const firstMeatCode = "RM-0001";
 export const isMeatItem = (id: string) =>
   id === meatItem || id.startsWith("meat-");
+/** Whether an entry is about meat (of an edit, what it changes to): a PO's, a kind of meat's,
+ *  or under a meat's code. A Manager saves none: the Owner alone allocates meat. */
+export const isMeatEntry = (e: Pick<Entry, "lotId" | "values">) =>
+  !!e.lotId ||
+  Object.entries(e.values).some(
+    ([key, value]) =>
+      (/^(toLotId|(to\.)?meatType)$/.test(key) && !!value) ||
+      (/^(to\.)?item$/.test(key) && isMeatItem(value)) ||
+      (/^(to\.)?sku$/.test(key) && /^(RM|CM)-/.test(value)),
+  );
 /** 「รายการเนื้อ」 as Settings holds it (`config.meatTypes`), in its saved order; `meat` is
  *  always there (first when the list lacks it). */
 export const meatTypes = (config: Values): MeatType[] => {
@@ -757,7 +833,10 @@ export const productQty = (product: Product, values: Values) =>
 /** The pieces of a `sale` or an `influencerBox` note, over every product of `list` (a product
  *  deleted in Settings included: it is still in the list, `removed`). */
 export const pieces = (list: Product[], values: Values) =>
-  list.reduce((a, product) => a + productQty(product, values), 0);
+  Quantity.of(
+    list.reduce((a, product) => a + productQty(product, values), 0),
+    pieceUnit(list),
+  );
 /** The word pieces are counted in: the product's own unit while it is the only one. */
 export const pieceUnit = (list: Product[]) =>
   list.length > 1 ? "ชิ้น" : (list[0]?.unit ?? "กล่อง");

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
 import { Combobox, SearchSelect } from "./Combobox";
 
@@ -148,5 +148,26 @@ export const SearchEnter: Story = {
 };
 export const SearchEnterDark: Story = {
   ...SearchEnter,
+  globals: { theme: "dark" },
+};
+
+const onAdd = fn();
+/** `add`: แถวสุดท้ายของรายการเสมอ แม้ไม่มีตัวเลือกตรงกับคำที่พิมพ์ · ลูกศรขึ้นจากบนสุดไปที่แถวนี้ทันที */
+export const AddChoice: Story = {
+  args: { add: { label: "+ เพิ่มสินค้า", onAdd } },
+  play: async ({ canvas, userEvent }) => {
+    const input = canvas.getByRole("combobox");
+    await userEvent.click(input);
+    await expect(canvas.getAllByRole("option").at(-1)).toHaveTextContent(
+      "+ เพิ่มสินค้า",
+    );
+    await userEvent.type(input, "ไม่มีในรายการ");
+    await expect(canvas.getAllByRole("option")).toHaveLength(1);
+    await userEvent.keyboard("{ArrowUp}{Enter}");
+    await expect(onAdd).toHaveBeenCalledWith("ไม่มีในรายการ", input);
+  },
+};
+export const AddChoiceDark: Story = {
+  ...AddChoice,
   globals: { theme: "dark" },
 };

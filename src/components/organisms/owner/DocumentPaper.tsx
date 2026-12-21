@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { addressHtml } from "@/components/molecules/DocumentPrintButton";
 import { sizeText } from "@/components/molecules/FileUploadField";
 import { addressText } from "@/lib/address";
-import { dateLabel, fmt } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import {
   documentTotals,
   lineAmount,
@@ -428,7 +428,7 @@ export function DocumentPaper({
                 />
               </td>
               <td className="pt-2.75! text-right font-semibold tabular-nums">
-                {fmt(lineAmount(item))}
+                {lineAmount(item).digits()}
               </td>
               <td className="text-center print:hidden">
                 {items.length > 1 && (
@@ -474,7 +474,7 @@ export function DocumentPaper({
                         : "รวมเงิน (Subtotal):"}
                     </td>
                     <td className="w-32.5 border-b border-slate-300 text-right font-bold">
-                      {fmt(totals.subtotal)}
+                      {totals.subtotal.digits()}
                     </td>
                   </tr>
                   <tr>
@@ -482,7 +482,7 @@ export function DocumentPaper({
                       ภาษีมูลค่าเพิ่ม (VAT {rate}%):
                     </td>
                     <td className="w-32.5 border-b border-slate-300 text-right font-bold">
-                      {fmt(totals.vat)}
+                      {totals.vat.digits()}
                     </td>
                   </tr>
                 </>
@@ -494,7 +494,7 @@ export function DocumentPaper({
                     : "ยอดเงินสุทธิ (Grand Total):"}
                 </td>
                 <td className="w-32.5 border-b-4 border-double border-slate-800 pt-2! text-right text-[15px] font-bold text-slate-900">
-                  {fmt(totals.grand)}
+                  {totals.grand.digits()}
                 </td>
               </tr>
             </tbody>

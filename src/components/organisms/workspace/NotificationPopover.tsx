@@ -61,7 +61,7 @@ export function NotificationPopover({ ws }: { ws: Workspace }) {
             <strong className="text-body font-semibold">การแจ้งเตือน</strong>
             <span className="text-caption text-text-secondary">
               {list.length
-                ? `${missingText} ${list.length} อย่าง · กดที่รายการเพื่อจด`
+                ? `${missingText} ${list.length} อย่าง`
                 : "จดครบแล้ว"}
             </span>
           </div>

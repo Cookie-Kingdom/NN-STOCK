@@ -3,7 +3,7 @@
  *  override each line of it (V2-PO-03). */
 import { addressText } from "@/lib/address";
 import { attachmentsOf } from "@/lib/attachment-name";
-import { dateLabel, fmt } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import {
   dispatchLines,
   entries,
@@ -16,14 +16,20 @@ import {
   suppliers,
   type Values,
 } from "@/lib/store";
+import { Money, Quantity, Weight } from "@/lib/units";
 import { linesText } from "./noteText";
 
 type DocumentRows = [string, string][];
 /** What a document is built from: a saved entry, or a draft's date and values. */
 type Note = Pick<Entry, "date" | "values">;
 
-const kg = (value = "") => (value ? `${fmt(Number(value))} กก.` : "—");
-const money = (value = "") => (value ? `฿${fmt(Number(value))}` : "—");
+const kg = (value: string | Quantity = "") =>
+  value
+    ? (typeof value === "string" ? Weight.of(Number(value)) : value).format({
+        fixed: true,
+      })
+    : "—";
+const money = (value = "") => (value ? Money.of(Number(value)).format() : "—");
 
 /** One row of a PO paper's table, its cells as shown: the item, its details (a grey label over
  *  each value) over its pack size, the kg, the price per kg and the amount. */
@@ -37,11 +43,11 @@ export type PaperLine = {
 };
 /** The row of a PO's rows that carries its table: JSON `PaperLine[]` (`poPaperHtml` reads it). */
 export const paperLinesKey = "รายการสินค้า";
-/** The sum of a key over lines, as typed text ("" when no line has it). */
+/** The kg of a key over lines, added up; none when no line has it. */
 const total = (lines: Values[], key: string) =>
   lines.some((line) => line[key])
-    ? String(lines.reduce((a, line) => a + (Number(line[key]) || 0), 0))
-    : "";
+    ? Quantity.sum(lines.map((line) => Weight.of(Number(line[key]))))
+    : undefined;
 const meatName = (db: Database, id: string) => {
   const row = meatTypes(db.config).find((type) => type.id === id);
   return row ? `${row.code} · ${row.name}` : id || "—";
@@ -107,7 +113,7 @@ export function purchaseOrderRows(db: Database, purchase: Note): DocumentRows {
     price: money(line.price),
     amount:
       line.orderedKg && line.price
-        ? `฿${fmt(Number(line.orderedKg) * Number(line.price))}`
+        ? Money.of(Number(line.orderedKg) * Number(line.price)).format()
         : "—",
   }));
   return [
@@ -127,7 +133,7 @@ export function purchaseOrderRows(db: Database, purchase: Note): DocumentRows {
     // The whole PO: kg and amount added up; one price only while there is one line.
     ["จำนวน", kg(total(lines, "orderedKg"))],
     ["ราคา / กก.", lines.length === 1 ? paper[0].price : "—"],
-    ["ยอดรวมก่อน VAT", priced ? `฿${fmt(amount)}` : "—"],
+    ["ยอดรวมก่อน VAT", priced ? Money.of(amount).format() : "—"],
     ["อ้างอิงผู้ขาย", v.reference || "—"],
     ["หมายเหตุ", v.note || "—"],
   ];

@@ -16,7 +16,7 @@ const meta = {
           <Input
             variant="form"
             type="number"
-            step="0.001"
+            step="0.01"
             inputMode="decimal"
             defaultValue="42.5"
           />

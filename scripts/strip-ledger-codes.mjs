@@ -245,7 +245,7 @@ function checkFigures(store, before, next, isLedger, shown, date, check) {
   const assets = (db) =>
     store.projectAssets(db).map(({ type, rows }) => ({
       type,
-      paid: rows.reduce((s, r) => s + r.paid, 0),
+      paid: rows.reduce((s, r) => s + r.paid.satang, 0),
       times: rows.reduce((s, r) => s + r.times, 0),
     }));
   check(same(assets(next), assets(before)), "Project asset totals changed");

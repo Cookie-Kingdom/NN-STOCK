@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/atoms/Button";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { Input } from "@/components/atoms/Input";
-import { Caption } from "@/components/atoms/Text";
 import { Dialog } from "@/components/molecules/Dialog";
 import {
   DocumentPrintButton,
@@ -29,7 +28,6 @@ import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { useLogoSrc } from "@/lib/attachment-store";
 import { defaults, fields } from "@/lib/forms";
-import { baht } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   mutate,
@@ -41,6 +39,7 @@ import {
   visibleNotes,
   type Values,
 } from "@/lib/store";
+import { Money, Quantity, Weight } from "@/lib/units";
 
 const documentTitle = {
   purchase: "Purchase Order",
@@ -107,7 +106,7 @@ export function PoDocumentDialog({
   const [dirty, setDirty] = useState(false);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const lines = orderLines(values, kind);
-  const kg = lines.reduce((a, line) => a + (Number(line.rawKg) || 0), 0);
+  const kg = Quantity.sum(lines.map((line) => Weight.of(Number(line.rawKg))));
   // A price per kg past 1,000 baht is most likely a slip of the keyboard: asked once more.
   const price =
     kind === "purchase"
@@ -149,7 +148,8 @@ export function PoDocumentDialog({
     "—";
   // The rate tier of the whole PO's kg (2026-12-13).
   const rate =
-    values.serviceRate || (kg ? String(smokeServiceRate(db.config, kg)) : "");
+    values.serviceRate ||
+    (kg.isZero() ? "" : String(smokeServiceRate(db.config, kg)));
   const note = clean
     ? saved
     : {
@@ -160,7 +160,8 @@ export function PoDocumentDialog({
             : {
                 ...values,
                 serviceRate: rate,
-                estimatedCost: kg && rate ? String(kg * Number(rate)) : "",
+                estimatedCost:
+                  kg.isZero() || !rate ? "" : String(kg.value * Number(rate)),
                 orderNumber: number,
               },
       };
@@ -294,10 +295,6 @@ export function PoDocumentDialog({
                     rule: true,
                   },
                 ],
-                note:
-                  kind === "smokeOrder" && !values.serviceRate && rate
-                    ? "ค่ารมต่อ กก. คิดตามขั้นน้ำหนักใน Settings"
-                    : "",
               }}
             />
           </div>
@@ -305,14 +302,7 @@ export function PoDocumentDialog({
             aria-label="Preview เอกสาร PO"
             className="flex flex-col gap-3 bg-bg p-6.5 max-md:p-3 lg:overflow-auto"
           >
-            <div>
-              <h3 className="m-0 text-label text-text-secondary">Preview</h3>
-              <Caption className="block">
-                {clean
-                  ? "เอกสารตามข้อมูลที่บันทึกแล้ว"
-                  : "ตัวอย่างเปลี่ยนตามข้อมูลที่กรอก พิมพ์ก่อนบันทึกได้ แต่เลขที่เอกสารอาจเปลี่ยนเมื่อบันทึก"}
-              </Caption>
-            </div>
+            <h3 className="m-0 text-label text-text-secondary">Preview</h3>
             <style>{RECEIPT_CSS}</style>
             <div
               ref={frame}
@@ -363,7 +353,8 @@ export function PoDocumentDialog({
           <div className="flex flex-col gap-4 px-6.5 pt-3 pb-6 max-md:px-4 max-md:pb-4">
             <p id={checkId} className="m-0 text-body-sm text-text-secondary">
               {kind === "purchase" ? "ราคา / กก." : "ราคาค่ารม / กก."}{" "}
-              ที่กรอกคือ {baht(price)} ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
+              ที่กรอกคือ {Money.of(price).format()}{" "}
+              ตรวจให้แน่ใจว่าไม่ได้พิมพ์เกินก่อนบันทึก
             </p>
             <div className="flex justify-end gap-2.5 max-md:[&>*]:flex-1">
               <Button

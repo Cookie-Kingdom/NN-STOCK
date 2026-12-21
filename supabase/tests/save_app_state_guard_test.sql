@@ -1,6 +1,6 @@
 -- Failure-case test: save_app_state refuses branch accounts and mismatched actors / roles.
--- M1: Foodiva / Chef House work is typed by the Owner (actor "owner"); L3 / L4 accounts and the
--- retired Account Manager (L1_MANAGER) are refused even when active.
+-- M1: Foodiva / Chef House work is typed by the Owner (actor "owner"); L3 / L4 accounts are retired,
+-- refused even when active. A Manager (L1_MANAGER) loads its own copy and saves elsewhere: manager_test.sql.
 -- v2: the Owner jots no branch's note (role "branch").
 -- Run:  psql "$DATABASE_URL" -f supabase/tests/save_app_state_guard_test.sql
 
@@ -10,7 +10,6 @@ declare
   v_branch uuid := gen_random_uuid();
   v_cm     uuid := gen_random_uuid();
   v_food   uuid := gen_random_uuid();
-  v_mgr    uuid := gen_random_uuid();
   v_loc   uuid;
   v_rev    bigint;
   v_uid    uuid;
@@ -24,11 +23,11 @@ begin
 
   insert into auth.users (id, email) values
     (v_owner, 'owner@example.invalid'), (v_branch, 'minburi@example.invalid'), (v_cm, 'cm@example.invalid'),
-    (v_food, 'foodiva@example.invalid'), (v_mgr, 'manager@example.invalid');
+    (v_food, 'foodiva@example.invalid');
   -- handle_new_user() already made a profile per user; set the roles this test needs.
   insert into profiles (id, display_name, role, is_active) values
     (v_owner, 'owner', 'L1_OWNER', true), (v_branch, 'minburi', 'L2_BRANCH_ADMIN', true), (v_cm, 'cm', 'L3_CM_OPERATOR', true),
-    (v_food, 'foodiva', 'L4_SUPPLIER', true), (v_mgr, 'manager', 'L1_MANAGER', true)
+    (v_food, 'foodiva', 'L4_SUPPLIER', true)
     on conflict (id) do update set role = excluded.role, is_active = true;
   insert into locations (code, name_th, kind) values ('MB-TEST', 'สาขามีนบุรี', 'BRANCH') returning id into v_loc;
   insert into user_locations (profile_id, location_id) values (v_branch, v_loc);
@@ -68,8 +67,8 @@ begin
   end;
   assert v_err = 'Only a branch account writes a branch''s notes', format('owner as branch: got %s', v_err);
 
-  -- L3 / L4 and L1_MANAGER are retired: refused up front even when active (this test activated them).
-  foreach v_uid in array array[v_cm, v_food, v_mgr] loop
+  -- L3 / L4 are retired: refused up front even when active (this test activated them).
+  foreach v_uid in array array[v_cm, v_food] loop
     perform set_config('test.uid', v_uid::text, true);
     v_err := null;
     begin perform public.save_app_state(jsonb_build_object('version', 9, 'lots', jsonb_build_array(lot1),
@@ -86,7 +85,7 @@ begin
     assert v_err = 'Account is not active', format('retired append: got %s', v_err);
   end loop;
 
-  -- No new entry carries the retired "manager" stamp.
+  -- The Owner stamps no new entry as the Manager's.
   perform set_config('test.uid', v_owner::text, true);
   v_err := null;
   begin

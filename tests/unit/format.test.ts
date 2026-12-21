@@ -1,11 +1,12 @@
 import { expect, test, vi } from "vitest";
-import { fmt, today } from "@/lib/format";
+import { today } from "@/lib/format";
+import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
-test("fmt shows two decimals with thousands grouping", () => {
-  expect(fmt(1234.5)).toBe("1,234.50");
-  expect(fmt(0)).toBe("0.00");
-  expect(fmt(-12)).toBe("-12.00");
+test("Money.digits shows two decimals with thousands grouping", () => {
+  expect(Money.of(1234.5).digits()).toBe("1,234.50");
+  expect(Money.zero.digits()).toBe("0.00");
+  expect(Money.of(-12).digits()).toBe("-12.00");
 });
 
 test("today is the date in Bangkok, not UTC", () => {

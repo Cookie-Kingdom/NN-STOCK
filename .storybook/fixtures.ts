@@ -7,11 +7,13 @@ import {
   meatTypes,
   mutate,
   payCategories,
+  projects,
   salesChannels,
   seed,
   suppliers,
   type Actor,
   type Database,
+  type Entry,
   type NoteKind,
   type Values,
 } from "@/lib/store";
@@ -232,7 +234,7 @@ export function importedAccountingDb(on = day): Database {
       payer: "พี่หญิง",
       status: "paid",
       purpose: "project",
-      project: "Nerdnuea x LINE MAN",
+      project: "nn-x-delivery",
       importedAccounting: JSON.stringify({
         sourceLabel: "พี่หญิงออกก่อน (ยังไม่จ่ายคืน)",
         itemType: "ค่าแรง",
@@ -253,7 +255,7 @@ export function importedAccountingDb(on = day): Database {
       amount: "730",
       status: "paid",
       purpose: "project",
-      project: "Nerdnuea x LINE MAN",
+      project: "nn-x-delivery",
       importedAccounting: JSON.stringify({
         statusLabel: "รอยืนยันเหตุผลการโอน",
       }),
@@ -277,7 +279,7 @@ export function cashOpeningDb(on = day): Database {
           date: `${on.slice(0, 7)}-01`,
           amount: "1000",
           purpose: "project",
-          project: "Nerdnuea x LINE MAN",
+          project: "nn-x-delivery",
           note: "Opening cash from prior books",
         },
       ]),
@@ -317,7 +319,7 @@ export function cashOpeningDb(on = day): Database {
       db,
       owner,
       kind,
-      { ...values, purpose: "project", project: "Nerdnuea x LINE MAN" },
+      { ...values, purpose: "project", project: "nn-x-delivery" },
       "",
       on,
     );
@@ -365,12 +367,37 @@ export function paragonFinanceDb(on = day): Database {
         {
           ...values,
           purpose: "project",
-          project: "Nerdnuea x Paragon",
+          project: "nn-x-prg",
         },
         "",
         on,
       ),
     sampleData(on),
+  );
+}
+
+/** Paragon Finance's sample with two projects deleted (`removed`): Paragon, which its notes
+ *  still name (no 「ลบถาวร」), and "Nerdnuea x ICONSIAM", which no note names. */
+export function removedProjectsDb(on = day): Database {
+  const db = paragonFinanceDb(on);
+  return mutate(
+    db,
+    { role: "owner" },
+    "config",
+    {
+      projects: JSON.stringify([
+        ...projects(db.config).map((p) =>
+          p.slug === "nn-x-prg" ? { ...p, removed: "1" } : p,
+        ),
+        {
+          slug: "nerdnuea-x-iconsiam",
+          name: "Nerdnuea x ICONSIAM",
+          removed: "1",
+        },
+      ]),
+    },
+    "",
+    on,
   );
 }
 
@@ -511,13 +538,21 @@ export function directMeatDb(on = day, pending = false): Database {
   return db;
 }
 
-/** A count correction may leave the direct balance negative while its name remains editable. */
-export const negativeDirectMeatDb = (on: string) =>
-  mutate(
-    directMeatDb(on),
-    { role: "owner" },
-    "meatStock",
-    { meatType: "meat-cooked", qty: "-120", note: "ปรับยอดตรวจนับ" },
-    "",
-    on,
-  );
+/** `db` with a note saved before the guard of 2026-12-18 (`balanceBlock`), laid in as it
+ *  stands: `mutate` now refuses one that takes a balance below zero, and old data has them. */
+export const withOldNote = (
+  db: Database,
+  note: Pick<Entry, "kind" | "role" | "date" | "values"> & Partial<Entry>,
+): Database => ({
+  ...db,
+  entries: [
+    ...db.entries,
+    {
+      id: `old-note-${db.entries.length}`,
+      lotId: "",
+      branch: "",
+      at: `${note.date}T05:00:00.000Z`,
+      ...note,
+    },
+  ],
+});

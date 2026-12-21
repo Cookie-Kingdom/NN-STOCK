@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
@@ -32,8 +33,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** Owner: การ์ดเงินชุดเดียวกับหน้า Finance (`MoneySummary`) คิดจากตารางเสมอ: เดือนนี้ (ยอดยกมา ·
- *  เงินเข้า เขียวมี + · เงินออก แดงมี − · เงินคงเหลือ = ยอดยกมา + เงินเข้า − เงินออก; เงินเข้า/ออกเทียบเดือนก่อน)
- *  และยังค้างอยู่ ณ วันนี้ (ยังไม่ได้รับ · ยังไม่ได้จ่าย = ยอดของ PO ที่ยังรอจ่าย สีเหลืองเมื่อมี) ·
+ *  เงินเข้า เขียว · เงินออก แดง ไม่มีเครื่องหมาย · เงินคงเหลือ = ยอดยกมา + เงินเข้า − เงินออก; เงินเข้า/ออกเทียบเดือนก่อน)
+ *  และยังค้างอยู่ ณ วันนี้ (ยังไม่ได้จ่าย สีเหลืองเมื่อมี พร้อมป้าย 「รอจ่าย n รายการ」) ·
  *  กราฟ 「เงินเข้า–ออก」 (ตารางใต้กราฟเป็นรายเดือนเสมอ) เลือกช่วงวันที่จากปฏิทินสองช่อง (เริ่มที่ 6 เดือนล่าสุด; เลือกรายวัน รายเดือน หรือรายปีได้ 「ค่าเริ่มต้น」 กลับไปค่าเดิม) อ่านทั้งบัญชี ไม่เปลี่ยนตามตัวกรอง · แตะแท่งเพื่อดูตัวเลข แตะนอกกราฟเพื่อปิด ·
  *  คอลัมน์ 「รายรับ / รายจ่าย」 ต่อจากวันที่ และตัวเลือก ทั้งหมด / รายรับ / รายจ่าย ข้างช่องค้นหา
  *  (ตัวกรองเดียวกับช่องใต้หัวคอลัมน์) · แถวรายรับ (ค่าสปอนเซอร์ ดอกเบี้ยรับ เงินโอนจาก LINE MAN)
@@ -127,5 +128,37 @@ export const Filtered: Story = {
 /** ยังไม่มี PO และไม่มีค่าใช้จ่าย */
 export const Empty: Story = { parameters: { db: seed } };
 
-/** จอ 390px: ตัวเลขเรียงสองคอลัมน์ (สุทธิเต็มแถว) ตัวกรองขึ้นบรรทัดใหม่ ตารางเลื่อนซ้ายขวา */
+/** จอ 390px: ตัวเลขเรียงสองคอลัมน์ (สุทธิเต็มแถว) ตัวกรองขึ้นบรรทัดใหม่ ตารางเหลือวันที่
+ *  รายรับ / รายจ่าย รายการ ยอดรับ / จ่ายจริง สถานะ และแก้ไข / ลบ (ที่มา ผู้ขาย และเลขอ้างอิงอยู่ใต้รายการ
+ *  คอลัมน์อื่นยังอยู่ใน Excel) แถวรวมนับเฉพาะคอลัมน์ที่เห็น */
 export const Phone: Story = { ...phone };
+
+/** 820px, a tablet held upright: where the wide tables fold their side columns away. */
+const tablet = {
+  parameters: {
+    viewport: {
+      options: {
+        tablet: { name: "820px", styles: { width: "820px", height: "1180px" } },
+      },
+    },
+  },
+  globals: { viewport: { value: "tablet", isRotated: false } },
+};
+
+/** จอ 820px: ซ่อนประเภทสินค้า รายละเอียด / สเปก รายการของ Project และจำนวนซื้อ (ยังอยู่ใน Excel) */
+export const Tablet: Story = { ...tablet };
+
+/** Manager: เฉพาะรายจ่าย ไม่มียอดยกมา เงินเข้า คงเหลือ ตัวกรองรายรับ / รายจ่าย และยอดสุทธิ */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement).not.toHaveTextContent(/รายรับ|เงินเข้า|สุทธิ/);
+  },
+};
+
+export const ManagerPhone: Story = {
+  ...phone,
+  args: { account: "manager" },
+  parameters: { ...phone.parameters, db: dbFor("manager") },
+};

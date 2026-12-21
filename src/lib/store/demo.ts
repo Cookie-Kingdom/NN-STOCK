@@ -316,7 +316,7 @@ export function sampleData(endDate: string): Database {
     detail: "20x30 ซม.",
     vendor: "แพ็คดี",
     purpose: "project",
-    project: "Nerdnuea x LINE MAN",
+    project: "nn-x-delivery",
     qty: 1000,
     amount: 3200,
     link: "https://example.com/inv-pk-2209",
@@ -346,7 +346,7 @@ export function sampleData(endDate: string): Database {
     item: "พริกป่น",
     vendor: "ตลาดไท",
     purpose: "project",
-    project: "Nerdnuea x LINE MAN",
+    project: "nn-x-delivery",
     qty: 5,
     amount: 900,
     status: "cancelled",
@@ -354,7 +354,7 @@ export function sampleData(endDate: string): Database {
   /* The project's stock (Inventory): a Settings material bought into the central warehouse, an
    * asset there and one bought straight into ศาลาแดง; then three transfers to ศาลาแดง: one in
    * at once (auto received on its sheet that day), one it confirmed, one it has yet to. */
-  const project = { purpose: "project", project: "Nerdnuea x LINE MAN" };
+  const project = { purpose: "project", project: "nn-x-delivery" };
   add(owner, "expense", 12, "14:20", {
     ...project,
     reference: "INV-PK-2231",

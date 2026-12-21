@@ -11,7 +11,7 @@ import { Dialog } from "@/components/molecules/Dialog";
 import { FormField } from "@/components/molecules/FormField";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { qty } from "@/lib/format";
+
 import { newId } from "@/lib/id";
 import { latestDatabase } from "@/lib/persistence";
 import {
@@ -86,12 +86,7 @@ export function MeatStockDialog({
     onClose();
   };
   return (
-    <Dialog
-      size="sm"
-      title={title}
-      subtitle="คลังกลาง · เนื้อพร้อมจัดสรร ไม่สร้าง PO หนี้ หรือต้นทุน"
-      onClose={onClose}
-    >
+    <Dialog size="sm" title={title} onClose={onClose}>
       <form
         className="flex min-h-0 flex-auto flex-col"
         onSubmit={(e) => {
@@ -130,11 +125,8 @@ export function MeatStockDialog({
               />
             </FormField>
           )}
-          <Caption>คงเหลือคลังกลางรวมวันนี้ {qty(balance)} กก.</Caption>
-          <FormField
-            label="วันที่"
-            hint="บันทึกย้อนหลังได้ ยอดนับตามวันที่รับเข้า"
-          >
+          <Caption>คงเหลือคลังกลางรวมวันนี้ {balance.format()}</Caption>
+          <FormField label="วันที่">
             <DatePicker
               aria-label="วันที่"
               value={date}
@@ -171,9 +163,6 @@ export function MeatStockDialog({
               }}
             />
           </FormField>
-          <Caption>
-            เก็บประวัติใน Daily Log แก้ไขหรือลบบันทึกย้อนหลังได้
-          </Caption>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-6.5 py-3 max-md:px-4">
           {error && (

@@ -1,4 +1,4 @@
-import { directMeatDb } from "../../../../.storybook/fixtures";
+import { directMeatDb, withOldNote } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Composer } from "@/components/organisms/workspace/Composer";
@@ -7,6 +7,7 @@ import {
   dbFor,
   phone,
   sampleDb,
+  stockedSample,
 } from "@/components/organisms/workspace/storyWorkspace";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
@@ -91,13 +92,28 @@ const saved = {
     ),
   },
 };
-/** Today saved with more used than the branch held. */
+/** Today saved with more used than the branch held: old data, such a sheet is refused now. */
 const negative = {
   args: saladaeng,
   parameters: {
-    db: savedDb(
-      { "used.meat": "999", reporter: "น้องฝน" },
-      { "used.m1": "99999", reporter: "น้องฝน" },
+    db: dbFor(
+      "saladaeng",
+      (
+        [
+          { sheet: "meat", "used.meat": "999", reporter: "น้องฝน" },
+          { sheet: "materials", "used.m1": "99999", reporter: "น้องฝน" },
+        ] as Values[]
+      ).reduce(
+        (db, values) =>
+          withOldNote(db, {
+            kind: "daily",
+            role: "branch",
+            branch: "ศาลาแดง",
+            date: today(),
+            values,
+          }),
+        sampleDb,
+      ),
     ),
   },
 };
@@ -118,7 +134,7 @@ const soldDb = dbFor(
   "saladaeng",
   mutate(
     mutate(
-      sampleDb,
+      stockedSample("saladaeng", { "received.m2": "2500" }),
       accountById("owner")!,
       "config",
       {
@@ -237,7 +253,7 @@ export const WasteReason: Story = {
   },
 };
 
-/** ใช้ไปมากกว่าที่มี: ไม่มีการห้ามหรือเตือน คงเหลือติดลบเป็นสีแดง */
+/** ข้อมูลเก่าที่ใช้ไปมากกว่าที่มี: คงเหลือติดลบเป็นสีแดง */
 export const NegativeRemaining: Story = { ...negative };
 
 /** บันทึกโดยไม่ใส่ผู้บันทึก และมี Waste ที่ไม่มีสาเหตุ: ทั้งสองช่องขึ้น「ยังไม่ได้จด」 */
@@ -354,7 +370,11 @@ export const StockSentToNewBranch: Story = {
       mutate(
         {
           ...seed,
-          lots: sampleDb.lots.filter((lot) => lot.kind === "shipment"),
+          // The POs and their rounds, so there is smoked meat to send; no branch note.
+          lots: sampleDb.lots,
+          entries: sampleDb.entries.filter(
+            (e) => e.lotId && e.role === "owner",
+          ),
         },
         accountById("owner")!,
         "transfer",

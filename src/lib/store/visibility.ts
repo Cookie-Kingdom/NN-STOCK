@@ -34,12 +34,12 @@ import {
   shipments,
 } from "./derived";
 /** The part of the raw log an account sees, changes included (the Daily Log reads it). The
- *  Owner: everything. A branch: the entries stamped with it, plus every change to one of them
+ *  Owner: everything. A Manager: everything the server sent it (`managerScope`). A branch: the entries stamped with it, plus every change to one of them
  *  and every undo of such a change, whoever made it. A change comes after what it names in the
  *  log, so one pass in log order follows the chain. The Owner's payments for a branch reach it
  *  for stock only and are never listed. */
 export function visibleEntries(db: Database, by: Actor): Entry[] {
-  if (by.role === "owner") return db.entries;
+  if (by.role !== "branch") return db.entries;
   const seen = new Set<string>();
   for (const e of db.entries)
     if (
@@ -219,7 +219,7 @@ export function logRows(
     .reverse();
 }
 /** Why `by` may not edit `target` ("" when it may): the Owner edits any note, a branch's
- *  included (2026-11-29), a branch its own branch's. A transfer's receipt only the Owner
+ *  included (2026-11-29), a Manager its own, a branch its own branch's. A transfer's receipt only the Owner
  *  (append_entries takes none from a branch): a branch deletes it and confirms again. */
 export function editBlock(db: Database, target: Entry, by: Actor) {
   if (!editableKinds.includes(target.kind))
@@ -242,7 +242,8 @@ function entryEdits(db: Database, targetId: string) {
 }
 /** Why `by` may not delete `target` ("" when it may). Deleting an edit undoes it, deleting a
  *  delete puts the entry back. The Owner deletes and undoes any entry (a branch's note
- *  included); a branch only its own branch's, never a change the Owner made. The changes of
+ *  included); a Manager only its own, a branch only its own branch's, never a change the Owner
+ *  made. The changes of
  *  one entry are a stack: only its latest edit is undone, and an undo is not undone (edit or
  *  delete again instead). That also keeps every void within two steps of the entry it is
  *  about, which is as far as scope_app_state follows them for a branch. */
@@ -311,7 +312,8 @@ const shortDate = (date: string) =>
 /** Spec section 7: everything yellow for an account, as one list for the bell. A branch lists its own branch; the Owner both, each
  *  line led by the branch name: the sale of each of the last 7 days the branch was open and
  *  jotted none (`saleDue`), never a daily sheet not saved. A lot flagged `old` or archived
- *  (V2-DOC-05) and the notes on it raise none. */
+ *  (V2-DOC-05) and the notes on it raise none. A Manager: only what it can jot, the month's rent
+ *  and the gaps of its own notes. */
 export function todos(db: Database, by: Actor, today: string): Todo[] {
   const list: Todo[] = [];
   const old = new Set([
@@ -319,7 +321,8 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
     ...archivedLots(db).keys(),
   ]);
   const own = by.role === "branch";
-  for (const branch of own ? [by.branch ?? ""] : branches) {
+  const manager = by.role === "manager";
+  for (const branch of own ? [by.branch ?? ""] : manager ? [] : branches) {
     const lead = own ? "" : `${branch}: `;
     for (let back = 0; back < 7; back++) {
       const date = new Date(Date.parse(today) - back * 86400000)
@@ -334,7 +337,7 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
         });
     }
   }
-  if (!own) {
+  if (by.role === "owner") {
     // A PO รมควัน: no round yet, each round's missing steps, no invoice (V2-LOT-01).
     for (const lot of shipments(db).reverse()) {
       if (old.has(lot.id)) continue;
@@ -362,17 +365,19 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
       const po = poInfo(db, lot.id);
       if (po.wastePending)
         list.push({
-          text: `เนื้อรอรับ ${lot.poId} ${po.wasteKg.toLocaleString("th-TH", { maximumFractionDigits: 2 })} กก.`,
+          text: `เนื้อรอรับ ${lot.poId} ${po.wasteKg.format()}`,
           kind: "ownerWasteReceive",
           lotId: lot.id,
         });
-      if (po.sentKg > 0 && !po.invoice)
+      if (po.sentKg.isPositive() && !po.invoice)
         list.push({
           text: `${lot.poId}: ยังไม่ได้จด Invoice Foodiva`,
           kind: "meatInvoice",
           lotId: lot.id,
         });
     }
+  }
+  if (!own) {
     const month = today.slice(0, 7);
     const rent = payCategories(db.config).find((c) => c.id === rentCategory);
     // A rent category deleted in Settings is not asked for: the pay form no longer offers it.
@@ -392,6 +397,7 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
     const missing = missingKeys(e.values, e.kind).length;
     // A branch's gaps are the branch's bell alone (2026-11-25: the Owner's bell stays quiet).
     if (!own && e.role === "branch") continue;
+    if (manager && e.actor !== "manager") continue;
     if (missing && !old.has(e.lotId))
       list.push({
         text: `${titles[e.kind]} ${shortDate(e.date)}: ยังไม่ได้จด ${missing} ช่อง`,

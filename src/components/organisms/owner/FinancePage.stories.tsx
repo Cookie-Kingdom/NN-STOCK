@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect } from "storybook/test";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
@@ -40,7 +41,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** Owner: เงินที่เข้าและออกจริงของ Project สลับดูรายเดือน / รายปี · การ์ดเงินชุดเดียวกับหน้า Accounting
- *  (`MoneySummary`: ยอดยกมา เงินเข้า เงินออก เงินคงเหลือ แล้วยังไม่ได้รับ / ยังไม่ได้จ่าย ณ วันนี้) ใต้เส้นคือเงินออก
+ *  (`MoneySummary`: ยอดยกมา เงินเข้า เงินออก เงินคงเหลือ แล้วยังไม่ได้จ่าย ณ วันนี้) ใต้เส้นคือเงินออก
  *  แยกว่าใครจ่าย (ยอดจ่ายทั้งหมด บริษัทจ่ายเอง พนักงานสำรองจ่าย เงินคืนพนักงาน) · กราฟเงินเข้า–ออก
  *  เลือกช่วงวันที่จากปฏิทินสองช่อง เริ่มที่หกเดือนถึงเดือนที่เลือก (รายปี: สิบสองเดือน; เลือกรายวัน รายเดือน หรือรายปีได้ 「ค่าเริ่มต้น」 กลับไปค่าเดิม) · ตารางใต้กราฟเป็นรายเดือนเสมอ · ยอดจ่ายแยกหมวด ยอดค้างรับแยกช่องทางขาย (ปุ่ม
  *  "รับเงิน") ยอดค้างจ่ายแยกผู้ขาย (เหลือง = ยังไม่ครบ เขียว = ครบแล้ว) เงินที่พนักงานสำรองจ่าย
@@ -77,7 +78,7 @@ export const OpeningAfterReimbursement: Story = {
 
 /** Paragon shows only its Accounting income and expenses, with other project data present. */
 export const Paragon: Story = {
-  args: { project: "Nerdnuea x Paragon" },
+  args: { project: "nn-x-prg" },
   parameters: { db: paragonFinanceDb(today()) },
 };
 
@@ -87,7 +88,7 @@ export const ParagonPhone: Story = {
   parameters: { ...Paragon.parameters, ...phone.parameters },
 };
 
-/** ยังไม่ได้จดรายรับเลย: เงินเข้าเป็นศูนย์ เงินคงเหลือติดลบสีแดง ยังไม่ได้รับและ
+/** ยังไม่ได้จดรายรับเลย: เงินเข้าเป็นศูนย์ เงินคงเหลือติดลบสีแดง
  *  แถว LINE MAN เป็น "ยังไม่ได้จด" (ไม่เดาตัวเลข) มีปุ่ม "รับเงิน" · ตัวกรอง "รายรับ" ว่าง */
 export const NoIncome: Story = {
   parameters: {
@@ -102,9 +103,43 @@ export const NoIncome: Story = {
  *  เป็นสีเหลือง รายการล่าสุดเป็น "ยังไม่มีรายการเงินเข้า–ออก" */
 export const Empty: Story = { parameters: { db: seed } };
 
-/** จอ 390px: คอลัมน์เดียว การ์ดเงินสองใบต่อแถว
- *  ตารางรายการล่าสุดเลื่อนซ้ายขวาในการ์ด */
+/** จอ 390px: คอลัมน์เดียว การ์ดเงินสองใบต่อแถว ตารางค้างรับ / ค้างจ่าย / สำรองจ่ายเหลือชื่อ
+ *  ยอดค้างและปุ่ม (ยอดรวมสองช่องอยู่ใต้ชื่อ) ตารางรายการล่าสุดเหลือรายการ จำนวนเงิน และแก้ไข / ลบ:
+ *  วันที่ รายรับ / รายจ่าย และหมวดขึ้นบนรายการ คู่รายการ ที่มา และเอกสารแนบอยู่ใต้รายการ */
 export const Phone: Story = { ...phone };
+
+/** 820px, a tablet held upright: where the wide tables fold their side columns away. */
+const tablet = {
+  parameters: {
+    viewport: {
+      options: {
+        tablet: { name: "820px", styles: { width: "820px", height: "1180px" } },
+      },
+    },
+  },
+  globals: { viewport: { value: "tablet", isRotated: false } },
+};
+
+/** จอ 820px: การ์ดเงินสองใบต่อแถว ตาราง P&L อยู่เหนือการ์ดค้างรับ / ค้างจ่าย ไม่บีบข้างกัน
+ *  ตารางรายการล่าสุดพอดีจอ: คู่รายการ ที่มา และเอกสารแนบอยู่ใต้รายการ */
+export const Tablet: Story = { ...tablet };
 
 /** จอ 1920px: การ์ดเงินสี่ใบแล้วสองใบในแถวเดียว ตารางยอดจ่ายแยกหมวดอยู่ข้างการ์ดค้างรับ / ค้างจ่าย */
 export const Wide: Story = { ...wide };
+
+/** Manager: เงินออก ใครจ่าย ค้างผู้ขาย คืนเงินพนักงาน และรายการเงินออก ไม่มีเงินเข้า ค้างรับ ยอดขาย และคงเหลือ */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement).not.toHaveTextContent(
+      /รายรับ|เงินเข้า|คงเหลือ|ยอดขาย|ค้างรับ/,
+    );
+  },
+};
+
+export const ManagerPhone: Story = {
+  ...phone,
+  args: { account: "manager" },
+  parameters: { ...phone.parameters, db: dbFor("manager") },
+};

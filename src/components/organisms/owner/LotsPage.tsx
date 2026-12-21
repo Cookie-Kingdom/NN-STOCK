@@ -8,6 +8,7 @@ import { CountPill } from "@/components/atoms/CountPill";
 import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
 import { ScrollX } from "@/components/atoms/ScrollX";
+import { AttachmentButton } from "@/components/molecules/AttachmentButton";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { EditCell } from "@/components/molecules/EditCell";
 import { EmptyState } from "@/components/molecules/EmptyState";
@@ -33,11 +34,13 @@ import { useNoteEdit } from "@/components/organisms/shared/useEntryActions";
 import { type RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel, fmt, qty } from "@/lib/format";
+import { dateLabel, plainNumber } from "@/lib/format";
+import { attachmentsOf } from "@/lib/attachment-name";
 import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLots,
   dispatchLines,
+  editBlock,
   entries,
   invoiceLineTerms,
   invoiceOf,
@@ -46,6 +49,7 @@ import {
   ledgerRows,
   lineMeatType,
   lotInfo,
+  sameKg,
   lotLines,
   meatTypeName,
   missingKeys,
@@ -65,6 +69,7 @@ import {
   type RoundKind,
   type Values,
 } from "@/lib/store";
+import { Money, Quantity, Weight } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 /** A figure the web cannot work out until more is jotted. */
@@ -85,16 +90,20 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
   </div>
 );
 
-/** A weight; a negative one is red. */
-const Kg = ({ value }: { value: number }) => (
-  <span className={cn(value < 0 && "text-danger")}>{qty(value)} กก.</span>
+/** A weight; a negative one is red. `signed`: a difference, which says how far below zero. */
+const Kg = ({ value, signed }: { value: Quantity; signed?: boolean }) => (
+  <span className={cn(value.isNegative() && "text-danger")}>
+    {value.format({ signed })}
+  </span>
 );
 
 /** The page's props, plus what this page lets the account jot. */
 type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
 
 /** Tabs over the list at the right show one group at a time: PO เนื้อ, PO รมควัน, ใบเสนอราคา,
- *  ใบกำกับภาษี or ใบรับสินค้า (the Document page merged in, 2026-12-16).
+ *  ใบกำกับภาษี or ใบรับสินค้า (the Document page merged in, 2026-12-16). The page opens on the
+ *  newest PO เนื้อ (else PO รมควัน; 2026-12-18); each PO's 「เอกสาร」 row opens its papers and
+ *  has a button per file attached to its notes, named by the file.
  *  A PO tab lists its POs as cards, each with its 「Archive」 / 「Unarchive」 (asked first), and
  *  opens the one picked beside it (the tab's newest live PO until one is picked), under two
  *  tabs: 「รายละเอียด」 (shown first) and 「เอกสาร」 (its papers, read only, with their print buttons). A
@@ -106,7 +115,8 @@ type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
  *  invoice on a PO รมควัน, each round's three steps in its card, the waste and the Foodiva
  *  invoice on a PO เนื้อ. A PO flagged `old` (carried over from the old workbook) is on no page.
  *  An archived one (V2-DOC-05) folds under 「Archived (n)」 at the end of its own tab's list,
- *  and opens with nothing to jot on it. */
+ *  and opens with nothing to jot on it. A Manager reads the page:
+ *  all it jots here is a PO's payment (「จ่ายเงิน」). */
 export function LotsPage({ ws }: { ws: Workspace }) {
   const { db, account } = ws;
   const [picked, setPicked] = useState(ws.focusLot);
@@ -127,10 +137,21 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     );
     return sent && groupOf(sent);
   });
-  // Until then the tab of the PO the page opens on (the newest PO รมควัน, else PO เนื้อ), so a
-  // first PO saved shows as before.
-  const newest = lots[0] ?? pos[0] ?? shelved[0];
-  const tab: Group = chosen ?? (newest ? groupOf(newest) : "lot");
+  const may = kindsFor(account);
+  // The document tabs and create buttons: only the kinds the account may jot (none for a Manager).
+  const docKinds = paperKinds.filter((kind) => may.includes(kind));
+  const notesOf = visibleNotes(db, account);
+  const saved = Object.fromEntries(
+    paperKinds.map((kind) => [kind, notesOf.filter((e) => e.kind === kind)]),
+  ) as Record<PaperKind, Entry[]>;
+  // Until then the tab of the PO the page opens on (the newest PO เนื้อ, else PO รมควัน;
+  // 2026-12-18), so a first PO saved shows as before; no PO: the first document tab with one.
+  const newest = pos[0] ?? lots[0] ?? shelved[0];
+  const tab: Group =
+    chosen ??
+    (newest
+      ? groupOf(newest)
+      : (docKinds.find((kind) => saved[kind].length) ?? "lot"));
   // The tab's live POs, and its archived ones folded at the end of its list.
   const live = tab === "lot" ? lots : pos;
   const folded = shelved.filter((item) => groupOf(item) === tab);
@@ -142,13 +163,8 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   // A phone opens on the cards (no PO shown until one is picked), unless sent to a PO.
   const [browsing, setBrowsing] = useState(!ws.focusLot);
   const [archOpen, setArchOpen] = useState(!!lot && archived.has(lot.id));
-  // A PO's inner tab: its papers (first) or its details.
+  // A PO's inner tab: its details (first) or its papers.
   const [papers, setPapers] = useState(false);
-  const may = kindsFor(account);
-  const notesOf = visibleNotes(db, account);
-  const saved = Object.fromEntries(
-    paperKinds.map((kind) => [kind, notesOf.filter((e) => e.kind === kind)]),
-  ) as Record<PaperKind, Entry[]>;
   /** The document open: a saved one's id, "" for a new one; `seq` remounts it after a save. */
   const [open, setOpen] = useState<{
     kind: PaperKind;
@@ -184,26 +200,24 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           + สร้าง PO รมควัน
         </Button>
       )}
-      {paperKinds
-        .filter((kind) => may.includes(kind))
-        .map((kind) => (
-          <Button key={kind} variant="primary" onClick={() => create(kind)}>
-            + สร้าง{paperLabel[kind]}
-          </Button>
-        ))}
+      {docKinds.map((kind) => (
+        <Button key={kind} variant="primary" onClick={() => create(kind)}>
+          + สร้าง{paperLabel[kind]}
+        </Button>
+      ))}
     </div>
   );
   if (
     !lots.length &&
     !pos.length &&
     !shelved.length &&
-    !paperKinds.some((kind) => saved[kind].length) &&
+    !docKinds.some((kind) => saved[kind].length) &&
     !open
   )
     return (
       <div className="flex flex-col gap-4">
         {actions}
-        <EmptyState text="ยังไม่มี PO รมควันและ PO เนื้อ สร้างได้จากปุ่มด้านบน" />
+        <EmptyState text="ยังไม่มี PO รมควันและ PO เนื้อ" />
       </div>
     );
 
@@ -283,7 +297,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       <>
         {empty
           ? `${missingText} ${empty} ช่อง`
-          : `ฝากไว้ ${qty(info.heldKg)} กก.`}
+          : `ฝากไว้ ${info.heldKg.format()}`}
         {info.wastePending && (
           <span
             className="size-2 rounded-full bg-warning"
@@ -300,9 +314,8 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       lot,
       yellow > 0,
       <>
-        {remainingKg < 0
-          ? `เกิน ${qty(-remainingKg)} กก.`
-          : `เหลือ ${qty(remainingKg)} กก.`}
+        {remainingKg.isNegative() ? "เกิน" : "เหลือ"}{" "}
+        {remainingKg.abs().format()}
       </>,
       yellow > 0 && (
         <CountPill aria-label={`${missingText} ${yellow} อย่าง`}>
@@ -337,7 +350,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
         options={[
           { value: "po", label: `PO เนื้อ (${pos.length})` },
           { value: "lot", label: `PO รมควัน (${lots.length})` },
-          ...paperKinds.map((kind) => ({
+          ...docKinds.map((kind) => ({
             value: kind,
             label: `${groupLabel[kind]} (${saved[kind].length})`,
           })),
@@ -491,10 +504,6 @@ export function LotsPage({ ws }: { ws: Workspace }) {
                         <h3 id="lot-log" className={section}>
                           บันทึกของ PO นี้ ({notes.length})
                         </h3>
-                        <p className="m-0 mt-0.5 text-caption text-text-secondary">
-                          ทุกอย่างที่จดไว้ใน PO นี้ กดที่แถวเพื่อดูรายละเอียด
-                          แก้ไข หรือลบ
-                        </p>
                       </div>
                       {notes.map((e) => (
                         <NoteRow key={e.id} entry={e} ws={ws} dated />
@@ -522,17 +531,47 @@ const groupLabel: Record<Group, string> = {
 const groupOf = (item: Lot): Group => (item.kind ? "lot" : "po");
 const title = "flex flex-wrap items-center gap-x-3 gap-y-2";
 const facts =
-  "m-0 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-3";
+  "m-0 grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-x-5 gap-y-3";
 const section = "m-0 text-body font-semibold";
 const buttons = "flex flex-wrap gap-2 max-sm:[&>button]:flex-1";
 
-/** Where a PO's print buttons were: opens its 「เอกสาร」 tab (2026-12-16). */
-const Documents = ({ onPapers }: { onPapers: () => void }) => (
+/** One view button per file attached to a note of the PO `lotId` (its invoice, …) or to a
+ *  payment that went to it (its receipt, `payNotes`), named by the file (2026-12-18). */
+const attachedFiles = (ws: Workspace, lotId: string) =>
+  [
+    ...visibleNotes(ws.db, ws.account).filter((e) => e.lotId === lotId),
+    ...(ledgerRows(ws.db).find((row) => row.origin === "po" && row.id === lotId)
+      ?.payNotes ?? []),
+  ].flatMap((e) =>
+    attachmentsOf(e.values).map((file, i) => (
+      <AttachmentButton
+        key={`${e.id}-${i}`}
+        action="view"
+        label={file.name}
+        name={file.name}
+        data={file.data}
+        storageKey={file.storageKey}
+      />
+    )),
+  );
+
+/** A PO's 「เอกสาร」 row: 「เปิดเอกสาร」 opens its 「เอกสาร」 tab, where its print buttons are
+ *  (2026-12-16), beside a view button per attached file (2026-12-18). */
+const Documents = ({
+  onPapers,
+  children,
+}: {
+  onPapers?: () => void;
+  children?: ReactNode;
+}) => (
   <div className="flex flex-wrap items-center gap-2">
     <span className="text-caption text-text-secondary">เอกสาร</span>
-    <Button size="sm" onClick={onPapers}>
-      เปิดเอกสาร
-    </Button>
+    {onPapers && (
+      <Button size="sm" onClick={onPapers}>
+        เปิดเอกสาร
+      </Button>
+    )}
+    {children}
   </div>
 );
 
@@ -623,20 +662,22 @@ function InlineNote({
     >
       <div className="flex items-start justify-between gap-2">
         <strong className="pt-1 text-body-sm font-semibold">{label}</strong>
-        <RowEditActions
-          name={label}
-          editing={editing}
-          saving={edit.saving}
-          error={edit.error}
-          disabled={edit.saving}
-          onEdit={start}
-          onSave={edit.save}
-          onCancel={edit.cancel}
-        >
-          <Button size="sm" variant="text" onClick={() => ws.edit(entry.id)}>
-            ฟอร์ม
-          </Button>
-        </RowEditActions>
+        {!editBlock(ws.db, entry, ws.account) && (
+          <RowEditActions
+            name={label}
+            editing={editing}
+            saving={edit.saving}
+            error={edit.error}
+            disabled={edit.saving}
+            onEdit={start}
+            onSave={edit.save}
+            onCancel={edit.cancel}
+          >
+            <Button size="sm" variant="text" onClick={() => ws.edit(entry.id)}>
+              ฟอร์ม
+            </Button>
+          </RowEditActions>
+        )}
       </div>
       {editing ? (
         <div className="flex flex-wrap gap-2 text-text-primary">
@@ -690,13 +731,13 @@ const invoiceSpots: Spot[] = [
 ];
 
 /** "ตรง" when the weight received is the weight sent, else how far off. */
-const diffBadge = (diff: number) =>
-  Math.abs(diff) < 0.005 ? (
+const diffBadge = (diff: Quantity) =>
+  sameKg(diff, Weight.zero) ? (
     <Badge tone="success">ตรง</Badge>
   ) : (
     <Badge tone="warning">
-      {diff < 0 ? "−" : "+"}
-      {qty(Math.abs(diff))} กก.
+      {diff.isNegative() ? "−" : "+"}
+      {diff.abs().format()}
     </Badge>
   );
 
@@ -783,12 +824,14 @@ function RoundCard({
               .join(" · ")}
           </span>
         </div>
-        <Button variant="text" onClick={() => ws.edit(dispatch.id)}>
-          แก้ไขรอบส่ง
-        </Button>
+        {!editBlock(db, dispatch, ws.account) && (
+          <Button variant="text" onClick={() => ws.edit(dispatch.id)}>
+            แก้ไขรอบส่ง
+          </Button>
+        )}
       </div>
       <p className="m-0 text-body-sm tabular-nums">
-        ส่ง <strong>{qty(round.sentKg)} กก.</strong>
+        ส่ง <strong>{round.sentKg.format()}</strong>
         {lines.length > 0 && (
           <span className="text-text-secondary">
             {" "}
@@ -796,7 +839,7 @@ function RoundCard({
             {lines
               .map(
                 (line) =>
-                  `${lotLabel(db, line.poLotId)}${poLine(line.poLotId, line.poLineId)} ${qty(line.kg)} กก.`,
+                  `${lotLabel(db, line.poLotId)}${poLine(line.poLotId, line.poLineId)} ${line.kg.format()}`,
               )
               .join(", ")}
           </span>
@@ -816,9 +859,6 @@ function RoundCard({
           }
         >
           <strong className="block font-semibold">ต้องจดหลังรมควัน</strong>
-          <span className="text-body-sm">
-            เนื้อรอบนี้จะจัดสรรไปสาขาได้เมื่อจดน้ำหนักหลังรมควันแล้ว
-          </span>
         </Notice>
       )}
       <div className="grid grid-cols-3 gap-2 max-sm:grid-cols-1">
@@ -826,7 +866,8 @@ function RoundCard({
           "cmReceive",
           round.received ? (
             <>
-              {qty(round.receivedKg)} กก. {diffBadge(round.receiveDiffKg ?? 0)}
+              {round.receivedKg.format()}{" "}
+              {round.receiveDiffKg && diffBadge(round.receiveDiffKg)}
             </>
           ) : (
             <MissingMark />
@@ -838,11 +879,12 @@ function RoundCard({
             <MissingMark />
           ) : (
             <>
-              {qty(round.smokedKg)} กก.
-              {round.boxes > 0 && ` · ${qty(round.boxes)} กล่อง`}
+              {round.smokedKg.format()}
+              {round.boxes.isPositive() && ` · ${round.boxes.format()}`}
               <span>
-                Waste {qty(round.wasteKg)} กก.
-                {round.wastePct !== null && ` (${qty(round.wastePct)}%)`}
+                Waste {round.wasteKg.format({ signed: true })}
+                {round.wastePct !== null &&
+                  ` (${plainNumber(round.wastePct)}%)`}
               </span>
             </>
           ),
@@ -850,7 +892,7 @@ function RoundCard({
         {step(
           "return",
           <>
-            {qty(round.returnKg)} กก. · ค่าขนส่ง {baht(round.shippingFee)}
+            {round.returnKg.format()} · ค่าขนส่ง {round.shippingFee.format()}
           </>,
         )}
       </div>
@@ -925,45 +967,69 @@ function ArchiveControl({
         >
           {archiveId
             ? `ย้าย ${lot.poId} กลับไปอยู่ในรายการ PO ปกติ จดต่อได้ และแจ้งเตือนของ PO นี้จะกลับมาในกระดิ่ง`
-            : `ย้าย ${lot.poId} ไปอยู่ใน Archived จดเพิ่มไม่ได้ และแจ้งเตือนของ PO นี้จะไม่ขึ้นในกระดิ่ง ตัวเลขทุกตัวเหมือนเดิม`}
+            : `ย้าย ${lot.poId} ไปอยู่ใน Archived จดเพิ่มไม่ได้ และแจ้งเตือนของ PO นี้จะไม่ขึ้นในกระดิ่ง`}
         </ConfirmDialog>
       )}
     </>
   );
 }
 
-function PoPayment({ ws, lot }: { ws: Workspace; lot: Lot }) {
+/** A PO head's payment badge, then its action buttons (`children` after 「จ่ายเงิน」), which
+ *  take their own full row below sm and sit in the head's line from sm up. */
+function PoPayment({
+  ws,
+  lot,
+  children,
+}: {
+  ws: Workspace;
+  lot: Lot;
+  children: ReactNode;
+}) {
   const row = ledgerRows(ws.db).find(
     (row) => row.origin === "po" && row.id === lot.id,
   );
-  if (!row) return null;
-  const paid = row.paid ?? 0;
-  const left = (row.poAmount ?? 0) - paid;
-  if (row.status === "paid") return <Badge tone="success">จ่ายเงินแล้ว</Badge>;
+  const actions = (pay?: ReactNode) => (
+    <div className={cn(buttons, "w-full empty:hidden sm:contents")}>
+      {pay}
+      {children}
+    </div>
+  );
+  if (!row) return actions();
+  const paid = row.paid ?? Money.zero;
+  const left = (row.poAmount ?? Money.zero).minus(paid);
+  if (row.status === "paid")
+    return (
+      <>
+        <Badge tone="success">จ่ายเงินแล้ว</Badge>
+        {actions()}
+      </>
+    );
   return (
     <>
       <Badge tone="warning">
-        {paid > 0
-          ? `จ่ายแล้ว ${baht(paid)} ค้างจ่าย ${baht(left)}`
+        {paid.isPositive()
+          ? `จ่ายแล้ว ${paid.format()} ค้างจ่าย ${left.format()}`
           : "ยังไม่จ่ายเงิน"}
       </Badge>
       {/* An archived PO is jotted on no more. */}
-      {!archivedLots(ws.db).has(lot.id) && (
-        <Button
-          size="sm"
-          onClick={() =>
-            ws.jot({
-              kind: "pay",
-              values: {
-                category: lot.kind === "shipment" ? "smoke" : "meat",
-                supplier: row.vendor,
-                amount: left > 0 ? String(+left.toFixed(2)) : "",
-              },
-            })
-          }
-        >
-          จ่ายเงิน
-        </Button>
+      {actions(
+        !archivedLots(ws.db).has(lot.id) && (
+          <Button
+            size="sm"
+            onClick={() =>
+              ws.jot({
+                kind: "pay",
+                values: {
+                  category: lot.kind === "shipment" ? "smoke" : "meat",
+                  supplier: row.vendor,
+                  amount: left.isPositive() ? String(left.baht) : "",
+                },
+              })
+            }
+          >
+            จ่ายเงิน
+          </Button>
+        ),
       )}
     </>
   );
@@ -981,11 +1047,19 @@ function LotHead({
   const of = (kind: Parameters<typeof entries>[1]) => entries(db, kind, lot.id);
   const order = of("smokeOrder").at(-1);
   const invoice = invoiceOf(db, lot.id);
-  const over = info.remainingKg < 0;
-  const share = info.capacityKg ? info.sentKg / info.capacityKg : 0;
+  const over = info.remainingKg.isNegative();
+  const share = info.capacityKg.isZero()
+    ? 0
+    : info.sentKg.value / info.capacityKg.value;
   // The waste % over the rounds weighed so far.
   const weighed = info.rounds.filter((round) => round.wasteKg !== null);
-  const base = weighed.reduce((a, round) => a + round.wasteBaseKg, 0);
+  const base = Quantity.sum(weighed.map((round) => round.wasteBaseKg));
+  const files = attachedFiles(ws, lot.id);
+  const printable =
+    !!order ||
+    of("packingList").length > 0 ||
+    of("dispatch").length > 0 ||
+    of("return").length > 0;
   return (
     <>
       <div className={title}>
@@ -998,13 +1072,18 @@ function LotHead({
         <Badge tone={info.complete ? "success" : "warning"}>
           {info.complete ? "จดครบแล้ว" : `${missingText} ${info.yellow} อย่าง`}
         </Badge>
-        <PoPayment ws={ws} lot={lot} />
-        {order && can("smokeOrder") && (
-          <Button size="sm" variant="primary" onClick={() => ws.edit(order.id)}>
-            แก้ไข PO
-          </Button>
-        )}
-        <LotActions ws={ws} lot={lot} />
+        <PoPayment ws={ws} lot={lot}>
+          {order && can("smokeOrder") && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => ws.edit(order.id)}
+            >
+              แก้ไข PO
+            </Button>
+          )}
+          <LotActions ws={ws} lot={lot} />
+        </PoPayment>
         {archivedLots(db).has(lot.id) && <Badge>Archived</Badge>}
       </div>
       {info.lines.length > 1 ? (
@@ -1024,13 +1103,15 @@ function LotHead({
             id: line.id,
             cells: [
               smokeLineName(db.config, line.line),
-              `${qty(line.capacityKg)} กก.`,
-              `${qty(line.sentKg)} กก.`,
-              <Kg key="left" value={line.remainingKg} />,
-              `${qty(line.backKg)} กก.`,
+              line.capacityKg.format(),
+              line.sentKg.format(),
+              <Kg key="left" value={line.remainingKg} signed />,
+              line.backKg.format(),
               <Kg key="central" value={line.centralKg} />,
-              info.fee ? baht(line.feeShare) : unknown,
-              line.costPerKg === null ? unknown : `฿${fmt(line.costPerKg)}`,
+              info.fee.isZero() ? unknown : line.feeShare.format(),
+              line.costPerKg === null
+                ? unknown
+                : Money.of(line.costPerKg).format(),
             ],
           }))}
         />
@@ -1049,22 +1130,22 @@ function LotHead({
       )}
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-body-sm tabular-nums">
-          ส่งแล้ว <strong>{qty(info.sentKg)}</strong> / {qty(info.capacityKg)}{" "}
-          กก. ·{" "}
+          ส่งแล้ว <strong>{info.sentKg.digits()}</strong> /{" "}
+          {info.capacityKg.format()} ·{" "}
           {over ? (
             <strong className="text-warning">
-              เกิน {qty(-info.remainingKg)} กก.
+              เกิน {info.remainingKg.abs().format()}
             </strong>
           ) : (
-            <>เหลือ {qty(info.remainingKg)} กก.</>
+            <>เหลือ {info.remainingKg.format()}</>
           )}
         </p>
         <div
           role="progressbar"
           aria-label="น้ำหนักที่ส่งไปรมแล้ว"
           aria-valuemin={0}
-          aria-valuemax={info.capacityKg}
-          aria-valuenow={info.sentKg}
+          aria-valuemax={info.capacityKg.rounded().value}
+          aria-valuenow={info.sentKg.rounded().value}
           className="h-2 overflow-hidden rounded-full bg-surface-sunken"
         >
           <div
@@ -1076,7 +1157,7 @@ function LotHead({
           />
         </div>
       </div>
-      <div className={buttons}>
+      <div className={cn(buttons, "empty:hidden")}>
         {can("dispatch") && (
           <Button
             variant="primary"
@@ -1102,7 +1183,11 @@ function LotHead({
       {info.unlinked && (
         <StatusTile
           label="PO เนื้อที่ใช้"
-          onJot={() => ws.edit(info.unlinked!.id)}
+          onJot={
+            editBlock(db, info.unlinked, ws.account)
+              ? undefined
+              : () => ws.edit(info.unlinked!.id)
+          }
           jotText="ยังไม่ได้เลือก PO เนื้อ"
         />
       )}
@@ -1122,49 +1207,55 @@ function LotHead({
           ))}
         </ol>
       ) : (
-        <Small>
-          {'ยังไม่มีรอบส่ง เพิ่มได้จากปุ่ม "+ ส่งไปรมควัน (รอบใหม่)"'}
-        </Small>
+        <Small>ยังไม่มีรอบส่ง</Small>
       )}
       <h3 className={section}>สรุปทั้ง PO</h3>
       <dl className={facts}>
-        <Fact label="น้ำหนักรับที่ Chef House">{qty(info.receivedKg)} กก.</Fact>
+        <Fact label="น้ำหนักรับที่ Chef House">{info.receivedKg.format()}</Fact>
         <Fact label="น้ำหนักหลังรมควัน">
-          {qty(info.backKg)} กก. <Small>{qty(info.boxes)} กล่องรมควัน</Small>
+          {info.backKg.format()}{" "}
+          <Small>{info.boxes.digits()} กล่องรมควัน</Small>
         </Fact>
         <Fact label="Waste">
-          {base
-            ? `${qty(info.wasteKg)} กก. (${qty((info.wasteKg / base) * 100)}%)`
-            : unknown}
+          {base.isZero()
+            ? unknown
+            : `${info.wasteKg.format({ signed: true })} (${plainNumber((info.wasteKg.value / base.value) * 100)}%)`}
         </Fact>
         <Fact label="Yield">
-          {info.yield === null ? unknown : `${qty(info.yield * 100)}%`}
+          {info.yield === null ? unknown : `${plainNumber(info.yield * 100)}%`}
         </Fact>
         <Fact label="ค่าเนื้อ">
-          {info.linked ? baht(info.meatCost) : unknown}
+          {info.linked ? info.meatCost.format() : unknown}
         </Fact>
-        <Fact label="ค่ารม">{info.fee ? baht(info.fee) : unknown}</Fact>
-        <Fact label="ค่าขนส่งรวม">{baht(info.shippingFee)}</Fact>
+        <Fact label="ค่ารม">
+          {info.fee.isZero() ? unknown : info.fee.format()}
+        </Fact>
+        <Fact label="ค่าขนส่งรวม">{info.shippingFee.format()}</Fact>
         <Fact label="ต้นทุนต่อ กก.">
-          {info.costPerKg === null ? unknown : `฿${fmt(info.costPerKg)}`}
+          {info.costPerKg === null
+            ? unknown
+            : Money.of(info.costPerKg).format()}
         </Fact>
-        <Fact label="ต้นทุนต่อกล่อง">
-          {info.costPerBox === null ? (
-            unknown
-          ) : (
-            <>
-              ฿{fmt(info.costPerBox)} <Small>รวมแพ็กเกจ</Small>
-            </>
-          )}
-        </Fact>
+        {/* Read from `productMoney`, which a Manager is not sent: its figure would be the seed's. */}
+        {ws.account.role !== "manager" && (
+          <Fact label="ต้นทุนต่อกล่อง">
+            {info.costPerBox === null ? (
+              unknown
+            ) : (
+              <>
+                {Money.of(info.costPerBox).format()} <Small>รวมแพ็กเกจ</Small>
+              </>
+            )}
+          </Fact>
+        )}
         <Fact label="คงเหลือที่ Foodiva">
           <Kg value={info.centralKg} />
         </Fact>
       </dl>
-      {(order ||
-        of("packingList").length > 0 ||
-        of("dispatch").length > 0 ||
-        of("return").length > 0) && <Documents onPapers={onPapers} />}
+      <Documents onPapers={printable ? onPapers : undefined}>
+        {!printable && !files.length && <Small>ยังไม่มีเอกสาร</Small>}
+        {files}
+      </Documents>
     </>
   );
 }
@@ -1196,6 +1287,7 @@ function PoHead({
   const byInvoice = (key: string, lineId?: string) =>
     fromInvoice(key, lineId) ? <Small>(ตาม Invoice)</Small> : null;
   const typed = (key: string) => fromInvoice(key) || !!v[key]?.trim();
+  const files = attachedFiles(ws, po.id);
   return (
     <>
       <div className={title}>
@@ -1210,33 +1302,30 @@ function PoHead({
             {missingText} {empty.length} ช่อง
           </Badge>
         )}
-        <PoPayment ws={ws} lot={po} />
-        {purchase && can("purchase") && (
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => ws.edit(purchase.id)}
-          >
-            แก้ไข PO
-          </Button>
-        )}
-        <LotActions ws={ws} lot={po} />
+        <PoPayment ws={ws} lot={po}>
+          {purchase && can("purchase") && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => ws.edit(purchase.id)}
+            >
+              แก้ไข PO
+            </Button>
+          )}
+          <LotActions ws={ws} lot={po} />
+        </PoPayment>
         {archivedLots(ws.db).has(po.id) && <Badge>Archived</Badge>}
       </div>
       <dl className={facts}>
         <Fact label="เนื้อ">
-          {many || typed("orderedKg") ? `${qty(terms.meatKg)} กก.` : none}{" "}
+          {many || typed("orderedKg") ? terms.meatKg.format() : none}{" "}
           {byInvoice("orderedKg")}
         </Fact>
         <Fact label="เนื้อสไลด์">
-          {info.slicedKg === null ? (
-            <Small>ยังไม่ได้ระบุ</Small>
-          ) : (
-            `${qty(info.slicedKg)} กก.`
-          )}
+          {info.slicedKg?.format() ?? <Small>ยังไม่ได้ระบุ</Small>}
         </Fact>
         <Fact label="เนื้อรอรับ">
-          {qty(terms.wasteKg)} กก. {byInvoice("wasteKg")}
+          {terms.wasteKg.format()} {byInvoice("wasteKg")}
         </Fact>
         {/* Lost to the saw: bought − sliced − waiting. Red below zero (typed more than bought). */}
         <Fact label="Waste จากการสไลด์">
@@ -1244,9 +1333,13 @@ function PoHead({
             <Small>ยังไม่ได้ระบุเนื้อสไลด์</Small>
           ) : (
             <>
-              <Kg value={info.lossKg} />
-              {terms.meatKg > 0 && (
-                <Small> ({qty((info.lossKg / terms.meatKg) * 100)}%)</Small>
+              <Kg value={info.lossKg} signed />
+              {terms.meatKg.isPositive() && (
+                <Small>
+                  {" "}
+                  ({plainNumber((info.lossKg.value / terms.meatKg.value) * 100)}
+                  %)
+                </Small>
               )}
             </>
           )}
@@ -1254,15 +1347,16 @@ function PoHead({
         {/* Several lines: each its own price, in the table below. */}
         {!many && (
           <Fact label="ราคา / กก.">
-            {typed("price") ? baht(terms.price) : none} {byInvoice("price")}
+            {typed("price") ? Money.of(terms.price).format() : none}{" "}
+            {byInvoice("price")}
           </Fact>
         )}
         <Fact label="มูลค่า">
-          {(many ? terms.priced : terms.meatKg && terms.price)
-            ? baht(terms.amount)
+          {(many ? terms.priced : !terms.meatKg.isZero() && terms.price)
+            ? terms.amount.format()
             : unknown}
         </Fact>
-        <Fact label="น้ำหนักที่ส่งไปรมแล้ว">{qty(info.sentKg)} กก.</Fact>
+        <Fact label="น้ำหนักที่ส่งไปรมแล้ว">{info.sentKg.format()}</Fact>
         <Fact label="เนื้อที่ฝากไว้กับผู้ขาย">
           <Kg value={info.heldKg} />
         </Fact>
@@ -1288,14 +1382,14 @@ function PoHead({
             cells: [
               meatTypeName(db.config, line.meatType),
               <>
-                {qty(line.orderedKg)} กก. {byInvoice("orderedKg", line.id)}
+                {line.orderedKg.format()} {byInvoice("orderedKg", line.id)}
               </>,
               <>
-                {line.price ? baht(line.price) : none}{" "}
+                {line.price ? Money.of(line.price).format() : none}{" "}
                 {byInvoice("price", line.id)}
               </>,
-              line.amount ? baht(line.amount) : unknown,
-              `${qty(line.sentKg)} กก.`,
+              line.amount.isZero() ? unknown : line.amount.format(),
+              line.sentKg.format(),
               <Kg key="held" value={line.heldKg} />,
             ],
           }))}
@@ -1313,7 +1407,9 @@ function PoHead({
                   ws.jot({
                     kind: "ownerWasteReceive",
                     lotId: po.id,
-                    values: { receivedKg: String(info.wasteKg) },
+                    values: {
+                      receivedKg: String(info.wasteKg.rounded().value),
+                    },
                   })
                 }
               >
@@ -1323,7 +1419,7 @@ function PoHead({
           }
         >
           <strong className="tabular-nums">
-            เนื้อรอรับ {qty(info.wasteKg)} กก.
+            เนื้อรอรับ {info.wasteKg.format()}
           </strong>
         </Notice>
       ) : (
@@ -1342,7 +1438,7 @@ function PoHead({
               },
             ]}
           >
-            รับเนื้อรอรับแล้ว {qty(info.wasteReceivedKg)} กก. ·{" "}
+            รับเนื้อรอรับแล้ว {info.wasteReceivedKg.format()} ·{" "}
             {dateLabel(received.date)}
           </InlineNote>
         )
@@ -1362,7 +1458,11 @@ function PoHead({
       ) : (
         <Small>ยังไม่มี Invoice</Small>
       )}
-      {purchase && <Documents onPapers={onPapers} />}
+      {(purchase || files.length > 0) && (
+        <Documents onPapers={purchase ? onPapers : undefined}>
+          {files}
+        </Documents>
+      )}
     </>
   );
 }
@@ -1384,7 +1484,7 @@ const InvoiceSummary = ({
     spots={invoiceSpots}
   >
     {entry.values.netPayable ? (
-      baht(Number(entry.values.netPayable))
+      Money.of(Number(entry.values.netPayable)).format()
     ) : (
       <MissingMark />
     )}

@@ -249,7 +249,7 @@ export function DatePicker({
                   aria-pressed={chosen}
                   aria-current={current ? "date" : undefined}
                   className={cn(
-                    "rounded-md text-body-sm font-medium transition-colors duration-(--motion-fast) ease-(--ease-standard) max-md:text-body",
+                    "rounded-md text-body-sm font-medium transition-colors duration-(--motion-fast) ease-(--ease-standard) max-md:text-body pointer-coarse:text-body",
                     chosen
                       ? "bg-accent font-semibold text-accent-fg"
                       : "hover:bg-accent-subtle",
@@ -296,7 +296,7 @@ export function DatePicker({
                     aria-label={fmt.day.format(dateOf(cell.iso))}
                     aria-pressed={chosen}
                     aria-current={cell.iso === today ? "date" : undefined}
-                    className="group/day grid h-10 place-items-center rounded-md text-body-sm focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 max-md:text-body pointer-coarse:h-11"
+                    className="group/day grid h-10 place-items-center rounded-md text-body-sm focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 max-md:text-body pointer-coarse:h-11 pointer-coarse:text-body"
                     onClick={() => choose(cell.iso)}
                   >
                     <span

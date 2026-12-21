@@ -101,7 +101,7 @@ export function LotActions({ ws, lot }: { ws: Workspace; lot: Lot }) {
           onConfirm={saveDelete}
           onClose={close}
         >
-          {`ลบ ${lot.poId} และทุกรายการที่จดไว้ใน PO นี้ ตัวเลขที่มาจาก PO นี้จะหายไปด้วย กด「เลิกทำ」บนข้อความหลังลบเพื่อกู้คืน`}
+          {`ลบ ${lot.poId} และทุกรายการที่จดไว้ใน PO นี้ ตัวเลขที่มาจาก PO นี้จะหายไปด้วย`}
         </ConfirmDialog>
       )}
     </>

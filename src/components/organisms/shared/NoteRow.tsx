@@ -75,7 +75,7 @@ export function NoteRow({
   const own = useNoteEdit(ws);
   const edit = shared ?? own;
   const editing = edit.editing(e.id);
-  const inline = inlineFields(db, e);
+  const inline = inlineFields(db, e, account);
   const tags = noteTags(db, e, account);
   const amount = noteAmount(db, e);
   const line = noteLine(db, e);

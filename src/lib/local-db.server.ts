@@ -3,17 +3,23 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { Account } from "./accounts";
-import { scopeDatabase } from "./role-scope";
+import { scopeDatabase, scopeManager } from "./role-scope";
 import {
   branchCategories,
+  branches,
   canChange,
   changeKinds,
+  isMeatEntry,
   isVoided,
+  managerKinds,
+  materialList,
   seed,
+  stampedCodes,
   voidableKinds,
   type Database,
   type Entry,
   type EntryKind,
+  type Values,
 } from "./store";
 
 type AppStateRow = { payload: Database; revision: number };
@@ -40,8 +46,8 @@ export function readState(db: DatabaseSync): AppStateRow {
   return { payload: JSON.parse(row.payload), revision: row.revision };
 }
 
-/** Like load_app_state (20261002000005_app_state_rpc.sql): the Owner reads everything,
- * a branch its role-scoped copy. */
+/** Like load_app_state (20261220000000_manager_role.sql): the Owner reads everything,
+ * a Manager and a branch their role-scoped copy. */
 export function loadState(
   db: DatabaseSync,
   account: Account | null,
@@ -50,6 +56,8 @@ export function loadState(
   if (!account) fail("Authentication required");
   const row = readState(db);
   if (account!.role === "owner") return row;
+  if (account!.role === "manager")
+    return { ...row, payload: scopeManager(row.payload) };
   return {
     ...row,
     payload: scopeDatabase(
@@ -89,7 +97,7 @@ const branchEditable: EntryKind[] = [
 ];
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 // The Owner sends the whole state, which crossed 2 MiB on 2026-12-17.
-const MAX_STATE_BYTES = 8 * 1024 * 1024;
+const MAX_STATE_BYTES = 5 * 1024 * 1024;
 
 /** JS port of `save_app_state` (latest in supabase/migrations/20261129000001_owner_manages_all.sql,
  * its size cap in 20261218000000_owner_state_limit.sql).
@@ -101,6 +109,7 @@ export function saveState(
   expectedRevision: number | null,
 ): AppStateRow {
   if (!account) fail("Authentication required");
+  if (account!.role === "manager") fail("Account is not active");
   if (account!.role !== "owner")
     fail("Branch accounts save through append_entries");
   if (Buffer.byteLength(JSON.stringify(input) ?? "") > MAX_STATE_BYTES)
@@ -287,6 +296,187 @@ export function appendState(
         target!.kind === "void" &&
         (!about?.kind || changeKinds.includes(about.kind))
       )
+        fail("An undo cannot be undone");
+    }
+    log.entries.push(entry);
+  }
+  return replaceState(db, log);
+}
+
+const entryKeys = [
+  "id",
+  "kind",
+  "role",
+  "lotId",
+  "branch",
+  "date",
+  "at",
+  "values",
+  "actor",
+];
+
+/** The ids a Manager's new row may have: never a meat's, an old sheet row's or the other list's. */
+const rowIds = {
+  materialList: /^(?!(meat|rice|chili)$|meat-|ing-)[A-Za-z0-9-]+$/,
+  ingredientList: /^ing-[A-Za-z0-9-]+$/,
+};
+/** JS port of `append_catalogue_rows` (the same migration): the settings of `log` with the rows
+ *  `json` after those stored under `key`, which stay as they are. */
+function appendCatalogueRows(log: Database, key: string, json: string): Values {
+  if (key !== "materialList" && key !== "ingredientList")
+    fail("Manager accounts only add materials and ingredients");
+  const list = key as keyof typeof rowIds;
+  const read = (text: unknown) => {
+    try {
+      const rows: unknown = JSON.parse(String(text));
+      if (Array.isArray(rows)) return rows as Values[];
+    } catch {}
+  };
+  const added = read(json);
+  if (!added?.length) fail("Invalid application state");
+  const rows = read(
+    log.config[list] ?? (list === "ingredientList" ? "[]" : undefined),
+  );
+  if (!rows) fail("The Owner must save this list in Settings first");
+  const prefix = list === "materialList" ? "MAT" : "ING";
+  const materials = list === "materialList";
+  const notes = log.entries.filter((e) => materials && e.kind === "stockItem");
+  const name = (text = "") => text.trim().toLowerCase();
+  for (const row of added!) {
+    if (
+      !isObject(row) ||
+      Object.keys(row).sort().join() !== "code,id,name,unit" ||
+      Object.values(row).some((value) => typeof value !== "string")
+    )
+      fail("Invalid application state");
+    if (
+      !rowIds[list].test(row.id) ||
+      !new RegExp(`^${prefix}-(\\d{4}|[1-9]\\d{4,8})$`).test(row.code) ||
+      !row.name ||
+      row.name !== row.name.trim()
+    )
+      fail("Settings row is not valid");
+    const config = { ...log.config, [list]: JSON.stringify(rows) };
+    const shown = materials
+      ? materialList({ ...log, config })
+      : (rows as Values[]);
+    if (
+      [...rows!, ...notes.map((e) => e.values)].some((x) => x?.id === row.id) ||
+      rows!.some((x) => (x?.code ?? x?.sku) === row.code) ||
+      stampedCodes(log).includes(row.code) ||
+      shown.some((x) => name(x?.name) === name(row.name))
+    )
+      fail("Settings row is already in use");
+    rows!.push(row);
+  }
+  return { ...log.config, [list]: JSON.stringify(rows) };
+}
+
+/** JS port of `append_manager_entries` (supabase/migrations/20261220000000_manager_role.sql): a
+ * Manager save, which sends only its new entries.
+ * shortcut: duplicated rules, keep in step with that function when it changes. */
+export function appendManagerState(
+  db: DatabaseSync,
+  account: Account | null,
+  entryInput: unknown,
+  expectedRevision: number | null,
+): AppStateRow {
+  if (!account) fail("Authentication required");
+  if (Buffer.byteLength(JSON.stringify(entryInput) ?? "") > MAX_PAYLOAD_BYTES)
+    fail("Payload too large");
+  if (account!.role !== "manager")
+    fail("Only a manager account appends these entries");
+  const added = entryInput as Entry[];
+  if (
+    !Array.isArray(added) ||
+    added.some(
+      (entry) =>
+        !isObject(entry) ||
+        typeof entry.at !== "string" ||
+        !isObject(entry.values) ||
+        Object.keys(entry).some((key) => !entryKeys.includes(key)) ||
+        Object.values(entry.values).some((value) => typeof value !== "string"),
+    )
+  )
+    fail("Invalid application state");
+  const { payload: old, revision } = readState(db);
+  if (expectedRevision == null || expectedRevision !== revision)
+    fail("State changed on another device. Reload and try again.");
+  if (added.some((entry) => entry.actor !== "manager"))
+    fail("Entry actor does not match signed-in account");
+  if (added.some((entry) => entry.role !== "owner"))
+    fail("Entry role does not match signed-in account");
+  if (
+    added.some(
+      (entry) =>
+        ![...managerKinds, ...changeKinds, "config"].includes(entry.kind),
+    )
+  )
+    fail("Entry kind is not allowed for this account");
+  const oldIds = new Set(old.entries.map((entry) => entry?.id));
+  if (
+    added.some(
+      (entry) =>
+        !entry.id ||
+        oldIds.has(entry.id) ||
+        added.filter((other) => other.id === entry.id).length > 1,
+    )
+  )
+    fail("Entry id must be unique");
+  if (added.some(isMeatEntry)) fail("Only an owner allocates meat");
+
+  const today = new Date().toLocaleDateString("en-CA", {
+    timeZone: "Asia/Bangkok",
+  });
+  // In log order, so an entry sees the ones before it in this save (an edit, then its undo).
+  const log = { ...old, entries: [...old.entries] };
+  for (const entry of added) {
+    const { kind, values } = entry;
+    for (const date of [entry.date, values.toDate || today])
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? "") || date > today)
+        fail("Entry date is invalid or after today");
+    const target = log.entries.find((other) => other?.id === values.targetId);
+    // The branch `mutate` stamps: the one a payment's stock goes to, or the warehouse's.
+    const place = (values: Values) =>
+      branches.includes(values.warehouse) ? values.warehouse : "";
+    const branch =
+      kind === "pay"
+        ? (values.branch ?? "")
+        : kind === "expense" || kind === "stockAdjust"
+          ? place(values)
+          : "";
+    if (entry.branch !== branch || (branch && !branches.includes(branch)))
+      fail("Entry branch does not match its values");
+    if (changeKinds.includes(kind)) {
+      if (!(
+        target &&
+        canChange(account!, target) &&
+        [...managerKinds, ...(kind === "void" ? changeKinds : [])].includes(
+          target.kind,
+        )
+      ))
+        fail("Change target is not an entry of this account");
+      if (isVoided(log, target!.id)) fail("Entry is already deleted");
+    }
+    if (kind === "config") {
+      if (!Object.keys(values).length) fail("Invalid application state");
+      for (const [key, rows] of Object.entries(values))
+        log.config = appendCatalogueRows(log, key, rows);
+    }
+    // Which branch an entry is of is fixed when it is saved (`editLockedKeys` in store/model.ts).
+    if (kind === "entryEdit")
+      for (const to of [
+        values["to.branch"],
+        place({ warehouse: values["to.warehouse"] }),
+      ])
+        if (to && to !== target!.branch)
+          fail("Edit cannot move an entry to another branch");
+    // As in append_entries: a delete naming a delete or an edit is not deleted in turn.
+    if (kind === "void" && target!.kind === "void") {
+      const about = log.entries.find(
+        (other) => other?.id === target!.values?.targetId,
+      );
+      if (!about?.kind || changeKinds.includes(about.kind))
         fail("An undo cannot be undone");
     }
     log.entries.push(entry);

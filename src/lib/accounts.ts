@@ -2,7 +2,7 @@ import { Beef, Building2, Store } from "lucide-react";
 import type { ActingRole } from "@/lib/store";
 import type { Tab } from "@/lib/nav";
 
-export type AccountId = "owner" | "saladaeng" | "minburi";
+export type AccountId = "owner" | "manager" | "saladaeng" | "minburi";
 
 export type Account = {
   id: AccountId;
@@ -26,6 +26,16 @@ const accounts: Account[] = [
     summary: "ดูสรุปของเดือน จดได้ทุกบันทึก และตั้งค่า",
     path: "/owner",
     homeTab: "overview",
+    icon: Building2,
+  },
+  {
+    id: "manager",
+    role: "manager",
+    name: "Manager",
+    title: "ผู้จัดการร้าน",
+    summary: "ดูและจดรายจ่ายทั้งหมด ปรับและโอนของที่ไม่ใช่เนื้อ",
+    path: "/manager",
+    homeTab: "accounting",
     icon: Building2,
   },
   {

@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/molecules/EmptyState";
 import { ShowMore, useShowMore } from "@/components/molecules/ShowMore";
 import { NoteRow } from "@/components/organisms/shared/NoteRow";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, qty, thaiDay } from "@/lib/format";
+import { thaiDay } from "@/lib/format";
 import {
   giftBoxes,
   plBetween,
@@ -16,6 +16,7 @@ import {
   products,
   visibleNotes,
 } from "@/lib/store";
+import { Money } from "@/lib/units";
 
 /** Days drawn before 「ดูเพิ่มเติม」. */
 const dayStep = 7;
@@ -38,7 +39,7 @@ export function BranchSales({ ws }: { ws: Workspace }) {
   // A branch holds its own notes only. Its sales are its `sale` notes (`byBranch`), not the
   // money received (`sales`): the `income` notes never reach a branch.
   const sold = plBetween(db, today, today);
-  const sales = sold.byBranch[account.branch ?? ""] ?? 0;
+  const sales = sold.byBranch[account.branch ?? ""] ?? Money.zero;
   // Pieces of every product; they are boxes while the box is the only one.
   const unit = pieceUnit(products(db.config));
   const boxes = unit === "กล่อง";
@@ -48,13 +49,13 @@ export function BranchSales({ ws }: { ws: Workspace }) {
         <h2 className="m-0 text-h3">วันนี้</h2>
         <ReadRow
           label={boxes ? "กล่องที่ขาย" : `สินค้าที่ขาย (${unit})`}
-          value={qty(sold.boxes)}
+          value={sold.boxes.digits()}
         />
-        <ReadRow label="ยอดขาย" value={baht(sales)} />
+        <ReadRow label="ยอดขาย" value={sales.format()} />
         {/* The helper takes a date prefix: a whole date is that one day. */}
         <ReadRow
           label={boxes ? "กล่องแจก" : `สินค้าแจก (${unit})`}
-          value={qty(giftBoxes(db, today).boxes)}
+          value={giftBoxes(db, today).boxes.digits()}
         />
       </Panel>
       {dates.length === 0 && <EmptyState text="ยังไม่มียอดขายหรือกล่องแจก" />}

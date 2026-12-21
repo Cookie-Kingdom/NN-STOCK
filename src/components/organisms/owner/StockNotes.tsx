@@ -27,9 +27,7 @@ export function StockNotes({
     <DayCard
       aria-label={title}
       title={title}
-      aside={
-        <Caption>{notes.length} รายการ · กดที่แถวเพื่อแก้ไขหรือลบ</Caption>
-      }
+      aside={<Caption>{notes.length} รายการ</Caption>}
     >
       {notes.length ? (
         notes

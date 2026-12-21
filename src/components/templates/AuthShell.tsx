@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { Panel } from "@/components/atoms/Panel";
-import { Footnote, Muted } from "@/components/atoms/Text";
 import { ThemeToggle } from "@/components/molecules/ThemeToggle";
 import { AppBrand } from "@/components/organisms/workspace/AppHeader";
 
@@ -13,14 +12,9 @@ import { AppBrand } from "@/components/organisms/workspace/AppHeader";
  */
 export function AuthShell({
   title,
-  description,
-  /** The closing line under the card, above nothing — account rules, help, terms. */
-  footnote,
   children,
 }: {
   title: ReactNode;
-  description?: ReactNode;
-  footnote?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -32,13 +26,7 @@ export function AuthShell({
           <ThemeToggle className="-mt-1.5 -mr-2" />
         </div>
         <h1 className="mb-1 text-h1">{title}</h1>
-        {description && <Muted className="text-body-sm">{description}</Muted>}
         {children}
-        {footnote && (
-          <Footnote className="mt-0 border-t border-border pt-4">
-            {footnote}
-          </Footnote>
-        )}
       </Panel>
     </div>
   );

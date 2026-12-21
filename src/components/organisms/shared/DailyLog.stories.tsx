@@ -186,3 +186,9 @@ export const PhoneLongContent: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: longLogDb(today()) },
 };
+
+/** Manager: ทุกบันทึกยกเว้นรายรับ แถวยอดขายบอกจำนวนกล่อง ไม่มียอดเงิน · แก้และลบได้เฉพาะที่ Manager จดเอง */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+};

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
@@ -19,6 +20,7 @@ import { latestDatabase } from "@/lib/persistence";
 import {
   archivedLotDb,
   documentPageDb,
+  attachedFilesDb,
   documentsDb,
   invoiceOverrideDb,
   oldLotsDb,
@@ -112,14 +114,14 @@ const pick =
     ).toHaveAttribute("aria-checked", "true");
   };
 
-/** เปิดหน้ามาที่แท็บ PO รมควัน กับ PO รมควันใหม่สุด ยังไม่ได้ส่งรอบไหน (เปิดที่แท็บ「รายละเอียด」ของ PO ก่อน) · แท็บทั้งห้า (PO เนื้อ / PO รมควัน /
- *  ใบเสนอราคา / ใบกำกับภาษี / ใบรับสินค้า) เหนือรายการ แสดงทีละกลุ่ม · ปุ่มสร้าง PO สองปุ่มและเอกสารสามปุ่ม
- *  อยู่บนสุดเสมอ · รายการ PO:
+/** เปิดหน้ามาที่แท็บ PO เนื้อ กับ PO เนื้อใหม่สุด (2026-12-18; เปิดที่แท็บ「รายละเอียด」ของ PO ก่อน) · แท็บทั้งห้า
+ *  (PO เนื้อ / PO รมควัน / ใบเสนอราคา / ใบกำกับภาษี / ใบรับสินค้า) เหนือรายการ แสดงทีละกลุ่ม ·
+ *  ปุ่มสร้าง PO สองปุ่มและเอกสารสามปุ่มอยู่บนสุดเสมอ · รายการ PO:
  *  ขอบเขียว = จดครบแล้ว ขอบเหลือง + ตัวเลขแดง = ยังไม่ได้จด N อย่าง */
 export const Owner: Story = {
   play: async ({ canvasElement, args }) => {
     await expect(
-      within(canvasElement).getByRole("radio", { name: /^PO รมควัน/ }),
+      within(canvasElement).getByRole("radio", { name: /^PO เนื้อ/ }),
     ).toHaveAttribute("aria-checked", "true");
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: "+ สร้าง PO รมควัน" }),
@@ -207,6 +209,21 @@ export const PurchaseOrder: Story = {
 export const InvoiceOverride: Story = {
   parameters: { db: invoiceOverrideDb },
   play: pick(/PO-\d+-0003/),
+};
+
+/** PO เนื้อ ที่ Invoice แนบไว้สองไฟล์: แถว「เอกสาร」มีปุ่มละไฟล์ ชื่อปุ่มตามชื่อไฟล์ (2026-12-18) */
+export const AttachedFiles: Story = {
+  parameters: { db: attachedFilesDb },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The page opens on the newest PO เนื้อ, this one.
+    await expect(
+      canvas.getByRole("button", { name: "invoice-1004.pdf" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "slip.jpg" }),
+    ).toBeVisible();
+  },
 };
 
 /** PO เนื้อ ที่ระบุเนื้อสไลด์: เนื้อ 1,100 · เนื้อสไลด์ 900 · เนื้อรอรับ 100 ·「Waste จากการสไลด์」100 กก. (9.09%) ·
@@ -390,8 +407,7 @@ export const PhoneQuotation: Story = {
 };
 
 /** PO รมควันแรกถูก Archive: ออกจากรายการไปอยู่ใน「Archived (1)」ท้ายแท็บ PO รมควัน (แท็บ PO เนื้อ
- *  ไม่มี) กดเปิดแล้วเลือกได้เหมือน PO ปกติ มีป้าย「Archived」กับปุ่ม「Unarchive」ไม่มีปุ่มจด
- *  ตัวเลขทุกตัวเหมือนเดิม */
+ *  ไม่มี) กดเปิดแล้วเลือกได้เหมือน PO ปกติ มีป้าย「Archived」กับปุ่ม「Unarchive」ไม่มีปุ่มจด */
 export const ArchivedPo: Story = {
   parameters: { db: archivedLotDb },
   play: async (context) => {
@@ -548,7 +564,8 @@ export const EditStepCancel: Story = {
 export const DeleteLot: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // The PO open: the newest PO รมควัน.
+    // The PO open: the newest PO รมควัน, once its tab is pressed.
+    await tab(canvasElement, "PO รมควัน");
     const open = shipments(sampleDb).at(-1)!.id;
     await details(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "ลบ Lot" }));
@@ -607,4 +624,18 @@ export const PhoneList: Story = {
 export const Wide: Story = {
   ...wide,
   parameters: { ...wide.parameters, db: twoRoundsDb },
+};
+
+/** Manager: ดูอย่างเดียว ยกเว้นจ่ายเงินของ PO ไม่มีปุ่มสร้าง จด แก้ไข ลบ Archive และไม่มีแท็บเอกสาร (ใบเสนอราคา / ใบกำกับภาษี / ใบรับสินค้า) */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.queryByRole("button", {
+        name: /สร้าง|แก้ไข|ลบ|Archive|ฟอร์ม/,
+      }),
+    ).toBeNull();
+    await expect(canvas.queryByRole("radio", { name: /^ใบ/ })).toBeNull();
+  },
 };

@@ -2,7 +2,11 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
-import { Combobox, SearchSelect } from "@/components/atoms/Combobox";
+import {
+  Combobox,
+  SearchSelect,
+  type AddChoice,
+} from "@/components/atoms/Combobox";
 import { DatePicker } from "@/components/atoms/DatePicker";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Input } from "@/components/atoms/Input";
@@ -14,7 +18,7 @@ import { AddressFields } from "@/components/molecules/AddressFields";
 import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
 import { attachmentsOf } from "@/lib/attachment-name";
-import type { Field } from "@/lib/forms";
+import { fieldOptions, type Field } from "@/lib/forms";
 import type { Values } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +35,7 @@ export function EntryFieldControl({
   onFile,
   onFileError,
   autoFocus = false,
+  add,
 }: {
   field: Field;
   values: Values;
@@ -41,6 +46,8 @@ export function EntryFieldControl({
   onFile: (key: string, files: File[]) => void;
   onFileError: (message: string) => void;
   autoFocus?: boolean;
+  /** A text field with suggestions: the last row of its list, to create a new one. */
+  add?: AddChoice;
 }) {
   const value = values[f.key] ?? "";
   const label = (
@@ -113,7 +120,7 @@ export function EntryFieldControl({
   const onChange = (event: { target: { value: string } }) =>
     set(f.key, event.target.value);
   const pick = (next: string) => set(f.key, next);
-  const options = f.options ?? [];
+  const options = fieldOptions(f, values);
   const Pick = f.search ? SearchSelect : Select;
   // A number is typed as text: `mutate` says why it refuses one, the browser would not.
   const input = {
@@ -159,6 +166,7 @@ export function EntryFieldControl({
           onChange={pick}
           options={options}
           strict={f.strict}
+          add={add}
         />
       ) : (
         <Input {...input} onChange={onChange} />

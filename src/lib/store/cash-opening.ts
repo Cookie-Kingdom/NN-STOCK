@@ -1,3 +1,4 @@
+import { Money } from "../units";
 import type { Database } from "./model";
 
 type CashOpeningBalance = {
@@ -36,14 +37,15 @@ export function cashOpeningBalances(value: string): CashOpeningBalance[] {
       new Date(`${row.date}T00:00:00Z`).toISOString().slice(0, 10) !==
         row.date ||
       typeof row.amount !== "string" ||
-      !/^\d+(?:\.\d{1,2})?$/.test(row.amount) ||
-      !Number.isSafeInteger(Math.round(Number(row.amount) * 100)) ||
+      !(Number(row.amount) * 100 <= Number.MAX_SAFE_INTEGER) ||
       !["company", "project"].includes(row.purpose) ||
       typeof row.project !== "string" ||
       (row.purpose === "project" ? !row.project.trim() : row.project !== "") ||
       (row.note !== undefined && typeof row.note !== "string")
     )
       return invalid();
+    const amount = Money.parse(row.amount, { label: "ยอดเงินยกมา" });
+    if (typeof amount === "string") throw new Error(amount);
     const scope = JSON.stringify([row.purpose, row.project]);
     if (scopes.has(scope)) return invalid();
     ids.add(row.id);
@@ -62,14 +64,16 @@ export function cashOpening(
   try {
     rows = cashOpeningBalances(db.config.cashOpeningBalances ?? "[]");
   } catch {
-    return 0;
+    return Money.zero;
   }
-  return rows
-    .filter(
-      (row) =>
-        row.date <= through &&
-        (project === undefined ||
-          (row.purpose === "project" && row.project === project)),
-    )
-    .reduce((total, row) => total + Number(row.amount), 0);
+  return Money.sum(
+    rows
+      .filter(
+        (row) =>
+          row.date <= through &&
+          (project === undefined ||
+            (row.purpose === "project" && row.project === project)),
+      )
+      .map((row) => Money.of(Number(row.amount))),
+  );
 }

@@ -30,6 +30,9 @@ export function useChartRange(from: string, to: string) {
   };
 }
 
+/* A calendar on a phone: half the row, its label above it, so the whole date shows. */
+const half = "min-w-0 max-md:flex-col max-md:items-stretch max-md:gap-1";
+
 /** What sets a chart: its step (วัน / เดือน / ปี), the two calendars of its span (ตั้งแต่ /
  *  ถึง, never one past the other, nor past `max`) and 「ค่าเริ่มต้น」, back to the page's own. */
 export function ChartRange({
@@ -51,25 +54,30 @@ export function ChartRange({
           { value: "year", label: "รายปี" },
         ]}
       />
-      <TableFilter label="ตั้งแต่">
-        <DatePicker
-          variant="filter"
-          title="ตั้งแต่วันที่"
-          value={range.from}
-          max={range.to}
-          onChange={range.setFrom}
-        />
-      </TableFilter>
-      <TableFilter label="ถึง">
-        <DatePicker
-          variant="filter"
-          title="ถึงวันที่"
-          value={range.to}
-          min={range.from}
-          max={max}
-          onChange={range.setTo}
-        />
-      </TableFilter>
+      {/* On a phone the two calendars share a row, half each; wider, they sit in the flow. */}
+      <div className="grid basis-full grid-cols-2 gap-2 md:contents">
+        <TableFilter label="ตั้งแต่" className={half}>
+          <DatePicker
+            variant="filter"
+            title="ตั้งแต่วันที่"
+            value={range.from}
+            max={range.to}
+            onChange={range.setFrom}
+            className="max-md:min-w-0"
+          />
+        </TableFilter>
+        <TableFilter label="ถึง" className={half}>
+          <DatePicker
+            variant="filter"
+            title="ถึงวันที่"
+            value={range.to}
+            min={range.from}
+            max={max}
+            onChange={range.setTo}
+            className="max-md:min-w-0"
+          />
+        </TableFilter>
+      </div>
       {range.changed && (
         <Button
           size="sm"

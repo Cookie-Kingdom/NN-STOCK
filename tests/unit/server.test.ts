@@ -24,6 +24,7 @@ import {
 } from "@/lib/store";
 const seedDb = (): Database => structuredClone(seed);
 import { sampleData } from "@/lib/store/demo";
+import { Weight } from "@/lib/units";
 
 /* The server side of the local SQLite mode (what e2e runs on), and its parity with the migrations
  * (20261002000004, 20261002000005): the same state and cases as supabase/tests/v2_app_state_test.sql, read from
@@ -61,8 +62,10 @@ test("branch projection keeps cooked output, aggregates SO receipts and preserve
   for (const db of [state, projected]) {
     expect(
       branchItem(db, "มีนบุรี", "meat-cooked", "2026-09-01").remaining,
-    ).toBe(25);
-    expect(branchItem(db, "มีนบุรี", "meat", "2026-09-01").remaining).toBe(3);
+    ).toEqual(Weight.of(25));
+    expect(branchItem(db, "มีนบุรี", "meat", "2026-09-01").remaining).toEqual(
+      Weight.of(3),
+    );
   }
   expect(scopeDatabase(state, ["ศาลาแดง"]).entries).toEqual([]);
 });

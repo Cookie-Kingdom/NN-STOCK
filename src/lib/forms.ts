@@ -6,6 +6,7 @@ import {
   companyPayer,
   incomeTypes,
   ingredientList,
+  ingredientType,
   live,
   meatItem,
   meatTypeName,
@@ -19,6 +20,7 @@ import {
   places,
   productKey,
   products,
+  projects,
   salesChannels,
   saleTotal,
   sheets,
@@ -29,7 +31,8 @@ import {
   type Product,
   type Values,
 } from "./store/model";
-import { dateLabel, fmt } from "./format";
+import { dateLabel } from "./format";
+import { Money, Quantity, Weight } from "./units";
 import {
   advances,
   entries,
@@ -44,14 +47,13 @@ import {
   type OrderLine,
 } from "./store/derived";
 import {
-  defaultLedgerTypes,
+  ledgerTypes,
   ledgerChoices,
   skuCatalogue,
   ledgerPurposes,
   jotSources,
   ledgerStatuses,
   incomeStatuses,
-  shopProject,
 } from "./store/ledger";
 export type Field = {
   key: string;
@@ -84,7 +86,15 @@ export type Field = {
     | "address";
   /** A select's choices (a `poLines` field's POs: one per PO line, `line` its id; a
    *  `lineTerms` field's lines); on a text field, suggestions (a `<datalist>`). */
-  options?: { value: string; label: string; line?: string }[];
+  options?: {
+    value: string;
+    label: string;
+    line?: string;
+    groups?: string[];
+  }[];
+  /** The key of the field whose value narrows `options` to those whose `groups` hold it
+   *  (`fieldOptions`); empty, all of them. */
+  filterBy?: string;
   /** The fields of each row of an `orderLines` / `lineTerms` field. */
   columns?: Field[];
   /** A text field that takes only one of its `options` (searched, not added to). */
@@ -164,20 +174,64 @@ const productFields = (db: Database, kept: Values): Field[] => {
 const skuOptions = (db: Database, kept: Values) =>
   skuCatalogue(db)
     .filter((item) => !item.removed || item.sku === kept.sku)
-    .map((item) => ({ value: item.name, label: item.sku }));
-/** An expense's `item` choices: the catalogue's (`skuOptions`), then every name typed on an
- *  expense before that none of them goes by, with no code (a ledger item has none). */
+    .map((item) => ({
+      value: item.name,
+      label: item.sku,
+      // The ประเภทสินค้า its list is bought as (AddItemDialog's lists).
+      groups: [item.ingredient ? ingredientType : "วัสดุบรรจุภัณฑ์"],
+    }));
+/** An expense's `item` choices: the catalogue's (`skuOptions`), every kind of meat of
+ *  「รายการเนื้อ」 (raw RM- and cooked CM-, under the meat pay category's type; one deleted only
+ *  on a note of it; no code is stamped, so it stays money out only), then every name typed on
+ *  an expense before that none of them goes by, with no code (a ledger item has none), each in
+ *  the ประเภทสินค้า it was saved with. */
 const itemOptions = (db: Database, kept: Values) => {
-  const coded = skuOptions(db, kept);
+  const meatType =
+    payCategories(db.config).find((c) => c.id === "meat")?.name ?? "เนื้อ";
+  const coded = [
+    ...skuOptions(db, kept),
+    ...meatTypes(db.config)
+      .filter((m) => !m.removed || m.name === kept.item)
+      .map((m) => ({ value: m.name, label: m.code, groups: [meatType] })),
+  ];
   const named = new Set(coded.map((o) => o.value.trim().toLowerCase()));
+  const typesOf = new Map<string, string[]>();
+  for (const e of entries(db, "expense")) {
+    const name = e.values.item?.trim();
+    const type = e.values.itemType?.trim();
+    if (name && type) typesOf.set(name, [...(typesOf.get(name) ?? []), type]);
+  }
   return [
     ...coded,
     ...choices(
       ledgerChoices(db, "item").filter(
         (name) => !named.has(name.toLowerCase()),
       ),
-    ),
+    ).map((o) => ({ ...o, groups: typesOf.get(o.value) ?? [] })),
   ];
+};
+/** A field's `options`, narrowed by its `filterBy` field's value (trimmed, any case). */
+export const fieldOptions = (f: Field, values: Values) => {
+  const by = f.filterBy && values[f.filterBy]?.trim().toLowerCase();
+  return (f.options ?? []).filter(
+    (o) => !by || o.groups?.some((g) => g.trim().toLowerCase() === by),
+  );
+};
+/** `values` once its `key` has changed: each field of `list` narrowed by it (`filterBy`) is
+ *  emptied when it holds one of its options that the new value no longer offers. A typed
+ *  name none of its options goes by stays. */
+export const dropFiltered = (list: Field[], values: Values, key: string) => {
+  const next = { ...values };
+  for (const f of list) {
+    const has = (o: { value: string }) => o.value === next[f.key];
+    if (
+      f.filterBy === key &&
+      f.options?.some(has) &&
+      !fieldOptions(f, next).some(has)
+    )
+      next[f.key] = "";
+  }
+  return next;
 };
 /** The units a 「หน่วยนับ」 field suggests (a material's, a product's): the usual ones, then
  *  every material's own. A typed one stands too. */
@@ -248,6 +302,14 @@ const paperExtras: Field[] = [
   { key: "bank", label: "รายละเอียดการโอนเงิน", type: "textarea" },
   select("showSignature", "แสดงลายเซ็น", { "1": "แสดง", "0": "ไม่แสดง" }),
 ];
+/** The projects a ledger note picks from (`config.projects` not deleted, by slug), and the one an
+ *  edited note holds when it is not one of them (deleted, or a name saved before the slugs). */
+const projectChoices = (db: Database, kept = "") => ({
+  ...Object.fromEntries(live(projects(db.config)).map((p) => [p.slug, p.name])),
+  ...(kept && !live(projects(db.config)).some((p) => p.slug === kept)
+    ? { [kept]: projects(db.config).find((p) => p.slug === kept)?.name ?? kept }
+    : {}),
+});
 const choices = (list: string[]) =>
   list.map((value) => ({ value, label: value }));
 const linkField = text("link", "ลิงก์เอกสาร", {
@@ -269,8 +331,7 @@ const truck: Field[] = [
   text("driverName", "ชื่อคนขับ"),
   { key: "driverPhone", label: "เบอร์คนขับ", type: "tel" },
 ];
-const kg = (x: number) =>
-  x.toLocaleString("th-TH", { maximumFractionDigits: 2 });
+
 /** The names of the sellers 「รายชื่อผู้ขาย」 still offers. */
 const liveSuppliers = (config: Values) =>
   live(suppliers(config)).map((row) => row.name);
@@ -374,11 +435,6 @@ const meatTypeField = (
           {
             search: always,
             core: !implicit && !legacyOutput && types.length > 0,
-            ...(legacyOutput
-              ? {
-                  hint: "รายการเดิมยังใช้ชนิดเนื้อเดิม จนกว่าจะเลือกเนื้อที่จะได้รับกลับ",
-                }
-              : {}),
           },
         ),
       ];
@@ -417,7 +473,7 @@ const poLinesField = (
               ? [meatTypeName(db.config, line.meatType)]
               : []),
             supplier,
-            `${kg(line.heldKg)} กก.`,
+            line.heldKg.format(),
           ].join(" · "),
         }));
     }),
@@ -478,9 +534,6 @@ const lineMeatColumn = (
     {
       search: true,
       core: !legacy && types.length > 0,
-      ...(legacy && {
-        hint: "รายการเดิมยังใช้ชนิดเนื้อเดิม จนกว่าจะเลือกเนื้อที่จะได้รับกลับ",
-      }),
     },
   );
 };
@@ -507,7 +560,7 @@ const roundField = (db: Database, lotId?: string): Field => ({
     value: e.id,
     label: [
       e.values.transferNumber,
-      e.values.dispatchKg && `${kg(Number(e.values.dispatchKg))} กก.`,
+      e.values.dispatchKg && Weight.of(Number(e.values.dispatchKg)).format(),
       dateLabel(e.date),
     ]
       .filter(Boolean)
@@ -550,7 +603,10 @@ export function fields(
                 .filter(
                   (item) =>
                     item.code === kept.sku ||
-                    (!item.removed && item.stage === "cooked"),
+                    // The Owner alone sets meat.
+                    (by.role !== "manager" &&
+                      !item.removed &&
+                      item.stage === "cooked"),
                 )
                 .map((item) => ({ value: item.id, label: item.code })),
             ],
@@ -615,7 +671,6 @@ export function fields(
     }
     case "meatInvoice": {
       // The real goods may differ from the PO: what is typed here wins (poTerms).
-      const fromPo = { hint: "ถ้าเว้นว่าง จะใช้ค่าตาม PO" };
       const lines = lotId ? lotLines(db, lotId) : [];
       return [
         core(text("invoiceNumber", "เลข Invoice")),
@@ -627,7 +682,6 @@ export function fields(
                 key: "lineTerms",
                 label: "น้ำหนักและราคาตาม Invoice",
                 type: "lineTerms" as const,
-                ...fromPo,
                 options: lines.map((line, at) => ({
                   value: line.id,
                   label: lineLabel(db, line, at),
@@ -640,9 +694,9 @@ export function fields(
               },
             ]
           : [
-              number("orderedKg", "น้ำหนักเนื้อตาม Invoice", "กก.", fromPo),
-              number("wasteKg", "น้ำหนักเนื้อรอรับตาม Invoice", "กก.", fromPo),
-              number("price", "ราคา / กก. ตาม Invoice", "บาท", fromPo),
+              number("orderedKg", "น้ำหนักเนื้อตาม Invoice", "กก."),
+              number("wasteKg", "น้ำหนักเนื้อรอรับตาม Invoice", "กก."),
+              number("price", "ราคา / กก. ตาม Invoice", "บาท"),
             ]),
         ...more(
           date("invoiceDate", "วันที่ Invoice"),
@@ -732,14 +786,7 @@ export function fields(
         ...lineField(db, lotId),
         core(number("dispatchKg", "น้ำหนักที่ส่ง", "กก.")),
         // Required: mutate refuses lines that do not add up to dispatchKg (V2-LOT-03).
-        poLinesField(
-          db,
-          "poLines",
-          "PO เนื้อที่ใช้",
-          { hint: "เลือกได้หลาย PO น้ำหนักรวมต้องเท่ากับน้ำหนักที่ส่ง" },
-          lotId,
-          kept,
-        ),
+        poLinesField(db, "poLines", "PO เนื้อที่ใช้", {}, lotId, kept),
         ...more(
           text("origin", "ต้นทาง"),
           text("destination", "ปลายทาง"),
@@ -767,9 +814,7 @@ export function fields(
       return [
         roundField(db, lotId),
         core(number("returnKg", "น้ำหนักส่งกลับ", "กก.")),
-        number("shippingFee", "ค่าขนส่งไป-กลับ", "บาท", {
-          hint: "ต่อรอบ รวมขาไปและขากลับ ค่าเริ่มต้นมาจาก Settings",
-        }),
+        number("shippingFee", "ค่าขนส่งไป-กลับ", "บาท"),
         time("returnTime", "เวลารถรับ"),
         ...more(
           text("origin", "ต้นทาง"),
@@ -887,7 +932,6 @@ export function fields(
         },
         number("qty", "จำนวน", undefined, {
           when: isStock,
-          hint: "จำนวนที่ใส่จะเข้าสต๊อกของสาขาทันที",
         }),
         {
           // A branch account pays into its own stock.
@@ -916,9 +960,7 @@ export function fields(
         }),
         sourceField,
         ...more(
-          number("fullAmount", "ชำระบางส่วน", "บาท", {
-            hint: "สำหรับการจ่ายบางส่วนหรือมัดจำ",
-          }),
+          number("fullAmount", "ชำระบางส่วน", "บาท"),
           file("ใบเสร็จ"),
           note,
         ),
@@ -934,7 +976,7 @@ export function fields(
           // Whoever paid out of pocket, with what is still owed to each.
           options: advances(db).map((x) => ({
             value: x.payer,
-            label: `${x.payer} · ค้างคืน ${fmt(x.left)} บาท`,
+            label: `${x.payer} · ค้างคืน ${x.left.digits()} บาท`,
           })),
         }),
         core(number("amount", "ยอดที่คืน", "บาท")),
@@ -943,19 +985,12 @@ export function fields(
     case "sale":
       return [
         ...productFields(db, kept),
-        number(saleTotal.key, saleTotal.name, "บาท", {
-          hint: "ยอดของวันจากเครื่องรับ order ของสาขา",
-        }),
+        number(saleTotal.key, saleTotal.name, "บาท"),
         // One money field per sales channel in Settings, a breakdown of the total.
         ...salesChannels(db.config)
           .filter((channel) => !channel.removed || kept[channel.key])
-          .map((channel, index) =>
-            number(
-              channel.key,
-              `ยอดขาย ${channel.name}`,
-              "บาท",
-              index ? undefined : { hint: "ยอดจริงตามที่ LINE MAN แจ้ง" },
-            ),
+          .map((channel) =>
+            number(channel.key, `ยอดขาย ${channel.name}`, "บาท"),
           ),
         number("expense", "ค่าใช้จ่ายสาขา", "บาท", { hint: once }),
         text("payer", "ผู้จ่าย / ผู้สำรองจ่าย"),
@@ -1007,15 +1042,17 @@ export function fields(
           when: (values) => values.source === "advance",
         }),
         text("reference", "เลขที่อ้างอิง (PO / ใบเสร็จ)"),
-        // Typed: a new category or project is simply a new name (ledgerChoices lists it next time).
+        // Typed: a new category is simply a new name (ledgerChoices lists it next time).
         core(
           text("itemType", "ประเภทสินค้า", {
-            options: choices(ledgerChoices(db, "itemType", defaultLedgerTypes)),
+            options: choices(ledgerChoices(db, "itemType", ledgerTypes(db))),
           }),
         ),
         text("item", "รายการ", {
-          // Every item with a code (picking one links it), then the names typed before.
+          // Every item with a code (picking one links it), then the names typed before;
+          // a ประเภทสินค้า picked shows only its own.
           options: itemOptions(db, kept),
+          filterBy: "itemType",
         }),
         text("detail", "รายละเอียด / สเปก"),
         text("vendor", "ผู้ขาย / ร้านค้า", {
@@ -1024,9 +1061,9 @@ export function fields(
         number("qty", "จำนวนซื้อ"),
         select("purpose", "ค่าใช้จ่ายของ", ledgerPurposes),
         // บริษัทส่วนกลาง has no project: the field is not shown, and not saved.
-        text("project", "Project", {
+        select("project", "Project", projectChoices(db, kept.project), {
+          search: true,
           when: (values) => values.purpose === "project",
-          options: choices(ledgerChoices(db, "project", [shopProject])),
         }),
         // Where what was bought is kept; none typed (an old row) is the central warehouse.
         placeField("warehouse", "คลัง", {
@@ -1064,15 +1101,9 @@ export function fields(
         }),
         text("reference", "เลขที่อ้างอิง"),
         select("purpose", "รายรับของ", ledgerPurposes),
-        // The projects of both ledger forms: an income is often for one that has expenses.
-        text("project", "Project", {
+        select("project", "Project", projectChoices(db, kept.project), {
+          search: true,
           when: (values) => values.purpose === "project",
-          options: choices([
-            ...new Set([
-              ...ledgerChoices(db, "project", [shopProject]),
-              ...ledgerChoices(db, "project", [], "income"),
-            ]),
-          ]),
         }),
         core(number("amount", "ยอดรับจริง", "บาท")),
         select("status", "สถานะ", incomeStatuses),
@@ -1098,7 +1129,7 @@ export function fields(
       return [
         select(
           "meatType",
-          "ชนิดเนื้อ (ไม่ผ่าน PO)",
+          "ชนิดเนื้อ",
           Object.fromEntries(
             meatTypes(db.config)
               .filter(
@@ -1111,6 +1142,10 @@ export function fields(
               )
               .map((type) => [type.id, `${type.code} · ${type.name}`]),
           ),
+          // The Owner alone moves meat: not asked of a Manager, still read if sent, to refuse it.
+          by.role === "manager"
+            ? { when: (values) => !!values.meatType }
+            : undefined,
         ),
         core(
           text("item", "รายการ", {
@@ -1125,8 +1160,29 @@ export function fields(
             when: (values) => !values.meatType,
           }),
         ),
-        core(placeField("to", "คลังปลายทาง")),
-        core(number("qty", "จำนวน")),
+        core(
+          placeField("to", "คลังปลายทาง", {
+            when: (values) => !values.meatType,
+          }),
+        ),
+        core(
+          number("qty", "จำนวน", undefined, {
+            when: (values) => !values.meatType,
+          }),
+        ),
+        /* A meat type picked (as 「จัดสรรเนื้อ」 opens it): kg from one place to another.
+           After the item pair, so a label read without `when` (`fieldLabel`) stays theirs. */
+        core(
+          placeField("from", "ต้นทาง", { when: (values) => !!values.meatType }),
+        ),
+        core(
+          placeField("to", "ปลายทาง", { when: (values) => !!values.meatType }),
+        ),
+        core(
+          number("qty", "น้ำหนัก", "กก.", {
+            when: (values) => !!values.meatType,
+          }),
+        ),
         receiveField,
         note,
       ];
@@ -1143,7 +1199,11 @@ export function fields(
             .filter((e) => by.role !== "branch" || e.values.to === by.branch)
             .map((e) => ({
               value: e.id,
-              label: [e.values.itemName, e.values.qty, dateLabel(e.date)]
+              label: [
+                e.values.itemName,
+                e.values.qty && Quantity.of(Number(e.values.qty)).format(),
+                dateLabel(e.date),
+              ]
                 .filter(Boolean)
                 .join(" · "),
             })),
@@ -1213,7 +1273,10 @@ export function defaults(kind: NoteKind, config?: Values): Values {
     return {
       origin: "เชียงใหม่",
       destination: "กรุงเทพฯ",
-      ...(config?.shippingFee ? { shippingFee: config.shippingFee } : {}),
+      // To the satang: an older setting may be finer than the field takes.
+      ...(config?.shippingFee
+        ? { shippingFee: String(Money.of(Number(config.shippingFee)).baht) }
+        : {}),
     };
   return {};
 }

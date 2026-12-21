@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { rawCookedDb } from "../../../../.storybook/fixtures";
+import { rawCookedDb, rawCookedStockDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, waitFor, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
@@ -7,8 +7,8 @@ import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
 import { latestDatabase, saveDatabase } from "@/lib/persistence";
-import { paragonProject } from "@/lib/nav";
 import {
+  ingredientList,
   liveEntries,
   materialList,
   mutate,
@@ -21,7 +21,13 @@ import {
 } from "@/lib/store";
 import { multiLineDb } from "@/components/organisms/owner/LotsPage.fixtures";
 import { Composer } from "./Composer";
-import { WithWorkspace, dbFor, phone, sampleDb } from "./storyWorkspace";
+import {
+  WithWorkspace,
+  dbFor,
+  phone,
+  sampleDb,
+  stockedSample,
+} from "./storyWorkspace";
 import type { Draft, Workspace } from "./useWorkspace";
 
 /** A row's 「ลบ」 on the first live note of `kind` the account jotted, pressed once on load. */
@@ -129,7 +135,7 @@ const productsDb = (() => {
   const items = (...rows: [string, string][]) =>
     rows.map(([id, qty]) => ({ id, qty }));
   const db = mutate(
-    sampleDb,
+    stockedSample("minburi", { [`received.${bag}`]: "2500" }),
     accountById("owner")!,
     "config",
     {
@@ -203,7 +209,7 @@ export const LegacySmokeOrder: Story = (() => {
   };
 })();
 
-/** Project preset stays on Paragon when saving and jotting another expense. */
+/** An expense opened on Paragon's Finance starts on the Paragon project. */
 export const ParagonExpense: Story = {
   args: { open: { kind: "expense" } },
   parameters: {
@@ -224,31 +230,22 @@ export const AdvancedExpense: Story = {
  *  「ที่มา / ประเภทบิล」 ต่อจากผู้จ่าย ตัวเลือกเดียวกับฟอร์มบันทึกค่าใช้จ่าย เริ่มที่เงินโอน เว้นว่างได้ */
 export const Pay: Story = {};
 
-/** Repeated clicks save once; continue keeps the date, a fresh open uses today. */
-export const ContinueSavedDate: Story = {
+/** Repeated clicks save once and close the form; a fresh open uses today. */
+export const RepeatedSaveOnce: Story = {
   args: {
     open: { kind: "pay", date: "2026-01-03", values: { amount: "123" } },
   },
   play: async ({ canvas, userEvent }) => {
     const before = latestDatabase().entries.length;
-    const form = await canvas.findByRole("form", { name: "จดบันทึก" });
-    const again = await canvas.findByRole("button", { name: "บันทึกและจดต่อ" });
-    again.click();
-    again.click();
+    await canvas.findByRole("form", { name: "จดบันทึก" });
+    const save = await canvas.findByRole("button", { name: "บันทึก" });
+    save.click();
+    save.click();
     await waitFor(async () => {
       await expect(latestDatabase().entries).toHaveLength(before + 1);
-      await expect(form).not.toBeInTheDocument();
-      const continued = within(canvas.getByRole("form", { name: "จดบันทึก" }));
-      await expect(continued.getByLabelText("วันที่")).toHaveAttribute(
-        "data-value",
-        "2026-01-03",
-      );
-      await expect(continued.getByLabelText(/^ยอดค้างชำระ/)).toHaveValue("");
+      await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
     });
     await expect(latestDatabase().entries.at(-1)?.date).toBe("2026-01-03");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "ยกเลิก" }),
-    );
     await userEvent.click(
       await canvas.findByRole("button", { name: "จดใหม่" }),
     );
@@ -261,8 +258,8 @@ export const ContinueSavedDate: Story = {
     );
   },
 };
-export const ContinueSavedDateDark: Story = {
-  ...ContinueSavedDate,
+export const RepeatedSaveOnceDark: Story = {
+  ...RepeatedSaveOnce,
   globals: { theme: "dark" },
 };
 
@@ -288,46 +285,53 @@ export const SingleNoteSubmissionDark: Story = {
   globals: { theme: "dark" },
 };
 
-export const FinanceIncomeContinue: Story = {
+/** A project's income keeps its project preset on the backdated save and on the reopened form. */
+export const FinanceIncomeReopen: Story = {
   args: { open: { kind: "income", date: "2026-01-03" } },
   parameters: {
-    nextjs: { navigation: { pathname: "/owner/nn-x-lm/finance" } },
+    nextjs: { navigation: { pathname: "/owner/nn-x-delivery/finance" } },
   },
   play: async ({ canvas, userEvent, parameters }) => {
     const project = parameters.nextjs.navigation.pathname.includes("nn-x-prg")
-      ? paragonProject
+      ? "nn-x-prg"
       : shopProject;
     const before = latestDatabase().entries.length;
-    for (let count = 1; count <= 2; count++) {
-      const form = await canvas.findByRole("form", { name: "จดบันทึก" });
+    for (const [count, date] of [
+      [1, "2026-01-03"],
+      [2, today()],
+    ] as const) {
+      if (count > 1)
+        await userEvent.click(
+          await canvas.findByRole("button", { name: "จดใหม่" }),
+        );
+      await canvas.findByRole("form", { name: "จดบันทึก" });
       await userEvent.click(
-        await canvas.findByRole("button", { name: "บันทึกและจดต่อ" }),
+        await canvas.findByRole("button", { name: "บันทึก" }),
       );
       await waitFor(async () => {
         await expect(latestDatabase().entries).toHaveLength(before + count);
-        await expect(form).not.toBeInTheDocument();
+        await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
       });
-      await canvas.findByRole("form", { name: "จดบันทึก" });
       await expect(latestDatabase().entries.at(-1)).toMatchObject({
         kind: "income",
-        date: "2026-01-03",
+        date,
         values: { purpose: "project", project },
       });
     }
   },
 };
-export const FinanceIncomeContinueDark: Story = {
-  ...FinanceIncomeContinue,
+export const FinanceIncomeReopenDark: Story = {
+  ...FinanceIncomeReopen,
   globals: { theme: "dark" },
 };
-export const ParagonIncomeContinue: Story = {
-  ...FinanceIncomeContinue,
+export const ParagonIncomeReopen: Story = {
+  ...FinanceIncomeReopen,
   parameters: {
     nextjs: { navigation: { pathname: "/owner/nn-x-prg/finance" } },
   },
 };
-export const ParagonIncomeContinueDark: Story = {
-  ...ParagonIncomeContinue,
+export const ParagonIncomeReopenDark: Story = {
+  ...ParagonIncomeReopen,
   globals: { theme: "dark" },
 };
 
@@ -423,6 +427,23 @@ export const MeatTransfer: Story = {
   },
 };
 
+/** จัดสรรเนื้อ (การ์ด「จัดสรรเนื้อ」ในหน้า Stock ของ Owner): ชนิดเนื้อ · ต้นทาง · ปลายทาง · น้ำหนัก ·
+ *  แถบขวาบอกคงเหลือตอนนี้และหลังจัดสรรของต้นทางและปลายทาง (ติดลบเป็นสีเหลือง) */
+export const PooledMeatTransfer: Story = {
+  args: {
+    open: {
+      kind: "transfer",
+      values: {
+        meatType: "meat-cooked",
+        from: "central",
+        to: "ศาลาแดง",
+        qty: "10",
+      },
+    },
+  },
+  parameters: { db: rawCookedStockDb(today()) },
+};
+
 /** ช่องหลักว่างทุกช่อง: Invoice Foodiva ยังไม่ได้จดอะไร บันทึกได้ และนับไว้ท้าย popup */
 export const AllCoreEmpty: Story = { args: { open: { kind: "meatInvoice" } } };
 
@@ -504,7 +525,7 @@ export const SaleProducts: Story = {
 };
 
 /** ยอดขายหลายสินค้า: สองบรรทัด กล่อง「สต๊อกหลังบันทึก」บอกว่าตัดและเหลือเท่าไรต่อรายการ ณ วันที่ของฟอร์ม ·
- *  เนื้อไม่มีตัวเลข บอกให้ชั่งแล้วกรอกน้ำหนักที่ใช้ไปเองในหน้า Stock */
+ *  เนื้อไม่มีตัวเลข ขึ้นว่า「ไม่ตัดอัตโนมัติ」 */
 export const SaleSeveral: Story = {
   args: {
     account: "minburi",
@@ -610,7 +631,7 @@ export const GiftBoxes: Story = {
   },
 };
 
-/** แก้ไขการส่งไปรม: ฟอร์มเดิมพร้อมค่าที่จดไว้ บรรทัดใต้ชื่อบอกว่าแก้บันทึกของวันไหน ไม่มีปุ่ม บันทึกและจดต่อ
+/** แก้ไขการส่งไปรม: ฟอร์มเดิมพร้อมค่าที่จดไว้ บรรทัดใต้ชื่อบอกว่าแก้บันทึกของวันไหน
  *  (PO เนื้อ / PO รมควัน เปิดเป็นเอกสาร PO ดู PoDocumentDialog) */
 export const Edit: Story = {
   args: {
@@ -647,6 +668,23 @@ export const ExpenseOfMaterial: Story = {
       kind: "expense",
       values: { itemType: "วัสดุบรรจุภัณฑ์", item: "ถุงซีลเนื้อ", qty: "500" },
     },
+  },
+};
+
+/** เลือกประเภทสินค้าแล้ว ช่องรายการเหลือแค่ของประเภทนั้น: 「วัตถุดิบ」 เห็นข้าวเหนียวดิบ ไม่เห็นกล่องบรรจุ
+ *  (วัสดุบรรจุภัณฑ์) · ชื่อที่เคยจดขึ้นตามประเภทที่จดไว้ · ยังพิมพ์ชื่อนอกรายการได้ */
+export const ExpenseItemsOfType: Story = {
+  args: { open: { kind: "expense", values: { itemType: "วัตถุดิบ" } } },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("combobox", { name: /^รายการ/ }),
+    );
+    await expect(
+      canvas.getByRole("option", { name: /ข้าวเหนียวดิบ/ }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("option", { name: /กล่องบรรจุ/ }),
+    ).toBeNull();
   },
 };
 
@@ -699,3 +737,62 @@ export const PhoneSale: Story = {
 
 /** จอ 390px: ถามก่อนลบเป็น bottom sheet ชิดล่างจอ ไม่เต็มจอ ปุ่มกว้างเท่ากัน */
 export const PhoneConfirmDelete: Story = { ...ConfirmDelete, ...phone };
+
+/** 「+ เพิ่มสินค้า」 ท้ายรายการของค่าใช้จ่าย: ฟอร์มเพิ่มเปิดซ้อน ชื่อมาจากที่พิมพ์ ประเภทจากประเภทสินค้า ·
+ *  บันทึกแล้วกลับมาที่ค่าใช้จ่าย เลือกรายการใหม่ให้ ค่าที่พิมพ์ไว้อยู่ครบ */
+export const ExpenseAddItem: Story = {
+  args: {
+    open: {
+      kind: "expense",
+      values: { itemType: "วัตถุดิบ", item: "ใบโหระพา", amount: "120" },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    const item = await canvas.findByRole("combobox", { name: /^รายการ/ });
+    await userEvent.click(item);
+    await userEvent.click(
+      canvas.getByRole("option", { name: "+ เพิ่มสินค้า" }),
+    );
+    const form = within(
+      await canvas.findByRole("dialog", { name: "เพิ่มสินค้า" }),
+    );
+    await expect(form.getByLabelText("ชื่อ")).toHaveValue("ใบโหระพา");
+    await userEvent.type(form.getByLabelText("หน่วย"), "ถุง");
+    await userEvent.click(form.getByRole("button", { name: "บันทึก" }));
+    await waitFor(() =>
+      expect(canvas.queryByRole("dialog", { name: "เพิ่มสินค้า" })).toBeNull(),
+    );
+    await expect(item).toHaveValue("ใบโหระพา");
+    await expect(item).toHaveFocus();
+    await expect(
+      ingredientList(latestDatabase().config).find(
+        (row) => row.name === "ใบโหระพา",
+      ),
+    ).toMatchObject({ unit: "ถุง" });
+  },
+};
+export const ExpenseAddItemManager: Story = {
+  ...ExpenseAddItem,
+  args: { ...ExpenseAddItem.args, account: "manager" },
+  parameters: { db: dbFor("manager") },
+};
+
+/** ฟอร์มเพิ่มที่เปิดค้างไว้ บนมือถือ */
+export const ExpenseAddItemPhone: Story = {
+  ...phone,
+  args: ExpenseAddItem.args,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("combobox", { name: /^รายการ/ }),
+    );
+    await userEvent.click(
+      canvas.getByRole("option", { name: "+ เพิ่มสินค้า" }),
+    );
+  },
+};
+
+/** Manager จัดสรรสินค้า: ไม่มีชนิดเนื้อให้เลือก */
+export const TransferManager: Story = {
+  args: { account: "manager", open: { kind: "transfer" } },
+  parameters: { db: dbFor("manager") },
+};

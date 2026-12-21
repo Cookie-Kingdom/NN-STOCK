@@ -1,7 +1,8 @@
 "use client";
 
 import { td, th } from "@/components/organisms/shared/tableCell";
-import { baht, qty } from "@/lib/format";
+import { plainNumber } from "@/lib/format";
+import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { ChartTable, Num } from "./PlTable";
 import { useChartPointer } from "./useChartPointer";
@@ -10,12 +11,12 @@ export type ChartBar = {
   label: string;
   title: string;
   /** Null: not reached yet (a day or a month after today). */
-  value: number | null;
+  value: Money | null;
   /** The figure the bar is read against, when there is one. */
-  mark: number | null;
+  mark: Money | null;
   /** The share of `value` that is drawn as a second tone at the top of the bar (other income
    *  over the sales), when the chart is given a `partName`. */
-  part?: number | null;
+  part?: Money | null;
 };
 
 /** The second tone of a bar: the accent thinned over the surface, opaque so the grid lines do
@@ -62,7 +63,10 @@ export function RevenueChart({
   partName?: string;
 }) {
   const { at, setAt, plotRef, plotProps } = useChartPointer(bars.length);
-  const all = bars.flatMap((bar) => [bar.value ?? 0, bar.mark ?? 0]);
+  const all = bars.flatMap((bar) => [
+    bar.value?.baht ?? 0,
+    bar.mark?.baht ?? 0,
+  ]);
   const high = Math.max(100, ...all);
   const low = Math.min(0, ...all);
   const step = niceStep(high - low);
@@ -77,13 +81,17 @@ export function RevenueChart({
   const marked = bars
     .map((bar, i) => ({ mark: bar.mark, i }))
     .filter(
-      (point): point is { mark: number; i: number } => point.mark !== null,
+      (point): point is { mark: Money; i: number } => point.mark !== null,
     );
-  const part = (bar: ChartBar) =>
-    partName && bar.value && bar.part && bar.part > 0
-      ? Math.min(bar.part, bar.value)
-      : 0;
-  const split = bars.some(part);
+  const some = (x: Money | null) => !!x && !x.isZero();
+  const part = ({ value, part }: ChartBar) =>
+    partName && value && part?.isPositive()
+      ? part.gt(value)
+        ? value
+        : part
+      : Money.zero;
+  const hasPart = (bar: ChartBar) => !part(bar).isZero();
+  const split = bars.some(hasPart);
   const active = bars[at];
   const last = bars.findLastIndex((bar) => bar.value !== null);
   const plot = "h-60 md:h-72";
@@ -135,7 +143,7 @@ export function RevenueChart({
               key={value}
               className="flex h-0 items-center justify-end text-caption text-text-secondary"
             >
-              {qty(value)}
+              {plainNumber(value)}
             </span>
           ))}
         </div>
@@ -166,31 +174,31 @@ export function RevenueChart({
           <div className="absolute inset-0 flex">
             {bars.map((bar, i) => (
               <div key={i} className="relative flex-1">
-                {!!bar.value && (
+                {some(bar.value) && (
                   <i
                     className="absolute left-1/2 w-[64%] max-w-8.5 min-w-[3px] -translate-x-1/2 rounded-t-sm bg-accent transition-[height] duration-(--motion-slow) ease-(--ease-enter)"
                     style={{
                       bottom: `${y(0)}%`,
-                      height: `${y(bar.value) - y(0)}%`,
+                      height: `${y(bar.value!.baht) - y(0)}%`,
                     }}
                   />
                 )}
-                {!!part(bar) && (
+                {hasPart(bar) && (
                   <i
                     className={cn(
                       "absolute left-1/2 w-[64%] max-w-8.5 min-w-[3px] -translate-x-1/2 rounded-t-sm border-b border-surface transition-[height,bottom] duration-(--motion-slow) ease-(--ease-enter)",
                       partTone,
                     )}
                     style={{
-                      bottom: `${y(bar.value! - part(bar))}%`,
-                      height: `${y(bar.value!) - y(bar.value! - part(bar))}%`,
+                      bottom: `${y(bar.value!.minus(part(bar)).baht)}%`,
+                      height: `${y(bar.value!.baht) - y(bar.value!.minus(part(bar)).baht)}%`,
                     }}
                   />
                 )}
-                {markAs === "tick" && !!bar.mark && (
+                {markAs === "tick" && some(bar.mark) && (
                   <i
                     className="absolute left-1/2 h-0.5 w-[82%] max-w-10.5 min-w-1.5 -translate-x-1/2 rounded-full bg-text-primary"
-                    style={{ bottom: `calc(${y(bar.mark)}% - 1px)` }}
+                    style={{ bottom: `calc(${y(bar.mark!.baht)}% - 1px)` }}
                   />
                 )}
               </div>
@@ -210,7 +218,7 @@ export function RevenueChart({
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
                   points={marked
-                    .map(({ mark, i }) => `${x(i)},${100 - y(mark)}`)
+                    .map(({ mark, i }) => `${x(i)},${100 - y(mark.baht)}`)
                     .join(" ")}
                 />
               </svg>
@@ -218,12 +226,12 @@ export function RevenueChart({
                 <i
                   key={i}
                   className="pointer-events-none absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-text-primary ring-2 ring-surface"
-                  style={{ left: `${x(i)}%`, bottom: `${y(mark)}%` }}
+                  style={{ left: `${x(i)}%`, bottom: `${y(mark.baht)}%` }}
                 />
               ))}
             </>
           )}
-          {!bars.some((bar) => bar.value) && (
+          {!bars.some((bar) => some(bar.value)) && (
             <p className="absolute inset-0 m-0 grid place-items-center text-body-sm text-text-secondary">
               ยังไม่มีรายได้ในช่วงนี้
             </p>
@@ -248,19 +256,19 @@ export function RevenueChart({
                 <>
                   <span className="flex justify-between gap-4">
                     <span className="text-text-secondary">{name}</span>
-                    <b className="font-medium">{baht(active.value)}</b>
+                    <b className="font-medium">{active.value.format()}</b>
                   </span>
-                  {!!part(active) && (
+                  {hasPart(active) && (
                     <>
                       <span className="flex justify-between gap-4">
                         <span className="text-text-secondary">
                           {baseName ?? name}
                         </span>
-                        <span>{baht(active.value - part(active))}</span>
+                        <span>{active.value.minus(part(active)).format()}</span>
                       </span>
                       <span className="flex justify-between gap-4">
                         <span className="text-text-secondary">{partName}</span>
-                        <span>{baht(part(active))}</span>
+                        <span>{part(active).format()}</span>
                       </span>
                     </>
                   )}
@@ -270,10 +278,10 @@ export function RevenueChart({
                       <b
                         className={cn(
                           "font-medium",
-                          active.mark < 0 && "text-danger",
+                          active.mark.isNegative() && "text-danger",
                         )}
                       >
-                        {baht(active.mark)}
+                        {active.mark.format()}
                       </b>
                     </span>
                   )}
@@ -317,9 +325,11 @@ export function RevenueChart({
               bar.value !== null && (
                 <tr key={i}>
                   <td className={td}>{bar.title}</td>
-                  <Num>{baht(bar.value)}</Num>
-                  {split && <Num>{part(bar) ? baht(part(bar)) : "—"}</Num>}
-                  <Num>{bar.mark === null ? "—" : baht(bar.mark)}</Num>
+                  <Num>{bar.value.format()}</Num>
+                  {split && (
+                    <Num>{hasPart(bar) ? part(bar).format() : "—"}</Num>
+                  )}
+                  <Num>{bar.mark?.format() ?? "—"}</Num>
                 </tr>
               ),
           )}

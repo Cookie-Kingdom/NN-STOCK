@@ -2,10 +2,12 @@ import {
   directMeatDb,
   rawCookedStockDb,
   rawCookedDb,
+  withOldNote,
 } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
@@ -78,7 +80,7 @@ type Story = StoryObj<typeof meta>;
  *  「สต๊อกของสาขา」: เนื้อ แล้ววัตถุดิบ (ข้าวเหนียวดิบ น้ำพริก) สองสาขาเคียงกัน สาขาละสองคอลัมน์ (คงเหลือ · Waste วันนี้)
  *  ตัวเลขมีหน่วยของรายการนั้น ป้ายที่หัวกล่องบอกสถานะของแต่ละสาขา ·
  *  ข้อมูลตัวอย่าง: สองสาขายังไม่บันทึกวันนี้ ป้ายเหลือง「รอบันทึกวันนี้」ช่องคงเหลือเป็นยอดล่าสุด
- *  มี「ยังไม่บันทึกวันนี้」ใต้ตัวเลข ช่อง Waste วันนี้เป็น「—」·
+ *  ไม่มีข้อความใต้ตัวเลข ช่อง Waste วันนี้เป็น「—」·
  *  「Waste ย้อนหลัง 7 วัน」: แต่ละรายการมียอดรวม แล้วบรรทัดละ วันที่ · สาขา · จำนวนและหน่วย · สาเหตุ
  *  (น้ำพริกของมีนบุรีไม่มีสาเหตุ ขึ้นป้ายเหลือง) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ ·
  *  ปุ่มเพิ่มเนื้อ ปรับยอด และจัดการชนิดเนื้อเปิดฟอร์มโดยตรง */
@@ -97,7 +99,7 @@ export const BothSavedToday: Story = {
 };
 
 /** ศาลาแดงบันทึกแล้ว มีนบุรียังไม่บันทึก: มีนบุรีป้ายเหลือง「รอบันทึกวันนี้」ช่องคงเหลือเป็นยอดล่าสุด
- *  มี「ยังไม่บันทึกวันนี้」ช่อง Waste วันนี้เป็น「—」 */
+ *  ไม่มีข้อความใต้ตัวเลข ช่อง Waste วันนี้เป็น「—」 */
 export const OneNotSavedToday: Story = {
   parameters: { db: withNotes(sampleDb, saladaengSaved) },
 };
@@ -128,14 +130,17 @@ export const WasteWithReason: Story = {
   },
 };
 
-/** ใช้ไปมากกว่าที่มี: ช่องคงเหลือของเนื้อศาลาแดงติดลบ เป็นสีแดง */
+/** ข้อมูลเก่าที่ใช้ไปมากกว่าที่มี: ช่องคงเหลือของเนื้อศาลาแดงเป็น 0 สีแดง */
 export const NegativeRemaining: Story = {
   parameters: {
-    db: withNotes(sampleDb, [
-      "saladaeng",
-      "daily",
-      { "used.meat": "500", reporter: "น้องฝน" },
-    ]),
+    // Old data: such a sheet is refused now.
+    db: withOldNote(sampleDb, {
+      kind: "daily",
+      role: "branch",
+      branch: "ศาลาแดง",
+      date: today(),
+      values: { sheet: "meat", "used.meat": "500", reporter: "น้องฝน" },
+    }),
   },
 };
 
@@ -231,29 +236,30 @@ export const NegativeRawStock: Story = {
   parameters: {
     db: (() => {
       const db = rawCookedStockDb(today());
-      return mutate(
-        db,
-        { role: "owner" },
-        "dispatch",
-        {
+      // Old data: 120 kg sent of a PO holding 100 is refused now.
+      return withOldNote(db, {
+        kind: "dispatch",
+        role: "owner",
+        lotId: shipments(db)[0].id,
+        date: today(),
+        values: {
           dispatchKg: "120",
           poLines: JSON.stringify([
             { poLotId: purchaseLots(db)[0].id, kg: "120" },
           ]),
         },
-        shipments(db)[0].id,
-        today(),
-      );
+      });
     })(),
   },
   play: async ({ canvasElement }) => {
     const raw = within(
       within(canvasElement).getByRole("region", { name: "เนื้อดิบ (กก.)" }),
     );
-    await expect(raw.getByRole("cell", { name: /^-20 กก\.$/ })).toHaveAttribute(
-      "data-tone",
-      "danger",
-    );
+    // 20 kg short: a balance below zero prints 0, in red.
+    const red = raw
+      .getAllByRole("cell", { name: /^0 กก\.$/ })
+      .filter((cell) => cell.dataset.tone === "danger");
+    await expect(red).toHaveLength(1);
   },
 };
 
@@ -264,9 +270,16 @@ export const WaitingForSmoked: Story = {
   parameters: {
     db: (() => {
       const owner = accountById("owner")!;
-      const po = sampleDb.lots.find((lot) => !lot.kind && !lot.old)!;
-      const ordered = mutate(
+      const bought = mutate(
         sampleDb,
+        owner,
+        "purchase",
+        { supplier: "Foodiva", orderedKg: "50", price: "700" },
+        "",
+        today(),
+      );
+      const ordered = mutate(
+        bought,
         owner,
         "smokeOrder",
         { rawKg: "50" },
@@ -277,7 +290,7 @@ export const WaitingForSmoked: Story = {
         ordered,
         owner,
         "dispatch",
-        { dispatchKg: "50", poLotId: po.id },
+        { dispatchKg: "50", poLotId: bought.entries.at(-1)!.lotId },
         ordered.entries.at(-1)!.lotId,
         today(),
       );
@@ -378,4 +391,24 @@ export const NoDetails: Story = {
 export const NoDetailsDark: Story = {
   ...NoDetails,
   globals: { theme: "dark" },
+};
+
+/** Manager: แถวเนื้อดูได้อย่างเดียว (Owner จัดสรร) แถววัตถุดิบตั้งยอดได้ และย้ายได้จาก 「จัดสรรสินค้า」 */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.queryByRole("button", { name: "เพิ่มเนื้อ" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "จัดสรรเนื้อ" }),
+    ).toBeNull();
+  },
+};
+
+export const ManagerPhone: Story = {
+  ...phone,
+  args: { account: "manager" },
+  parameters: { ...phone.parameters, db: dbFor("manager") },
 };

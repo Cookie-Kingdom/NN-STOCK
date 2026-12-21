@@ -8,7 +8,6 @@ const meta = {
   component: PageHeading,
   args: {
     title: "Daily Log",
-    description: "บันทึกทั้งหมด เรียงตามวัน",
     action: (
       <Button variant="primary" icon={<Plus />}>
         จดบันทึก
@@ -20,11 +19,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** `title` / `description`: แก้ได้ใน Controls · ปุ่มหลักอยู่ขวา และลงมาอยู่ใต้ข้อความเมื่อจอแคบ */
+/** `title`: แก้ได้ใน Controls · ปุ่มหลักอยู่ขวา และลงมาอยู่ใต้ชื่อเมื่อจอแคบ */
 export const Default: Story = {
   argTypes: {
     title: { control: "text" },
-    description: { control: "text" },
     action: { control: false },
   },
 };
@@ -33,7 +31,6 @@ export const Default: Story = {
 export const NoAction: Story = {
   args: {
     title: "Settings",
-    description: "ค่าที่ใช้คำนวณ และข้อมูลเอกสาร",
     action: undefined,
   },
 };

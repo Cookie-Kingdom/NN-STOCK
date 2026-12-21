@@ -22,18 +22,18 @@ import {
 const pagesOf = {
   owner: [
     "Overview",
-    // The project's own, under its heading.
+    "Accounting",
+    "Settings",
+    // Nerdnuea x Delivery's, under its heading.
     "Overview",
     "Lots",
     "Stock",
     "Inventory",
     "Daily Log",
     "Finance",
+    "Settings",
     // Nerdnuea x Paragon's.
     "Finance",
-    "Accounting",
-    "Product",
-    "Settings",
   ],
   saladaeng: ["Sales", "Stock", "Inventory", "Daily Log"],
   minburi: ["Sales", "Stock", "Inventory", "Daily Log"],
@@ -71,7 +71,7 @@ test("1 · V2-ACC-09 Owner has 11 pages, Branch 4, all named in English", async 
   }
   await signInAs(page, "owner");
   await openPage(page, "Overview", true);
-  await expect(page).toHaveURL(/\/owner\/nn-x-lm\/overview$/);
+  await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/overview$/);
   // The catalogue lists are on Product, the numbers on Settings, outside every project.
   await openPage(page, "Product");
   await expect(page).toHaveURL(/\/owner\/product$/);

@@ -40,12 +40,12 @@ import {
   ingredientsTitle,
   materialsTitle,
 } from "./MaterialsDialog";
+import { ProjectSettings, RemovedProjects } from "./ProjectSettings";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { addressText } from "@/lib/address";
 import { logoAccept, saveLogo, useLogoSrc } from "@/lib/attachment-store";
-import { fmt } from "@/lib/format";
 import { latestDatabase } from "@/lib/persistence";
 import {
   ingredientList,
@@ -63,11 +63,13 @@ import {
   restoreConfigRow,
   salesChannels,
   seed,
+  projectName,
   shopProject,
   type ConfigList,
   type Database,
   type Values,
 } from "@/lib/store";
+import { Money } from "@/lib/units";
 
 type Section =
   | "numbers"
@@ -181,18 +183,35 @@ const titles: Record<Section, string> = {
   suppliers: lists.suppliers.title,
   opening: "ยอดเงินยกมา",
 };
-const listNotes: Record<OrderedList, string> = {
-  channels:
-    "ช่องทางที่เพิ่มจะมีช่องยอดเงินในฟอร์มยอดขาย ช่องทางที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
-  categories:
-    "หมวดที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้",
+/** A line under a card's title: what the list feeds, and what a change or delete does. */
+const notes: Record<
+  Section | "products" | "ingredients" | "materials",
+  string
+> = {
+  numbers: "ตัวเลขในหน้าอื่นคิดใหม่ตามค่าที่แก้ในนี้",
   meats:
-    "เนื้อดิบใช้รหัส RM และเนื้อปรุงสุกใช้รหัส CM เลือกประเภทตอนเพิ่มรายการ รหัสและประเภทเดิมเปลี่ยนไม่ได้ PO รมควันเลือกเนื้อดิบที่ใช้และเนื้อปรุงสุกที่ได้รับกลับ สต๊อกรวมตามรหัสและเก็บรายละเอียด Lot ชนิดที่ลบแล้วยังเก็บประวัติและกู้คืนได้",
-  suppliers:
-    "ผู้ขายที่ใช้ในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่จะพิมพ์บนเอกสาร PO ผู้ขายที่ลบแล้วไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม และกู้คืนได้ แก้ชื่อแล้ว PO เดิมยังใช้ชื่อเดิม",
+    "เนื้อดิบรหัส RM เนื้อปรุงสุกรหัส CM เลือกตอนเพิ่ม บันทึกแล้วเปลี่ยนรหัสและประเภทไม่ได้",
   products:
-    "สินค้าแต่ละรายการมีช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขายหรือแจก 1 ชิ้น เว็บตัดสต๊อกของสาขาตามส่วนประกอบให้เอง แยกจาก “ใช้ไป” ที่สาขาพิมพ์ แก้ส่วนประกอบแล้วยอดย้อนหลังคิดใหม่ตามล่าสุด สินค้าที่ลบแล้วหรือ「หยุดขาย」ไม่ขึ้นในฟอร์มใหม่ แต่ยอดที่เคยจดยังนับตามเดิม สินค้าที่ลบแล้วกู้คืนได้ รหัสสินค้าออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ กดรูปดินสอเพื่อแก้ไข",
+    "แต่ละสินค้าเป็นช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขาย 1 ชิ้นตัดสต๊อกสาขาตามส่วนประกอบ",
+  ingredients:
+    "รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา รหัส ING ออกให้ตอนบันทึก",
+  materials:
+    "รายการในใบสต๊อกหน้า Inventory ของสาขา หน่วยนับเว้นว่างเป็น「ชิ้น」 SKU ออกให้ตอนบันทึก",
+  channels:
+    "แต่ละช่องทางเป็นช่องยอดเงินในฟอร์มยอดขาย ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
+  categories:
+    "หมวดของฟอร์มจ่ายเงิน ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
+  suppliers:
+    "ผู้ขายในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่พิมพ์บนใบ PO ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
+  header: "หัวของใบ PO เนื้อ, PO รมควัน, Packing List และใบขนส่ง",
+  opening:
+    "เงินที่มีก่อนเริ่มใช้เว็บ ไม่นับเป็นรายรับ เข้า「ยอดยกมา」ตั้งแต่เดือนของวันที่ที่ใส่",
 };
+const Note = ({ children }: { children: ReactNode }) => (
+  <p className="mx-5 mt-3 mb-1 text-caption text-text-secondary max-md:mx-4">
+    {children}
+  </p>
+);
 /** A list as its rows are stored: every value a string, the rows deleted (`removed`) too. */
 const rowsOf = (db: Database, section: ListSection): Values[] =>
   section === "channels"
@@ -221,7 +240,8 @@ const newRowId = (section: ListSection) =>
  *  counts both; the project's Finance only its own (`cashOpening`). */
 const openingScopes = [
   { purpose: "company", project: "", label: "บริษัท" },
-  { purpose: "project", project: shopProject, label: shopProject },
+  // Labelled by the project's name in config (projectName).
+  { purpose: "project", project: shopProject, label: "" },
 ];
 const sameScope = (row: Values, scope: (typeof openingScopes)[number]) =>
   row.purpose === scope.purpose && row.project === scope.project;
@@ -297,11 +317,20 @@ const logoOf = (values: Values) =>
 /** What the web reckons with and what the documents print (spec section 8), Owner only.
  *  One section is open at a time; 「บันทึก」 saves that section as its own `config` note, and
  *  a value `mutate` refuses is said beside the buttons. */
-/** The project's own settings (/owner/nn-x-lm/settings): the figures, the kinds of meat, the
- *  product list, the ingredients and the materials. The rest is the shop's (/owner/settings). */
-export const ProjectSettingsPage = ({ ws }: { ws: Workspace }) => (
-  <SettingsPage ws={ws} project />
-);
+/** The project's own settings (/owner/nn-x-delivery/settings): the figures, the kinds of meat, the
+ *  product list, the ingredients and the materials. The rest is the shop's (/owner/settings).
+ *  A Manager gets the last two alone, to add what the shop buys: the other settings are not
+ *  sent to it, and what its copy holds in their place is the seed's. The Owner's has the
+ *  project's name on top (`ProjectSettings`: rename only, the shop's project is never deleted). */
+export const ProjectSettingsPage = ({ ws }: { ws: Workspace }) =>
+  ws.account.role === "owner" ? (
+    <div className="flex flex-col gap-4">
+      <ProjectSettings ws={ws} project={shopProject} />
+      <SettingsPage ws={ws} project />
+    </div>
+  ) : (
+    <SettingsPage ws={ws} project />
+  );
 
 export function SettingsPage({
   ws,
@@ -635,7 +664,7 @@ export function SettingsPage({
   );
   const removedMark = (row: { removed?: unknown }) =>
     row.removed ? <Badge className="ml-2">ลบแล้ว</Badge> : null;
-  const card = (section: Section, note: ReactNode, children?: ReactNode) => (
+  const card = (section: Section, children?: ReactNode) => (
     <DayCard
       key={section}
       aria-label={titles[section]}
@@ -670,9 +699,7 @@ export function SettingsPage({
         )
       }
     >
-      <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-        {note}
-      </p>
+      <Note>{notes[section]}</Note>
       {section in lists ? (
         preview(rowsOf(db, section as ListSection))
       ) : (
@@ -735,7 +762,7 @@ export function SettingsPage({
                 ? "—"
                 : f.address
                   ? addressText(db.config[f.key])
-                  : `${f.unit === "บาท" ? fmt(Number(db.config[f.key])) : db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`}
+                  : `${f.unit === "บาท" ? Money.of(Number(db.config[f.key])).digits() : db.config[f.key]}${f.unit ? ` ${f.unit}` : ""}`}
             </dd>
           </div>
         ))}
@@ -894,14 +921,18 @@ export function SettingsPage({
       </>
     );
   };
-  /** 「ยอดเงินยกมา」: a row per scope, its date, amount and note, each edited in place. */
+  /** 「ยอดเงินยกมา」: a row per scope, its date, amount and note, each edited in place. A phone
+   *  leaves out the note column (`wideOnly`), so the scope, date, amount and its edit fit. */
   const opening = () => (
     <StockTable
       columns={["ยอดของ", "วันที่", "ยอดเงิน (บาท)", "หมายเหตุ", ""]}
       right={["ยอดเงิน (บาท)"]}
+      wideOnly={["หมายเหตุ"]}
     >
       {openingDraft(db.config).map((row, at) => {
-        const { label, purpose } = openingScopes[at];
+        const { purpose } = openingScopes[at];
+        const label =
+          openingScopes[at].label || projectName(db.config, shopProject);
         const key = `opening:${purpose}`;
         const open = rowEdit.editing(key);
         const values = open ? rowEdit.draft : row;
@@ -929,11 +960,11 @@ export function SettingsPage({
                 onChange={(value) => rowEdit.set("amount", value)}
               >
                 <ReadOnlyValue>
-                  {row.amount ? fmt(Number(row.amount)) : "—"}
+                  {row.amount ? Money.of(Number(row.amount)).digits() : "—"}
                 </ReadOnlyValue>
               </EditCell>
             </Cell>
-            <Cell className="[overflow-wrap:anywhere]">
+            <Cell className="[overflow-wrap:anywhere] max-md:hidden">
               <EditCell
                 editing={open}
                 label={`หมายเหตุ ${label}`}
@@ -967,7 +998,7 @@ export function SettingsPage({
   const preview = (rows: { name?: string; removed?: unknown }[]) => {
     const shown = rows.filter((row) => !row.removed);
     return (
-      <div className="flex min-h-40 flex-col px-5 py-3 max-md:px-4">
+      <div className="flex flex-col px-5 py-3 max-md:px-4 lg:min-h-40">
         <ul className="m-0 flex-1 list-none space-y-2 p-0">
           {shown.slice(0, 3).map((row, at) => (
             <li
@@ -1003,42 +1034,44 @@ export function SettingsPage({
 
   return (
     // A wide screen: two columns of sections, so the forms and tables keep their width.
-    <div className="flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-start">
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
       {/* A move or a restore refused: no section is open to say it. */}
       {error && editing === null && !removing && !listOpen && (
-        <p role="alert" className="m-0 text-body-sm text-danger xl:col-span-2">
+        <p role="alert" className="m-0 text-body-sm text-danger lg:col-span-2">
           {error}
         </p>
       )}
       {project ? (
         <>
-          <div className="flex min-w-0 flex-col gap-4">
-            {card(
-              "numbers",
-              "ตัวเลขในหน้าอื่นจะเปลี่ยนตามค่าที่แก้ในนี้",
-              plain("numbers", numbers),
-            )}
-            {card("meats", listNotes.meats)}
-            <DayCard
-              aria-label={productsTitle}
-              title={productsTitle}
-              aside={
-                <Button
-                  size="sm"
-                  disabled={busy()}
-                  onClick={() => setListOpen("products")}
-                >
-                  เปิดรายการ
-                </Button>
-              }
-            >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                {listNotes.products}
-              </p>
-              {preview(productRows)}
-            </DayCard>
-          </div>
-          <div className="flex min-w-0 flex-col gap-4">
+          {account.role !== "manager" && (
+            <div className="flex min-w-0 flex-col gap-4">
+              {card("numbers", plain("numbers", numbers))}
+              {card("meats")}
+              <DayCard
+                aria-label={productsTitle}
+                title={productsTitle}
+                aside={
+                  <Button
+                    size="sm"
+                    disabled={busy()}
+                    onClick={() => setListOpen("products")}
+                  >
+                    เปิดรายการ
+                  </Button>
+                }
+              >
+                <Note>{notes.products}</Note>
+                {preview(productRows)}
+              </DayCard>
+            </div>
+          )}
+          <div
+            className={
+              account.role === "manager"
+                ? "contents"
+                : "flex min-w-0 flex-col gap-4"
+            }
+          >
             <DayCard
               aria-label={ingredientsTitle}
               title={ingredientsTitle}
@@ -1052,12 +1085,7 @@ export function SettingsPage({
                 </Button>
               }
             >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                รายการวัตถุดิบในใบสต๊อกหน้า Stock ของสาขา ต่อจากเนื้อ
-                ค่าใช้จ่ายประเภท &quot;วัตถุดิบ&quot; ในหน้า Accounting
-                ที่ชื่อยังไม่มีในรายการจะถูกเพิ่มให้เอง รหัส (ING)
-                ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
-              </p>
+              <Note>{notes.ingredients}</Note>
               {preview(ingredientList(db.config))}
             </DayCard>
             <DayCard
@@ -1073,12 +1101,7 @@ export function SettingsPage({
                 </Button>
               }
             >
-              <p className="mx-5 mt-3 mb-1 line-clamp-2 min-h-8 text-caption text-text-secondary max-md:mx-4">
-                รายการของใบสต๊อกรายวันหน้า Inventory ของสาขา
-                รวมรายการที่สาขาเพิ่มเอง &quot;หน่วยนับ&quot;
-                คือหน่วยของตัวเลขในใบสต๊อก เว้นว่างจะเป็น &quot;ชิ้น&quot; SKU
-                ออกให้อัตโนมัติตอนบันทึก และไม่เปลี่ยนเมื่อแก้ชื่อ
-              </p>
+              <Note>{notes.materials}</Note>
               {preview(materialList(db))}
             </DayCard>
           </div>
@@ -1087,20 +1110,16 @@ export function SettingsPage({
         <>
           <div className="flex min-w-0 flex-col gap-4">
             <div className="flex min-w-0 flex-col gap-4">
-              {card("channels", listNotes.channels)}
-              {card("categories", listNotes.categories)}
+              {card("channels")}
+              {card("categories")}
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            {card("suppliers", listNotes.suppliers)}
-            {card(
-              "opening",
-              `เงินที่มีอยู่ก่อนเริ่มจดในเว็บ ไม่นับเป็นรายรับ นับเข้า "ยอดยกมา" ตั้งแต่เดือนของวันที่ที่ใส่ ยอดของบริษัทอยู่ในหน้า Accounting ยอดของ ${shopProject} อยู่ทั้งในหน้า Accounting และหน้า Finance ของโปรเจกต์ เว้นว่างทั้งแถวเพื่อไม่ตั้งยอด`,
-              opening(),
-            )}
+            {card("suppliers")}
+            <RemovedProjects ws={ws} />
+            {card("opening", opening())}
             {card(
               "header",
-              "หัวเอกสารของ PO เนื้อ, PO รมควัน, Packing List และใบขนส่ง",
               plain(
                 "header",
                 header,
@@ -1136,13 +1155,12 @@ export function SettingsPage({
       {listOpen && (
         <Dialog
           title={listOpen === "products" ? productsTitle : titles[listOpen]}
-          subtitle="ดู เพิ่ม แก้ไข และจัดลำดับรายการ"
           size="lg"
           onClose={closeList}
         >
           <div className="min-h-0 overflow-y-auto">
             <p className="m-0 px-5 pt-3 pb-4 text-body-sm text-text-secondary">
-              {listNotes[listOpen]}
+              {notes[listOpen]}
             </p>
             {error && !removing && (
               <p
@@ -1172,7 +1190,7 @@ export function SettingsPage({
                     if (row.removed && !showRemoved.products) return null;
                     return (
                       <tr key={row.id}>
-                        <Cell>
+                        <Cell className="min-w-40">
                           <span className="line-clamp-2 max-w-80 font-semibold wrap-anywhere">
                             {row.name}
                           </span>
@@ -1197,7 +1215,7 @@ export function SettingsPage({
                         </Cell>
                         <Cell right>
                           {row.price
-                            ? `${fmt(Number(row.price))} บาท/${row.unit}`
+                            ? `${Money.of(Number(row.price)).digits()} บาท/${row.unit}`
                             : "—"}
                           {/* Only the channels priced apart from the base price. */}
                           {live(salesChannels(db.config))
@@ -1215,13 +1233,16 @@ export function SettingsPage({
                                 className="block text-caption"
                               >
                                 {channel.name}{" "}
-                                {fmt(Number(row.prices[channel.key]))} บาท
+                                {Money.of(
+                                  Number(row.prices[channel.key]),
+                                ).digits()}{" "}
+                                บาท
                               </Muted>
                             ))}
                         </Cell>
                         <Cell right>
                           {row.cost
-                            ? `${fmt(Number(row.cost))} บาท/${row.unit}`
+                            ? `${Money.of(Number(row.cost)).digits()} บาท/${row.unit}`
                             : "—"}
                         </Cell>
                         <Cell right className="py-0 whitespace-nowrap">

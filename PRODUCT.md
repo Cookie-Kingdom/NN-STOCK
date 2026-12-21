@@ -22,7 +22,7 @@ A note-taking app for the accounts and stock of a meat supply chain. Accounts jo
 - The UI is in Thai; page names are English.
 - Any note can be jotted at any time, backdated or not; there is no forced order. A missing core field is saved and shown as "ยังไม่ได้จด".
 - Sales are jotted per branch per day, per sales channel; each channel has a GP percentage.
-- Pages of a project sit in a sidebar section named after it. One project exists today: "Nerdnuea x LINE MAN".
+- Pages of a project sit in a sidebar section named after it. The shop's project is "Nerdnuea x Delivery" (slug `nn-x-delivery`); the Owner may create more.
 
 ## Capabilities and Constraints
 

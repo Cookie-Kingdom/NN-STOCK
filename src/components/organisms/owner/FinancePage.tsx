@@ -21,7 +21,7 @@ import { AttachmentList } from "@/components/organisms/shared/AttachmentList";
 import { td, th } from "@/components/organisms/shared/tableCell";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { baht, dateLabel } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import { periodName, rangeBuckets, shiftKey, stepName } from "@/lib/period";
 import { shiftDays } from "@/lib/pickers";
 import {
@@ -43,20 +43,35 @@ import {
   type Entry,
   type LedgerSource,
 } from "@/lib/store";
+import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { BranchSalesSummary } from "./BranchSalesSummary";
 import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
-import { MoneySummary } from "./MoneySummary";
+import { flowBaht, MoneySummary } from "./MoneySummary";
 import { FigureCard, FigureTable, Num, PlTable, cardGrid } from "./PlTable";
 import { usePeriod } from "./overviewParts";
 
-const sumOf = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+/** What is still open over the rows: one paid past its figure takes nothing off the others. */
+const openOf = (rows: { left: Money }[]) =>
+  Money.sum(rows.map((x) => x.left).filter((left) => left.isPositive()));
 const none = <Muted as="span">—</Muted>;
+/** The two gross columns of an owed table, hidden on a phone: their figures fold under the
+ *  name (`folded`), so the name, what is still open and its button fit. */
+const gross = "max-md:hidden";
+const folded = (pairs: [string, ReactNode][]) => (
+  <Caption as="span" className="block tabular-nums md:hidden">
+    {pairs.map(([label, value]) => (
+      <span key={label} className="block">
+        {label} <span className="whitespace-nowrap">{value}</span>
+      </span>
+    ))}
+  </Caption>
+);
 
 /** The project's money as it really moved, both ways, by month or by year. From the top: the
  *  cash position (what came in, what left the shop, what is left of the two, and what is
- *  still to receive and to pay as of today), then whose pocket the money out left
+ *  still to pay as of today), then whose pocket the money out left
  *  (V2-PAY-08); a span picked on two calendars as a chart (the months around the period first;
  *  by day up to 62 days); what was paid in each category;
  *  what each sales channel still owes (V2-CAL-25) with the button that jots its receipt, what
@@ -64,7 +79,9 @@ const none = <Muted as="span">—</Muted>;
  *  (V2-PAY-07) with the button that pays them back; each branch's sales per day or month
  *  (`BranchSalesSummary`); and the latest money in and out, a table
  *  with 「แก้ไข」 and 「ลบ」 at the end of each row. Money in is the `income` notes jotted for
- *  the project (V2-PAY-09), never the sales as jotted: the revenue is the project's Overview. */
+ *  the project (V2-PAY-09), never the sales as jotted: the revenue is the project's Overview.
+ *  A Manager reads the money out alone: its copy holds no money in, so no figure made with it
+ *  shows. */
 export function FinancePage({
   ws,
   project = shopProject,
@@ -74,6 +91,7 @@ export function FinancePage({
 }) {
   const { account, today } = ws;
   const shop = project === shopProject;
+  const outOnly = account.role === "manager";
   const ofProject = (e: Entry) =>
     e.values.purpose === "project" && e.values.project === project;
   const isIncome = (e: Entry) => e.kind === "income" && ofProject(e);
@@ -92,16 +110,18 @@ export function FinancePage({
   const cash = cashBetween(db, key, `${key}~`, project);
   // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
   const before = cashBetween(db, "", key, project);
-  const carried =
-    before.received - before.paid + cashOpening(db, `${key}~`, project);
+  const carried = before.received
+    .minus(before.paid)
+    .plus(cashOpening(db, `${key}~`, project));
   const balances = supplierBalances(db);
   const advanced = advances(db, project);
   const due = receivables(db);
-  const unpaid = sumOf(balances.map((x) => Math.max(x.left, 0)));
-  const owed = sumOf(advanced.map((x) => Math.max(x.left, 0)));
-  // Only the channels with a receipt jotted: what another one was paid is not known.
-  const known = due.channels.filter((c) => (c.key || c.sold) && c.jotted);
-  const unreceived = sumOf(known.map((c) => Math.max(c.left, 0)));
+  const unpaid = openOf(balances);
+  const owed = openOf(advanced);
+  // The suppliers and people still to pay.
+  const waiting = [...balances, ...advanced].filter((x) =>
+    x.left.isPositive(),
+  ).length;
   /* The chart opens on the month and the five before it, or a year as its twelve months,
    * never past today (a future bar would read as a real ฿0).
    * ponytail: a bar reads the whole log once: one pass that buckets by date if a long log
@@ -128,7 +148,8 @@ export function FinancePage({
     flow.by === "month"
       ? bars
       : rangeBuckets(range.from, range.to, "month").bars.map(flowOf);
-  const flowName = `เงินเข้า–ออก${stepName[flow.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
+  const flowTitle = outOnly ? "เงินออก" : "เงินเข้า–ออก";
+  const flowName = `${flowTitle}${stepName[flow.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
   const latest = visibleNotes(db, account).filter(
     (e) =>
       (e.kind === "pay" ||
@@ -164,59 +185,93 @@ export function FinancePage({
           });
     const sub = noteSub(db, e, account);
     const amount = noteAmount(db, e);
+    const badge = (
+      <Badge tone={income ? "success" : "danger"}>
+        {income ? "รายรับ" : "รายจ่าย"}
+      </Badge>
+    );
+    const category = income ? (
+      incomeTypes[v.incomeType === "sales" ? "sales" : "other"]
+    ) : expense ? (
+      v.itemType || none
+    ) : !pay ? (
+      titles[e.kind]
+    ) : v.category ? (
+      fieldText(db, payField("category"), v.category)
+    ) : (
+      <MissingMark />
+    );
+    // A payment's seller; of money paid back, who got it; of money in, who paid it.
+    const party = income
+      ? v.customer
+      : expense
+        ? v.vendor
+        : pay
+          ? v.supplier
+          : v.payer;
+    // A payment with no source reads as a transfer, as on Accounting.
+    const source = pay
+      ? fieldText(db, payField("source"), v.source || "transfer")
+      : expense
+        ? ledgerSources[v.source as LedgerSource]
+        : "";
+    // Narrower than xl the three columns after รายการ fold into its caption (DailyLog's way).
+    const sideline = [party, source].filter(Boolean).join(" · ");
     return (
       <tr key={e.id} data-entry={e.id} data-kind={e.kind}>
-        <td className={cn(td, "whitespace-nowrap")}>{dateLabel(e.date)}</td>
-        <td className={cn(td, "whitespace-nowrap")}>
-          <Badge tone={income ? "success" : "danger"}>
-            {income ? "รายรับ" : "รายจ่าย"}
-          </Badge>
+        <td className={cn(td, "whitespace-nowrap max-md:hidden")}>
+          {dateLabel(e.date)}
         </td>
-        <td className={cn(td, "whitespace-nowrap")}>
-          {income ? (
-            incomeTypes[v.incomeType === "sales" ? "sales" : "other"]
-          ) : expense ? (
-            v.itemType || none
-          ) : !pay ? (
-            titles[e.kind]
-          ) : v.category ? (
-            fieldText(db, payField("category"), v.category)
-          ) : (
-            <MissingMark />
-          )}
+        {!outOnly && (
+          <td className={cn(td, "whitespace-nowrap max-md:hidden")}>{badge}</td>
+        )}
+        <td className={cn(td, "whitespace-nowrap max-md:hidden")}>
+          {category}
         </td>
-        <td className={cn(td, "min-w-48")}>
+        <td className={cn(td, "md:min-w-48")}>
+          {/* On a phone the date, badge and category lead the cell, as their columns are hidden. */}
+          <span className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 md:hidden">
+            <span className="text-caption whitespace-nowrap text-text-secondary tabular-nums">
+              {dateLabel(e.date)}
+            </span>
+            {!outOnly && badge}
+            <span className="text-caption text-text-secondary">{category}</span>
+          </span>
           {line || (!sub && none)}
           {sub && (
             <Caption as="span" className="block">
               {sub}
             </Caption>
           )}
+          {sideline && (
+            <Caption as="span" className="block xl:hidden">
+              {sideline}
+            </Caption>
+          )}
+          {!party && !pay && !income && !expense && (
+            <span className="xl:hidden">
+              <MissingMark />
+            </span>
+          )}
+          {v.attachment && (
+            <span className="mt-1 block xl:hidden">
+              <AttachmentList values={v} />
+            </span>
+          )}
         </td>
-        {/* A payment's seller; of money paid back, who got it; of money in, who paid it. */}
-        <td className={td}>
-          {income
-            ? v.customer || none
-            : expense
-              ? v.vendor || none
-              : pay
-                ? v.supplier || none
-                : v.payer || <MissingMark />}
+        <td className={cn(td, "max-xl:hidden")}>
+          {party || (pay || income || expense ? none : <MissingMark />)}
         </td>
-        <td className={cn(td, "whitespace-nowrap")}>
-          {/* A payment with no source reads as a transfer, as on Accounting. */}
-          {pay
-            ? fieldText(db, payField("source"), v.source || "transfer")
-            : expense
-              ? ledgerSources[v.source as LedgerSource] || none
-              : none}
+        <td className={cn(td, "whitespace-nowrap max-xl:hidden")}>
+          {source || none}
         </td>
         <Num tone={amount?.tone}>{amount?.text ?? <MissingMark />}</Num>
-        <td className={cn(td, "whitespace-nowrap")}>
+        <td className={cn(td, "whitespace-nowrap max-xl:hidden")}>
           {v.attachment ? <AttachmentList values={v} /> : none}
         </td>
         <td className={cn(td, "px-2 whitespace-nowrap")}>
-          <span className="flex gap-1">
+          {/* Stacked on a phone: two touch targets side by side would squeeze รายการ. */}
+          <span className="flex gap-1 max-md:flex-col">
             {!editBlock(db, e, account) && (
               <IconButton
                 label="แก้ไข"
@@ -238,21 +293,13 @@ export function FinancePage({
       </tr>
     );
   };
-  // Money out, red and with its minus; nothing out is a plain zero.
-  const out = (x: number) =>
-    x ? <span className="text-danger">{baht(-x)}</span> : baht(0);
-  // A quiet figure under the lead ones: the label, figure and note of a `Stat`, unboxed.
-  const line = (label: string, value: ReactNode, note?: string) => (
+  // A quiet figure under the lead ones: the label and figure of a `Stat`, unboxed.
+  const line = (label: string, value: ReactNode) => (
     <div>
       <small className="block text-caption text-text-secondary">{label}</small>
       <strong className="mt-1 block text-body font-semibold tabular-nums">
         {value}
       </strong>
-      {note && (
-        <small className="mt-0.5 block text-caption text-text-secondary">
-          {note}
-        </small>
-      )}
     </div>
   );
 
@@ -263,56 +310,26 @@ export function FinancePage({
       <Panel aria-label={`เงินของ${span}`}>
         <MoneySummary
           period={periodName(key)}
-          carried={carried}
-          received={{
-            amount: cash.received,
-            note: `ค่าขาย ${baht(cash.salesReceived)} · รายได้อื่น ${baht(cash.otherReceived)}`,
-          }}
-          paid={{
-            amount: cash.paid,
-            note: `บริษัทจ่ายเอง ${baht(cash.company)} · พนักงานสำรองจ่าย ${baht(cash.advanced)} · คืนเงินไม่หักซ้ำ`,
-          }}
-          toReceive={{
-            amount: unreceived,
-            // No receipt jotted for any channel that sold: there is no figure to give.
-            value:
-              !known.length && due.channels.some((c) => c.sold) ? (
-                <MissingMark />
-              ) : undefined,
-            note: due.pending.count
-              ? `รอรับอีก ${due.pending.count} รายการ ${baht(due.pending.amount)}`
-              : "ไม่มีรายการรอรับ",
-          }}
-          toPay={{
-            amount: unpaid + owed,
-            note: `ค้างผู้ขาย ${baht(unpaid)} · ค้างคืนพนักงาน ${baht(owed)}`,
-          }}
+          {...(!outOnly && {
+            carried,
+            received: { amount: cash.received },
+          })}
+          paid={{ amount: cash.paid }}
+          toPay={{ amount: unpaid.plus(owed), count: waiting }}
         />
         <section className="mt-5 border-t border-border pt-4">
           <h3 className="m-0 mb-3 text-label text-text-secondary">
             เงินออกของ{span}นี้ ใครเป็นคนจ่าย
           </h3>
           <section className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-3 max-md:grid-cols-2">
-            {line(
-              "ยอดจ่ายทั้งหมด",
-              out(cash.paid),
-              `ค่าใช้จ่ายทั้ง${span} รวมหมวดอุปกรณ์/ลงทุน`,
-            )}
-            {line("บริษัทจ่ายเอง", out(cash.company))}
-            {line(
-              "พนักงานสำรองจ่าย",
-              baht(cash.advanced),
-              "จ่ายไปแล้ว หักจากเงินคงเหลือแล้ว แม้ยังไม่ได้คืนพนักงาน",
-            )}
-            {line(
-              "เงินคืนพนักงาน",
-              out(cash.repaid),
-              "ลดหนี้พนักงาน ไม่หักเงินคงเหลือซ้ำ",
-            )}
+            {line("ยอดจ่ายทั้งหมด", flowBaht(cash.paid, "out"))}
+            {line("บริษัทจ่ายเอง", flowBaht(cash.company, "out"))}
+            {line("พนักงานสำรองจ่าย", cash.advanced.format())}
+            {line("เงินคืนพนักงาน", flowBaht(cash.repaid, "out"))}
           </section>
         </section>
       </Panel>
-      <Panel aria-label="เงินเข้า–ออก">
+      <Panel aria-label={flowTitle}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div>
             <h2 className="m-0 text-label text-text-secondary">{flowName}</h2>
@@ -323,102 +340,119 @@ export function FinancePage({
           label={`กราฟแท่ง${flowName} · แตะหรือกดลูกศรซ้ายขวาเพื่ออ่านทีละ${stepName[flow.by].unit}`}
           bars={bars}
           months={months}
+          outOnly={outOnly}
         />
       </Panel>
       <div className={cardGrid}>
         <PlTable db={db} month={key} project={project} />
         {shop && (
           <div className="flex min-w-0 flex-col gap-4">
-            <FigureCard
-              title="ยอดค้างรับแยกช่องทางขาย"
-              note="ยอดขายทั้งหมดหลังหัก GP หักเงินที่รับแล้ว นับถึงวันนี้"
-            >
-              {due.channels.length ? (
-                <FigureTable paginate>
-                  <thead>
-                    <tr>
-                      <th className={th}>ช่องทาง</th>
-                      {["ขายหลังหัก GP", "รับแล้ว", "ค้างรับ"].map((name) => (
-                        <th key={name} className={cn(th, "text-right")}>
-                          {name}
-                        </th>
-                      ))}
-                      <th className={th}>
-                        <span className="sr-only">รับเงิน</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {due.channels.map((x) => (
-                      <tr key={x.key}>
-                        <td className={cn(td, "whitespace-nowrap")}>
-                          {x.name}
-                        </td>
-                        {/* Receipts that name no channel: only the old books' sales to set them against. */}
-                        <Num>{x.key || x.sold ? baht(x.sold) : "—"}</Num>
-                        {/* No receipt jotted: what it paid before is not known, so no figure. */}
-                        <Num>
-                          {x.jotted ? baht(x.received) : <MissingMark />}
-                        </Num>
-                        {!x.key && !x.sold ? (
-                          <Num>—</Num>
-                        ) : !x.jotted ? (
-                          <Num>
-                            <MissingMark />
-                          </Num>
-                        ) : x.left > 0 ? (
-                          <Num tone="warning">{baht(x.left)}</Num>
-                        ) : x.left < 0 ? (
-                          <Num tone="warning">รับเกิน {baht(-x.left)}</Num>
-                        ) : (
-                          <Num tone="ok">รับครบแล้ว</Num>
-                        )}
-                        <td className={cn(td, "text-right")}>
-                          {x.key && (!x.jotted || x.left > 0) && (
-                            <Button
-                              variant="text"
-                              aria-label={`รับเงิน ${x.name}`}
-                              onClick={() =>
-                                ws.jot({
-                                  kind: "income",
-                                  values: {
-                                    incomeType: "sales",
-                                    channel: x.key,
-                                    purpose: "project",
-                                    project,
-                                    amount:
-                                      x.left > 0
-                                        ? String(+x.left.toFixed(2))
-                                        : "",
-                                  },
-                                })
-                              }
+            {!outOnly && (
+              <FigureCard title="ยอดค้างรับแยกช่องทางขาย">
+                {due.channels.length ? (
+                  <FigureTable paginate>
+                    <thead>
+                      <tr>
+                        <th className={th}>ช่องทาง</th>
+                        {["ขายหลังหัก GP", "รับแล้ว", "ค้างรับ"].map(
+                          (name, i) => (
+                            <th
+                              key={name}
+                              className={cn(th, "text-right", i < 2 && gross)}
                             >
-                              รับเงิน
-                            </Button>
-                          )}
-                        </td>
+                              {name}
+                            </th>
+                          ),
+                        )}
+                        <th className={th}>
+                          <span className="sr-only">รับเงิน</span>
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </FigureTable>
-              ) : (
-                <Muted className="px-5 py-3 text-body-sm max-md:px-4">
-                  ยังไม่มีช่องทางขาย
-                </Muted>
-              )}
-            </FigureCard>
-            <FigureCard
-              title="ยอดค้างจ่ายแยกผู้ขาย"
-              note="ยอดตามใบทั้งหมดหักเงินที่จ่ายแล้ว นับถึงวันนี้"
-            >
+                    </thead>
+                    <tbody>
+                      {due.channels.map((x) => {
+                        // Receipts that name no channel: only the old books' sales to set them against.
+                        const sold =
+                          x.key || !x.sold.isZero() ? x.sold.format() : "—";
+                        // No receipt jotted: what it paid before is not known, so no figure.
+                        const received = x.jotted ? (
+                          x.received.format()
+                        ) : (
+                          <MissingMark />
+                        );
+                        return (
+                          <tr key={x.key}>
+                            <td className={cn(td, "md:whitespace-nowrap")}>
+                              {x.name}
+                              {folded([
+                                ["ขายหลังหัก GP", sold],
+                                ["รับแล้ว", received],
+                              ])}
+                            </td>
+                            <Num className={gross}>{sold}</Num>
+                            <Num className={gross}>{received}</Num>
+                            {!x.key && x.sold.isZero() ? (
+                              <Num>—</Num>
+                            ) : !x.jotted ? (
+                              <Num>
+                                <MissingMark />
+                              </Num>
+                            ) : x.left.isPositive() ? (
+                              <Num tone="warning">{x.left.format()}</Num>
+                            ) : x.left.isNegative() ? (
+                              <Num tone="warning">
+                                รับเกิน {x.left.negate().format()}
+                              </Num>
+                            ) : (
+                              <Num tone="ok">รับครบแล้ว</Num>
+                            )}
+                            <td className={cn(td, "text-right")}>
+                              {x.key && (!x.jotted || x.left.isPositive()) && (
+                                <Button
+                                  variant="text"
+                                  aria-label={`รับเงิน ${x.name}`}
+                                  onClick={() =>
+                                    ws.jot({
+                                      kind: "income",
+                                      values: {
+                                        incomeType: "sales",
+                                        channel: x.key,
+                                        purpose: "project",
+                                        project,
+                                        amount: x.left.isPositive()
+                                          ? String(x.left.baht)
+                                          : "",
+                                      },
+                                    })
+                                  }
+                                >
+                                  รับเงิน
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </FigureTable>
+                ) : (
+                  <Muted className="px-5 py-3 text-body-sm max-md:px-4">
+                    ยังไม่มีช่องทางขาย
+                  </Muted>
+                )}
+              </FigureCard>
+            )}
+            <FigureCard title="ยอดค้างจ่ายแยกผู้ขาย">
               {balances.length ? (
                 <FigureTable paginate>
                   <thead>
                     <tr>
                       <th className={th}>ผู้ขาย</th>
-                      {["ยอดตามใบ", "จ่ายแล้ว", "ค้างจ่าย"].map((name) => (
-                        <th key={name} className={cn(th, "text-right")}>
+                      {["ยอดตามใบ", "จ่ายแล้ว", "ค้างจ่าย"].map((name, i) => (
+                        <th
+                          key={name}
+                          className={cn(th, "text-right", i < 2 && gross)}
+                        >
                           {name}
                         </th>
                       ))}
@@ -427,11 +461,17 @@ export function FinancePage({
                   <tbody>
                     {balances.map((x) => (
                       <tr key={x.supplier}>
-                        <td className={td}>{x.supplier}</td>
-                        <Num>{baht(x.billed)}</Num>
-                        <Num>{baht(x.paid)}</Num>
-                        {x.left > 0 ? (
-                          <Num tone="warning">{baht(x.left)}</Num>
+                        <td className={td}>
+                          {x.supplier}
+                          {folded([
+                            ["ยอดตามใบ", x.billed.format()],
+                            ["จ่ายแล้ว", x.paid.format()],
+                          ])}
+                        </td>
+                        <Num className={gross}>{x.billed.format()}</Num>
+                        <Num className={gross}>{x.paid.format()}</Num>
+                        {x.left.isPositive() ? (
+                          <Num tone="warning">{x.left.format()}</Num>
                         ) : (
                           <Num tone="ok">จ่ายครบแล้ว</Num>
                         )}
@@ -445,17 +485,17 @@ export function FinancePage({
                 </Muted>
               )}
             </FigureCard>
-            <FigureCard
-              title="เงินที่พนักงานสำรองจ่าย"
-              note="ยอดสำรองจ่ายหักยอดที่คืนแล้ว นับถึงวันนี้"
-            >
+            <FigureCard title="เงินที่พนักงานสำรองจ่าย">
               {advanced.length ? (
                 <FigureTable paginate>
                   <thead>
                     <tr>
                       <th className={th}>ผู้จ่าย</th>
-                      {["สำรองจ่าย", "คืนแล้ว", "ค้างคืน"].map((name) => (
-                        <th key={name} className={cn(th, "text-right")}>
+                      {["สำรองจ่าย", "คืนแล้ว", "ค้างคืน"].map((name, i) => (
+                        <th
+                          key={name}
+                          className={cn(th, "text-right", i < 2 && gross)}
+                        >
                           {name}
                         </th>
                       ))}
@@ -467,20 +507,26 @@ export function FinancePage({
                   <tbody>
                     {advanced.map((x) => (
                       <tr key={x.payer}>
-                        <td className={cn(td, "whitespace-nowrap")}>
+                        <td className={cn(td, "md:whitespace-nowrap")}>
                           {x.payer || <MissingMark />}
+                          {folded([
+                            ["สำรองจ่าย", x.advanced.format()],
+                            ["คืนแล้ว", x.repaid.format()],
+                          ])}
                         </td>
-                        <Num>{baht(x.advanced)}</Num>
-                        <Num>{baht(x.repaid)}</Num>
-                        {x.left > 0 ? (
-                          <Num tone="warning">{baht(x.left)}</Num>
-                        ) : x.left < 0 ? (
-                          <Num tone="warning">คืนเกิน {baht(-x.left)}</Num>
+                        <Num className={gross}>{x.advanced.format()}</Num>
+                        <Num className={gross}>{x.repaid.format()}</Num>
+                        {x.left.isPositive() ? (
+                          <Num tone="warning">{x.left.format()}</Num>
+                        ) : x.left.isNegative() ? (
+                          <Num tone="warning">
+                            คืนเกิน {x.left.negate().format()}
+                          </Num>
                         ) : (
                           <Num tone="ok">คืนครบแล้ว</Num>
                         )}
                         <td className={cn(td, "text-right")}>
-                          {x.payer && x.left > 0 && (
+                          {x.payer && x.left.isPositive() && (
                             <Button
                               variant="text"
                               aria-label={`คืนเงิน ${x.payer}`}
@@ -489,7 +535,7 @@ export function FinancePage({
                                   kind: "reimburse",
                                   values: {
                                     payer: x.payer,
-                                    amount: String(+x.left.toFixed(2)),
+                                    amount: String(x.left.baht),
                                   },
                                 })
                               }
@@ -511,35 +557,43 @@ export function FinancePage({
           </div>
         )}
       </div>
-      {shop && <BranchSalesSummary db={db} period={key} />}
+      {shop && !outOnly && <BranchSalesSummary db={db} period={key} />}
       <FigureCard
-        title="รายการเงินเข้า–ออกล่าสุด"
-        note={`${latest.length} รายการ จากทุกช่วงเวลา`}
+        title={`รายการ${flowTitle}ล่าสุด`}
+        note={`${latest.length} รายการ`}
       >
-        <div className="border-b border-border px-5 py-3 max-md:px-4">
-          <SegmentedChoice
-            label="แสดงรายการ"
-            value={show}
-            onChange={setShow}
-            options={[
-              { value: "all", label: "ทั้งหมด" },
-              { value: "in", label: "รายรับ" },
-              { value: "out", label: "รายจ่าย" },
-            ]}
-          />
-        </div>
+        {!outOnly && (
+          <div className="border-b border-border px-5 py-3 max-md:px-4">
+            <SegmentedChoice
+              label="แสดงรายการ"
+              value={show}
+              onChange={setShow}
+              options={[
+                { value: "all", label: "ทั้งหมด" },
+                { value: "in", label: "รายรับ" },
+                { value: "out", label: "รายจ่าย" },
+              ]}
+            />
+          </div>
+        )}
         {latest.length ? (
           <FigureTable paginate>
             <thead>
               <tr>
-                <th className={th}>วันที่</th>
-                <th className={th}>รายรับ / รายจ่าย</th>
-                <th className={th}>{fieldLabel(payFields, "category")}</th>
+                <th className={cn(th, "max-md:hidden")}>วันที่</th>
+                {!outOnly && (
+                  <th className={cn(th, "max-md:hidden")}>รายรับ / รายจ่าย</th>
+                )}
+                <th className={cn(th, "max-md:hidden")}>
+                  {fieldLabel(payFields, "category")}
+                </th>
                 <th className={th}>รายการ</th>
-                <th className={th}>คู่รายการ</th>
-                <th className={th}>{fieldLabel(payFields, "source")}</th>
+                <th className={cn(th, "max-xl:hidden")}>คู่รายการ</th>
+                <th className={cn(th, "max-xl:hidden")}>
+                  {fieldLabel(payFields, "source")}
+                </th>
                 <th className={cn(th, "text-right")}>จำนวนเงิน</th>
-                <th className={th}>เอกสารแนบ</th>
+                <th className={cn(th, "max-xl:hidden")}>เอกสารแนบ</th>
                 <th className={th}>
                   <span className="sr-only">แก้ไข / ลบ</span>
                 </th>
@@ -553,7 +607,7 @@ export function FinancePage({
               ? "ยังไม่มีรายรับของ Project"
               : show === "out"
                 ? "ยังไม่มีรายการจ่ายเงิน"
-                : "ยังไม่มีรายการเงินเข้า–ออก"}
+                : `ยังไม่มีรายการ${flowTitle}`}
           </Muted>
         )}
       </FigureCard>

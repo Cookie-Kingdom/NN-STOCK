@@ -10,6 +10,8 @@ import {
 } from "@/lib/persistence";
 import {
   seed,
+  materialList,
+  mutate,
   meatTypes,
   products,
   type Database,
@@ -287,6 +289,94 @@ test("a non-owner save sends only its new entries and changed lots to append_ent
     "save_app_state",
     expect.objectContaining({ p_expected_revision: 8 }),
   );
+});
+
+test("a Manager's save sends only its new entries, to append_manager_entries", async () => {
+  await signInWithRow({
+    revision: 7,
+    payload: { version: 9, lots: [], entries: [entry({})], config: {} },
+  });
+  mocks.rpc.mockResolvedValueOnce({ data: 8, error: null });
+  const added = entry({ amount: "1" });
+  setSaveAppendOnly(true, true);
+  try {
+    await expect(
+      saveDatabase({
+        ...latestDatabase(),
+        entries: [...latestDatabase().entries, added],
+      }),
+    ).resolves.toBe(true);
+  } finally {
+    setSaveAppendOnly(false);
+  }
+  expect(mocks.rpc).toHaveBeenLastCalledWith("append_manager_entries", {
+    p_expected_revision: 7,
+    p_entries: [added],
+  });
+});
+
+test("a Manager's added material: the cache, the next delta, a reload and a lost answer agree", async () => {
+  const manager = { role: "manager" as const };
+  const payload = { version: 9, lots: [], entries: [], config: seed.config };
+  const add = (db: Database, id: string, name: string) =>
+    mutate(
+      db,
+      manager,
+      "config",
+      {
+        materialList: JSON.stringify([
+          ...materialList(db),
+          { id, name, unit: "ชิ้น" },
+        ]),
+      },
+      "",
+      "2026-09-09",
+    );
+  const sent = () => mocks.rpc.mock.lastCall![1].p_entries as Entry[];
+  const code = (id: string) =>
+    materialList(latestDatabase()).find((m) => m.id === id)?.sku;
+  setSaveAppendOnly(true, true);
+  try {
+    await signInWithRow({ revision: 7, payload });
+    mocks.rpc.mockResolvedValueOnce({ data: 8, error: null });
+    await saveDatabase(add(latestDatabase(), "ma", "ก"));
+    expect(sent()).toHaveLength(1);
+    expect(code("ma")).toBe("MAT-0024");
+    // The next save sends only its own rows.
+    mocks.rpc.mockResolvedValueOnce({ data: 9, error: null });
+    const second = add(latestDatabase(), "mb", "ข");
+    await saveDatabase(second);
+    expect(sent()).toEqual([second.entries.at(-1)]);
+    expect(sent()[0].values.materialList).not.toContain("ma");
+    // Someone else added one first: the reload holds it, and the rebuilt save takes the next code.
+    const theirs = add(second, "mc", "ค").config;
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "PT409", message: "State changed on another device." },
+    });
+    mocks.maybeSingle.mockResolvedValueOnce({
+      data: { revision: 10, payload: { ...payload, config: theirs } },
+      error: null,
+    });
+    expect(await saveDatabaseOrConflict(add(latestDatabase(), "md", "ง"))).toBe(
+      "conflict",
+    );
+    expect(code("md")).toBeUndefined();
+    // The answer is lost but the server took it: the reload holds the row, not the entry.
+    const rebuilt = add(latestDatabase(), "md", "ง");
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: "Failed to fetch" },
+    });
+    mocks.maybeSingle.mockResolvedValueOnce({
+      data: { revision: 11, payload: { ...payload, config: rebuilt.config } },
+      error: null,
+    });
+    expect(await saveDatabaseOrConflict(rebuilt)).toBe("saved");
+    expect(code("md")).toBe("MAT-0027");
+  } finally {
+    setSaveAppendOnly(false);
+  }
 });
 
 test("a failed save reloads from the server and reports the error", async () => {

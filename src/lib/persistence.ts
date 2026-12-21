@@ -1,6 +1,12 @@
 "use client";
 import { useSyncExternalStore } from "react";
-import { rawMeatTypes, seed, type Database, type Entry } from "./store";
+import {
+  rawMeatTypes,
+  seed,
+  type Database,
+  type Entry,
+  type Values,
+} from "./store";
 import { LOCAL_DB, localAccountId } from "./local-db";
 import { createClient } from "./supabase/browser";
 import { appendDelta, type AppendDelta } from "./app-state-delta";
@@ -202,16 +208,20 @@ function appendRow(
       body: JSON.stringify({ delta, expectedRevision }),
     });
   return withTimeout(
-    supabase
-      .rpc("append_entries", {
-        p_expected_revision: expectedRevision,
-        p_entries: delta.entries,
-        p_lots: delta.lots,
-      })
-      .then(({ data, error }) => ({
-        data: data == null ? null : { revision: Number(data) },
-        error,
-      })),
+    (managerSaves
+      ? supabase.rpc("append_manager_entries", {
+          p_expected_revision: expectedRevision,
+          p_entries: delta.entries,
+        })
+      : supabase.rpc("append_entries", {
+          p_expected_revision: expectedRevision,
+          p_entries: delta.entries,
+          p_lots: delta.lots,
+        })
+    ).then(({ data, error }) => ({
+      data: data == null ? null : { revision: Number(data) },
+      error,
+    })),
   );
 }
 /** Resolves to whether the server payload replaced the cache. `background` loads (sign-in,
@@ -228,7 +238,7 @@ async function loadDatabase(background = false): Promise<boolean> {
     return false;
   }
   if (!data) {
-    // Only the Owner creates the row: save_app_state refuses a branch.
+    // Only the Owner creates the row: save_app_state refuses anyone else.
     if (appendOnly) {
       reportError("ยังไม่มีข้อมูลของร้าน กรุณาให้ Owner เข้าสู่ระบบก่อน");
       return false;
@@ -334,13 +344,17 @@ export function saveDatabase(db: Database): Promise<boolean> {
 export function saveDatabaseOrConflict(db: Database) {
   return writeDatabase(db, true);
 }
-/* A branch loads only its role-scoped copy (load_app_state), so it cannot send the whole payload
- * back: its saves go to append_entries with just the new entries (lots must be empty, and
- * save_app_state refuses a branch). The Owner keeps save_app_state. */
+/* A branch and a Manager load only their role-scoped copy (load_app_state), so they cannot send
+ * the whole payload back: their saves go to append_entries (append_manager_entries) with just the
+ * new entries (lots must be empty, and save_app_state refuses both). The Owner keeps
+ * save_app_state. */
 let appendOnly = false;
-/** session.ts sets this from the signed-in account's role: true for a branch account. */
-export function setSaveAppendOnly(next: boolean) {
+let managerSaves = false;
+/** session.ts sets this from the signed-in account's role: true for a branch or a Manager
+ *  account, `manager` for the Manager's. */
+export function setSaveAppendOnly(next: boolean, manager = false) {
   appendOnly = next;
+  managerSaves = manager;
 }
 /* save_app_state raises the stale revision as PT409 (HTTP 409), never 40001: PostgREST retries
  * 40001 forever. The local API sends only the message. A save built on a
@@ -350,6 +364,16 @@ const isConflict = (error: { message: string; code?: string }) =>
   error.code === "PT409" ||
   error.message.includes("State changed on another device") ||
   /Existing history cannot be (changed|removed)/.test(error.message);
+/** Whether the Settings rows a Manager's `config` entry adds are in the lists just reloaded: the
+ *  server sends a Manager no `config` entry back, its own included. */
+const rowsLanded = (entry: Entry) =>
+  managerSaves &&
+  entry.kind === "config" &&
+  Object.entries(entry.values).every(([key, rows]) =>
+    (JSON.parse(rows) as Values[]).every((row) =>
+      cached.config[key]?.includes(JSON.stringify(row.id)),
+    ),
+  );
 function writeDatabase(
   db: Database,
   quietConflict: boolean,
@@ -430,7 +454,10 @@ function writeDatabase(
            * have committed after we stopped waiting. If every entry it added is in the log
            * just reloaded, it did, and reporting a failure would get it entered twice. */
           const landed = new Set(cached.entries.map((entry) => entry.id));
-          if (added.length && added.every((entry) => landed.has(entry.id)))
+          if (
+            added.length &&
+            added.every((entry) => landed.has(entry.id) || rowsLanded(entry))
+          )
             return "saved" as const;
           if (isConflict(error)) {
             if (quietConflict) return "conflict" as const;

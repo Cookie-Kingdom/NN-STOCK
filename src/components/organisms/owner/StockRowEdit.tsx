@@ -55,14 +55,18 @@ export function setMeatBalances(ws: Workspace, id: string, draft: Values) {
 /** The rows of the Owner's Inventory and Stock edited in place (`useRowEdit`): an item's
  *  balances, one field per place, set as of today. */
 
-/** What a row's balance fields start from: its SKU's balance today at every place. */
+/** What a row's balance fields start from: its SKU's balance today at every place, to
+ *  the 2 decimals the field takes. */
 export const balancesOf = (ws: Workspace, sku: string): Values => {
   const at = stockLines(ws.db, ws.today).find((l) => l.sku === sku)?.at ?? {};
   return Object.fromEntries(
-    places.flatMap((p) => [
-      [p, String(at[p] ?? 0)],
-      [`previous.${p}`, String(at[p] ?? 0)],
-    ]),
+    places.flatMap((p) => {
+      const balance = String(at[p]?.rounded().value ?? 0);
+      return [
+        [p, balance],
+        [`previous.${p}`, balance],
+      ];
+    }),
   );
 };
 

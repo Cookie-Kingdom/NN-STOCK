@@ -12,8 +12,9 @@ import {
 } from "@/components/organisms/shared/documentRows";
 import { addressParts, addressPieces } from "@/lib/address";
 import { useLogoSrc } from "@/lib/attachment-store";
-import { bahtText, dateLabel, fmt, qty } from "@/lib/format";
+import { bahtText, dateLabel } from "@/lib/format";
 import { receiptTotals, type ReceiptLine } from "@/lib/store";
+import { Money, Quantity } from "@/lib/units";
 
 const escape = (value: string) =>
   value.replace(
@@ -23,6 +24,9 @@ const escape = (value: string) =>
         char
       ] || char,
   );
+
+/** A line's จำนวน on a paper; its unit has a column of its own. */
+const quantity = (x: number) => Quantity.of(x).digits({ signed: true });
 
 /** A stored address on a paper: its text as typed, each line break kept (`<br>`); one saved
  *  in parts, each part (with its prefix) one unit (`.gr-addr`) the line breaks only between, so
@@ -149,6 +153,7 @@ export type GoodsReceipt = {
 
 /** A typed figure, or NaN when it is empty or not a number. */
 const figure = (text: string) => (text.trim() ? Number(text) : NaN);
+const unitPrice = (x: number) => Money.of(x).digits();
 
 /** Item lines on one A4 ใบรับสินค้า; past it the receipt runs onto another page. */
 export const RECEIPT_LINES_PER_PAGE = 10;
@@ -172,14 +177,14 @@ export function receiptPaperHtml({
     vatRate: r.vatRate,
     vatMode: r.vatMode,
   });
-  const money = (x: number) => (priced ? fmt(x) : "—");
+  const money = (x: Money) => (priced ? x.digits() : "—");
   const number = (text: string, show: (x: number) => string) => {
     const x = figure(text);
     return Number.isFinite(x) ? show(x) : e(text);
   };
   const lines = r.items.map(
     (item, i) =>
-      `<tr><td>${i + 1}</td><td>${e(item.name)}</td><td>${e(item.unit)}</td><td>${number(item.qty, qty)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
+      `<tr><td>${i + 1}</td><td>${e(item.name)}</td><td>${e(item.unit)}</td><td>${number(item.qty, quantity)}</td><td>${number(item.price, unitPrice)}</td><td>${amounts[i]?.digits() ?? "—"}</td></tr>`,
   );
   const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
   const sign = (who: string) =>
@@ -234,14 +239,14 @@ export function quotationPaperHtml({
     vatRate: q.vatRate,
     vatMode: q.vatMode,
   });
-  const money = (x: number) => (priced ? fmt(x) : "—");
+  const money = (x: Money) => (priced ? x.digits() : "—");
   const number = (text: string, show: (x: number) => string) => {
     const x = figure(text);
     return Number.isFinite(x) ? show(x) : e(text);
   };
   const lines = q.items.map(
     (item, i) =>
-      `<tr><td>${i + 1}</td><td>${e(item.name)}${item.detail?.trim() ? `<span class="qt-detail">${escape(item.detail.trim())}</span>` : ""}</td><td>${e(item.unit)}</td><td>${number(item.qty, qty)}</td><td>${number(item.price, fmt)}</td><td>${amounts[i] === null ? "—" : fmt(amounts[i])}</td></tr>`,
+      `<tr><td>${i + 1}</td><td>${e(item.name)}${item.detail?.trim() ? `<span class="qt-detail">${escape(item.detail.trim())}</span>` : ""}</td><td>${e(item.unit)}</td><td>${number(item.qty, quantity)}</td><td>${number(item.price, unitPrice)}</td><td>${amounts[i]?.digits() ?? "—"}</td></tr>`,
   );
   const pages = Math.max(1, Math.ceil(lines.length / RECEIPT_LINES_PER_PAGE));
   const signer = q.signer.trim();

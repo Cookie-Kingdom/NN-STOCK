@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { withOldNote } from "../../../../.storybook/fixtures";
 import {
   WithWorkspace,
+  dbFor,
   phone,
   wide,
   sampleDb,
@@ -70,13 +72,12 @@ type Story = StoryObj<typeof meta>;
  *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · แก้ไข ·
  *  หัวตารางมีป้ายสถานะของแต่ละสาขา (บันทึกวันนี้แล้ว · <ผู้บันทึก> / รอบันทึกวันนี้) ·
  *  วัสดุของรายชื่อวัสดุขึ้นก่อน: ช่องของสาขาคือคงเหลือตามใบสต๊อกรายวัน พร้อมหน่วยของวัสดุนั้น ติดลบเป็นสีแดง
- *  ใต้ตัวเลขคือ Waste วันนี้กับสาเหตุ ·「ยังไม่บันทึกวันนี้」เมื่อเป็นยอดล่าสุดที่ยกมา (ข้อมูลตัวอย่าง: สองสาขา) ·
+ *  ใต้ตัวเลขคือ Waste วันนี้กับสาเหตุ · ยอดล่าสุดที่ยกมาไม่มีข้อความใต้ตัวเลข ป้ายหัวตารางบอกแทน ·
  *  สถานะ: หมด / พร้อมใช้ / ยังไม่ตั้งยอด (สีเทา: ยังไม่มีสาขาใดตั้งยอดและยังไม่เคยมีรับเข้าหรือใช้ไป) · วัสดุที่ซื้อผ่าน Accounting ด้วยเป็นแถวเดียว มีทั้งคงเหลือและข้อมูลการซื้อ
  *  วัสดุที่ไม่เคยซื้อ ช่องการซื้อเป็น「—」· บรรจุภัณฑ์อื่นที่ซื้อเข้า Project: ยอดของแต่ละที่เป็นตัวเลขธรรมดา
  *  ติดลบเป็นสีแดง สถานะเป็น「—」· รายการที่ยกเลิกและที่ซื้อเข้าบริษัทส่วนกลางไม่ขึ้น ·
  *  ท้ายตาราง: จำนวนแถวที่แสดง · ใต้ตารางคือ「Waste ย้อนหลัง 7 วัน」ของวัสดุ
- *  (ถุงกระดาษ ศาลาแดง 4 ถุง「ถุงเปียกน้ำ」) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ ·
- *  เนื้อและวัตถุดิบอยู่ที่หน้า Stock (OwnerMeatStock) */
+ *  (ถุงกระดาษ ศาลาแดง 4 ถุง「ถุงเปียกน้ำ」) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ */
 export const Owner: Story = {
   play: async ({ canvasElement }) => {
     const table = within(
@@ -156,7 +157,7 @@ export const PackagingOnly: Story = {
       "expense",
       {
         purpose: "project",
-        project: "Nerdnuea x LINE MAN",
+        project: "nn-x-delivery",
         itemType: "ค่าแรง",
         item: "ค่าแรงพนักงานทดสอบ",
         amount: "215451",
@@ -235,7 +236,7 @@ export const TransferButton: Story = {
  *  「Waste ย้อนหลัง 7 วัน」บอก「ยังไม่มี waste ที่บันทึกในช่วงนี้」และ「บันทึกแล้ว 0 จาก 14 ใบ」 */
 export const Empty: Story = { parameters: { db: emptyDb } };
 
-/** สองสาขาบันทึกวันนี้แล้ว: ป้ายเขียว「บันทึกวันนี้แล้ว · <ผู้บันทึก>」ช่องของสาขาไม่มี「ยังไม่บันทึกวันนี้」 */
+/** สองสาขาบันทึกวันนี้แล้ว: ป้ายเขียว「บันทึกวันนี้แล้ว · <ผู้บันทึก>」ช่องของสาขาเป็นยอดวันนี้ */
 export const BothSavedToday: Story = {
   parameters: {
     db: withNotes(sampleDb, saladaengSaved, [
@@ -247,7 +248,7 @@ export const BothSavedToday: Story = {
 };
 
 /** ศาลาแดงบันทึกแล้ว มีนบุรียังไม่บันทึก: มีนบุรีป้ายเหลือง「รอบันทึกวันนี้」ช่องของมีนบุรีเป็นยอดล่าสุด
- *  มี「ยังไม่บันทึกวันนี้」ใต้ตัวเลข */
+ *  ไม่มีข้อความใต้ตัวเลข */
 export const OneNotSavedToday: Story = {
   parameters: { db: withNotes(sampleDb, saladaengSaved) },
 };
@@ -298,14 +299,17 @@ export const WasteWithReason: Story = {
   },
 };
 
-/** ใช้ไปมากกว่าที่มี: ช่องกล่องบรรจุของมีนบุรีติดลบ เป็นสีแดง ตัวกรองสถานะ「ติดลบ」เหลือแถวนี้ */
+/** ข้อมูลเก่าที่ใช้ไปมากกว่าที่มี: ช่องกล่องบรรจุของมีนบุรีเป็น 0 สีแดง ตัวกรองสถานะ「ติดลบ」เหลือแถวนี้ */
 export const NegativeRemaining: Story = {
   parameters: {
-    db: withNotes(sampleDb, [
-      "minburi",
-      "daily",
-      { "used.m1": "9000", reporter: "พี่เอ" },
-    ]),
+    // Old data: such a sheet is refused now.
+    db: withOldNote(sampleDb, {
+      kind: "daily",
+      role: "branch",
+      branch: "มีนบุรี",
+      date: today(),
+      values: { sheet: "materials", "used.m1": "9000", reporter: "พี่เอ" },
+    }),
   },
 };
 
@@ -364,4 +368,10 @@ export const Notes: Story = {
     );
     await expect(notes.getByRole("button", { name: "ลบ" })).toBeVisible();
   },
+};
+
+/** Manager: เหมือน Owner ตั้งยอดและจัดสรรวัสดุได้ */
+export const Manager: Story = {
+  args: { account: "manager" },
+  parameters: { db: dbFor("manager") },
 };

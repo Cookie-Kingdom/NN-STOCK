@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { Caption, Footnote, Muted } from "./Text";
+import { Caption, Muted } from "./Text";
 
 type Args = {
-  variant: "Caption" | "Muted" | "Footnote";
+  variant: "Caption" | "Muted";
   as: "default" | "span";
   children: string;
 };
@@ -12,7 +12,7 @@ const meta = {
   argTypes: {
     variant: {
       control: "inline-radio",
-      options: ["Caption", "Muted", "Footnote"],
+      options: ["Caption", "Muted"],
     },
     as: {
       control: "inline-radio",
@@ -29,8 +29,6 @@ type Story = StoryObj<Args>;
 /** Pick the state in Controls:
  *  - `variant=Caption`: small hint under a field or in a table cell (`<small>`)
  *  - `variant=Muted`: secondary paragraph under a heading (`<p>`)
- *  - `variant=Footnote`: closing note under a panel, gap above built in (`<p>`,
- *    ignores `as`)
  *  - `as=span`: Caption/Muted inline, inside a sentence — the preview wraps it in
  *    one so the difference shows */
 export const Default: Story = {
@@ -40,7 +38,6 @@ export const Default: Story = {
     children: "บรรทัดเล็กใต้ฟิลด์หรือในช่องตาราง",
   },
   render: ({ variant, as, children }) => {
-    if (variant === "Footnote") return <Footnote>{children}</Footnote>;
     const Tag = variant === "Caption" ? Caption : Muted;
     if (as === "span")
       return (

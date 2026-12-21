@@ -3,7 +3,7 @@
 import { EditCell } from "@/components/molecules/EditCell";
 import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { today } from "@/lib/format";
-import { fields, type Field } from "@/lib/forms";
+import { dropFiltered, fieldOptions, fields, type Field } from "@/lib/forms";
 import {
   isNoteKind,
   skuName,
@@ -32,13 +32,19 @@ const formKinds = [
  *  account that recorded it), its day first; null when its edit stays on the form (a kind
  *  above, or one with PO เนื้อ lines or an invoice's per-line terms). An attachment and the lot stay on the form
  *  (「แก้ในฟอร์ม」). The Owner changes only the day and the note of a branch's receipt. */
-export function inlineFields(db: Database, e: Entry): Field[] | null {
+export function inlineFields(
+  db: Database,
+  e: Entry,
+  account: Actor,
+): Field[] | null {
   // A retired kind or a change (lotEdit, …) has no form fields.
   if (!isNoteKind(e.kind) || formKinds.includes(e.kind)) return null;
   const by: Actor =
     e.role === "branch" && !e.actor
       ? { role: "branch", branch: e.branch }
-      : { role: "owner" };
+      : account.role === "manager"
+        ? account
+        : { role: "owner" };
   const list = fields(e.kind as NoteKind, db, by, e.lotId, e.values) ?? [];
   if (
     !list.length ||
@@ -83,7 +89,7 @@ export function NoteEditCell({
   autoFocus?: boolean;
 }) {
   const value = edit.draft[f.key] ?? "";
-  const options = f.options ?? [];
+  const options = fieldOptions(f, edit.draft);
   return (
     <EditCell
       editing
@@ -146,7 +152,23 @@ export function NoteEditGrid({
             {f.label}
             {f.unit && ` (${f.unit})`}
           </span>
-          <NoteEditCell field={f} edit={edit} autoFocus={index === 0} />
+          <NoteEditCell
+            field={f}
+            edit={{
+              ...edit,
+              // Another ประเภทสินค้า drops a รายการ picked of the old one.
+              set: (key, value) => {
+                const next = dropFiltered(
+                  list,
+                  { ...edit.draft, [key]: value },
+                  key,
+                );
+                for (const [k, v] of Object.entries(next))
+                  if (k === key || v !== edit.draft[k]) edit.set(k, v);
+              },
+            }}
+            autoFocus={index === 0}
+          />
         </div>
       ))}
     </div>

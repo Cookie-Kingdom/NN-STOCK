@@ -32,17 +32,3 @@ export function Muted({ as, className, ...props }: MutedProps) {
     return <span className={classes} {...(props as ComponentProps<"span">)} />;
   return <p className={classes} {...(props as ComponentProps<"p">)} />;
 }
-
-/**
- * The closing note under a panel or form: the smallest text in the system, with the
- * gap above it already built in. Use it for the one trailing line a block ends on —
- * `Caption` is the right choice when the text belongs to a particular field or cell.
- */
-export function Footnote({ className, ...props }: ComponentProps<"p">) {
-  return (
-    <p
-      className={cn("mt-4 text-caption text-text-secondary", className)}
-      {...props}
-    />
-  );
-}
