@@ -4,7 +4,9 @@ import {
   choices,
   fill,
   form,
+  jot,
   openPage,
+  openProjectSettings,
   pick,
   popupTitle,
   region,
@@ -19,7 +21,7 @@ import {
 const year = bangkokDate().slice(0, 4);
 const SO = `SO-${year}-0001`;
 
-test("a kind of meat added in Product is chosen on its PO เนื้อ and PO รมควัน, sent only with its own PO เนื้อ, and stocked apart at Foodiva and the branch", async ({
+test("a kind of meat added in the project's Settings is chosen on its PO เนื้อ and PO รมควัน, sent only with its own PO เนื้อ, and stocked apart at the central warehouse and the branch", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -31,7 +33,8 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
   await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(1);
   await page.keyboard.press("Escape");
 
-  await openPage(page, "Product");
+  // รายการเนื้อ is on the project's Settings: the second of the three Settings.
+  await openProjectSettings(page);
   const meats = region(page, "รายการเนื้อ");
   await meats.getByRole("button", { name: "เปิดรายการ" }).click();
   const catalogue = page.getByRole("dialog", {
@@ -101,6 +104,8 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
     [/^น้ำหนักที่สั่งรมควัน/, "200"],
   );
   await save(page);
+  // The page stays on the PO เนื้อ tab it was on (Lots 2026-12-18).
+  await page.getByRole("radio", { name: /^PO รมควัน/ }).click();
   const lot = region(page, SO);
   await expect(lot).toContainText("PO รมควัน · Chef House · วากิว");
 
@@ -116,7 +121,7 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
   await fill(page, [/^น้ำหนักหลังรมควัน/, "120"]);
   await save(page);
 
-  // Foodiva holds it by kind, ready to allocate.
+  // The central warehouse holds it by kind, ready to allocate.
   await openPage(page, "Stock", true);
   const raw = region(page, "เนื้อดิบ (กก.)");
   await expect(
@@ -143,10 +148,15 @@ test("a kind of meat added in Product is chosen on its PO เนื้อ and PO
       .nth(2),
   ).toHaveText("0 กก.");
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("120 กก.");
-  await smoked.getByText("รายละเอียด Lot และจัดสรร", { exact: true }).click();
-  await expect(smoked).toContainText(`${SO} · Foodiva 120 กก.`);
-  await smoked.getByRole("button", { name: `จัดสรร ${SO}` }).click();
-  await fill(page, [/^สาขาปลายทาง/, "สาขามีนบุรี"], [/^น้ำหนัก/, "20"]);
+  // Cooked meat is allocated by its kind from the central warehouse, not by Lot
+  // (Stock 2026-12-18): 「จัดสรรเนื้อ」 opens from คลังกลาง.
+  await jot(page, "จัดสรรเนื้อ");
+  await fill(
+    page,
+    [/^ชนิดเนื้อ/, "CM-0002 · วากิว"],
+    [/^ปลายทาง/, "สาขามีนบุรี"],
+    [/^น้ำหนัก/, "20"],
+  );
   await save(page);
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("100 กก.");
   await expect(smoked.getByRole("cell").nth(3)).toContainText("0 กก.");

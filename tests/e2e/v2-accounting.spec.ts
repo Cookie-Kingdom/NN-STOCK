@@ -254,9 +254,8 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await expect(ink.nth(2)).toHaveText("เงินโอน");
   await expect(ink.nth(3)).toHaveText("RC-77");
   await expect(ink.nth(4)).toHaveText("สินทรัพย์");
-  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์ SKU-0024", {
-    useInnerText: true,
-  });
+  // A typed item outside the catalogue has no code (Accounting 2026-12-08).
+  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์", { useInnerText: true });
   await expect(ink.nth(7)).toHaveText("ร้านกอไก่");
   await expect(ink.nth(8)).toHaveText("บริษัทส่วนกลาง");
   await expect(ink.nth(9)).toHaveText("ส่วนกลาง");
@@ -275,10 +274,7 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await fill(page, [/^ยอดจ่ายจริง/, "650"]);
   await save(page);
   await expect(ink.nth(12)).toHaveText("฿650.00");
-  // The edit kept the item, so its SKU.
-  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์ SKU-0024", {
-    useInnerText: true,
-  });
+  await expect(ink.nth(5)).toHaveText("หมึกพิมพ์", { useInnerText: true });
   await expect(card(page, "เงินออก")).toContainText("฿650.00");
   // A deleted one: the row and its money are gone.
   await expense(
@@ -382,7 +378,7 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
   const source = page.getByLabel("กรอง ที่มา / ประเภทบิล");
   const itemType = page.getByLabel("กรอง ประเภทสินค้า");
 
-  // The search: the item, the detail, the seller, the reference and the SKU, in any case.
+  // The search: the item, the detail, the seller, the reference and the code, in any case.
   for (const [word, found] of [
     ["หมึก", "หมึกพิมพ์"],
     ["8X12", "ซองข้าวเหนียว"],
@@ -390,9 +386,9 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
     ["foodiva", PO1],
     ["rc-77", "หมึกพิมพ์"],
     [PO1.toLowerCase(), PO1],
-    ["sku-0024", "หมึกพิมพ์"],
-    // A material's SKU, on the row that named the material.
-    ["SKU-0003", "ซองข้าวเหนียว"],
+    // A material's code (MAT-, Product 2026-12-08), on the row that named the material; a
+    // typed item such as หมึกพิมพ์ has none (Accounting 2026-12-08).
+    ["mat-0003", "ซองข้าวเหนียว"],
   ]) {
     await search.fill(word);
     await expect(ledgerRows(page), word).toHaveCount(1);
@@ -407,12 +403,12 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
   await expect(card(page, "เงินออก")).toContainText("฿500.00");
   await search.fill("");
 
-  // Project: the names in the ledger, and ส่วนกลาง for a row with none.
+  // Project: the names in the ledger, newest row first, and ส่วนกลาง for a row with none.
   expect(await choices(project)).toEqual([
     "ทั้งหมด",
+    "Nerdnuea x Paragon",
     "ส่วนกลาง",
     "Nerdnuea x Delivery",
-    "Nerdnuea x Paragon",
   ]);
   await pick(project, "Nerdnuea x Paragon");
   await expect(ledgerRows(page)).toHaveCount(1);

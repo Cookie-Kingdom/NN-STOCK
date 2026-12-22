@@ -8,6 +8,7 @@ import {
   jotButtons,
   nav,
   openPage,
+  openProjectSettings,
   openRow,
   pageButtons,
   region,
@@ -80,11 +81,7 @@ test("1 · V2-ACC-09 Owner has 12 pages, Branch 4, all named in English", async 
   await expect(region(page, "ช่องทางขาย")).toBeVisible();
   await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toHaveCount(0);
   // The second of the three: the shop's, Nerdnuea x Delivery's, Nerdnuea x Paragon's.
-  await nav(page)
-    .getByRole("button", { name: "Settings", exact: true })
-    .nth(1)
-    .click();
-  await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/settings$/);
+  await openProjectSettings(page);
   await expect(region(page, "ตัวเลขสำหรับคำนวณ")).toBeVisible();
   await expect(region(page, "ช่องทางขาย")).toHaveCount(0);
   // A page the account does not have is not reachable by its address either.

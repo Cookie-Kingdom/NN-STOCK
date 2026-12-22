@@ -16,6 +16,7 @@ import {
   signInAs,
   start,
   theDate,
+  toast,
 } from "./helpers";
 
 /* The Daily Log: one table of everything saved, newest first by when it was saved. The Owner filters it by group, every account by the days of saving;
@@ -112,7 +113,7 @@ test("Daily Log: a note jotted today for an earlier day is the top row, the filt
   await expect(rows(page, "sale")).toHaveCount(1);
 });
 
-test("Daily Log: the Owner's filter puts a payment and an expense under เงิน, a branch's sale and a transfer under สาขา, a PO under Lot, and each note in one group only", async ({
+test("Daily Log: the Owner's filter puts a payment and an expense under เงิน, a branch's sale, a set balance and a transfer under สาขา, a PO under Lot, and each note in one group only", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -133,8 +134,23 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
     [/^ยอดจ่ายจริง/, "500"],
   );
   await save(page);
-  // A move of stock from the central warehouse to a branch.
+  // A move of stock from the central warehouse to a branch. No stock may go below zero
+  // (Stock 2026-12-19), so the central warehouse's balance is set first (ตั้งยอด).
   await openPage(page, "Inventory");
+  await page.getByRole("main").getByRole("searchbox").fill("กล่องบรรจุ");
+  const boxes = region(page, "รายการทั้งหมด").getByRole("row", {
+    name: /กล่องบรรจุ/,
+  });
+  await boxes
+    .getByRole("button", { name: "แก้ไข กล่องบรรจุ", exact: true })
+    .click();
+  await boxes
+    .getByLabel("ยอดคงเหลือคลังกลาง กล่องบรรจุ", { exact: true })
+    .fill("5");
+  await boxes
+    .getByRole("button", { name: "บันทึก กล่องบรรจุ", exact: true })
+    .click();
+  await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
   await jot(page, "จัดสรรสินค้า");
   await fill(
     page,
@@ -160,7 +176,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
       .getByRole("radio", { name, exact: true });
   const shows = (...kinds: string[]) =>
     expect.poll(() => kindsShown(page)).toEqual(kinds.sort());
-  const all = ["expense", "pay", "purchase", "sale", "transfer"];
+  const all = ["expense", "pay", "purchase", "sale", "stockAdjust", "transfer"];
   await expect(group("ทั้งหมด")).toBeChecked();
   await shows(...all);
   // The Owner's table names the branch of a note.
@@ -172,12 +188,12 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await group("เงิน").click();
   await shows("expense", "pay");
   await group("สาขา").click();
-  await shows("sale", "transfer");
+  await shows("sale", "stockAdjust", "transfer");
   await group("Lot").click();
   await shows("purchase");
   await group("ทั้งหมด").click();
   await shows(...all);
-  await expect(logRows(page, "jot")).toHaveCount(5);
+  await expect(logRows(page, "jot")).toHaveCount(6);
 
   // The filter by day of saving is the Owner's too, over the group picked.
   await group("เงิน").click();

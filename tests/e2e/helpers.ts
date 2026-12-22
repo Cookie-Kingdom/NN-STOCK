@@ -66,6 +66,16 @@ export async function openPage(page: Page, name: string, project = false) {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
 }
 
+/** The Owner opens Nerdnuea x Delivery's Settings, the second of the three (the shop's comes
+ *  first): its numbers and its lists of meat, products, ingredients and materials. */
+export async function openProjectSettings(page: Page) {
+  await nav(page)
+    .getByRole("button", { name: "Settings", exact: true })
+    .nth(1)
+    .click();
+  await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/settings$/);
+}
+
 /** A card or section of a page, by its accessible name. */
 export const region = (page: Page, name: string | RegExp) =>
   page.getByRole("region", { name, exact: true });

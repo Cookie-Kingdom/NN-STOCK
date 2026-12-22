@@ -3,6 +3,7 @@ import {
   fill,
   jot,
   openPage,
+  openProjectSettings,
   region,
   save,
   sheetCell,
@@ -15,13 +16,13 @@ import {
  * branch that must confirm it (`transferReceive`); on its way it is in neither place. */
 
 const item = "ถุงหิ้วพลาสติกใส 12x20";
-/** The item's cells on the Owner's Inventory: SKU, รายการ, รายละเอียด, คลังกลาง,
+/** The item's cells on the Owner's Inventory: รหัส, รายการ, รายละเอียด, คลังกลาง,
  *  สาขาศาลาแดง, สาขามีนบุรี, ระหว่างส่ง, … */
 const ownerRow = async (page: Page) => {
   await openPage(page, "Inventory");
   await page.getByRole("main").getByRole("searchbox").fill(item);
   return region(page, "รายการทั้งหมด")
-    .getByRole("row", { name: new RegExp(`^SKU-0023 ${item}`) })
+    .getByRole("row", { name: new RegExp(`^MAT-0023 ${item}`) })
     .getByRole("cell");
 };
 
@@ -30,7 +31,21 @@ test("V2-CAL-10 the Owner sends a material from the central warehouse to a branc
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Inventory");
+  // No stock may go below zero (Stock 2026-12-19): the central warehouse buys 5 first. (A set
+  // balance would not do: it counts after the day's other moves.)
+  await openPage(page, "Accounting");
+  await jot(page, "บันทึกค่าใช้จ่าย");
+  await fill(
+    page,
+    [/^ประเภทสินค้า/, "วัสดุบรรจุภัณฑ์"],
+    [/^รายการ/, item],
+    [/^ค่าใช้จ่ายของ/, "โปรเจกต์"],
+    [/^Project/, "Nerdnuea x Delivery"],
+    [/^จำนวนซื้อ/, "5"],
+    [/^ยอดจ่ายจริง/, "100"],
+  );
+  await save(page);
+  await expect((await ownerRow(page)).nth(3)).toHaveText("5");
   await jot(page, "จัดสรรสินค้า");
   await fill(
     page,
@@ -41,8 +56,8 @@ test("V2-CAL-10 the Owner sends a material from the central warehouse to a branc
   );
   await save(page);
   let cells = await ownerRow(page);
-  // It leaves the central warehouse at once (nothing is refused below zero).
-  await expect(cells.nth(3)).toHaveText(/^-5/);
+  // It leaves the central warehouse at once.
+  await expect(cells.nth(3)).toHaveText("0");
   await expect(cells.nth(4)).toHaveText(/^0 ห่อ/);
   await expect(cells.nth(6)).toHaveText("5");
 
@@ -61,7 +76,7 @@ test("V2-CAL-10 the Owner sends a material from the central warehouse to a branc
 
   await signInAs(page, "owner");
   cells = await ownerRow(page);
-  await expect(cells.nth(3)).toHaveText(/^-5/);
+  await expect(cells.nth(3)).toHaveText("0");
   await expect(cells.nth(4)).toHaveText(/^5 ห่อ/);
   await expect(cells.nth(6)).toHaveText("—");
 });
@@ -71,7 +86,9 @@ test("stock adjustments keep same-name material and ingredient balances separate
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Product");
+  // The ingredients are listed on a project's Settings: the shop's Settings, then Nerdnuea x
+  // Delivery's.
+  await openProjectSettings(page);
   await region(page, "รายชื่อวัตถุดิบ")
     .getByRole("button", { name: "เปิดรายการ" })
     .click();
@@ -96,9 +113,9 @@ test("stock adjustments keep same-name material and ingredient balances separate
   await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
 
   await openPage(page, "Inventory");
-  await page.getByRole("main").getByRole("searchbox").fill("SKU-0001");
+  await page.getByRole("main").getByRole("searchbox").fill("MAT-0001");
   const material = region(page, "รายการทั้งหมด").getByRole("row", {
-    name: /^SKU-0001 กล่องบรรจุ/,
+    name: /^MAT-0001 กล่องบรรจุ/,
   });
   await material
     .getByRole("button", { name: "แก้ไข กล่องบรรจุ", exact: true })
@@ -134,7 +151,7 @@ test("stock adjustments keep same-name material and ingredient balances separate
   await expect(ingredient.getByRole("cell").nth(3)).toHaveText(/^7 กล่อง/);
   await expect(ingredient.getByRole("cell").nth(4)).toHaveText(/^0 กล่อง/);
   await openPage(page, "Inventory");
-  await page.getByRole("main").getByRole("searchbox").fill("SKU-0001");
+  await page.getByRole("main").getByRole("searchbox").fill("MAT-0001");
   await expect(material.getByRole("cell").nth(3)).toHaveText(/^0/);
   await expect(material.getByRole("cell").nth(4)).toHaveText(/^11 กล่อง/);
   await expect(material.getByRole("cell").nth(5)).toHaveText(/^0 กล่อง/);
