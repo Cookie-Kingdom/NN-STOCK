@@ -9,7 +9,6 @@ import { MissingMark } from "@/components/atoms/MissingMark";
 import { Panel } from "@/components/atoms/Panel";
 import { ScrollX } from "@/components/atoms/ScrollX";
 import { AttachmentButton } from "@/components/molecules/AttachmentButton";
-import { DocumentPrintButton } from "@/components/molecules/DocumentPrintButton";
 import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
 import { EditCell } from "@/components/molecules/EditCell";
 import { EmptyState } from "@/components/molecules/EmptyState";
@@ -17,18 +16,19 @@ import { Notice } from "@/components/molecules/Notice";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { StatusTile } from "@/components/molecules/StatusTile";
+import {
+  Card,
+  DocumentEditor,
+  PRINT_CSS,
+  PoPapers,
+  groupLabel as paperLabel,
+  numberKey,
+  paperKinds,
+} from "@/components/organisms/owner/DocumentPage";
+import type { PaperKind } from "@/components/organisms/owner/DocumentPaper";
 import { LotActions, PoNumber } from "@/components/organisms/owner/LotActions";
-import { GoodsReceiptDialog } from "@/components/organisms/shared/GoodsReceiptDialog";
-import { QuotationDialog } from "@/components/organisms/shared/QuotationDialog";
 import { NoteRow } from "@/components/organisms/shared/NoteRow";
 import { grid, td, th } from "@/components/organisms/shared/tableCell";
-import {
-  packingListRows,
-  purchaseOrderRows,
-  smokeOrderPrintRows,
-  transportDocumentRows,
-  transportDocumentTitle,
-} from "@/components/organisms/shared/documentRows";
 import { lotLabel, lotMeat } from "@/components/organisms/shared/noteText";
 import { useNoteEdit } from "@/components/organisms/shared/useEntryActions";
 import { type RowEdit } from "@/components/organisms/shared/useRowEdit";
@@ -44,6 +44,7 @@ import {
   entries,
   invoiceLineTerms,
   invoiceOf,
+  kindsFor,
   kindsForPage,
   ledgerRows,
   lineMeatType,
@@ -99,15 +100,18 @@ const Kg = ({ value, signed }: { value: Quantity; signed?: boolean }) => (
 /** The page's props, plus what this page lets the account jot. */
 type Props = { ws: Workspace; can: (kind: NoteKind) => boolean };
 
-/** Tabs over the list at the left show one group at a time: PO เนื้อ, PO รมควัน, ใบรับสินค้า or
- *  ใบเสนอราคา. The page opens on the newest PO เนื้อ (else PO รมควัน); each PO's 「เอกสาร」
- *  row has a button per file attached to its notes, named by the file.
+/** Tabs over the list at the right show one group at a time: PO เนื้อ, PO รมควัน, ใบเสนอราคา,
+ *  ใบกำกับภาษี or ใบรับสินค้า (the Document page merged in, 2026-12-16). The page opens on the
+ *  newest PO เนื้อ (else PO รมควัน; 2026-12-18); each PO's 「เอกสาร」 row opens its papers and
+ *  has a button per file attached to its notes, named by the file.
  *  A PO tab lists its POs as cards, each with its 「Archive」 / 「Unarchive」 (asked first), and
- *  opens the one picked at the right (the tab's newest live PO until one is picked); the
- *  ใบรับสินค้า and ใบเสนอราคา tabs list the saved documents, each opening its dialog.
- *  Under 1000px the page opens on the cards and shows a PO only once one is picked; the list
- *  then folds to that card and 「เปลี่ยน PO」 brings the tabs back. Every form of the page is a
- *  button where it belongs: the three create buttons at the top, a round and the Chef House
+ *  opens the one picked beside it (the tab's newest live PO until one is picked), under two
+ *  tabs: 「รายละเอียด」 (shown first) and 「เอกสาร」 (its papers, read only, with their print buttons). A
+ *  document tab lists its saved documents; one picked, or a new one from 「+ สร้าง…」, opens as
+ *  its A4 paper, edited on the paper (`DocumentEditor`).
+ *  Under 1000px the page opens on the cards and shows a PO or a document only once one is
+ *  picked; the list then folds to that card and 「เปลี่ยน PO」 (「เปลี่ยนเอกสาร」) brings the tabs back. Every form of the page is a
+ *  button where it belongs: the create buttons at the top (PO เนื้อ, PO รมควัน and the three documents), a round and the Chef House
  *  invoice on a PO รมควัน, each round's three steps in its card, the waste and the Foodiva
  *  invoice on a PO เนื้อ. A PO flagged `old` (carried over from the old workbook) is on no page.
  *  An archived one (V2-DOC-05) folds under 「Archived (n)」 at the end of its own tab's list,
@@ -126,14 +130,6 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   const shelved = [...purchaseLots(db), ...shipments(db)]
     .filter((lot) => !lot.old && archived.has(lot.id))
     .toReversed();
-  // Saved ใบรับสินค้า, newest first: a document of their own, on no PO.
-  const receipts = can("goodsReceipt")
-    ? visibleNotes(db, account).filter((e) => e.kind === "goodsReceipt")
-    : [];
-  // Saved ใบเสนอราคา, the same way (2026-12-10).
-  const quotations = can("quotation")
-    ? visibleNotes(db, account).filter((e) => e.kind === "quotation")
-    : [];
   // The tab pressed, or the one of the PO picked or sent to from another page.
   const [chosen, setTab] = useState<Group | undefined>(() => {
     const sent = [...lots, ...pos, ...shelved].find(
@@ -141,23 +137,24 @@ export function LotsPage({ ws }: { ws: Workspace }) {
     );
     return sent && groupOf(sent);
   });
+  const may = kindsFor(account);
+  // The document tabs and create buttons: only the kinds the account may jot (none for a Manager).
+  const docKinds = paperKinds.filter((kind) => may.includes(kind));
+  const notesOf = visibleNotes(db, account);
+  const saved = Object.fromEntries(
+    paperKinds.map((kind) => [kind, notesOf.filter((e) => e.kind === kind)]),
+  ) as Record<PaperKind, Entry[]>;
   // Until then the tab of the PO the page opens on (the newest PO เนื้อ, else PO รมควัน;
-  // 2026-12-18), so a first PO saved shows as before.
+  // 2026-12-18), so a first PO saved shows as before; no PO: the first document tab with one.
   const newest = pos[0] ?? lots[0] ?? shelved[0];
   const tab: Group =
     chosen ??
     (newest
       ? groupOf(newest)
-      : receipts.length
-        ? "receipt"
-        : quotations.length
-          ? "quotation"
-          : "lot");
+      : (docKinds.find((kind) => saved[kind].length) ?? "lot"));
   // The tab's live POs, and its archived ones folded at the end of its list.
-  const live = tab === "lot" ? lots : tab === "po" ? pos : [];
-  const folded = shelved.filter(
-    (item) => tab !== "receipt" && groupOf(item) === tab,
-  );
+  const live = tab === "lot" ? lots : pos;
+  const folded = shelved.filter((item) => groupOf(item) === tab);
   // Nothing picked, or the one picked was deleted: the tab's newest live PO, never an archived one.
   const lot =
     [...live, ...folded].find((item) => item.id === picked) ?? live[0];
@@ -166,17 +163,30 @@ export function LotsPage({ ws }: { ws: Workspace }) {
   // A phone opens on the cards (no PO shown until one is picked), unless sent to a PO.
   const [browsing, setBrowsing] = useState(!ws.focusLot);
   const [archOpen, setArchOpen] = useState(!!lot && archived.has(lot.id));
-  /** The ใบรับสินค้า open: a saved one's id, "" for a new one, null for none. */
-  const [receiving, setReceiving] = useState<string | null>(null);
-  /** The ใบเสนอราคา open, the same way. */
-  const [quoting, setQuoting] = useState<string | null>(null);
-  const listing = browsing || !lot;
+  // A PO's inner tab: its details (first) or its papers.
+  const [papers, setPapers] = useState(false);
+  /** The document open: a saved one's id, "" for a new one; `seq` remounts it after a save. */
+  const [open, setOpen] = useState<{
+    kind: PaperKind;
+    id: string;
+    seq: number;
+  } | null>(null);
+  const paperTab = tab !== "po" && tab !== "lot" ? tab : undefined;
+  // A saved one deleted (here or elsewhere) closes.
+  const doc =
+    paperTab &&
+    open?.kind === paperTab &&
+    (!open.id || saved[open.kind].some((e) => e.id === open.id)) &&
+    open;
+  const listing = browsing || !(paperTab ? doc : lot);
+  const create = (kind: PaperKind) => {
+    setTab(kind);
+    setOpen({ kind, id: "", seq: (open?.seq ?? 0) + 1 });
+    setBrowsing(false);
+  };
 
-  const actions = (can("purchase") ||
-    can("smokeOrder") ||
-    can("goodsReceipt") ||
-    can("quotation")) && (
-    <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1">
+  const actions = (
+    <div className="flex flex-wrap gap-2 empty:hidden max-sm:[&>button]:flex-1">
       {can("purchase") && (
         <Button variant="primary" onClick={() => ws.jot({ kind: "purchase" })}>
           + สร้าง PO เนื้อ
@@ -190,44 +200,19 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           + สร้าง PO รมควัน
         </Button>
       )}
-      {can("goodsReceipt") && (
-        <Button variant="primary" onClick={() => setReceiving("")}>
-          + สร้างใบรับสินค้า
+      {docKinds.map((kind) => (
+        <Button key={kind} variant="primary" onClick={() => create(kind)}>
+          + สร้าง{paperLabel[kind]}
         </Button>
-      )}
-      {receiving !== null && (
-        <GoodsReceiptDialog
-          // Another receipt is another form.
-          key={receiving}
-          ws={ws}
-          entryId={receiving || undefined}
-          onClose={() => setReceiving(null)}
-        />
-      )}
-      {can("quotation") && (
-        <Button variant="primary" onClick={() => setQuoting("")}>
-          + สร้างใบเสนอราคา
-        </Button>
-      )}
-      {quoting !== null && (
-        <QuotationDialog
-          key={quoting}
-          ws={ws}
-          entryId={quoting || undefined}
-          onClose={() => setQuoting(null)}
-        />
-      )}
+      ))}
     </div>
   );
-  // The saved documents the tab lists, if it is a document's tab.
-  const papers =
-    tab === "receipt" ? receipts : tab === "quotation" ? quotations : null;
   if (
     !lots.length &&
     !pos.length &&
     !shelved.length &&
-    !receipts.length &&
-    !quotations.length
+    !docKinds.some((kind) => saved[kind].length) &&
+    !open
   )
     return (
       <div className="flex flex-col gap-4">
@@ -265,6 +250,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           // The PO picked keeps its tab when another group gets a new PO.
           setTab(tab);
           setBrowsing(false);
+          setPapers(false);
           if (archived.has(item.id)) setArchOpen(true);
         }}
         className="group flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 max-[1000px]:min-h-14 max-[1000px]:py-2.5"
@@ -298,7 +284,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       <ArchiveControl ws={ws} lot={item} archiveId={archived.get(item.id)} />
     </div>
   );
-  const notes = visibleNotes(db, account).filter((e) => e.lotId === lot?.id);
+  const notes = notesOf.filter((e) => e.lotId === lot?.id);
 
   const poItem = (po: Lot) => {
     const empty = missingKeys(
@@ -351,40 +337,30 @@ export function LotsPage({ ws }: { ws: Workspace }) {
           setPicked("");
           setArchOpen(false);
           setBrowsing(true);
+          setPapers(false);
+          setOpen(null);
         }}
         className={cn(
-          // Never wraps: its natural width on a wide screen, equal parts on a narrow one; under sm
-          // the four tabs size to their labels in smaller type, so they fit a 375px phone.
-          "flex-nowrap self-start max-[1000px]:w-full [&>button]:whitespace-nowrap max-[1000px]:[&>button]:flex-1 max-sm:[&>button]:flex-auto max-sm:[&>button]:px-1 max-sm:[&>button]:text-caption",
+          // Its natural width on a wide screen, equal parts on a narrow one; under sm the tabs size
+          // to their labels in smaller type and wrap, so the five fit a 375px phone.
+          "self-start max-[1000px]:w-full [&>button]:whitespace-nowrap max-[1000px]:[&>button]:flex-1 max-sm:[&>button]:flex-auto max-sm:[&>button]:px-1 max-sm:[&>button]:text-caption",
           // A phone with a PO open: 「เปลี่ยน PO」 brings the tabs back.
           !listing && "max-[1000px]:hidden",
         )}
         options={[
           { value: "po", label: `PO เนื้อ (${pos.length})` },
           { value: "lot", label: `PO รมควัน (${lots.length})` },
-          ...(can("goodsReceipt")
-            ? [
-                {
-                  value: "receipt" as const,
-                  label: `ใบรับสินค้า (${receipts.length})`,
-                },
-              ]
-            : []),
-          ...(can("quotation")
-            ? [
-                {
-                  value: "quotation" as const,
-                  label: `ใบเสนอราคา (${quotations.length})`,
-                },
-              ]
-            : []),
+          ...docKinds.map((kind) => ({
+            value: kind,
+            label: `${groupLabel[kind]} (${saved[kind].length})`,
+          })),
         ]}
       />
-      <div className="grid grid-cols-[280px_minmax(0,1fr)] items-start gap-6 max-[1000px]:grid-cols-1 max-md:gap-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[1000px]:grid-cols-1 max-md:gap-4">
         <Panel
           flush
-          aria-label="รายการ PO รมควัน และ PO เนื้อ"
-          className="flex flex-col gap-0.5 p-2"
+          aria-label={`รายการ${groupLabel[tab]}`}
+          className="flex flex-col gap-0.5 p-2 min-[1001px]:order-last"
         >
           <div className="flex flex-col gap-2 pb-1 empty:hidden">
             {!listing && (
@@ -393,40 +369,41 @@ export function LotsPage({ ws }: { ws: Workspace }) {
                   {groupLabel[tab]}
                 </span>
                 <Button variant="text" onClick={() => setBrowsing(true)}>
-                  เปลี่ยน PO
+                  {paperTab ? "เปลี่ยนเอกสาร" : "เปลี่ยน PO"}
                 </Button>
               </div>
             )}
-            {!(papers ?? [...live, ...folded]).length && (
+            {!(paperTab ? saved[paperTab] : [...live, ...folded]).length && (
               <p className="m-0 px-2 py-3 text-caption text-text-secondary">
                 ยังไม่มี{groupLabel[tab]}
               </p>
             )}
           </div>
-          {live.map(tab === "po" ? poItem : lotItem)}
-          {papers?.map((e) => (
-            // A card that opens its document; it has no panel of its own on the right.
-            <button
-              key={e.id}
-              type="button"
-              data-receipt={tab === "receipt" ? e.id : undefined}
-              data-quotation={tab === "quotation" ? e.id : undefined}
-              onClick={() =>
-                (tab === "receipt" ? setReceiving : setQuoting)(e.id)
-              }
-              className="group flex min-h-11 shrink-0 cursor-pointer flex-col rounded-md border-l-3 border-l-border-strong py-2 pr-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 max-[1000px]:min-h-14 max-[1000px]:py-2.5"
-            >
-              <strong className="font-semibold whitespace-nowrap transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:text-accent">
-                {e.values.receiptNumber ?? e.values.quotationNumber}
-              </strong>
-              <span className="text-caption text-text-secondary">
-                {[e.values.vendor ?? e.values.customer, dateLabel(e.date)]
+          {paperTab &&
+            saved[paperTab].map((e) => (
+              <Card
+                key={e.id}
+                pressed={doc ? doc.id === e.id : false}
+                title={e.values[numberKey[paperTab]] || "—"}
+                line={[e.values.customer ?? e.values.vendor, dateLabel(e.date)]
                   .filter(Boolean)
                   .join(" · ")}
-              </span>
-            </button>
-          ))}
-          {folded.length > 0 && (
+                onClick={() => {
+                  setOpen({
+                    kind: paperTab,
+                    id: e.id,
+                    seq: (open?.seq ?? 0) + 1,
+                  });
+                  setBrowsing(false);
+                }}
+                // A phone with a document open: the list folds to its card.
+                className={cn(
+                  !listing && doc && doc.id !== e.id && "max-[1000px]:hidden",
+                )}
+              />
+            ))}
+          {!paperTab && live.map(tab === "po" ? poItem : lotItem)}
+          {!paperTab && folded.length > 0 && (
             <details
               className="group shrink-0"
               open={archOpen}
@@ -451,50 +428,104 @@ export function LotsPage({ ws }: { ws: Workspace }) {
             </details>
           )}
         </Panel>
-        {lot && (
-          // key: picking another PO re-mounts the panel, so its content fades in.
-          // A wide screen: the PO's notes sit beside its figures, not under them.
-          <Panel
-            key={lot.id}
-            flush
-            aria-label={lot.poId}
-            className={cn(
-              "animate-fade-in overflow-hidden min-[1700px]:grid min-[1700px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
-              // A phone picking another PO: the list takes the screen, the open PO steps aside.
-              browsing && "max-[1000px]:hidden",
-            )}
-          >
-            <div className="flex flex-col gap-4 border-b border-border p-5 last:border-b-0 max-md:px-4 min-[1700px]:border-r min-[1700px]:border-b-0 min-[1700px]:last:col-span-full min-[1700px]:last:border-r-0">
-              {lot.kind ? (
-                <LotHead ws={ws} can={canOn} lot={lot} />
+        {paperTab ? (
+          doc ? (
+            <div className={cn("min-w-0", browsing && "max-[1000px]:hidden")}>
+              {/* Only the paper prints: every other part of the page, and of the app around it, is left out. */}
+              <style>{PRINT_CSS}</style>
+              <DocumentEditor
+                key={`${doc.id}-${doc.seq}`}
+                ws={ws}
+                kind={doc.kind}
+                entryId={doc.id}
+                onKind={(kind) => {
+                  setTab(kind);
+                  setOpen({ ...doc, kind });
+                }}
+                onSaved={(id) => setOpen({ ...doc, id, seq: doc.seq + 1 })}
+              />
+            </div>
+          ) : (
+            <EmptyState
+              className="max-[1000px]:hidden"
+              text={`เลือก${groupLabel[paperTab]}จากรายการ หรือกด 「+ สร้าง${paperLabel[paperTab]}」`}
+            />
+          )
+        ) : (
+          lot && (
+            <div
+              className={cn(
+                "flex min-w-0 flex-col gap-3",
+                // A phone picking another PO: the list takes the screen, the open PO steps aside.
+                browsing && "max-[1000px]:hidden",
+              )}
+            >
+              <SegmentedChoice
+                label={`มุมมอง ${lot.poId}`}
+                value={papers ? "papers" : "detail"}
+                onChange={(next) => setPapers(next === "papers")}
+                className="self-start"
+                options={[
+                  { value: "detail", label: "รายละเอียด" },
+                  { value: "papers", label: "เอกสาร" },
+                ]}
+              />
+              {papers ? (
+                <PoPapers key={lot.id} ws={ws} lot={lot} />
               ) : (
-                <PoHead ws={ws} can={canOn} po={lot} />
+                // key: picking another PO re-mounts the panel, so its content fades in.
+                // A wide screen: the PO's notes sit beside its figures, not under them.
+                <Panel
+                  key={lot.id}
+                  flush
+                  aria-label={lot.poId}
+                  className="animate-fade-in overflow-hidden min-[1700px]:grid min-[1700px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+                >
+                  <div className="flex flex-col gap-4 border-b border-border p-5 last:border-b-0 max-md:px-4 min-[1700px]:border-r min-[1700px]:border-b-0 min-[1700px]:last:col-span-full min-[1700px]:last:border-r-0">
+                    {lot.kind ? (
+                      <LotHead
+                        ws={ws}
+                        can={canOn}
+                        lot={lot}
+                        onPapers={() => setPapers(true)}
+                      />
+                    ) : (
+                      <PoHead
+                        ws={ws}
+                        can={canOn}
+                        po={lot}
+                        onPapers={() => setPapers(true)}
+                      />
+                    )}
+                  </div>
+                  {notes.length > 0 && (
+                    <section aria-labelledby="lot-log" className="min-w-0">
+                      <div className="border-b border-border px-5 pt-5 pb-3 max-md:px-4">
+                        <h3 id="lot-log" className={section}>
+                          บันทึกของ PO นี้ ({notes.length})
+                        </h3>
+                      </div>
+                      {notes.map((e) => (
+                        <NoteRow key={e.id} entry={e} ws={ws} dated />
+                      ))}
+                    </section>
+                  )}
+                </Panel>
               )}
             </div>
-            {notes.length > 0 && (
-              <section aria-labelledby="lot-log" className="min-w-0">
-                <div className="border-b border-border px-5 pt-5 pb-3 max-md:px-4">
-                  <h3 id="lot-log" className={section}>
-                    บันทึกของ PO นี้ ({notes.length})
-                  </h3>
-                </div>
-                {notes.map((e) => (
-                  <NoteRow key={e.id} entry={e} ws={ws} dated />
-                ))}
-              </section>
-            )}
-          </Panel>
+          )
         )}
       </div>
     </div>
   );
 }
-type Group = "po" | "lot" | "receipt" | "quotation";
+type Group = "po" | "lot" | PaperKind;
 const groupLabel: Record<Group, string> = {
   po: "PO เนื้อ",
   lot: "PO รมควัน",
-  receipt: "ใบรับสินค้า",
   quotation: "ใบเสนอราคา",
+  taxInvoice: "ใบกำกับภาษี",
+  goodsReceipt: "ใบรับสินค้า",
 };
 /** A PO's tab, archived or not. */
 const groupOf = (item: Lot): Group => (item.kind ? "lot" : "po");
@@ -524,9 +555,22 @@ const attachedFiles = (ws: Workspace, lotId: string) =>
     )),
   );
 
-const Documents = ({ children }: { children: ReactNode }) => (
+/** A PO's 「เอกสาร」 row: 「เปิดเอกสาร」 opens its 「เอกสาร」 tab, where its print buttons are
+ *  (2026-12-16), beside a view button per attached file (2026-12-18). */
+const Documents = ({
+  onPapers,
+  children,
+}: {
+  onPapers?: () => void;
+  children?: ReactNode;
+}) => (
   <div className="flex flex-wrap items-center gap-2">
     <span className="text-caption text-text-secondary">เอกสาร</span>
+    {onPapers && (
+      <Button size="sm" onClick={onPapers}>
+        เปิดเอกสาร
+      </Button>
+    )}
     {children}
   </div>
 );
@@ -991,7 +1035,12 @@ function PoPayment({
   );
 }
 
-function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
+function LotHead({
+  ws,
+  can,
+  lot,
+  onPapers,
+}: Props & { lot: Lot; onPapers: () => void }) {
   const { db } = ws;
   const info = lotInfo(db, lot.id);
   const edit = useNoteEdit(ws);
@@ -1005,36 +1054,12 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
   // The waste % over the rounds weighed so far.
   const weighed = info.rounds.filter((round) => round.wasteKg !== null);
   const base = Quantity.sum(weighed.map((round) => round.wasteBaseKg));
-  const documents = [
-    ...of("smokeOrder").map((e) => (
-      <DocumentPrintButton
-        key={e.id}
-        label={`PO รมควัน ${lot.poId}`}
-        title="Smoke Service Purchase Order"
-        number={lot.poId}
-        rows={smokeOrderPrintRows(db, lot, e)}
-      />
-    )),
-    ...of("packingList").map((e) => (
-      <DocumentPrintButton
-        key={e.id}
-        label="Packing List"
-        title="Packing List"
-        number={lot.poId}
-        rows={packingListRows(db, lot, e)}
-      />
-    )),
-    ...[...of("dispatch"), ...of("return")].map((e) => (
-      <DocumentPrintButton
-        key={e.id}
-        label={`${e.kind === "dispatch" ? "ใบขนส่งขาไป" : "ใบขนส่งขากลับ"} ${e.values.transferNumber ?? ""}`}
-        title={transportDocumentTitle[e.kind as "dispatch" | "return"]}
-        number={e.values.transferNumber || lot.poId}
-        rows={transportDocumentRows(db, lot, e)}
-      />
-    )),
-    ...attachedFiles(ws, lot.id),
-  ];
+  const files = attachedFiles(ws, lot.id);
+  const printable =
+    !!order ||
+    of("packingList").length > 0 ||
+    of("dispatch").length > 0 ||
+    of("return").length > 0;
   return (
     <>
       <div className={title}>
@@ -1227,14 +1252,20 @@ function LotHead({ ws, can, lot }: Props & { lot: Lot }) {
           <Kg value={info.centralKg} />
         </Fact>
       </dl>
-      <Documents>
-        {documents.length ? documents : <Small>ยังไม่มีเอกสาร</Small>}
+      <Documents onPapers={printable ? onPapers : undefined}>
+        {!printable && !files.length && <Small>ยังไม่มีเอกสาร</Small>}
+        {files}
       </Documents>
     </>
   );
 }
 
-function PoHead({ ws, can, po }: Props & { po: Lot }) {
+function PoHead({
+  ws,
+  can,
+  po,
+  onPapers,
+}: Props & { po: Lot; onPapers: () => void }) {
   const { db } = ws;
   const purchase = entries(db, "purchase", po.id).at(-1);
   const v = purchase?.values ?? {};
@@ -1428,15 +1459,7 @@ function PoHead({ ws, can, po }: Props & { po: Lot }) {
         <Small>ยังไม่มี Invoice</Small>
       )}
       {(purchase || files.length > 0) && (
-        <Documents>
-          {purchase && (
-            <DocumentPrintButton
-              label="PO เนื้อ"
-              title="Purchase Order"
-              number={po.poId}
-              rows={purchaseOrderRows(db, purchase)}
-            />
-          )}
+        <Documents onPapers={purchase ? onPapers : undefined}>
           {files}
         </Documents>
       )}

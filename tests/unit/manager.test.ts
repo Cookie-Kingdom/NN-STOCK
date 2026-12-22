@@ -83,6 +83,8 @@ describe("what a Manager receives", () => {
       "income",
       "quotation",
       "goodsReceipt",
+      // A ใบกำกับภาษี is money in, like the other two documents.
+      "taxInvoice",
       "config",
       "editRequest",
       "editDecision",

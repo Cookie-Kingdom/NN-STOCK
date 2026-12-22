@@ -102,6 +102,7 @@ export function GoodsReceiptDialog({
     phone: values.phone ?? "",
     items,
     vatRate: values.vatRate ?? "",
+    vatMode: values.vatMode,
   };
 
   return (

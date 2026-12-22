@@ -622,7 +622,7 @@ export function receiptLines(json = ""): ReceiptLine[] {
  *  figure reads these. */
 export function receiptTotals(
   items: ReceiptLine[],
-  v: { vatRate?: string; vat?: string },
+  v: { vatRate?: string; vat?: string; vatMode?: string },
 ) {
   const figure = (text: string) => (text.trim() ? Number(text) : NaN);
   const amounts = items.map((item) => {
@@ -630,11 +630,40 @@ export function receiptTotals(
     return Number.isFinite(amount) ? Money.of(amount) : null;
   });
   const priced = amounts.some((amount) => amount !== null);
-  const sum = Money.sum(amounts.flatMap((amount) => amount ?? []));
   const typed = Number(v.vatRate?.trim() || (v.vat === "1" ? 7 : 0));
   const rate = Number.isFinite(typed) && typed > 0 ? typed : 0;
+  // The figures of the document's paper, by its VAT mode (2026-12-16; none saved: on top).
+  const t = documentTotals(items, v.vatMode, rate);
+  return { amounts, priced, sum: t.subtotal, rate, vat: t.vat, total: t.grand };
+}
+/** How a document counts VAT (2026-12-16): "exclude" adds `vatRate`% on top (also a document
+ *  saved before the choice), "include" takes it out of prices that hold it, "none" has none. */
+export type VatMode = "exclude" | "include" | "none";
+/** A line's จำนวน × ราคาต่อหน่วย as `mutate` reads them (`Number`), rounded to the satang so the
+ *  sum equals the printed lines: 0 while either is empty or not a number. */
+export const lineAmount = (item: Pick<ReceiptLine, "qty" | "price">) => {
+  const figure = (text = "") => (text.trim() ? Number(text) : NaN);
+  return Money.of(figure(item.qty) * figure(item.price));
+};
+/** A ใบเสนอราคา / ใบกำกับภาษี / ใบรับสินค้า's totals as its paper, History and print show them:
+ *  the sum of the lines (`lineAmount`), then by `vatMode` the subtotal before VAT, the VAT
+ *  (rounded to the satang) and the grand total. */
+export function documentTotals(
+  items: Pick<ReceiptLine, "qty" | "price">[],
+  vatMode: string | undefined,
+  vatRate: number | string,
+) {
+  const sum = Money.sum(items.map(lineAmount));
+  const typed = Number(vatRate);
+  const rate = Number.isFinite(typed) && typed > 0 ? typed : 0;
+  if (vatMode === "include") {
+    const vat = Money.of(sum.baht - sum.baht / (1 + rate / 100));
+    return { subtotal: sum.minus(vat), vat, grand: sum };
+  }
+  if (vatMode === "none") return { subtotal: sum, vat: Money.zero, grand: sum };
+  // As receiptTotals always did: rate% of the sum, to the satang.
   const vat = sum.times(rate / 100);
-  return { amounts, priced, sum, rate, vat, total: sum.plus(vat) };
+  return { subtotal: sum, vat, grand: sum.plus(vat) };
 }
 /** The live `purchase` entry of a PO lot. */
 const purchaseOf = (db: Database, poLotId: string) =>
@@ -1268,7 +1297,8 @@ export function smokeServiceRate(config: Values, kg: Quantity) {
 }
 /** The number the next document of `kind` gets, as `mutate` issues it on `date`: PO เนื้อ
  *  `PO-YYYY-NNNN`, PO รมควัน `SO-YYYY-NNNN` (the lot's number and the entry's orderNumber),
- *  dispatch `TR-YYYY-NNNN`, return `TR-YYYY-RNNNN`, ใบรับสินค้า `GR-YYYY-NNNN`, ใบเสนอราคา `QT-YYYY-NNNN`. Deleted ones count: a number is never given
+ *  dispatch `TR-YYYY-NNNN`, return `TR-YYYY-RNNNN`, ใบรับสินค้า `GR-YYYY-NNNN`, ใบเสนอราคา `QT-YYYY-NNNN`,
+ *  ใบกำกับภาษี / ใบเสร็จ `INV-YYYY-NNNN`. Deleted ones count: a number is never given
  *  twice. Null for a kind with no number. A draft shows it; the saved one may differ when
  *  another device saved first. */
 export function nextNumberPreview(
@@ -1289,8 +1319,13 @@ export function nextNumberPreview(
   const papers = {
     goodsReceipt: ["GR", "receiptNumber"],
     quotation: ["QT", "quotationNumber"],
+    taxInvoice: ["INV", "taxInvoiceNumber"],
   } as const;
-  if (kind === "goodsReceipt" || kind === "quotation") {
+  if (
+    kind === "goodsReceipt" ||
+    kind === "quotation" ||
+    kind === "taxInvoice"
+  ) {
     // One past the highest of the year, a deleted one's included: a number is never reused.
     const [code, key] = papers[kind];
     const prefix = `${code}-${year}-`;

@@ -117,8 +117,8 @@ export const branchScope: {
  * tests/unit/manager.test.ts checks the two are equal, so change both. `scopeManager` is the JS
  * port of scope_manager_state() there.
  *
- *  - kinds       the entry kinds sent whole, whoever jotted them. Not sent: `income`; `quotation`
- *                and `goodsReceipt` (the shop sells in both); `config` (its prices); the retired
+ *  - kinds       the entry kinds sent whole, whoever jotted them. Not sent: `income`; `quotation`,
+ *                `goodsReceipt` and `taxInvoice` (the shop sells in them); `config` (its prices); the retired
  *                `editRequest` / `editDecision` (they hold values proposed for any note, a sale's
  *                too). An `entryEdit` or a `void` goes with the entry it names.
  *  - saleKeys    all that a `sale`, and a change of one, keeps: the pieces (`chiliAddons`: tubes
