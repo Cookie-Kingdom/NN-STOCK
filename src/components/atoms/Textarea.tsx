@@ -7,24 +7,19 @@ import { cn } from "@/lib/utils";
 
 /**
  * Multi-line control, sharing Input's variants so a note and a field match. It stays
- * vertically resizable; `compact` starts it one line high for a short note.
+ * vertically resizable, never less than two lines high.
  */
 export function Textarea({
   variant,
-  compact = false,
   className,
   ...props
-}: ComponentProps<"textarea"> &
-  ControlVariantProps & {
-    /** `.field textarea.compact-note` — one-line height, user-resizable */
-    compact?: boolean;
-  }) {
+}: ComponentProps<"textarea"> & ControlVariantProps) {
   return (
     <textarea
       className={cn(
         controlVariants({ variant }),
-        "resize-y",
-        compact && "h-11.5 min-h-11.5",
+        // Two lines, the padding and the border.
+        "min-h-[calc(2lh+1.375rem)] resize-y",
         className,
       )}
       {...props}

@@ -29,7 +29,7 @@ const state = pick<Partial<Props>>("สถานะ", {
     label: "หมายเหตุ",
     optional: true,
     hint: "แสดงในเอกสารส่งมอบ",
-    children: <Textarea compact />,
+    children: <Textarea />,
   },
 });
 

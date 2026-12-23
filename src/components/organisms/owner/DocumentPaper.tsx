@@ -78,11 +78,11 @@ function AddressSpot({
     <div className="min-w-0">
       <textarea
         aria-label={placeholder}
-        rows={1}
+        rows={2}
         placeholder={placeholder}
         className={cn(
           field,
-          "block [field-sizing:content] resize-none print:hidden",
+          "block [field-sizing:content] min-h-[calc(2lh+0.25rem+1px)] resize-none print:hidden",
         )}
         value={text}
         onChange={(event) => onChange(event.target.value)}
@@ -394,11 +394,11 @@ export function DocumentPaper({
               <td>
                 <textarea
                   aria-label={`รายการที่ ${i + 1}`}
-                  rows={1}
+                  rows={2}
                   placeholder="รายละเอียดสินค้า / บริการ"
                   className={cn(
                     cell,
-                    "block [field-sizing:content] resize-none print:hidden",
+                    "block [field-sizing:content] min-h-[calc(2lh+0.25rem)] resize-none print:hidden",
                   )}
                   value={item.name}
                   onChange={(event) => setItem(i, { name: event.target.value })}

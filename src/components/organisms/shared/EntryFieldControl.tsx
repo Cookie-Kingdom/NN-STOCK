@@ -160,8 +160,7 @@ export function EntryFieldControl({
         <Textarea
           {...control}
           onChange={onChange}
-          compact={f.key === "note"}
-          rows={f.key === "packs" ? 5 : f.key === "note" ? 1 : 3}
+          rows={f.key === "packs" ? 5 : f.key === "note" ? 2 : 3}
         />
       ) : f.options ? (
         <Combobox

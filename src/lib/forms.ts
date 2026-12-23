@@ -1216,17 +1216,17 @@ export function fields(
         /* A meat type picked (as 「จัดสรรเนื้อ」 opens it): kg from one place to another.
            After the item pair, so a label read without `when` (`fieldLabel`) stays theirs. */
         core(
+          number("qty", "น้ำหนัก", "กก.", {
+            when: (values) => !!values.meatType,
+          }),
+        ),
+        core(
           placeField(db.config, "from", "ต้นทาง", kept, {
             when: (values) => !!values.meatType,
           }),
         ),
         core(
           placeField(db.config, "to", "ปลายทาง", kept, {
-            when: (values) => !!values.meatType,
-          }),
-        ),
-        core(
-          number("qty", "น้ำหนัก", "กก.", {
             when: (values) => !!values.meatType,
           }),
         ),

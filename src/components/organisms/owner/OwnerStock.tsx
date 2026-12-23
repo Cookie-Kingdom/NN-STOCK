@@ -106,7 +106,8 @@ type Row = ProjectAsset & {
  *  `adjustStock`) and edits or deletes the moves in the
  *  notes under the table (`StockNotes`). The meat and the ingredients are on the Stock page
  *  (`OwnerMeatStock`). With `project`, that project's page: the balances and notes of its own
- *  places alone, and what was bought at its own cost. */
+ *  places alone, and what was bought at its own cost; one with no branches lists only what it
+ *  bought or was ever sent. */
 export function OwnerStock({
   ws,
   project,
@@ -219,8 +220,12 @@ export function OwnerStock({
             Object.values(held).every((n) => n.isZero()),
         };
       })
-      // A material deleted in Settings only while it has a figure or a purchase.
-      .filter((row) => !(row.material?.removed && row.unset && !row.times))
+      // A material deleted in Settings, or any on the page of a project with no daily sheets,
+      // only while it has a figure or a purchase.
+      .filter(
+        (row) =>
+          !((row.material?.removed || !branched) && row.unset && !row.times),
+      )
       // Nor, on a project's page, an item it neither bought nor holds.
       .filter(
         (row) =>
@@ -505,7 +510,9 @@ export function OwnerStock({
               >
                 {rows.length
                   ? "ไม่พบรายการที่ค้นหา"
-                  : "ยังไม่มีวัสดุบรรจุภัณฑ์ เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting"}
+                  : !branched
+                    ? "ยังไม่มีวัสดุบรรจุภัณฑ์ของโปรเจกต์นี้ จัดสรรจากคลังกลาง หรือบันทึกซื้อใน Finance ของโปรเจกต์"
+                    : "ยังไม่มีวัสดุบรรจุภัณฑ์ เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting"}
               </Cell>
             </tr>
           )}

@@ -210,6 +210,15 @@ export const Paragon: Story = {
     await expect(cooked.getAllByRole("textbox")).toHaveLength(1);
   },
 };
+/** ยังไม่มีเนื้อปรุงสุก (CM): 「จัดสรรเนื้อ」 ไม่เปิดฟอร์ม (ข้อความสีแดงอยู่ที่ shell) */
+export const NoCookedMeat: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "จัดสรรเนื้อ" }));
+    await expect(
+      within(canvasElement.ownerDocument.body).queryByRole("dialog"),
+    ).toBeNull();
+  },
+};
 export const ParagonPhone: Story = {
   ...phone,
   args: { project: "nn-x-prg" },

@@ -372,6 +372,8 @@ export const Paragon: Story = {
   parameters: { db: paragonDb },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText("฿900.00")).toBeVisible();
+    // Only what it holds or bought, not the whole list of materials.
+    await expect(canvas.getByText("2 จาก 2 รายการ")).toBeVisible();
     await expect(
       canvas.queryByRole("columnheader", { name: /คลังกลาง|สาขา|ระหว่างส่ง/ }),
     ).toBeNull();
@@ -382,6 +384,15 @@ export const Paragon: Story = {
         /คลังปลายทาง/,
       ),
     ).toHaveTextContent("Nerdnuea x Paragon");
+  },
+};
+/** โปรเจกต์ที่ยังไม่มีของ: ไม่ขึ้นรายชื่อวัสดุที่เป็น 0 บอกให้จัดสรรหรือบันทึกซื้อ */
+export const ParagonEmpty: Story = {
+  args: { project: "nn-x-prg" },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/^ยังไม่มีวัสดุบรรจุภัณฑ์ของโปรเจกต์นี้/),
+    ).toBeVisible();
   },
 };
 export const ParagonPhone: Story = {

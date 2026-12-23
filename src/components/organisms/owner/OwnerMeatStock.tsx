@@ -36,6 +36,7 @@ import {
   placeLabel,
   places,
   placesOf,
+  projectName,
   purchaseLots,
   poInfo,
   shopProject,
@@ -519,6 +520,11 @@ export function OwnerMeatStock({
               const first = manager
                 ? undefined
                 : cookedMeatTypes(db.config).find((type) => !type.removed);
+              // Without one the form would open on the materials.
+              if (!manager && !first)
+                return ws.fail(
+                  `ยังไม่มีเนื้อปรุงสุก (CM) ให้จัดสรร เพิ่มใน Settings ของ ${projectName(db.config, shopProject)} ที่ 「รายการเนื้อ」 ก่อน`,
+                );
               ws.jot({
                 kind: "transfer",
                 values: {

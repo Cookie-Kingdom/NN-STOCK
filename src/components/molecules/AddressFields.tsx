@@ -25,7 +25,7 @@ export function AddressFields({
       <Textarea
         variant="form"
         rows={2}
-        className="[field-sizing:content] min-h-19"
+        className="[field-sizing:content]"
         value={addressText(value)}
         onChange={(event) => onChange(event.target.value)}
       />
