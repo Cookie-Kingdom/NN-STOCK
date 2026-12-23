@@ -24,6 +24,7 @@ import {
   purchaseOrderRows,
   smokeOrderPrintRows,
 } from "@/components/organisms/shared/documentRows";
+import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { useLogoSrc } from "@/lib/attachment-store";
@@ -36,6 +37,7 @@ import {
   titles,
   visibleNotes,
   type Values,
+  fillRemembered,
 } from "@/lib/store";
 import { Money, Quantity, Weight } from "@/lib/units";
 
@@ -98,6 +100,7 @@ export function PoDocumentDialog({
   const [date, setDate] = useState(saved?.date ?? presetDate ?? today);
   // Changed since the last save (or since it opened on a saved note).
   const [dirty, setDirty] = useState(false);
+  const { forget } = useEntryActions(ws);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const lines = orderLines(values, kind);
   const kg = Quantity.sum(lines.map((line) => Weight.of(Number(line.rawKg))));
@@ -114,7 +117,7 @@ export function PoDocumentDialog({
     (f) => !f.when || f.when(values),
   );
   const set = (key: string, value: string) => {
-    setValues((last) => ({ ...last, [key]: value }));
+    setValues((last) => fillRemembered(db, kind, last, key, value, !!saved));
     setDirty(true);
     setError("");
   };
@@ -281,6 +284,7 @@ export function PoDocumentDialog({
             set={set}
             onFile={() => {}}
             onFileError={setError}
+            onForget={forget}
           />
         )}
       />

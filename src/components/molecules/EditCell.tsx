@@ -33,6 +33,8 @@ export function EditCell({
   clearable,
   autoFocus,
   className,
+  history,
+  onForget,
   children,
 }: {
   editing: boolean;
@@ -47,6 +49,9 @@ export function EditCell({
   clearable?: boolean;
   autoFocus?: boolean;
   className?: string;
+  /** A `combo` of names typed before (`Combobox`). */
+  history?: boolean;
+  onForget?: (value: string) => void;
   children?: ReactNode;
 }) {
   // The value as last read, not the draft: typing must not widen the cell.
@@ -67,13 +72,16 @@ export function EditCell({
       clearable={clearable}
       autoFocus={autoFocus}
       className={className}
+      history={history}
+      onForget={onForget}
     />
   );
   // The read value stays in the cell, hidden while editing, under the control that fills
   // its width: the column keeps one width whether the row is read or edited (a table's
   // `useStableColumns` holds it too). In a table the control's box is 0 high, so the row
-  // keeps the read line's height and the field spills into the cell's padding; not in a
-  // panel under the row (`data-panel`), where the fields stand in the flow.
+  // keeps the read line's height and the field spills into the cell's padding; not several
+  // `lines`, which make the row taller, nor in a panel under the row (`data-panel`), where
+  // the fields stand in the flow.
   return (
     <span
       className={cn(
@@ -101,7 +109,12 @@ export function EditCell({
         </span>
       )}
       {control && (
-        <span className="flex items-center [td_&:not([data-panel]_*)]:h-0">
+        <span
+          className={cn(
+            "flex items-center",
+            type !== "lines" && "[td_&:not([data-panel]_*)]:h-0",
+          )}
+        >
           {control}
         </span>
       )}
@@ -133,8 +146,10 @@ const widths: Record<ControlType, string> = {
 };
 
 // In a table the control fills the cell and sets no width of its own (w-0 min-w-full),
-// and its narrower inset leaves more room for the figure in a narrow column.
-const inCell = "[td_&]:w-0 [td_&]:min-w-full [td_&]:max-w-none [td_&]:px-2";
+// and its narrower inset leaves more room for the figure in a narrow column. Lower than a
+// form's, its focus ring against it, so neither reaches the row's lines.
+const inCell =
+  "[td_&]:w-0 [td_&]:min-w-full [td_&]:max-w-none [td_&]:px-2 [td_&]:py-1 [td_&]:min-h-9 [td_&]:focus:outline-offset-0";
 const fit = (type: ControlType) => cn("mt-0 min-h-10", widths[type], inCell);
 
 function Control({
@@ -149,6 +164,8 @@ function Control({
   clearable,
   autoFocus,
   className,
+  history,
+  onForget,
 }: {
   type: ControlType;
   label: string;
@@ -161,6 +178,8 @@ function Control({
   clearable?: boolean;
   autoFocus?: boolean;
   className?: string;
+  history?: boolean;
+  onForget?: (value: string) => void;
 }) {
   const shared = { "aria-label": label, autoFocus, placeholder };
   if (type === "lines")
@@ -171,9 +190,9 @@ function Control({
         className={cn(
           "mt-0",
           widths.lines,
-          "[td_&]:w-0 [td_&]:min-w-full",
-          // A row's field is one line high, as the row (resizable); a panel's is three.
-          "[td_&:not([data-panel]_*)]:h-10 [td_&:not([data-panel]_*)]:min-h-10",
+          "[td_&]:w-0 [td_&]:min-w-full [td_&]:focus:outline-offset-0",
+          // A row's field is two lines high (resizable); a panel's is three.
+          "[td_&:not([data-panel]_*)]:h-[calc(2lh+1.375rem)] [td_&:not([data-panel]_*)]:min-h-[calc(2lh+1.375rem)]",
           className,
         )}
         value={value}
@@ -211,8 +230,10 @@ function Control({
           <Combobox
             {...shared}
             // Its chevron sits in the right inset.
-            className={cn(fit(type), "[td_&]:pr-10", className)}
+            className={cn(fit(type), !history && "[td_&]:pr-10", className)}
             options={options}
+            history={history}
+            onForget={onForget}
             value={value}
             onChange={onChange}
           />

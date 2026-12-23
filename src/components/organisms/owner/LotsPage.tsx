@@ -265,7 +265,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       columns={[
         "เลขที่",
         "วันที่",
-        tab === "lot" ? "ผู้รมควัน" : "ผู้ขาย",
+        "ผู้ขาย / ผู้ให้บริการ",
         "เนื้อ",
         "ยอดเงิน",
         "การจ่ายเงิน",
@@ -273,7 +273,7 @@ export function LotsPage({ ws }: { ws: Workspace }) {
         ...(owner ? ["Archive"] : []),
       ]}
       right={["ยอดเงิน", "Archive"]}
-      wideOnly={["วันที่", "ผู้ขาย", "ผู้รมควัน", "เนื้อ", "การจ่ายเงิน"]}
+      wideOnly={["วันที่", "ผู้ขาย / ผู้ให้บริการ", "เนื้อ", "การจ่ายเงิน"]}
     >
       {items.map((item) => {
         const bill = bills.get(item.id);
@@ -355,11 +355,11 @@ export function LotsPage({ ws }: { ws: Workspace }) {
       columns={[
         "เลขที่",
         "วันที่",
-        kind === "goodsReceipt" ? "ผู้ขาย" : "ลูกค้า",
+        kind === "goodsReceipt" ? "ผู้ขาย / ผู้ให้บริการ" : "ลูกค้า",
         "ยอดเงิน",
       ]}
       right={["ยอดเงิน"]}
-      wideOnly={["วันที่", "ผู้ขาย", "ลูกค้า"]}
+      wideOnly={["วันที่", "ผู้ขาย / ผู้ให้บริการ", "ลูกค้า"]}
     >
       {saved[kind].map((e) => {
         const party = e.values.customer ?? e.values.vendor;
@@ -1171,7 +1171,7 @@ function LotHead({
             "ส่งแล้ว",
             "เหลือ",
             "หลังรมควัน",
-            "คงเหลือที่ผู้ขาย",
+            "คงเหลือที่ผู้ขาย / ผู้ให้บริการ",
             "ค่ารม",
             "ต้นทุนต่อ กก.",
           ]}
@@ -1326,7 +1326,7 @@ function LotHead({
             )}
           </Fact>
         )}
-        <Fact label="คงเหลือที่ผู้ขาย">
+        <Fact label="คงเหลือที่ผู้ขาย / ผู้ให้บริการ">
           <Kg value={info.centralKg} />
         </Fact>
       </dl>
@@ -1435,7 +1435,7 @@ function PoHead({
             : unknown}
         </Fact>
         <Fact label="น้ำหนักที่ส่งไปรมแล้ว">{info.sentKg.format()}</Fact>
-        <Fact label="เนื้อที่ฝากไว้กับผู้ขาย">
+        <Fact label="เนื้อที่ฝากไว้กับผู้ขาย / ผู้ให้บริการ">
           <Kg value={info.heldKg} />
         </Fact>
         <Fact label="PO รมควันที่ใช้เนื้อนี้">
@@ -1453,7 +1453,7 @@ function PoHead({
             "ราคา / กก.",
             "มูลค่า",
             "ส่งไปรมแล้ว",
-            "ฝากไว้กับผู้ขาย",
+            "ฝากไว้กับผู้ขาย / ผู้ให้บริการ",
           ]}
           rows={info.lines.map((line) => ({
             id: line.id,

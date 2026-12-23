@@ -74,14 +74,17 @@ export const company = (db: Database, own: Values = {}): DocumentRows => [
   ["โลโก้", db.config.logoStorageKey || db.config.logoData || ""],
 ];
 
-/** The vendor block: the contact and address typed on the note (a PO รมควัน's), else as
- *  「ผู้ขาย / ผู้ให้บริการ」 holds them, a removed row's too: an old PO still prints its own. */
-const seller = (
+/** The vendor block: the contact and address on the note, else as `config.suppliers`
+ *  keeps them: a PO saved without its own still prints them. */
+const vendorOf = (
   db: Database,
+  v: Values,
+  key: "supplier" | "smoker",
   name: string,
-  contact = "",
-  address = "",
 ): DocumentRows => {
+  const contact = v[`${key}Contact`];
+  // An old address of blank parts is none.
+  const address = addressText(v[`${key}Address`]).trim() && v[`${key}Address`];
   const known = suppliers(db.config).find(
     (row) => norm(row.name) === norm(name),
   );
@@ -126,7 +129,7 @@ export function purchaseOrderRows(db: Database, purchase: Note): DocumentRows {
   }));
   return [
     ...company(db, v),
-    ...seller(db, v.supplier ?? ""),
+    ...vendorOf(db, v, "supplier", v.supplier ?? ""),
     ["วันที่ PO", purchase.date],
     // Line 1's, as before lines; the paper's table is `paperLinesKey`.
     ["สินค้า", paper[0].name],
@@ -188,13 +191,7 @@ export function smokeOrderPrintRows(
   }));
   return [
     ...company(db, v),
-    ...seller(
-      db,
-      smokerOf(v),
-      v.smokerContact,
-      // An old address of blank parts is none.
-      addressText(v.smokerAddress).trim() && v.smokerAddress,
-    ),
+    ...vendorOf(db, v, "smoker", smokerOf(v)),
     ["วันที่ PO", v.requestedSmokeDate || order.date],
     ["กำหนดเสร็จ", v.expectedFinishedDate || "—"],
     // The print's smoke layout reads this label for the PO รมควัน number.

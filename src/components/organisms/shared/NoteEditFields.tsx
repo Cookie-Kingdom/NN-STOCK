@@ -5,12 +5,14 @@ import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { today } from "@/lib/format";
 import { dropFiltered, fieldOptions, fields, type Field } from "@/lib/forms";
 import {
+  fillRemembered,
   isNoteKind,
   skuName,
   type Actor,
   type Database,
   type Entry,
   type NoteKind,
+  type Remembered,
   type Values,
 } from "@/lib/store";
 
@@ -83,9 +85,11 @@ function NoteEditCell({
   field: f,
   edit,
   autoFocus,
+  onForget,
 }: {
   field: Field;
   edit: RowEdit;
+  onForget?: (group: Remembered, name: string) => void;
   autoFocus?: boolean;
 }) {
   const value = edit.draft[f.key] ?? "";
@@ -98,6 +102,8 @@ function NoteEditCell({
       value={value}
       onChange={(next) => edit.set(f.key, next)}
       max={f.key === "toDate" ? today() : undefined}
+      history={!!f.history}
+      onForget={f.history && onForget && ((name) => onForget(f.history!, name))}
       clearable={f.type === "date" && f.key !== "toDate"}
       placeholder={
         f.type === "time"
@@ -139,11 +145,18 @@ function NoteEditCell({
 /** A note's fields being edited in place (`inlineFields`; those the draft shows), each under its
  *  label, laid out as `NoteValues`. */
 export function NoteEditGrid({
+  db,
+  kind,
   fields: list,
   edit,
+  onForget,
 }: {
+  db: Database;
+  kind: Entry["kind"];
   fields: Field[];
   edit: RowEdit;
+  /** Takes a name out of the names suggested (`useEntryActions`' `forget`). */
+  onForget?: (group: Remembered, name: string) => void;
 }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-5 gap-y-3">
@@ -157,11 +170,11 @@ export function NoteEditGrid({
             field={f}
             edit={{
               ...edit,
-              // Another ประเภทสินค้า drops a รายการ picked of the old one.
+              // Another ประเภทสินค้า drops a รายการ picked of the old one; a name brings its details.
               set: (key, value) => {
                 const next = dropFiltered(
                   list,
-                  { ...edit.draft, [key]: value },
+                  fillRemembered(db, kind, edit.draft, key, value, true),
                   key,
                 );
                 for (const [k, v] of Object.entries(next))
@@ -169,6 +182,7 @@ export function NoteEditGrid({
               },
             }}
             autoFocus={index === 0}
+            onForget={onForget}
           />
         </div>
       ))}

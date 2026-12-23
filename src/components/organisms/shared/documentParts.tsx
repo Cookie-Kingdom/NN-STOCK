@@ -13,10 +13,12 @@ import { RECEIPT_LINES_PER_PAGE } from "@/components/molecules/DocumentPrintButt
 import { FormField } from "@/components/molecules/FormField";
 import { fullDay } from "@/components/organisms/shared/formParts";
 import { RECEIPT_CSS } from "@/components/organisms/shared/printDocumentCss";
+import { RememberedField } from "@/components/organisms/shared/RememberedField";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { latestDatabase } from "@/lib/persistence";
 import {
+  fillRemembered,
   mutate,
   receiptLines,
   titles,
@@ -24,6 +26,7 @@ import {
   type Entry,
   type NoteKind,
   type ReceiptLine,
+  type Remembered,
   type Values,
 } from "@/lib/store";
 
@@ -217,7 +220,13 @@ export function useReceiptForm(
   const [dirty, setDirty] = useState(false);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const set = (change: Values) => {
-    setValues((last) => ({ ...last, ...change }));
+    setValues((last) =>
+      Object.entries(change).reduce(
+        (next, [key, value]) =>
+          fillRemembered(ws.db, kind, next, key, value, !!saved),
+        last,
+      ),
+    );
     setDirty(true);
     setError("");
   };
@@ -236,14 +245,28 @@ export function useReceiptForm(
     ws.setToast(`${saved ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}`);
     onClose();
   };
-  /** A one-line text field of `values`. */
-  const text = (label: string, key: string, wide?: boolean) => (
+  /** A one-line text field of `values`; with `group`, a name remembered. */
+  const text = (
+    label: string,
+    key: string,
+    wide?: boolean,
+    group?: Remembered,
+  ) => (
     <FormField label={label} wide={wide}>
-      <Input
-        inputMode={key === "vatRate" ? "decimal" : undefined}
-        value={values[key] ?? ""}
-        onChange={(event) => set({ [key]: event.target.value })}
-      />
+      {group ? (
+        <RememberedField
+          ws={ws}
+          group={group}
+          value={values[key] ?? ""}
+          onChange={(next) => set({ [key]: next })}
+        />
+      ) : (
+        <Input
+          inputMode={key === "vatRate" ? "decimal" : undefined}
+          value={values[key] ?? ""}
+          onChange={(event) => set({ [key]: event.target.value })}
+        />
+      )}
     </FormField>
   );
   return {

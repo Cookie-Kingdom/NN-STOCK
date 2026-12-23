@@ -37,6 +37,7 @@ import { taxInvoiceTitles, vatModes } from "@/lib/forms";
 import { latestDatabase } from "@/lib/persistence";
 import {
   entries,
+  fillRemembered,
   kindsFor,
   mutate,
   nextNumberPreview,
@@ -181,7 +182,13 @@ export function DocumentEditor({
     setError("");
   };
   const set = (change: Values) => {
-    setValues((last) => ({ ...last, ...change }));
+    setValues((last) =>
+      Object.entries(change).reduce(
+        (next, [key, value]) =>
+          fillRemembered(ws.db, kind, next, key, value, !!saved),
+        last,
+      ),
+    );
     changed();
   };
   const number =
@@ -329,6 +336,7 @@ export function DocumentEditor({
       </Panel>
       <div className="[scrollbar-gutter:stable] overflow-x-auto rounded-md bg-surface-sunken p-4 max-md:p-2 print:overflow-visible print:bg-white print:p-0">
         <DocumentPaper
+          ws={ws}
           kind={kind}
           number={number}
           date={date}

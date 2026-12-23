@@ -53,7 +53,6 @@ import {
   materialList,
   meatTypes,
   moveConfigRow,
-  suppliers,
   mutate,
   nameTaken,
   meatStage,
@@ -63,7 +62,6 @@ import {
   restoreConfigRow,
   salesChannels,
   seed,
-  projectName,
   shopProject,
   type ConfigList,
   type Database,
@@ -71,15 +69,8 @@ import {
 } from "@/lib/store";
 import { Money } from "@/lib/units";
 
-type Section =
-  | "numbers"
-  | "channels"
-  | "categories"
-  | "meats"
-  | "suppliers"
-  | "header"
-  | "opening";
-type ListSection = "channels" | "categories" | "meats" | "suppliers";
+type Section = "numbers" | "channels" | "categories" | "meats" | "header";
+type ListSection = "channels" | "categories" | "meats";
 /** A list whose rows move, delete and come back: a list section, or 「รายการสินค้า」. */
 type OrderedList = ListSection | "products";
 type Setting = {
@@ -112,7 +103,7 @@ const header: Setting[] = [
 ];
 const logoKeys = ["logoStorageKey", "logoData", "logoName"];
 /** A list setting: the `config` key that holds it as JSON, the value that names a row, the
- *  values a row carries beside its name (`figure`: a number; `lines`: several lines), and the
+ *  values a row carries beside its name (`figure`: a number), and the
  *  id a new row gets (blueprint 1.3). */
 const lists: Record<
   ListSection,
@@ -125,7 +116,6 @@ const lists: Record<
       key: string;
       label: string;
       figure?: boolean;
-      lines?: boolean;
     }[];
     /** The column of the code the web issues a row on the save (read-only). */
     code?: string;
@@ -161,18 +151,6 @@ const lists: Record<
     // A kind of meat's id (isMeatItem).
     prefix: "meat-",
   },
-  suppliers: {
-    title: "ผู้ขาย / ผู้ให้บริการ",
-    key: "suppliers",
-    id: "id",
-    name: "ชื่อ",
-    extras: [
-      { key: "contact", label: "ผู้รับออเดอร์" },
-      { key: "address", label: "ที่อยู่", lines: true },
-    ],
-    add: "เพิ่มผู้ขาย / ผู้ให้บริการ",
-    prefix: "sup-",
-  },
 };
 const titles: Record<Section, string> = {
   numbers: "ตัวเลขสำหรับคำนวณ",
@@ -180,8 +158,6 @@ const titles: Record<Section, string> = {
   channels: lists.channels.title,
   categories: lists.categories.title,
   meats: lists.meats.title,
-  suppliers: lists.suppliers.title,
-  opening: "ยอดเงินยกมา",
 };
 /** A line under a card's title: what the list feeds, and what a change or delete does. */
 const notes: Record<
@@ -201,11 +177,7 @@ const notes: Record<
     "แต่ละช่องทางเป็นช่องยอดเงินในฟอร์มยอดขาย ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
   categories:
     "หมวดของฟอร์มจ่ายเงิน ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
-  suppliers:
-    "ใช้ในฟอร์ม PO เนื้อ PO รมควัน และจ่ายเงิน ผู้รับออเดอร์และที่อยู่พิมพ์บนใบ PO ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
   header: "หัวของใบ PO เนื้อ, PO รมควัน, Packing List และใบขนส่ง",
-  opening:
-    "เงินที่มีก่อนเริ่มใช้เว็บ ไม่นับเป็นรายรับ เข้า「ยอดยกมา」ตั้งแต่เดือนของวันที่ที่ใส่",
 };
 const Note = ({ children }: { children: ReactNode }) => (
   <p className="mx-5 mt-3 mb-1 text-caption text-text-secondary max-md:mx-4">
@@ -218,9 +190,7 @@ const rowsOf = (db: Database, section: ListSection): Values[] =>
     ? salesChannels(db.config).map((c) => ({ ...c, gp: String(c.gp) }))
     : section === "meats"
       ? meatTypes(db.config)
-      : section === "suppliers"
-        ? suppliers(db.config)
-        : payCategories(db.config);
+      : payCategories(db.config);
 /** The values a row of `section` is edited by: its name and its extras. */
 const editable = (section: ListSection, row: Values): Values => ({
   name: row.name ?? "",
@@ -236,36 +206,6 @@ const editable = (section: ListSection, row: Values): Values => ({
 // ponytail: the clock as the short id; one Owner adds one row at a time.
 const newRowId = (section: ListSection) =>
   lists[section].prefix + Date.now().toString(36);
-/** What 「ยอดเงินยกมา」 holds a row for: the company's cash, and the project's. Accounting
- *  counts both; the project's Finance only its own (`cashOpening`). */
-const openingScopes = [
-  { purpose: "company", project: "", label: "บริษัท" },
-  // Labelled by the project's name in config (projectName).
-  { purpose: "project", project: shopProject, label: "" },
-];
-const sameScope = (row: Values, scope: (typeof openingScopes)[number]) =>
-  row.purpose === scope.purpose && row.project === scope.project;
-/** `cashOpeningBalances` as stored (`mutate` checks it on the save). */
-const storedOpenings = (config: Values): Values[] => {
-  try {
-    const rows: unknown = JSON.parse(config.cashOpeningBalances || "[]");
-    if (Array.isArray(rows)) return rows;
-  } catch {}
-  return [];
-};
-/** A row per scope, as saved or empty. */
-const openingDraft = (config: Values): Values[] =>
-  openingScopes.map(
-    (scope) =>
-      storedOpenings(config).find((row) => sameScope(row, scope)) ?? {
-        id: `opening-${scope.purpose}`,
-        date: "",
-        amount: "",
-        purpose: scope.purpose,
-        project: scope.project,
-        note: "",
-      },
-  );
 /** A kind of meat's stage, coloured so raw and cooked rows read apart at a glance. */
 const StageBadge = ({ stage }: { stage: "raw" | "cooked" }) =>
   stage === "cooked" ? (
@@ -283,9 +223,8 @@ const allRows = (db: Database, list: OrderedList): Values[] =>
       }))
     : rowsOf(db, list);
 /** A list's rows as `config` stores them, or null when it holds none (the seed's or a
- *  reader's default stands) or is saved whole as read (`suppliers`, which adds the first ones). */
+ *  reader's default stands). */
 const storedRows = (db: Database, key: ConfigList): Values[] | null => {
-  if (key === "suppliers") return null;
   try {
     const rows: unknown = JSON.parse(db.config[key] ?? seed.config[key]);
     if (Array.isArray(rows)) return rows;
@@ -297,7 +236,7 @@ const idOf = (list: OrderedList, row: Values) =>
 const grid =
   "m-0 grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] items-start gap-4 p-5 max-md:p-4";
 const foot =
-  "flex flex-wrap items-center justify-center gap-x-4 px-5 pt-3 pb-4";
+  "flex flex-wrap items-center justify-center gap-x-4 p-5 max-md:p-4";
 
 function Logo({ source }: { source: string }) {
   const src = useLogoSrc(source);
@@ -360,72 +299,41 @@ export function SettingsPage({
     name: string;
   } | null>(null);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
-  /** The one row edited in place, of any table on the page, as `list:id`: a list row, a
-   *  product's name, price and cost, or a scope of 「ยอดเงินยกมา」. Saved as one `config` note
-   *  of its list as it stands now, with only this row changed. */
+  /** The one row edited in place, of any table on the page, as `list:id`. Saved as one
+   *  `config` note of its list as it stands now, with only this row changed. */
   const rowEdit = useRowEdit(
     (at, typed) => {
       const latest = latestDatabase();
       const split = at.indexOf(":");
-      const list = at.slice(0, split);
+      const section = at.slice(0, split) as ListSection;
       const id = at.slice(split + 1);
-      let input: Values;
-      if (list === "opening") {
-        const scope = openingScopes.find((x) => x.purpose === id)!;
-        const row = {
-          ...openingDraft(latest.config).find((x) => sameScope(x, scope))!,
-          date: typed.date.trim(),
-          amount: typed.amount.replace(/,/g, "").trim(),
-          note: typed.note.trim(),
-        };
-        if (!row.date !== !row.amount)
-          throw new Error("ยอดเงินยกมา: ใส่ทั้งวันที่และยอดเงิน");
-        input = {
-          cashOpeningBalances: JSON.stringify([
-            // A scope this page has no row for (another project's) stays as it is.
-            ...storedOpenings(latest.config).filter(
-              (x) => !sameScope(x, scope),
-            ),
-            // Left empty, the scope sets no balance.
-            ...(row.date ? [row] : []),
-          ]),
-        };
-      } else {
-        const section = list as ListSection;
-        const key = lists[section].id;
-        const now = rowsOf(latest, section);
-        const row = { ...typed, name: typed.name.trim() };
-        input = {
-          [lists[section].key]: JSON.stringify(
-            now.some((x) => x[key] === id)
-              ? now.map((x) => (x[key] === id ? { ...x, ...row } : x))
-              : [...now, { [key]: id, ...row }],
-          ),
-        };
-      }
+      const key = lists[section].id;
+      const now = rowsOf(latest, section);
+      const row = { ...typed, name: typed.name.trim() };
+      const input = {
+        [lists[section].key]: JSON.stringify(
+          now.some((x) => x[key] === id)
+            ? now.map((x) => (x[key] === id ? { ...x, ...row } : x))
+            : [...now, { [key]: id, ...row }],
+        ),
+      };
       return mutate(latest, account, "config", input, "", today);
     },
-    (at, typed) => {
-      const list = at.slice(0, at.indexOf(":")) as Section | "products";
+    (at) =>
       ws.setToast(
-        `บันทึกแล้ว: ${list === "products" ? typed.name.trim() : titles[list]}`,
-      );
-    },
+        `บันทึกแล้ว: ${titles[at.slice(0, at.indexOf(":")) as ListSection]}`,
+      ),
     // A name the list already holds is said as it is typed (`mutate` refuses it too).
     (at, typed) => {
       const split = at.indexOf(":");
-      const list = at.slice(0, split) as Section | "products";
-      if (list === "opening" || !(list === "products" || list in lists))
-        return "";
+      const list = at.slice(0, split) as ListSection;
       const meats = list === "meats";
-      const rows = allRows(latestDatabase(), list as OrderedList).map(
-        (row) => ({
-          id: idOf(list as OrderedList, row),
-          name: row.name,
-          removed: row.removed,
-          ...(meats && { group: meatStage(row) }),
-        }),
-      );
+      const rows = rowsOf(latestDatabase(), list).map((row) => ({
+        id: idOf(list, row),
+        name: row.name,
+        removed: row.removed,
+        ...(meats && { group: meatStage(row) }),
+      }));
       return nameTaken(
         rows,
         at.slice(split + 1),
@@ -680,23 +588,21 @@ export function SettingsPage({
             เปิดรายการ
           </Button>
         ) : (
-          (section === "numbers" || section === "header") && (
-            <SectionAction
-              section={section}
-              editing={editing}
-              message={message}
-              error={error}
-              saving={saving}
-              onCancel={() => {
-                setError("");
-                setEditing(null);
-              }}
-              onSave={save}
-              onStartEdit={(open) => {
-                if (!busy()) start(open);
-              }}
-            />
-          )
+          <SectionAction
+            section={section}
+            editing={editing}
+            message={message}
+            error={error}
+            saving={saving}
+            onCancel={() => {
+              setError("");
+              setEditing(null);
+            }}
+            onSave={save}
+            onStartEdit={(open) => {
+              if (!busy()) start(open);
+            }}
+          />
         )
       }
     >
@@ -826,7 +732,7 @@ export function SettingsPage({
             >
               <EditCell
                 editing={open}
-                type={extra.figure ? "number" : extra.lines ? "lines" : "text"}
+                type={extra.figure ? "number" : "text"}
                 label={`${extra.label} ${row.name || "ใหม่"}`}
                 value={values[extra.key] ?? ""}
                 onChange={(value) => rowEdit.set(extra.key, value)}
@@ -922,80 +828,6 @@ export function SettingsPage({
       </>
     );
   };
-  /** 「ยอดเงินยกมา」: a row per scope, its date, amount and note, each edited in place. A phone
-   *  leaves out the note column (`wideOnly`), so the scope, date, amount and its edit fit. */
-  const opening = () => (
-    <StockTable
-      columns={["ยอดของ", "วันที่", "ยอดเงิน (บาท)", "หมายเหตุ", ""]}
-      right={["ยอดเงิน (บาท)"]}
-      wideOnly={["หมายเหตุ"]}
-    >
-      {openingDraft(db.config).map((row, at) => {
-        const { purpose } = openingScopes[at];
-        const label =
-          openingScopes[at].label || projectName(db.config, shopProject);
-        const key = `opening:${purpose}`;
-        const open = rowEdit.editing(key);
-        const values = open ? rowEdit.draft : row;
-        return (
-          <tr key={label} {...rowEdit.rowProps(key)}>
-            <Cell className="font-semibold">{label}</Cell>
-            <Cell className="whitespace-nowrap">
-              <EditCell
-                editing={open}
-                type="date"
-                autoFocus
-                label={`วันที่ ${label}`}
-                max={today}
-                clearable
-                value={values.date}
-                onChange={(value) => rowEdit.set("date", value)}
-              />
-            </Cell>
-            <Cell right>
-              <EditCell
-                editing={open}
-                type="number"
-                label={`ยอดเงิน ${label}`}
-                value={values.amount}
-                onChange={(value) => rowEdit.set("amount", value)}
-              >
-                <ReadOnlyValue>
-                  {row.amount ? Money.of(Number(row.amount)).digits() : "—"}
-                </ReadOnlyValue>
-              </EditCell>
-            </Cell>
-            <Cell className="[overflow-wrap:anywhere] max-md:hidden">
-              <EditCell
-                editing={open}
-                label={`หมายเหตุ ${label}`}
-                value={values.note ?? ""}
-                onChange={(value) => rowEdit.set("note", value)}
-              />
-            </Cell>
-            <Cell right className="py-0 whitespace-nowrap">
-              <RowEditActions
-                name={`ยอดเงินยกมา ${label}`}
-                editing={open}
-                saving={rowEdit.saving}
-                error={rowEdit.error}
-                disabled={busy()}
-                onEdit={() =>
-                  rowEdit.start(key, {
-                    date: row.date,
-                    amount: row.amount,
-                    note: row.note ?? "",
-                  })
-                }
-                onSave={rowEdit.save}
-                onCancel={rowEdit.cancel}
-              />
-            </Cell>
-          </tr>
-        );
-      })}
-    </StockTable>
-  );
   const preview = (rows: { name?: string; removed?: unknown }[]) => {
     const shown = rows.filter((row) => !row.removed);
     return (
@@ -1116,9 +948,7 @@ export function SettingsPage({
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            {card("suppliers")}
             <RemovedProjects ws={ws} />
-            {card("opening", opening())}
             {card(
               "header",
               plain(
@@ -1160,20 +990,20 @@ export function SettingsPage({
           onClose={closeList}
         >
           <div className="min-h-0 overflow-y-auto">
-            <p className="m-0 px-5 pt-3 pb-4 text-body-sm text-text-secondary">
+            <p className="m-0 p-5 text-body-sm text-text-secondary max-md:p-4">
               {notes[listOpen]}
             </p>
             {error && !removing && (
               <p
                 role="alert"
-                className="m-0 px-5 pt-3 text-body-sm text-danger"
+                className="m-0 px-5 pb-5 text-body-sm text-danger max-md:px-4 max-md:pb-4"
               >
                 {error}
               </p>
             )}
             {listOpen === "products" ? (
               <>
-                <div className="flex justify-end px-5 py-3">
+                <div className="flex justify-end px-5 pb-5 max-md:px-4 max-md:pb-4">
                   <Button
                     size="sm"
                     disabled={busy()}

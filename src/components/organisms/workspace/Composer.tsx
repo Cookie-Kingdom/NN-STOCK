@@ -74,6 +74,7 @@ import {
   defaultRound,
   dispatchLines,
   entries,
+  fillRemembered,
   isProductKey,
   isRoundKind,
   productQty,
@@ -390,6 +391,7 @@ function NoteForm({
   const [files, setFiles] = useState<Record<string, File[]>>({});
   /** Storage keys of files already uploaded, so a second attempt does not upload again. */
   const uploaded = useRef(new Map<File, string>());
+  const { forget } = useEntryActions(ws);
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   /* Gift boxes are jotted for several people at once, one note each (V2-BR-04). An edit is
    * of one note, so it keeps the plain form. */
@@ -426,8 +428,12 @@ function NoteForm({
   const set = (key: string, value: string) => {
     typed.current.add(key);
     setValues((last) => {
-      // Another ประเภทสินค้า drops a รายการ picked of the old one.
-      const v = dropFiltered(allFields, { ...last, [key]: value }, key);
+      // Another ประเภทสินค้า drops a รายการ picked of the old one; a name brings its details.
+      const v = dropFiltered(
+        allFields,
+        fillRemembered(db, kind, last, key, value, !!target),
+        key,
+      );
       if (kind !== "dispatch" || key !== "lineId") return v;
       // Another line of the PO รมควัน: the kg it has left, and PO เนื้อ of its raw kind.
       if (!typed.current.has("dispatchKg")) {
@@ -652,6 +658,7 @@ function NoteForm({
                       files={files[f.key]}
                       onFile={onFile}
                       onFileError={setError}
+                      onForget={forget}
                       add={
                         kind === "expense" && f.key === "item"
                           ? {

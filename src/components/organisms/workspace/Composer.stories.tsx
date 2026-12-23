@@ -11,6 +11,7 @@ import {
   ingredientList,
   liveEntries,
   materialList,
+  forgetName,
   mutate,
   purchaseLots,
   seed,
@@ -335,54 +336,50 @@ export const ParagonIncomeReopenDark: Story = {
   globals: { theme: "dark" },
 };
 
-/** PO เนื้อ: ช่อง「ผู้ขาย」เป็นรายการให้เลือก (ค้นหาได้) จาก「ผู้ขาย / ผู้ให้บริการ」ใน Settings:
- *  Foodiva สยามมีท และ Chef House เริ่มที่ผู้ขายของ PO เนื้อใบล่าสุด (Foodiva) · ฟาร์มเนื้อเหนือถูกลบแล้ว จึงไม่อยู่ในรายการ */
-export const PurchaseSuppliers: Story = {
+/** PO เนื้อ:「ผู้ขาย / ผู้ให้บริการ」เริ่มที่ของใบล่าสุด · พิมพ์แล้วค้นชื่อที่เคยบันทึก เลือกแล้วเติมผู้รับออเดอร์ให้ ·
+ *  ฟาร์มเนื้อเหนือถูกลบจากรายการที่จำไว้ จึงไม่ขึ้น */
+export const PurchaseVendors: Story = {
   args: { open: { kind: "purchase" } },
   parameters: {
-    db: mutate(
-      sampleDb,
+    db: forgetName(
+      ["ฟาร์มเนื้อเหนือ", "ฟาร์มเนื้อสยาม"].reduce(
+        (db, supplier) =>
+          mutate(
+            db,
+            accountById("owner")!,
+            "purchase",
+            { supplier, supplierContact: "คุณวิภา" },
+            "",
+            today(),
+          ),
+        sampleDb,
+      ),
       accountById("owner")!,
-      "config",
-      {
-        suppliers: JSON.stringify([
-          { id: "foodiva", name: "Foodiva", contact: "", address: "" },
-          { id: "sup-siam", name: "สยามมีท", contact: "", address: "" },
-          {
-            id: "sup-north",
-            name: "ฟาร์มเนื้อเหนือ",
-            contact: "",
-            address: "",
-            removed: "1",
-          },
-        ]),
-      },
-      "",
+      "vendor",
+      "ฟาร์มเนื้อเหนือ",
       today(),
     ),
   },
+  play: async ({ canvas, userEvent }) => {
+    const vendor = await canvas.findByRole("combobox", {
+      name: /^ผู้ขาย \/ ผู้ให้บริการ/,
+    });
+    await expect(vendor).toHaveValue("ฟาร์มเนื้อสยาม");
+    await userEvent.clear(vendor);
+    await userEvent.type(vendor, "ฟาร์ม");
+    await expect(canvas.getAllByRole("option")).toHaveLength(1);
+    await userEvent.click(canvas.getByRole("option"));
+    await expect(canvas.getByLabelText("ผู้รับออเดอร์")).toHaveValue("คุณวิภา");
+  },
 };
 
-/** PO รมควัน:「ผู้ให้บริการ」เลือกจากรายชื่อเดียวกัน เริ่มที่โรงรมของ PO รมควันใบล่าสุด (สยามสโมค)
+/** PO รมควัน:「ผู้ขาย / ผู้ให้บริการ」ค้นจากชื่อชุดเดียวกัน เริ่มที่โรงรมของ PO รมควันใบล่าสุด (สยามสโมค)
  *  ไม่ใช่ Chef House */
 export const SmokeOrderVendor: Story = {
   args: { open: { kind: "smokeOrder" } },
   parameters: {
     db: mutate(
-      mutate(
-        sampleDb,
-        accountById("owner")!,
-        "config",
-        {
-          suppliers: JSON.stringify([
-            { id: "foodiva", name: "Foodiva" },
-            { id: "chef-house", name: "Chef House" },
-            { id: "sup-smoke", name: "สยามสโมค" },
-          ]),
-        },
-        "",
-        today(),
-      ),
+      sampleDb,
       accountById("owner")!,
       "smokeOrder",
       { smoker: "สยามสโมค", rawKg: "10" },
@@ -391,9 +388,9 @@ export const SmokeOrderVendor: Story = {
     ),
   },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByLabelText(/^ผู้ให้บริการ/)).toHaveValue(
-      "สยามสโมค",
-    );
+    await expect(
+      await canvas.findByLabelText(/^ผู้ขาย \/ ผู้ให้บริการ/),
+    ).toHaveValue("สยามสโมค");
   },
 };
 

@@ -4220,7 +4220,6 @@ describe("ผู้ขาย / ผู้ให้บริการ", () => {
       "foodiva",
       "chef-house",
     ]);
-    expect(defaults("purchase", moved).supplier).toBe("สยามมีท");
     expect(() =>
       save(seed, [
         { id: "foodiva", name: "Foodiva" },
@@ -4230,22 +4229,22 @@ describe("ผู้ขาย / ผู้ให้บริการ", () => {
     expect(suppliers(listed.config).length).toBe(4);
   });
 
-  it("the PO เนื้อ form picks a live supplier, and keeps an old one on its own note", () => {
-    const options = (kept?: Values) =>
-      fields("purchase", listed, owner, undefined, kept)
+  it("the PO เนื้อ form suggests the vendors kept, and takes any other name", () => {
+    const options = () =>
+      fields("purchase", listed, owner)
         .find((f) => f.key === "supplier")!
         .options!.map((o) => o.value);
     expect(options()).toEqual(["Foodiva", "สยามมีท", "Chef House"]);
-    expect(options({ supplier: "ร้านเก่า" })).toEqual([
-      "Foodiva",
-      "สยามมีท",
-      "Chef House",
-      "ร้านเก่า",
-    ]);
     expect(defaults("purchase", listed).supplier).toBe("Foodiva");
-    expect(() =>
-      mutate(listed, owner, "purchase", { supplier: "ฟาร์มเหนือ" }, "", day),
-    ).toThrow();
+    const other = mutate(
+      listed,
+      owner,
+      "purchase",
+      { supplier: "ร้านใหม่" },
+      "",
+      day,
+    );
+    expect(other.entries.at(-1)!.values.supplier).toBe("ร้านใหม่");
   });
 
   it("the PO document prints the chosen supplier's contact and address", () => {

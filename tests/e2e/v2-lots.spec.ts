@@ -417,7 +417,9 @@ test("PO เนื้อ: เนื้อสไลด์ is what there is to smo
   await expect(fact(detail, "Waste จากการสไลด์")).toHaveText(
     /^100 กก\.\s*\(9\.09%\)/,
   );
-  await expect(fact(detail, "เนื้อที่ฝากไว้กับผู้ขาย")).toHaveText("900 กก.");
+  await expect(
+    fact(detail, "เนื้อที่ฝากไว้กับผู้ขาย / ผู้ให้บริการ"),
+  ).toHaveText("900 กก.");
 
   // The meat waiting is on the bell and above the PO until the Owner says it was received.
   await expect(await openBell(page)).toContainText(`เนื้อรอรับ ${PO} 100 กก.`);

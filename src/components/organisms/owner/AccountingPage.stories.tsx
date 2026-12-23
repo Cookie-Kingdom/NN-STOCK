@@ -9,10 +9,7 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { seed } from "@/lib/store";
 import { today } from "@/lib/format";
-import {
-  cashOpeningDb,
-  importedAccountingDb,
-} from "../../../../.storybook/fixtures";
+import { importedAccountingDb } from "../../../../.storybook/fixtures";
 import { AccountingPage } from "./AccountingPage";
 
 const Accounting = ({ account }: { account: AccountId }) => (
@@ -90,11 +87,6 @@ export const ImportedAccounting: Story = {
       canvas.queryByText("รอยืนยันเหตุผลการโอน", { exact: true }),
     ).toBeNull();
   },
-};
-
-/** Opening 1,000 + receipts 300 - company spend 100 - staff spend 40 = 1,160; staff is still owed 40. */
-export const OpeningCash: Story = {
-  parameters: { db: cashOpeningDb(today()) },
 };
 
 /** กด 「รายรับ」 ข้างช่องค้นหา: เหลือแต่แถวรายรับ ช่องกรองใต้หัว 「รายรับ / รายจ่าย」 เปลี่ยนตาม

@@ -36,6 +36,10 @@ export type AddChoice = {
  * `onPick` gets a suggestion picked from the list in place of `onChange`, for a caller that
  * tells a pick from typed text.
  *
+ * `history`: the options are what was typed before, found as in a search box: no list on a
+ * click and no chevron, only the ones that hold the typed text. With `onForget` each row has a
+ * 「✕」 (Shift+Delete on the highlighted one) that takes it out.
+ *
  * Keyboard: arrows move, Enter picks the highlighted suggestion, Escape closes the list.
  *
  * On a touch screen the first tap lists the options without the on-screen keyboard: the
@@ -50,6 +54,8 @@ export function Combobox({
   onPick = onChange,
   strict,
   add,
+  history,
+  onForget,
   className,
   ...props
 }: Omit<ComponentProps<"input">, "value" | "onChange"> &
@@ -60,6 +66,8 @@ export function Combobox({
     onPick?: (value: string) => void;
     strict?: boolean;
     add?: AddChoice;
+    history?: boolean;
+    onForget?: (value: string) => void;
   }) {
   const id = useId();
   const control = useRef<HTMLInputElement>(null);
@@ -70,13 +78,15 @@ export function Combobox({
   );
   const text = value.trim().toLowerCase();
   const found =
-    list?.narrow && text
+    (list?.narrow || history) && text
       ? options.filter((option) =>
           [option.value, option.label ?? ""].some((s) =>
             s.toLowerCase().includes(text),
           ),
         )
-      : options;
+      : history
+        ? []
+        : options;
   const shown = add ? [...found, { value: add.label }] : found;
   const open = list !== null && shown.length > 0;
   /** On touch: the field is being focused again to bring up the keyboard. */
@@ -99,7 +109,7 @@ export function Combobox({
   const listed = list !== null;
   useEffect(() => {
     const view = window.visualViewport;
-    if (!listed || !touch || !view) return;
+    if (!listed || !touch || !view || history) return;
     const keyboard = () => window.innerHeight - view.height > 120;
     let up = keyboard();
     const onResize = () => {
@@ -111,7 +121,7 @@ export function Combobox({
     };
     view.addEventListener("resize", onResize);
     return () => view.removeEventListener("resize", onResize);
-  }, [listed, touch]);
+  }, [listed, touch, history]);
 
   const choose = (index: number) => {
     // On touch a pick ends the field: no keyboard comes up after it. Blur first: the
@@ -121,6 +131,11 @@ export function Combobox({
     if (add && index === found.length)
       return add.onAdd(value.trim(), control.current);
     if (shown[index]) onPick(shown[index].value);
+  };
+
+  const forget = (option: string) => {
+    setList({ active: -1, narrow: true });
+    onForget?.(option);
   };
 
   return (
@@ -144,7 +159,12 @@ export function Combobox({
         }
         autoComplete="off"
         value={value}
-        className={cn("mt-0 pr-10", dropdownFocus, className)}
+        className={cn(
+          "mt-0",
+          !history && "pr-10",
+          props.variant !== "paper" && dropdownFocus,
+          className,
+        )}
         onChange={(event) => {
           onChange(event.target.value);
           setList({ active: -1, narrow: true });
@@ -152,6 +172,7 @@ export function Combobox({
         onPointerDown={(event) => {
           // A tap that focuses the field lists the options, with no keyboard yet.
           if (
+            !history &&
             event.pointerType === "touch" &&
             document.activeElement !== control.current
           )
@@ -159,6 +180,7 @@ export function Combobox({
         }}
         // Not on focus: a Dialog focuses its first field as it opens.
         onClick={(event) => {
+          if (history) return;
           const el = event.currentTarget;
           if (list && el.inputMode === "none") {
             // A second tap types: iOS shows the keyboard only for a focus in the tap.
@@ -202,6 +224,15 @@ export function Combobox({
                   }
                 : { active: 0, narrow: false },
             );
+          } else if (
+            key === "Delete" &&
+            event.shiftKey &&
+            onForget &&
+            open &&
+            found[list.active]
+          ) {
+            event.preventDefault();
+            forget(found[list.active].value);
           } else if (key === "Enter" && open && list.active >= 0) {
             // Otherwise Enter is the form's, as in any text field.
             event.preventDefault();
@@ -215,29 +246,33 @@ export function Combobox({
         }}
         {...props}
       />
-      <ChevronDown
-        size={16}
-        aria-hidden
-        className={cn(
-          "pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-text-secondary transition-transform duration-(--motion-base) ease-(--ease-enter)",
-          open && "rotate-180",
-        )}
-      />
+      {!history && (
+        <ChevronDown
+          size={16}
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-text-secondary transition-transform duration-(--motion-base) ease-(--ease-enter)",
+            open && "rotate-180",
+          )}
+        />
+      )}
       {open && (
         <OptionList
           id={id}
           ref={popup}
           // The text that a pick types is the row; a label that differs (a SKU) sits beside it.
-          options={shown.map(({ value, label }) => ({
+          options={shown.map(({ value, label, detail }) => ({
             value,
+            detail,
             hint: label === value ? undefined : label,
           }))}
           value={value}
           active={list.active}
-          mark={list.narrow ? value.trim() : ""}
+          mark={list.narrow || history ? value.trim() : ""}
           inline={touch && !boxed}
           onActive={(active) => setList({ ...list, active })}
           onChoose={choose}
+          onRemove={onForget && forget}
         />
       )}
     </span>

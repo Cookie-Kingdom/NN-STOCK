@@ -1,7 +1,7 @@
 /** Figures recomputed from the entry log (stock, cost, yield, money); nothing here is stored.
  *  `today` is always a parameter (`YYYY-MM-DD`, Bangkok), so every function stays pure. */
+import { addressText } from "../address";
 import { Money, Quantity, Weight, kgUnit } from "../units";
-import { cashOpening } from "./cash-opening";
 import {
   branches,
   canChange,
@@ -52,6 +52,10 @@ import {
   type Values,
   unpack,
   normName,
+  forgottenNames,
+  rememberedKeys,
+  rememberedOf,
+  type Remembered,
 } from "./model";
 const num = (v: Values, key: string) => Number(v[key] || 0);
 export const n = num;
@@ -261,26 +265,114 @@ const poSuppliers = perLog(
         .filter(Boolean),
     ),
 );
+/** Per group, every name on a live note (`names`, the last used first; of the vendors then the ones
+ *  `config` keeps) and the last of each part jotted with it (`parts`, by `normName`). A name
+ *  forgotten (`forgetName`) is back once a later note names it. */
+const memory = perLog((db) => {
+  const notes = liveEntries(db);
+  const read = (group: Remembered) => {
+    const rows = group === "vendor" ? suppliers(db.config) : [];
+    const forgotten = forgottenNames(db.config, group);
+    const parts = new Map<string, Values>();
+    const keep = (id: string, values: Values) =>
+      parts.set(id, {
+        ...parts.get(id),
+        // An old address of blank parts is none.
+        ...Object.fromEntries(
+          Object.entries(values).filter(([, value]) =>
+            addressText(value).trim(),
+          ),
+        ),
+      });
+    for (const { name, contact, address } of rows)
+      keep(normName(name), { contact, address });
+    const used: string[] = [];
+    for (const e of notes) {
+      const keys = rememberedOf(group, e.kind);
+      if (!keys) continue;
+      const { name: key, ...rest } = keys;
+      const typed = e.values[key]?.trim();
+      const name = typed || (e.kind === "smokeOrder" ? smokerOf(e.values) : "");
+      if (!name) continue;
+      const id = normName(name);
+      keep(
+        id,
+        Object.fromEntries(
+          Object.entries(rest).map(([part, k]) => [part, e.values[k] ?? ""]),
+        ),
+      );
+      if (typed && e.at > (forgotten[id] ?? "")) used.push(typed);
+    }
+    const names = new Map<string, string>();
+    for (const name of [
+      ...used.reverse(),
+      ...live(rows).map((row) => row.name),
+      // Who pays when nobody advances the money: known before any note says so.
+      ...(group === "person" && !forgotten[normName(companyPayer)]
+        ? [companyPayer]
+        : []),
+    ])
+      if (!names.has(normName(name))) names.set(normName(name), name);
+    return { names: [...names.values()], parts };
+  };
+  return {
+    vendor: read("vendor"),
+    customer: read("customer"),
+    person: read("person"),
+  };
+});
+/** The names of `group` to suggest on any form, the last used first. */
+export const rememberedNames = (db: Database, group: Remembered) =>
+  memory(db)[group].names;
+/** What was last jotted with `name` (a vendor's `contact`, a customer's `taxId`, …), by part. */
+export const rememberedParts = (
+  db: Database,
+  group: Remembered,
+  name = "",
+): Values => memory(db)[group].parts.get(normName(name)) ?? {};
+/** `last` with `key` typed: a name remembered brings what goes with it on a note of `kind`, unless
+ *  something else was typed there. Another name empties what the last one brought, but not on a
+ *  `saved` note, where the name may only be spelled right. */
+export function fillRemembered(
+  db: Database,
+  kind: EntryKind,
+  last: Values,
+  key: string,
+  value: string,
+  saved = false,
+): Values {
+  const next = { ...last, [key]: value };
+  for (const group of Object.keys(rememberedKeys) as Remembered[]) {
+    const keys = rememberedOf(group, kind);
+    if (keys?.name !== key) continue;
+    const was = rememberedParts(db, group, last[key]);
+    const now = rememberedParts(db, group, value);
+    for (const [part, k] of Object.entries(keys))
+      if (
+        part !== "name" &&
+        (!last[k] || last[k] === was[part]) &&
+        (now[part] || !saved)
+      )
+        next[k] = now[part] ?? "";
+  }
+  return next;
+}
 /** The vendor a new PO of `kind` starts with: the one the PO of its kind jotted last names,
- *  leaving out any no longer in 「ผู้ขาย / ผู้ให้บริการ」; else the kind's first vendor, by the
- *  name its row has now; else the first in the list ("" when it is empty). */
+ *  passing over any forgotten; else the kind's first vendor ("" once forgotten). */
 export function defaultVendor(
   db: Database,
   kind: keyof typeof firstVendors,
 ): string {
-  const rows = live(suppliers(db.config));
-  const named = (name = "") =>
-    rows.find((row) => normName(row.name) === normName(name))?.name;
-  const { id, name } = firstVendors[kind];
+  const names = rememberedNames(db, "vendor");
+  const known = (name = "") =>
+    names.find((one) => normName(one) === normName(name));
   return (
     entries(db, kind)
       .map((e) =>
-        named(kind === "purchase" ? e.values.supplier : smokerOf(e.values)),
+        kind === "purchase" ? e.values.supplier : smokerOf(e.values),
       )
-      .findLast(Boolean) ??
-    rows.find((row) => row.id === id)?.name ??
-    named(name) ??
-    rows[0]?.name ??
+      .findLast(known) ??
+    known(firstVendors[kind].name) ??
     ""
   );
 }
@@ -2132,15 +2224,13 @@ export function cashBetween(
   };
 }
 /** ยอดยกมา of the period `key`, a month ("2026-11") or a year ("2026"): the money in less the money out
- *  (`cashBetween`) of every date before it, plus the opening cash balances effective through
- *  its end (`cashOpening`). Not for a day key: cashBetween would count that day too. With
- *  `project`, that project's alone, as both read it. */
+ *  (`cashBetween`) of every date before it; money held before the web is jotted as income of
+ *  an earlier month. Not for a day key: cashBetween would count that day too. With `project`,
+ *  that project's alone. */
 export function cashCarried(db: Database, key: string, project?: string) {
   // "" .. key: every date before the period's first day ("2026-11-01" > "2026-11").
   const before = cashBetween(db, "", key, project);
-  return before.received
-    .minus(before.paid)
-    .plus(cashOpening(db, `${key}~`, project));
+  return before.received.minus(before.paid);
 }
 /** V2-CAL-25: what the sales channels still owe, and the income still awaited. `channels`: a
  *  row per channel of Settings: `sold` is every sale jotted for it, after its GP (money from

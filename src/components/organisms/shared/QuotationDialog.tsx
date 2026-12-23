@@ -166,7 +166,7 @@ export function QuotationDialog({
         {text("เลขผู้เสียภาษีบริษัท", "companyTaxId")}
       </Section>
       <Section title="ลูกค้า">
-        {text("ชื่อลูกค้า", "customer")}
+        {text("ชื่อลูกค้า", "customer", false, "customer")}
         <AddressFields
           label="ที่อยู่ลูกค้า"
           value={values.customerAddress ?? ""}
@@ -187,7 +187,7 @@ export function QuotationDialog({
         {/* Full width, so the signer and the position share a row. */}
         {text("ภาษีมูลค่าเพิ่ม (%)", "vatRate", true)}
         {/* No placeholder (2026-12-11): an empty name prints a blank signature line. */}
-        {text("ชื่อผู้เสนอราคา", "signer")}
+        {text("ชื่อผู้เสนอราคา", "signer", false, "person")}
         {text("ตำแหน่ง", "signerPosition")}
       </Section>
     </DocumentDialog>

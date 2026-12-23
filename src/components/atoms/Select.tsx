@@ -11,7 +11,8 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
+import { IconButton } from "@/components/atoms/IconButton";
 import {
   controlVariants,
   type ControlVariantProps,
@@ -19,8 +20,14 @@ import {
 import { cn } from "@/lib/utils";
 
 /** One choice of a `Select` or a `Combobox`; `label` is what is shown, the value when left
- *  out. `hint` is a quiet second text at the end of its row, e.g. a SKU. */
-export type Option = { value: string; label?: string; hint?: string };
+ *  out. `hint` is a quiet second text at the end of its row, e.g. a SKU; `detail` a
+ *  second line under the label. */
+export type Option = {
+  value: string;
+  label?: string;
+  hint?: string;
+  detail?: string;
+};
 
 const labelOf = (option: Option) => option.label ?? option.value;
 
@@ -167,6 +174,7 @@ export function OptionList({
   inline = false,
   onActive,
   onChoose,
+  onRemove,
 }: {
   id: string;
   ref: RefObject<HTMLDivElement | null>;
@@ -180,6 +188,8 @@ export function OptionList({
   inline?: boolean;
   onActive: (index: number) => void;
   onChoose: (index: number) => void;
+  /** Each row ends with a 「✕」 that takes its option out of the list. */
+  onRemove?: (value: string) => void;
 }) {
   return (
     <div
@@ -191,7 +201,7 @@ export function OptionList({
         inline
           ? "absolute top-full left-0 z-50 mt-1.5 max-h-84 min-w-full"
           : "fixed inset-auto m-0",
-        "w-max max-w-[calc(100vw-1rem)] animate-fade-in [scrollbar-width:thin] [scrollbar-color:var(--color-border-strong)_transparent] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 font-normal text-popover-foreground shadow-lg",
+        "w-max max-w-[calc(100vw-1rem)] animate-fade-in [scrollbar-width:thin] [scrollbar-color:var(--color-border-strong)_transparent] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-left font-normal text-popover-foreground shadow-lg",
       )}
       // Focus stays on the control: a blur is what closes the list.
       onMouseDown={(event) => event.preventDefault()}
@@ -216,23 +226,45 @@ export function OptionList({
             onMouseMove={() => index !== active && onActive(index)}
             onClick={() => onChoose(index)}
           >
-            {at < 0 ? (
-              <span>{label}</span>
-            ) : (
-              <span className={cn(!chosen && "text-text-secondary")}>
-                {label.slice(0, at)}
-                <span className="font-medium text-text-primary">
-                  {label.slice(at, at + mark.length)}
+            <span className="min-w-0">
+              {at < 0 ? (
+                <span>{label}</span>
+              ) : (
+                <span className={cn(!chosen && "text-text-secondary")}>
+                  {label.slice(0, at)}
+                  <span className="font-medium text-text-primary">
+                    {label.slice(at, at + mark.length)}
+                  </span>
+                  {label.slice(at + mark.length)}
                 </span>
-                {label.slice(at + mark.length)}
-              </span>
-            )}
+              )}
+              {option.detail && (
+                <span className="block max-w-80 truncate text-caption font-normal text-text-secondary">
+                  {option.detail}
+                </span>
+              )}
+            </span>
             {option.hint && (
               <span className="ml-auto shrink-0 text-caption font-normal text-text-secondary tabular-nums">
                 {option.hint}
               </span>
             )}
             {chosen && <Check size={16} aria-hidden className="shrink-0" />}
+            {onRemove && (
+              <IconButton
+                size="sm"
+                tone="danger"
+                tabIndex={-1}
+                label={`ลบ ${label} จากรายการที่จำไว้`}
+                icon={<X size={16} />}
+                className="-my-1"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  event.preventDefault();
+                  onRemove(option.value);
+                }}
+              />
+            )}
           </div>
         );
       })}

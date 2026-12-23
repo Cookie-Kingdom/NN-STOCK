@@ -2,6 +2,12 @@
 
 import { useLayoutEffect, useRef } from "react";
 
+/** As laid out: a dialog still scaling in (`animate-scale-in`) would shrink a `getBoundingClientRect`. */
+const sizeOf = (el: Element) => {
+  const { width, height } = getComputedStyle(el);
+  return { width: parseFloat(width) || 0, height: parseFloat(height) || 0 };
+};
+
 /**
  * Keeps a table's columns, and the open row's height, as they were read while a row is
  * edited in place (a `tr` with `data-editing`, from `useRowEdit`'s `rowProps`): the fields
@@ -25,12 +31,10 @@ export function useStableColumns<T extends HTMLTableElement>() {
       table.style.removeProperty("table-layout");
       table.style.removeProperty("width");
       for (const cell of cells) cell.style.removeProperty("width");
-      widths.current = [table, ...cells].map(
-        (el) => el.getBoundingClientRect().width,
-      );
+      widths.current = [table, ...cells].map((el) => sizeOf(el).width);
       for (const row of table.tBodies[0]?.rows ?? []) {
         row.style.removeProperty("height");
-        heights.current.set(row, row.getBoundingClientRect().height);
+        heights.current.set(row, sizeOf(row).height);
       }
       return;
     }
@@ -56,9 +60,7 @@ export function useStableColumns<T extends HTMLTableElement>() {
     const observer = new ResizeObserver(() => {
       const cells = table.tHead?.rows[0]?.cells;
       if (!cells || table.style.tableLayout === "fixed") return;
-      widths.current = [table, ...cells].map(
-        (el) => el.getBoundingClientRect().width,
-      );
+      widths.current = [table, ...cells].map((el) => sizeOf(el).width);
     });
     observer.observe(table);
     return () => observer.disconnect();

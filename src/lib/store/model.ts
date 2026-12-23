@@ -488,7 +488,7 @@ export type Material = {
 } & Removed;
 type PayCategory = { id: string; name: string } & Removed;
 /** The two vendors the shop started with, by the PO kind each is the first default of
- *  (`defaultVendor`). Always in the list (`suppliers`), renamed or deleted like any other. */
+ *  (`defaultVendor`). Always kept (`suppliers`), forgotten like any other. */
 export const firstVendors = {
   purchase: { id: "foodiva", name: "Foodiva" },
   smokeOrder: { id: "chef-house", name: "Chef House" },
@@ -720,21 +720,20 @@ export const rawMeatTypes = (config: Values) =>
   meatTypes(config).filter((type) => type.stage === "raw");
 export const cookedMeatTypes = (config: Values) =>
   meatTypes(config).filter((type) => type.stage === "cooked");
-/** A row of 「ผู้ขาย / ผู้ให้บริการ」 (`config.suppliers`): a PO เนื้อ's `supplier` and a PO รมควัน's
- *  `smoker` pick one by `name`, and the PO's document prints the `contact` and `address`. The
- *  `firstVendors` stay in the list (deleted or not, renamable); one added later is `sup-<id>`. */
+/** A vendor kept in `config.suppliers`: the `firstVendors`, one of the list Settings had until
+ *  2026-12-23 (its `contact` and `address` still print on its POs), or a name forgotten
+ *  (`forgetName`: `removed` is when). Every other name is remembered from the notes
+ *  (`rememberedNames`). */
 export type Supplier = {
   id: string;
   name: string;
   contact: string;
   address: string;
 } & Removed;
-/** 「ผู้ขาย / ผู้ให้บริการ」 in its saved order. A list saved without one of the `firstVendors`
+/** The vendors kept in `config`, in their saved order. A list saved without one of the `firstVendors`
  *  still reads with it (Foodiva first, Chef House last), unless a row goes by its name. A row
  *  saved before the list has no `contact` / `address`: Foodiva's are the settings kept before
- *  it (`foodivaContact`, `foodivaAddress`).
- *  shortcut: notes keep the supplier's name, so a rename does not reach past notes; key them
- *  by id if that matters. */
+ *  it (`foodivaContact`, `foodivaAddress`). */
 export const suppliers = (config: Values): Supplier[] => {
   const { purchase: foodiva, smokeOrder: chefHouse } = firstVendors;
   const read = (row: Values): Supplier => {
@@ -748,7 +747,7 @@ export const suppliers = (config: Values): Supplier[] => {
       address: String(
         row.address ?? (legacy ? config.foodivaAddress : "") ?? "",
       ),
-      ...removedOf(row),
+      ...(row.removed && { removed: String(row.removed) }),
     };
   };
   const rows = list(config, "suppliers")
@@ -762,6 +761,71 @@ export const suppliers = (config: Values): Supplier[] => {
       ? []
       : [read(vendor)];
   return [...lacking(foodiva), ...rows, ...lacking(chefHouse)];
+};
+/** What the forms remember from the notes, as a browser fills in a form: a name of each group and
+ *  what goes with it. By kind of note, the key of the `name` and of each part remembered with it. */
+export const rememberedKeys = {
+  vendor: {
+    purchase: {
+      name: "supplier",
+      contact: "supplierContact",
+      address: "supplierAddress",
+    },
+    smokeOrder: {
+      name: "smoker",
+      contact: "smokerContact",
+      address: "smokerAddress",
+    },
+    pay: { name: "supplier" },
+    expense: { name: "vendor" },
+  },
+  customer: {
+    quotation: {
+      name: "customer",
+      taxId: "customerTaxId",
+      address: "customerAddress",
+    },
+    taxInvoice: {
+      name: "customer",
+      taxId: "customerTaxId",
+      address: "customerAddress",
+    },
+    income: { name: "customer" },
+  },
+  person: {
+    pay: { name: "payer" },
+    sale: { name: "payer" },
+    expense: { name: "payer" },
+    daily: { name: "reporter" },
+    quotation: { name: "signer", position: "signerPosition" },
+    taxInvoice: { name: "signer", position: "signerPosition" },
+    dispatch: { name: "driverName", phone: "driverPhone" },
+    return: { name: "driverName", phone: "driverPhone" },
+  },
+} satisfies Record<
+  string,
+  Partial<Record<EntryKind, { name: string } & Values>>
+>;
+export type Remembered = keyof typeof rememberedKeys;
+/** The keys of group `group` on a note of `kind`, if it names one. */
+export const rememberedOf = (group: Remembered, kind: EntryKind) =>
+  (
+    rememberedKeys[group] as Partial<
+      Record<EntryKind, { name: string } & Values>
+    >
+  )[kind];
+/** When each name of `group` was forgotten (`forgetName`), by `normName`: a vendor's on its row of
+ *  `suppliers`, the others' in `config.forgotten`. */
+export const forgottenNames = (config: Values, group: Remembered): Values => {
+  if (group === "vendor")
+    return Object.fromEntries(
+      suppliers(config).map((row) => [normName(row.name), row.removed ?? ""]),
+    );
+  try {
+    return JSON.parse(config.forgotten ?? "{}")?.[group] ?? {};
+  } catch {
+    return {};
+  }
 };
 /** The kind of meat of a PO เนื้อ or a Lot รมควัน (`values.meatType`); one saved before the
  *  list is of `meat`. */
@@ -1035,7 +1099,12 @@ export const lastCode = (
     ].map((code) => codeNumber(prefix, code)),
   );
 /** A row of a Settings list, as the name checks read it. */
-type NamedRow = { id: string; name: string; removed?: unknown; group?: string };
+type NamedRow = {
+  id: string;
+  name: string;
+  removed?: unknown;
+  group?: string;
+};
 /** A name as matched: trimmed, case-insensitive. */
 export const normName = (name = "") => name.trim().toLowerCase();
 /** Why row `id` of `rows` may not go by `name`: another row of the list already does

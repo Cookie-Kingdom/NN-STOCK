@@ -81,6 +81,7 @@ export {
   meatTypeName,
   type Supplier,
   suppliers,
+  type Remembered,
   smokerOf,
   payCategories,
   payrollCategory,
@@ -155,6 +156,9 @@ export {
   wasteWeek,
   pendingTransfers,
   supplierBalances,
+  rememberedNames,
+  rememberedParts,
+  fillRemembered,
   ownerOf,
   projectsOf,
   advances,
@@ -205,6 +209,7 @@ export {
   adjustStock,
   renameLot,
   deleteLot,
+  forgetName,
   undoGroup,
   moveConfigRow,
   restoreConfigRow,
@@ -212,4 +217,3 @@ export {
   purgeConfigRow,
   type ConfigList,
 } from "./store/mutate";
-export { cashOpening } from "./store/cash-opening";

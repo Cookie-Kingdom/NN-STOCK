@@ -8,11 +8,9 @@ import {
   ledgerSummary,
   meatTypes,
   mutate,
-  purgeBlock,
   renameLot,
   seed,
   supplierBalances,
-  suppliers,
   type Actor,
 } from "@/lib/store";
 import { Money } from "@/lib/units";
@@ -102,50 +100,6 @@ test("editing a cooked stock adjustment to a material releases its old meat code
     item: "กล่องบรรจุ",
     sku: "MAT-0001",
   });
-});
-
-test("an expense vendor blocks purging its supplier until the expense is voided", () => {
-  let db = mutate(
-    seed,
-    owner,
-    "config",
-    {
-      suppliers: JSON.stringify([
-        ...suppliers(seed.config),
-        { id: "vendor-test", name: "Vendor test" },
-      ]),
-    },
-    "",
-    day,
-  );
-  db = mutate(
-    db,
-    owner,
-    "expense",
-    { item: "กล่องบรรจุ", vendor: "Vendor test", amount: "10" },
-    "",
-    day,
-  );
-  const expense = db.entries.at(-1)!;
-  db = mutate(
-    db,
-    owner,
-    "config",
-    {
-      suppliers: JSON.stringify(
-        suppliers(db.config).map((row) =>
-          row.id === "vendor-test" ? { ...row, removed: "1" } : row,
-        ),
-      ),
-    },
-    "",
-    day,
-  );
-  expect(purgeBlock(db, "suppliers", "vendor-test")).toMatch(
-    /มีบันทึก 1 รายการ/,
-  );
-  db = mutate(db, owner, "void", { targetId: expense.id }, "", day);
-  expect(purgeBlock(db, "suppliers", "vendor-test")).toBeUndefined();
 });
 
 test.each([

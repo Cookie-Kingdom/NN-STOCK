@@ -139,7 +139,7 @@ const columns: Column[] = [
   },
   // Who was paid, or on a รายรับ row who paid (the income form's รับจาก).
   {
-    name: "ผู้ขาย / รับจาก",
+    name: "ผู้ขาย / ผู้ให้บริการ",
     hide: "md",
     filter: "pick",
     values: (row) => [row.vendor],
@@ -192,7 +192,6 @@ const columns: Column[] = [
 /** The columns a Manager has: no direction (every row it receives is money out) and no name
  *  that speaks of money in. */
 const outNames: Record<string, string> = {
-  "ผู้ขาย / รับจาก": "ผู้ขาย",
   "ยอดรับ / จ่ายจริง": "ยอดจ่ายจริง",
 };
 const outColumns = columns
@@ -457,7 +456,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
         <td className={cn(td, "min-w-36", hideOf["รายละเอียด / สเปก"])}>
           {row.detail || none}
         </td>
-        <td className={cn(td, hideOf["ผู้ขาย / รับจาก"])}>
+        <td className={cn(td, hideOf["ผู้ขาย / ผู้ให้บริการ"])}>
           {row.vendor || none}
         </td>
         <td className={cn(td, "whitespace-nowrap", hideOf["รายการของ"])}>
@@ -606,7 +605,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             type="search"
             variant="filter"
             aria-label="ค้นหา"
-            placeholder="ค้นหารายการ ประเภท ผู้ขาย เลขอ้างอิง หรือ SKU"
+            placeholder="ค้นหารายการ ประเภท ผู้ขาย / ผู้ให้บริการ เลขอ้างอิง หรือ SKU"
             className="min-w-64 flex-1 max-md:basis-full"
             value={search}
             onChange={(event) => setSearch(event.target.value)}

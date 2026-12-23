@@ -66,6 +66,36 @@ export const WithLabels: Story = {
   },
 };
 
+const onForget = fn();
+/** `history`: names typed before, as a browser fills in a form. A click lists nothing; typing finds
+ *  the names that hold the text, each over its `detail`. 「✕」 (or Shift+Delete) forgets one. */
+export const History: Story = {
+  args: {
+    history: true,
+    onForget,
+    placeholder: undefined,
+    options: [
+      { value: "ร้านกอไก่", label: "ร้านกอไก่", detail: "คุณเอ · 99 สีลม" },
+      { value: "ร้านขอไข่", label: "ร้านขอไข่" },
+      { value: "Foodiva", label: "Foodiva" },
+    ],
+  },
+  play: async ({ canvas, userEvent }) => {
+    const input = canvas.getByRole("combobox");
+    await userEvent.click(input);
+    await expect(canvas.queryAllByRole("option")).toHaveLength(0);
+    await userEvent.type(input, "ร้าน");
+    await expect(canvas.getAllByRole("option")).toHaveLength(2);
+    await expect(canvas.getByText("คุณเอ · 99 สีลม")).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "ลบ ร้านขอไข่ จากรายการที่จำไว้" }),
+    );
+    await expect(onForget).toHaveBeenCalledWith("ร้านขอไข่");
+    await expect(input).toHaveValue("ร้าน");
+  },
+};
+export const HistoryDark: Story = { ...History, globals: { theme: "dark" } };
+
 /** `SearchSelect`: a Select that is searched. The value is the option's id, the field reads
  *  its label; type "ถุง" or "0012" and pick, or type junk and leave: the choice stands. */
 export const Search: Story = {

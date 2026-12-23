@@ -70,7 +70,7 @@ export function NoteRow({
 }) {
   const [open, setOpen] = useState(false);
   const { db, account } = ws;
-  const { remove } = useEntryActions(ws);
+  const { remove, forget } = useEntryActions(ws);
   const own = useNoteEdit(ws);
   const edit = shared ?? own;
   const editing = edit.editing(e.id);
@@ -147,7 +147,13 @@ export function NoteRow({
       {open && (
         <div className="flex animate-fade-in flex-col gap-3 px-5 pt-1 pb-5 max-md:px-4 md:pl-19">
           {editing && inline ? (
-            <NoteEditGrid fields={inline} edit={edit} />
+            <NoteEditGrid
+              db={db}
+              kind={e.kind}
+              fields={inline}
+              edit={edit}
+              onForget={forget}
+            />
           ) : (
             <NoteValues entry={e} ws={ws} />
           )}

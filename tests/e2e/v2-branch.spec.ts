@@ -120,7 +120,7 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
     "ระหว่างส่ง",
     "รวม",
     "สถานะ",
-    "ผู้ขาย",
+    "ผู้ขาย / ผู้ให้บริการ",
     "วันที่ซื้อล่าสุด",
     "จำนวนซื้อ",
     "แก้ไข",

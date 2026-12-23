@@ -94,6 +94,8 @@ test("Accounting: an uploaded attachment survives reload with its name and bytes
       buffer: bytes,
     });
   await save(page);
+  // The page switches before its URL does: a reload must not land on the page before it.
+  await expect(page).toHaveURL(/\/accounting$/);
   await page.reload();
   const receipt = cells(page, "Attachment regression");
   await expect(receipt.nth(12)).toHaveText("+฿50.00");
@@ -147,7 +149,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
     "ประเภทสินค้า",
     "รายการ",
     "รายละเอียด / สเปก",
-    "ผู้ขาย / รับจาก",
+    "ผู้ขาย / ผู้ให้บริการ",
     "รายการของ",
     "Project",
     "จำนวนซื้อ",

@@ -61,9 +61,9 @@ export const Filled: Story = {
   play: async () => {
     const body = within(document.body);
     const dialog = within(await body.findByRole("dialog"));
-    await expect(dialog.getByLabelText("ชื่อผู้ขาย")).toHaveValue(
-      sampleDb.config.companyName,
-    );
+    await expect(
+      dialog.getByLabelText("ชื่อผู้ขาย / ผู้ให้บริการ"),
+    ).toHaveValue(sampleDb.config.companyName);
     await expect(dialog.getByLabelText("ภาษีมูลค่าเพิ่ม (%)")).toHaveValue("7");
     await expect(body.getByRole("dialog").textContent).not.toContain("(ถ้ามี)");
     await userEvent.type(dialog.getByLabelText("รายการ"), "เนื้อวัวส่วนอก");

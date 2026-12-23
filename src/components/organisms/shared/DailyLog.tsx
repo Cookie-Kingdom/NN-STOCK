@@ -92,7 +92,7 @@ function Row({
 }) {
   const [open, setOpen] = useState(false);
   const { db, account } = ws;
-  const { remove, confirmRemove, undo } = useEntryActions(ws);
+  const { remove, confirmRemove, undo, forget } = useEntryActions(ws);
   const { entry: e, note, action } = row;
   const own = account.role === "branch";
   const title = titles[note.kind] || note.kind;
@@ -237,7 +237,13 @@ function Row({
                 </div>
               )}
               {editing && inline ? (
-                <NoteEditGrid fields={inline} edit={edit} />
+                <NoteEditGrid
+                  db={db}
+                  kind={current!.kind}
+                  fields={inline}
+                  edit={edit}
+                  onForget={forget}
+                />
               ) : (
                 Object.keys(note.values).length > 0 && (
                   <NoteValues entry={note} ws={ws} />

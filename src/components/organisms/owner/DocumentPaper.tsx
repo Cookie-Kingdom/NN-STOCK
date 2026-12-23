@@ -1,14 +1,18 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { controlVariants } from "@/components/atoms/Input";
 import { addressHtml } from "@/components/molecules/DocumentPrintButton";
 import { sizeText } from "@/components/molecules/FileUploadField";
+import { RememberedField } from "@/components/organisms/shared/RememberedField";
+import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { addressText } from "@/lib/address";
 import { dateLabel } from "@/lib/format";
 import {
   documentTotals,
   lineAmount,
   type ReceiptLine,
+  type Remembered,
   type Values,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -30,9 +34,8 @@ export const blankLine: ReceiptLine = {
   price: "",
 };
 
-/** A borderless field on the paper: a dashed line under it on screen, nothing in print. */
-const field =
-  "w-full min-w-0 border-0 border-b border-dashed border-slate-300 bg-transparent px-0 py-0.5 text-inherit outline-none placeholder:text-slate-400 focus:border-solid focus:border-indigo-600 print:border-transparent print:placeholder:text-transparent";
+/** A borderless field on the paper. */
+const field = controlVariants({ variant: "paper" });
 /** A cell's field: no line at all. */
 const cell =
   "w-full min-w-0 border-0 bg-transparent px-0 py-0.5 text-inherit outline-none placeholder:text-slate-400 print:placeholder:text-transparent";
@@ -136,6 +139,7 @@ function NoteBox({
  * left out of print. Figures come from `documentTotals`.
  */
 export function DocumentPaper({
+  ws,
   kind,
   number,
   date,
@@ -151,6 +155,7 @@ export function DocumentPaper({
   setSignature,
   signatureError,
 }: {
+  ws: Workspace;
   kind: PaperKind;
   number: string;
   date: string;
@@ -186,6 +191,24 @@ export function DocumentPaper({
       onChange={(event) => set({ [key]: event.target.value })}
     />
   );
+  /** `input` of a name remembered: what goes with it is filled in by `set`. */
+  const nameInput = (
+    group: Remembered,
+    key: string,
+    placeholder: string,
+    className: string,
+  ) => (
+    <RememberedField
+      ws={ws}
+      group={group}
+      variant="paper"
+      aria-label={placeholder}
+      className={className}
+      placeholder={placeholder}
+      value={v(key)}
+      onChange={(next) => set({ [key]: next })}
+    />
+  );
   const setItem = (at: number, change: Partial<ReceiptLine>) =>
     setItems(
       items.map((item, i) => (i === at ? { ...item, ...change } : item)),
@@ -208,7 +231,7 @@ export function DocumentPaper({
     : [
         [
           "ลูกค้า (Customer):",
-          input("customer", "ชื่อลูกค้า / บริษัท", "font-bold"),
+          nameInput("customer", "customer", "ชื่อลูกค้า / บริษัท", "font-bold"),
         ],
         [
           "ที่อยู่ (Address):",
@@ -555,13 +578,12 @@ export function DocumentPaper({
                   />
                 )}
               </div>
-              <input
-                aria-label="ชื่อผู้ลงนาม"
-                placeholder="ชื่อผู้ลงนาม"
-                className={cn(field, "text-center font-bold")}
-                value={v("signer")}
-                onChange={(event) => set({ signer: event.target.value })}
-              />
+              {nameInput(
+                "person",
+                "signer",
+                "ชื่อผู้ลงนาม",
+                "text-center font-bold",
+              )}
               <div
                 className={cn(
                   "flex items-baseline justify-center text-[11px] text-slate-500",

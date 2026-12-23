@@ -155,14 +155,14 @@ export function GoodsReceiptDialog({
           onDate={form.setDate}
         />
       </Section>
-      <Section title="ผู้ขาย">
-        {text("ชื่อผู้ขาย", "vendor")}
+      <Section title="ผู้ขาย / ผู้ให้บริการ">
+        {text("ชื่อผู้ขาย / ผู้ให้บริการ", "vendor")}
         <AddressFields
-          label="ที่อยู่ผู้ขาย"
+          label="ที่อยู่ผู้ขาย / ผู้ให้บริการ"
           value={values.vendorAddress ?? ""}
           onChange={(next) => set({ vendorAddress: next })}
         />
-        {text("โทรผู้ขาย", "vendorPhone")}
+        {text("โทรผู้ขาย / ผู้ให้บริการ", "vendorPhone")}
       </Section>
       <Section title="อ้างอิง">
         {text("เลขที่ใบสั่งซื้อ", "poNumber")}

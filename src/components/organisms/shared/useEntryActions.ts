@@ -10,12 +10,14 @@ import {
   saveDatabaseOrConflict,
 } from "@/lib/persistence";
 import {
+  forgetName,
   mutate,
   titles,
   undoGroup,
   type Actor,
   type Database,
   type Entry,
+  type Remembered,
   type Values,
 } from "@/lib/store";
 
@@ -111,5 +113,11 @@ export function useEntryActions(
     );
     if (saved) ws.setToast(`เลิกทำแล้ว: ${title}`);
   };
-  return { remove, confirmRemove, undo };
+  /** Takes a name out of the ones a form suggests; the Owner's alone, who keeps `config`. */
+  const forget =
+    ws.account.role === "owner"
+      ? (group: Remembered, name: string) =>
+          void save((db) => forgetName(db, ws.account, group, name, today()))
+      : undefined;
+  return { remove, confirmRemove, undo, forget };
 }

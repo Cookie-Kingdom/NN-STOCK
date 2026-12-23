@@ -7,7 +7,6 @@
  *  (V2-RUL-02); nothing else is checked or warned. */
 import { fields, type Field } from "../forms";
 import { retainedAccounting } from "./imported-accounting";
-import { cashOpeningBalances } from "./cash-opening";
 import { dateLabel, today } from "../format";
 import { Money, Quantity, Weight, kgUnit } from "../units";
 import { newId } from "../id";
@@ -26,6 +25,7 @@ import {
   isIngredientItem,
   products,
   listNameError,
+  normName,
   branches,
   changeKinds,
   editLockedKeys,
@@ -57,6 +57,8 @@ import {
   seed,
   shopProject,
   suppliers,
+  forgottenNames,
+  type Remembered,
   type Actor,
   type Database,
   type Entry,
@@ -897,9 +899,6 @@ function withSlugs(db: Database, value: string) {
  *  readable. `before` is the settings it is saved over (the material list as it stands): a row
  *  added or renamed must not take a name its list holds (`listNameError`). */
 function checkConfig(v: Values, before: Values) {
-  if (v.cashOpeningBalances !== undefined)
-    for (const opening of cashOpeningBalances(v.cashOpeningBalances))
-      checkDay(opening.date);
   const amount = (value: unknown) =>
     Number.isFinite(decimal(String(value ?? "")));
   const figure = "ใส่เป็นตัวเลข 0 ขึ้นไป";
@@ -2217,13 +2216,12 @@ export function undoGroup(
 }
 
 /** The Settings lists `moveConfigRow` / `restoreConfigRow` change, by `config` key. */
-export type ConfigList = keyof typeof settingLists | "products";
+export type ConfigList =
+  Exclude<keyof typeof settingLists, "suppliers"> | "products";
 /** A list as it stands now, as saved: the material list with the branches' rows laid over. */
 function listRows(db: Database, key: ConfigList): Values[] {
   if (key === "materialList")
     return materialList(db).map((m) => ({ ...m }) as unknown as Values);
-  // With the first vendors a list saved before them lacks.
-  if (key === "suppliers") return suppliers(db.config);
   if (key === "products" && !db.config.products)
     return products(db.config).map(
       (p) =>
@@ -2306,18 +2304,49 @@ export const restoreConfigRow = (
     date,
   );
 
+/** `name` of `group` no longer suggested (`rememberedNames`) until a later note names it; its notes
+ *  stand. */
+export function forgetName(
+  db: Database,
+  by: Actor,
+  group: Remembered,
+  name: string,
+  date: string,
+): Database {
+  const removed = new Date().toISOString();
+  const save = (input: Values) => mutate(db, by, "config", input, "", date);
+  if (group !== "vendor")
+    return save({
+      forgotten: JSON.stringify({
+        customer: forgottenNames(db.config, "customer"),
+        person: forgottenNames(db.config, "person"),
+        [group]: {
+          ...forgottenNames(db.config, group),
+          [normName(name)]: removed,
+        },
+      }),
+    });
+  const rows = suppliers(db.config);
+  const same = (row: Values) => normName(row.name) === normName(name);
+  return save({
+    suppliers: JSON.stringify(
+      rows.some(same)
+        ? rows.map((row) => (same(row) ? { ...row, removed } : row))
+        : [...rows, { id: `sup-${Date.now().toString(36)}`, name, removed }],
+    ),
+  });
+}
+
 /** The rows old rules hang on (checkConfig): never deleted for good. */
 const fixedRows: Partial<Record<ConfigList, string[]>> = {
   meatTypes: [meatItem],
-  suppliers: Object.values(firstVendors).map((vendor) => vendor.id),
   salesChannels: ["lineMan"],
   products: [boxProduct],
   payCategories: payCategories(seed.config).map((c) => c.id),
   projects: [shopProject],
 };
-/** What names project `slug`: a live note's `project` or place (`from`, `to`, `warehouse`), an
- *  edit's old or new one (`from.project`, `to.project`, …, kept in the history) and an opening
- *  cash balance (`cashOpeningBalances`). */
+/** What names project `slug`: a live note's `project` or place (`from`, `to`, `warehouse`), and an
+ *  edit's old or new one (`from.project`, `to.project`, …, kept in the history). */
 const projectUses = (db: Database, slug: string) => {
   const names = (v: Values, prefix = "") =>
     ["project", "from", "to", "warehouse"].some(
@@ -2330,9 +2359,6 @@ const projectUses = (db: Database, slug: string) => {
       (e) =>
         e.kind === "entryEdit" &&
         (names(e.values, "from.") || names(e.values, "to.")),
-    ).length +
-    cashOpeningBalances(db.config.cashOpeningBalances ?? "[]").filter(
-      (row) => row.project === slug,
     ).length
   );
 };
@@ -2355,9 +2381,8 @@ const notesNaming = (db: Database, tokens: string[]) =>
 const inUse = (n: number) =>
   `ลบถาวรไม่ได้: มีบันทึก ${n} รายการที่ใช้รายการนี้อยู่`;
 /** Why row `id` of Settings list `key` cannot be deleted for good, or undefined: it must be
- *  deleted (`removed`) first, not a row old rules hang on, named on no live note (a seller by
- *  its name, on a note's `supplier` or `smoker` or an expense's `vendor`), and no product's
- *  component. */
+ *  deleted (`removed`) first, not a row old rules hang on, named on no live note, and no
+ *  product's component. */
 export function purgeBlock(
   db: Database,
   key: ConfigList,
@@ -2366,29 +2391,14 @@ export function purgeBlock(
   const row = listRows(db, key).find((row) => row[rowKey(key)] === id);
   if (!row) return "ไม่พบแถวนี้ในรายการ";
   if (!row.removed) return "ลบรายการนี้ก่อน จึงลบถาวรได้";
-  if (
-    fixedRows[key]?.includes(id) ||
-    // A row by a first vendor's name stands in for it (suppliers): dropped, that one is back.
-    (key === "suppliers" &&
-      Object.values(firstVendors).some((v) => norm(v.name) === norm(row.name)))
-  )
-    return "รายการตั้งต้น ลบถาวรไม่ได้";
+  if (fixedRows[key]?.includes(id)) return "รายการตั้งต้น ลบถาวรไม่ได้";
   const used =
-    key === "suppliers"
-      ? liveEntries(db).filter(
-          (e) =>
-            e.kind !== "config" &&
-            (norm(e.values.supplier) === norm(row.name) ||
-              norm(e.values.smoker) === norm(row.name) ||
-              (e.kind === "expense" &&
-                norm(e.values.vendor) === norm(row.name))),
-        ).length
-      : key === "projects"
-        ? projectUses(db, id)
-        : notesNaming(
-            db,
-            [id, key === "products" ? "" : row.sku || row.code].filter(Boolean),
-          );
+    key === "projects"
+      ? projectUses(db, id)
+      : notesNaming(
+          db,
+          [id, key === "products" ? "" : row.sku || row.code].filter(Boolean),
+        );
   if (used) return inUse(used);
   const product = products(db.config).find((p) => p.items.has(id));
   if (key !== "products" && product)

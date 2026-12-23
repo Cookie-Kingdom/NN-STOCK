@@ -10,7 +10,6 @@ import {
   restoreConfigRow,
   salesChannels,
   seed,
-  suppliers,
   type Actor,
   type Database,
   type Values,
@@ -55,14 +54,10 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       salesChannels: JSON.stringify([
         { key: "lineMan", name: "LINE MAN", gp: "10", removed: "1" },
       ]),
-      suppliers: JSON.stringify([
-        { id: "foodiva", name: "Foodiva", removed: "1" },
-      ]),
     });
     for (const [key, id] of [
       ["meatTypes", "meat"],
       ["salesChannels", "lineMan"],
-      ["suppliers", "foodiva"],
     ] as const)
       expect(purgeBlock(fixed, key, id)).toBe("รายการตั้งต้น ลบถาวรไม่ได้");
   });
@@ -102,18 +97,13 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
     ).toThrow();
   });
 
-  it("a seller is named by its name, a channel by its key, a material by its SKU or a product", () => {
+  it("a channel is named by its key, a material by its SKU or a product", () => {
     let d = save(seed, {
-      suppliers: JSON.stringify([
-        { id: "foodiva", name: "Foodiva" },
-        { id: "sup-a", name: "สยามมีท" },
-      ]),
       salesChannels: JSON.stringify([
         { key: "lineMan", name: "LINE MAN", gp: "10" },
         { key: "sales.grab", name: "Grab", gp: "30" },
       ]),
     });
-    d = mutate(d, owner, "purchase", { supplier: "สยามมีท" }, "", day);
     d = mutate(d, saladaeng, "sale", { "sales.grab": "100" }, "", day);
     d = mutate(
       d,
@@ -124,10 +114,6 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       day,
     );
     d = save(d, {
-      suppliers: JSON.stringify([
-        { id: "foodiva", name: "Foodiva" },
-        { id: "sup-a", name: "สยามมีท", removed: "1" },
-      ]),
       salesChannels: JSON.stringify([
         { key: "lineMan", name: "LINE MAN", gp: "10" },
         { key: "sales.grab", name: "Grab", gp: "30", removed: "1" },
@@ -135,7 +121,6 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
     });
     d = removeMaterial(d, "MAT-0001");
     const used = "ลบถาวรไม่ได้: มีบันทึก 1 รายการที่ใช้รายการนี้อยู่";
-    expect(purgeBlock(d, "suppliers", "sup-a")).toBe(used);
     expect(purgeBlock(d, "salesChannels", "sales.grab")).toBe(used);
     expect(purgeBlock(d, "materialList", "m1")).toBe(used);
     // A material in a product's components stays too.
@@ -157,8 +142,6 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       day,
     );
     expect(materialList(purged).map((m) => m.sku)).not.toContain("MAT-0023");
-    // Foodiva, สยามมีท and the Chef House a list saved without it still reads with.
-    expect(suppliers(d.config)).toHaveLength(3);
     expect(salesChannels(d.config)).toHaveLength(2);
   });
 

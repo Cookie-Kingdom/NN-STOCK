@@ -23,6 +23,9 @@ export const controlVariants = cva(
         /** `.table-filter input|select` */
         filter:
           "min-h-10 min-w-36 rounded-md border border-border bg-surface px-2.5 py-2 text-body-sm focus:outline-2 focus:outline-offset-2 focus:outline-accent max-md:text-body pointer-coarse:min-h-11 pointer-coarse:text-body",
+        /** On a document edited as its paper: a dashed line under it on screen, nothing in print. */
+        paper:
+          "w-full min-w-0 border-0 border-b border-dashed border-slate-300 bg-transparent px-0 py-0.5 text-inherit outline-none placeholder:text-slate-400 focus:border-solid focus:border-indigo-600 print:border-transparent print:placeholder:text-transparent",
       },
     },
     defaultVariants: { variant: "form" },

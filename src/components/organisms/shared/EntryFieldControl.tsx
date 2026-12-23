@@ -19,7 +19,7 @@ import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
 import { attachmentsOf } from "@/lib/attachment-name";
 import { fieldOptions, type Field } from "@/lib/forms";
-import type { Values } from "@/lib/store";
+import type { Remembered, Values } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 /** All the files of one note together; one file may be any size within it. */
@@ -36,6 +36,7 @@ export function EntryFieldControl({
   onFileError,
   autoFocus = false,
   add,
+  onForget,
 }: {
   field: Field;
   values: Values;
@@ -48,6 +49,8 @@ export function EntryFieldControl({
   autoFocus?: boolean;
   /** A text field with suggestions: the last row of its list, to create a new one. */
   add?: AddChoice;
+  /** A `history` field: takes a name out of the ones it suggests. */
+  onForget?: (group: Remembered, name: string) => void;
 }) {
   const value = values[f.key] ?? "";
   const label = (
@@ -167,6 +170,10 @@ export function EntryFieldControl({
           options={options}
           strict={f.strict}
           add={add}
+          history={!!f.history}
+          onForget={
+            f.history && onForget && ((name) => onForget(f.history!, name))
+          }
         />
       ) : (
         <Input {...input} onChange={onChange} />

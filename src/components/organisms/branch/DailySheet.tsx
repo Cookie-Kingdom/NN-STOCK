@@ -19,6 +19,7 @@ import {
   FormFooter,
   SaveButton,
 } from "@/components/organisms/shared/formParts";
+import { RememberedField } from "@/components/organisms/shared/RememberedField";
 import { useSaveMutation } from "@/components/organisms/shared/useSaveMutation";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { unitOptions } from "@/lib/forms";
@@ -467,9 +468,11 @@ function DailyForm({
                 </>
               }
             >
-              <Input
+              <RememberedField
+                ws={ws}
+                group="person"
                 value={at("reporter")}
-                onChange={(event) => set("reporter")(event.target.value)}
+                onChange={set("reporter")}
               />
             </FormField>
             <FormField label="หมายเหตุ" optional>

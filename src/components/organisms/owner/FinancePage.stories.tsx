@@ -10,11 +10,7 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { seed } from "@/lib/store";
 import { dateLabel, today } from "@/lib/format";
-import {
-  cashOpeningDb,
-  paragonFinanceDb,
-  reimbursedOpeningDb,
-} from "../../../../.storybook/fixtures";
+import { paragonFinanceDb } from "../../../../.storybook/fixtures";
 import { FinancePage } from "./FinancePage";
 
 const Finance = ({
@@ -65,15 +61,6 @@ export const ChartThroughToday: Story = {
 export const ChartThroughTodayDark: Story = {
   ...ChartThroughToday,
   globals: { theme: "dark" },
-};
-
-export const OpeningCash: Story = {
-  parameters: { db: cashOpeningDb(today()) },
-};
-
-/** Reimbursing 10 reduces the debt, while remaining stays 1,160 because the expense counted already. */
-export const OpeningAfterReimbursement: Story = {
-  parameters: { db: reimbursedOpeningDb(today()) },
 };
 
 /** Paragon shows only its Accounting income and expenses, with other project data present. */

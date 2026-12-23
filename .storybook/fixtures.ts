@@ -10,7 +10,6 @@ import {
   projects,
   salesChannels,
   seed,
-  suppliers,
   type Actor,
   type Database,
   type Entry,
@@ -94,15 +93,6 @@ export function denseSettingsDb(on = day): Database {
           id: `meat-preview-${i}`,
           name: `เนื้อรายการทดสอบ ${i} ชื่อยาวสำหรับตรวจการตัดข้อความในหน้าตั้งค่า`,
           stage: "raw",
-        })),
-      ]),
-      suppliers: JSON.stringify([
-        ...suppliers(seed.config),
-        ...extra.map((i) => ({
-          id: `sup-preview-${i}`,
-          name: `ผู้ขายรายการทดสอบ ${i}`,
-          contact: `ผู้ติดต่อ ${i}`,
-          address: "ที่อยู่หลายบรรทัด\nสำหรับตรวจรายละเอียดในหน้าต่างรายการ",
         })),
       ]),
       salesChannels: JSON.stringify([
@@ -264,77 +254,6 @@ export function importedAccountingDb(on = day): Database {
     on,
   );
 }
-
-/** Opening is not income; staff-paid expenses reduce remaining money before reimbursement. */
-export function cashOpeningDb(on = day): Database {
-  const owner: Actor = { role: "owner" };
-  let db = mutate(
-    emptyDb,
-    owner,
-    "config",
-    {
-      cashOpeningBalances: JSON.stringify([
-        {
-          id: "opening-demo",
-          date: `${on.slice(0, 7)}-01`,
-          amount: "1000",
-          purpose: "project",
-          project: "nn-x-delivery",
-          note: "Opening cash from prior books",
-        },
-      ]),
-    },
-    "",
-    on,
-  );
-  const notes: [NoteKind, Values][] = [
-    [
-      "income",
-      { incomeType: "other", item: "รายรับ", amount: "300", status: "paid" },
-    ],
-    [
-      "expense",
-      {
-        itemType: "ขนส่ง",
-        item: "ค่ารถ",
-        source: "transfer",
-        amount: "100",
-        status: "paid",
-      },
-    ],
-    [
-      "expense",
-      {
-        itemType: "ขนส่ง",
-        item: "พนักงานออกค่ารถ",
-        source: "advance",
-        payer: "พี่หญิง",
-        amount: "40",
-        status: "paid",
-      },
-    ],
-  ];
-  for (const [kind, values] of notes)
-    db = mutate(
-      db,
-      owner,
-      kind,
-      { ...values, purpose: "project", project: "nn-x-delivery" },
-      "",
-      on,
-    );
-  return db;
-}
-
-export const reimbursedOpeningDb = (on = day) =>
-  mutate(
-    cashOpeningDb(on),
-    { role: "owner" },
-    "reimburse",
-    { payer: "พี่หญิง", amount: "10" },
-    "",
-    on,
-  );
 
 /** Project Finance keeps Paragon's Accounting notes apart from the shop's other money. */
 export function paragonFinanceDb(on = day): Database {

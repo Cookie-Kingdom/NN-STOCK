@@ -355,7 +355,7 @@ export function OwnerMeatStock({
         )
       );
     });
-    // The head's figures: the เนื้อดิบ table's ฝากผู้ขาย and the cooked table's คลังกลาง, summed.
+    // The head's figures: the เนื้อดิบ table's ฝากผู้ขาย / ผู้ให้บริการ and the cooked table's คลังกลาง, summed.
     const raw = new Set(rawMeatTypes(db.config).map((type) => type.id));
     const heldKg = Quantity.sum(
       held.filter((po) => raw.has(po.meatType)).map((po) => po.kg),
@@ -493,7 +493,10 @@ export function OwnerMeatStock({
           />
         ) : (
           <>
-            <Stat label="เนื้อดิบฝากผู้ขาย" value={heldKg.format()} />
+            <Stat
+              label="เนื้อดิบฝากผู้ขาย / ผู้ให้บริการ"
+              value={heldKg.format()}
+            />
             <Stat label="เนื้อรมควันที่คลังกลาง" value={centralKg.format()} />
           </>
         )}
@@ -543,8 +546,13 @@ export function OwnerMeatStock({
       {!project && (
         <DayCard aria-label="เนื้อดิบ (กก.)" title="เนื้อดิบ (กก.)">
           <StockTable
-            columns={["รหัส", "รายการ", "ฝากผู้ขาย", "รายละเอียด"]}
-            right={["ฝากผู้ขาย"]}
+            columns={[
+              "รหัส",
+              "รายการ",
+              "ฝากผู้ขาย / ผู้ให้บริการ",
+              "รายละเอียด",
+            ]}
+            right={["ฝากผู้ขาย / ผู้ให้บริการ"]}
             wideOnly={["รหัส"]}
           >
             {rawMeatTypes(db.config).map((type) => {
@@ -578,8 +586,12 @@ export function OwnerMeatStock({
                         <div className="flex flex-col gap-2 py-2 text-caption">
                           {pos.map(({ lot, kg, lineId }) => (
                             <span key={`${lot.id}:${lineId}`}>
-                              {lot.poId} · {lot.values.supplier} · ฝากผู้ขาย{" "}
-                              {kg.format()}
+                              {lot.poId} ·{" "}
+                              {
+                                entries(db, "purchase", lot.id).at(-1)?.values
+                                  .supplier
+                              }{" "}
+                              · ฝากผู้ขาย / ผู้ให้บริการ {kg.format()}
                             </span>
                           ))}
                           {processing.map(({ lot, round }) => (

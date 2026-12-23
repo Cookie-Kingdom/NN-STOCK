@@ -105,7 +105,7 @@ export const AddCookedProduct: Story = {
 
 /** หน้า Settings ของร้าน (/owner/settings): ช่องทางขาย หมวดจ่ายเงิน และ
  *  ข้อมูลเอกสาร · ส่วนของโปรเจกต์อยู่ที่ story「Project」
- *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน ผู้ขาย ยอดเงินยกมา) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
+ *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
  *  ข้อความในแถวกลายเป็นช่องพิมพ์ แล้ว「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc)
  *  แก้ได้ทีละแถว ค่าที่เว็บไม่รับ เช่น ชื่อว่างหรือ GP ติดลบ ขึ้นข้อความสีแดงใต้ปุ่มของแถวนั้น ·
  *  ข้อมูลเอกสาร (มีโลโก้) ยังแก้ทั้งส่วนด้วยปุ่ม「แก้ไข」บนหัวส่วน
@@ -222,83 +222,6 @@ export const Products: Story = {
       "",
       today(),
     ),
-  },
-};
-
-/** 「ผู้ขาย / ผู้ให้บริการ」มีสี่ราย: Foodiva, สยามมีท (ที่อยู่สองบรรทัด),
- *  Chef House (รายการที่บันทึกก่อนมีรายนี้ ขึ้นให้เอง) และ ฟาร์มเนื้อเหนือ (ยังไม่ใส่ผู้รับออเดอร์และที่อยู่: ขึ้น「—」) · ฟอร์ม PO เนื้อและ PO รมควันเลือกจากรายชื่อนี้ */
-export const Suppliers: Story = {
-  parameters: {
-    db: mutate(
-      sampleDb,
-      accountById("owner")!,
-      "config",
-      {
-        suppliers: JSON.stringify([
-          {
-            id: "foodiva",
-            name: "Foodiva",
-            contact: "คุณสมชาย",
-            address: "88 ถนนพระราม 3 กรุงเทพฯ",
-          },
-          {
-            id: "sup-siam",
-            name: "สยามมีท",
-            contact: "คุณวิภา",
-            address: "12/3 หมู่ 4 ถนนบางนา-ตราด\nบางพลี สมุทรปราการ 10540",
-          },
-          {
-            id: "sup-north",
-            name: "ฟาร์มเนื้อเหนือ",
-            contact: "",
-            address: "",
-          },
-        ]),
-      },
-      "",
-      today(),
-    ),
-  },
-};
-
-/** กด「แก้ไข สยามมีท」: แถวนั้นมีช่องชื่อ ผู้รับออเดอร์ และที่อยู่ (หลายบรรทัด) และปุ่ม
- *  「✓ บันทึก」/「✕ ยกเลิก」 แทนปุ่มเลื่อนและ「ลบ」 · ปุ่มของแถวอื่นกดไม่ได้จนกว่าจะบันทึกหรือยกเลิก */
-export const EditSuppliers: Story = {
-  ...Suppliers,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข สยามมีท" }),
-    );
-  },
-};
-
-/** แก้ชื่อผู้ขายเป็นช่องว่างแล้ว「✓ บันทึก」: ข้อความสีแดงของเว็บขึ้นใต้ปุ่มของแถวนั้น
- *  แถวยังเปิดอยู่ ค่าที่พิมพ์ยังอยู่ */
-export const RefusedSupplier: Story = {
-  ...Suppliers,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข สยามมีท" }),
-    );
-    await userEvent.clear(
-      await canvas.findByRole("textbox", { name: "ชื่อ สยามมีท" }),
-    );
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "บันทึก สยามมีท" }),
-    );
-  },
-};
-
-/** กด「เพิ่มผู้ขาย / ผู้ให้บริการ」: แถวว่างใหม่ท้ายตาราง พร้อม「✓ บันทึก」/「✕ ยกเลิก」 ยังไม่บันทึกจนกด ✓ */
-export const AddSupplier: Story = {
-  ...Suppliers,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "เพิ่มผู้ขาย / ผู้ให้บริการ" }),
-    );
   },
 };
 
@@ -523,43 +446,6 @@ export const PhoneProducts: Story = {
 
 /** เปิดรายการเนื้อแล้วแสดงแถวที่ลบไว้ พร้อมปุ่มกู้คืนและลบถาวร */
 export const ShowRemoved: Story = { ...ShowRemovedRows };
-const opening = {
-  db: mutate(
-    sampleDb,
-    accountById("owner")!,
-    "config",
-    {
-      cashOpeningBalances: JSON.stringify([
-        {
-          id: "opening-company",
-          date: `${today().slice(0, 7)}-01`,
-          amount: "250000",
-          purpose: "company",
-          project: "",
-          note: "เงินในบัญชีบริษัทก่อนเริ่มจด",
-        },
-      ]),
-    },
-    "",
-    today(),
-  ),
-};
-/** 「ยอดเงินยกมา」(หน้า Settings ของร้าน): แถวบริษัท 250,000.00 บาท วันที่ 1 ของเดือนนี้
- *  และแถว Nerdnuea x Delivery ที่ยังไม่ตั้ง (「—」) */
-export const CashOpening: Story = { parameters: opening };
-
-/** กด「แก้ไข」ของแถว Nerdnuea x Delivery: ช่องวันที่ ยอดเงิน และหมายเหตุในแถว ·
- *  ใส่ยอดเงินแต่ไม่ใส่วันที่แล้ว「✓ บันทึก」ขึ้นข้อความสีแดง「ยอดเงินยกมา: ใส่ทั้งวันที่และยอดเงิน」
- *  ใต้ปุ่ม · ล้างทั้งแถวแล้วบันทึกเพื่อไม่ตั้งยอด */
-export const EditCashOpening: Story = {
-  parameters: opening,
-  play: async ({ canvas, userEvent }) => {
-    const rows = within(
-      await canvas.findByRole("region", { name: "ยอดเงินยกมา" }),
-    ).getAllByRole("button", { name: /^แก้ไข/ });
-    await userEvent.click(rows[rows.length - 1]);
-  },
-};
 
 /** กด「แก้ไข」ของสินค้า: ชื่อ ราคา และต้นทุนอื่นเป็นช่องพิมพ์ในแถว */
 export const EditProductRow: Story = {
@@ -605,43 +491,39 @@ export const BoundedPreview: Story = {
   ...DenseCompany,
   play: async ({ canvas, userEvent }) => {
     const card = within(
-      await canvas.findByRole("region", { name: "ผู้ขาย / ผู้ให้บริการ" }),
+      await canvas.findByRole("region", { name: "ช่องทางขาย" }),
     );
     await expect(card.getAllByRole("listitem")).toHaveLength(3);
     await expect(
       getComputedStyle(card.getAllByRole("listitem")[0]).webkitLineClamp,
     ).toBe("2");
-    await expect(card.getByText(/ทั้งหมด 8 รายการ/)).toBeVisible();
-    await expect(card.getByText(/อีก 5 รายการ/)).toBeVisible();
-    await expect(
-      card.queryByText("ผู้ขายรายการทดสอบ 6"),
-    ).not.toBeInTheDocument();
-    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
+    await expect(card.getByText(/ทั้งหมด 7 รายการ/)).toBeVisible();
+    await expect(card.getByText(/อีก 4 รายการ/)).toBeVisible();
+    await expect(card.queryByText("ช่องทางทดสอบ 6")).not.toBeInTheDocument();
+    await openList(canvas, userEvent, "ช่องทางขาย");
     let dialog = within(
-      await canvas.findByRole("dialog", { name: "ผู้ขาย / ผู้ให้บริการ" }),
+      await canvas.findByRole("dialog", { name: "ช่องทางขาย" }),
     );
-    await expect(dialog.getAllByRole("row")).toHaveLength(9);
+    await expect(dialog.getAllByRole("row")).toHaveLength(8);
     await expect(
-      dialog.getByText("ผู้ขายรายการทดสอบ 6", { exact: true }),
+      dialog.getByText("ช่องทางทดสอบ 6", { exact: true }),
     ).toBeVisible();
     await userEvent.click(
-      dialog.getByRole("button", { name: "แก้ไข Foodiva" }),
+      dialog.getByRole("button", { name: "แก้ไข LINE MAN" }),
     );
     await userEvent.clear(
-      dialog.getByRole("textbox", { name: "ชื่อ Foodiva" }),
+      dialog.getByRole("textbox", { name: "ชื่อ LINE MAN" }),
     );
     await userEvent.type(
-      dialog.getByRole("textbox", { name: "ชื่อ Foodiva" }),
+      dialog.getByRole("textbox", { name: "ชื่อ LINE MAN" }),
       "ยังไม่บันทึก",
     );
     await userEvent.click(dialog.getByRole("button", { name: /^ปิด$/ }));
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
-    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
-    dialog = within(
-      await canvas.findByRole("dialog", { name: "ผู้ขาย / ผู้ให้บริการ" }),
-    );
+    await openList(canvas, userEvent, "ช่องทางขาย");
+    dialog = within(await canvas.findByRole("dialog", { name: "ช่องทางขาย" }));
     await expect(dialog.queryByRole("textbox")).not.toBeInTheDocument();
-    await expect(dialog.getByText("Foodiva", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("LINE MAN", { exact: true })).toBeVisible();
   },
 };
 export const PhoneBoundedPreview: Story = {

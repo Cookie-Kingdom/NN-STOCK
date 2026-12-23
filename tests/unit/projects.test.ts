@@ -384,7 +384,7 @@ describe("a project's Settings: rename, delete, restore, delete for good", () =>
     const db = purgeConfigRow(removed, owner, "projects", "nn-x-prg", day);
     expect(projects(db.config).map((p) => p.slug)).toEqual([shopProject]);
   });
-  test("an edit that once named it, or an opening balance, blocks delete for good", () => {
+  test("an edit that once named it blocks delete for good", () => {
     const withNote = expenseOf(seed);
     const note = withNote.entries.at(-1)!;
     const edited = mutate(
@@ -402,31 +402,6 @@ describe("a project's Settings: rename, delete, restore, delete for good", () =>
     expect(
       purgeBlock(
         save(edited, () => ({ removed: "1" })),
-        "projects",
-        "nn-x-prg",
-      ),
-    ).toMatch("ลบถาวรไม่ได้");
-    const opening = mutate(
-      seed,
-      owner,
-      "config",
-      {
-        cashOpeningBalances: JSON.stringify([
-          {
-            id: "o1",
-            date: day,
-            amount: "100",
-            purpose: "project",
-            project: "nn-x-prg",
-          },
-        ]),
-      },
-      "",
-      day,
-    );
-    expect(
-      purgeBlock(
-        save(opening, () => ({ removed: "1" })),
         "projects",
         "nn-x-prg",
       ),

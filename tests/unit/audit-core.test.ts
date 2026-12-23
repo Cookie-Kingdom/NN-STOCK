@@ -97,34 +97,9 @@ test("a meat code cannot be counted at the central warehouse by hand", () => {
     ).toThrow();
 });
 
-test("cashCarried is the money before the period plus the opening cash", () => {
+test("cashCarried is the money before the period", () => {
   let db = mutate(
     seed,
-    owner,
-    "config",
-    {
-      cashOpeningBalances: JSON.stringify([
-        {
-          id: "a",
-          date: "2026-09-15",
-          amount: "500",
-          purpose: "company",
-          project: "",
-        },
-        {
-          id: "b",
-          date: "2026-09-01",
-          amount: "70",
-          purpose: "project",
-          project: "nn-x-delivery",
-        },
-      ]),
-    },
-    "",
-    day,
-  );
-  db = mutate(
-    db,
     owner,
     "income",
     { item: "x", amount: "1000" },
@@ -147,14 +122,14 @@ test("cashCarried is the money before the period plus the opening cash", () => {
     "",
     "2026-09-12",
   );
-  // September: nothing before it, only the openings dated in it.
-  expect(cashCarried(db, "2026-09")).toEqual(Money.of(570));
-  // October: September's 1000 + 200 in, 300 out, both openings.
-  expect(cashCarried(db, "2026-10")).toEqual(Money.of(1470));
-  expect(cashCarried(db, "2027")).toEqual(Money.of(1470));
-  expect(cashCarried(db, "2026")).toEqual(Money.of(570));
-  // A project: its own income and opening; the shop's expense is not its.
-  expect(cashCarried(db, "2026-10", "nn-x-delivery")).toEqual(Money.of(270));
+  // September: nothing before it.
+  expect(cashCarried(db, "2026-09")).toEqual(Money.zero);
+  // October: September's 1000 + 200 in, 300 out.
+  expect(cashCarried(db, "2026-10")).toEqual(Money.of(900));
+  expect(cashCarried(db, "2027")).toEqual(Money.of(900));
+  expect(cashCarried(db, "2026")).toEqual(Money.zero);
+  // A project: its own income; the shop's expense is not its.
+  expect(cashCarried(db, "2026-10", "nn-x-delivery")).toEqual(Money.of(200));
 });
 
 test("ledgerRows and meatStock are worked out once per log, again after a change", () => {

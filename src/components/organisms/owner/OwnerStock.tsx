@@ -55,7 +55,7 @@ import {
 const transit = "ระหว่างส่ง";
 // What it is, where it is, its purchase details.
 const what = ["SKU", "รายการ", "รายละเอียด / สเปก"];
-const cost = ["ผู้ขาย", "วันที่ซื้อล่าสุด", "จำนวนซื้อ"];
+const cost = ["ผู้ขาย / ผู้ให้บริการ", "วันที่ซื้อล่าสุด", "จำนวนซื้อ"];
 const action = "แก้ไข";
 const all = { value: "", label: "ทั้งหมด" };
 /** The สถานะ filter: whether a material is left anywhere (or was never set), and a balance

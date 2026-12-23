@@ -4,7 +4,6 @@ import {
   branchCategories,
   branches,
   centralPlace,
-  companyPayer,
   incomeTypes,
   ingredientList,
   ingredientType,
@@ -14,7 +13,6 @@ import {
   rawMeatTypes,
   cookedMeatTypes,
   meatTypes,
-  suppliers,
   payCategories,
   payrollCategory,
   placeLabel,
@@ -32,15 +30,16 @@ import {
   type Database,
   type NoteKind,
   type Product,
+  type Remembered,
   type Values,
 } from "./store/model";
+import { addressText } from "./address";
 import { dateLabel } from "./format";
 import { Money, Quantity, Weight } from "./units";
 import {
   advances,
   defaultVendor,
   entries,
-  liveEntries,
   lotLines,
   materialList,
   oldCentral,
@@ -51,6 +50,8 @@ import {
   type OrderKind,
   type OrderLine,
   perLog,
+  rememberedNames,
+  rememberedParts,
 } from "./store/derived";
 import {
   ledgerTypes,
@@ -105,6 +106,9 @@ export type Field = {
   columns?: Field[];
   /** A text field that takes only one of its `options` (searched, not added to). */
   strict?: boolean;
+  /** A text field whose `options` are the names remembered of this group (`rememberedNames`):
+   *  found only by typing, each one the user may take out of the list. */
+  history?: Remembered;
   /** A select over a list that grows: searched by typing. */
   search?: boolean;
   /** Left empty it is saved, listed in `values.missing` and shown yellow. */
@@ -341,58 +345,49 @@ const incomeItems = [
   "อื่นๆ",
 ];
 const once = "นับเป็นรายการจ่ายเงินแล้ว ไม่ต้องจดจ่ายเงินซ้ำ";
+/** The names remembered of `group`, each over what a pick fills in with it. */
+export const rememberedOptions = (db: Database, group: Remembered) =>
+  rememberedNames(db, group).map((name) => ({
+    value: name,
+    label: name,
+    detail: Object.values(rememberedParts(db, group, name))
+      .map(addressText)
+      .join(" · "),
+  }));
+/** A name the web remembers from the notes, the same on every form: typed, and found as in a
+ *  browser's own form history. */
+const nameField = (
+  db: Database,
+  group: Remembered,
+  key: string,
+  label: string,
+  extra?: Partial<Field>,
+) =>
+  text(key, label, {
+    options: rememberedOptions(db, group),
+    history: group,
+    ...extra,
+  });
 /** The truck and its driver, on both legs. */
-const truck: Field[] = [
+const truck = (db: Database): Field[] => [
   text("vehicleType", "ประเภทรถ"),
   text("plate", "ทะเบียนรถ"),
-  text("driverName", "ชื่อคนขับ"),
+  nameField(db, "person", "driverName", "ชื่อคนขับ"),
   { key: "driverPhone", label: "เบอร์คนขับ", type: "tel" },
 ];
 
-/** The names 「ผู้ขาย / ผู้ให้บริการ」 still offers. */
-const liveSuppliers = (config: Values) =>
-  live(suppliers(config)).map((row) => row.name);
-/** A PO's vendor, picked from that list; a removed or renamed one only on a note that names it. */
-const vendorField = (
-  db: Database,
-  key: "supplier" | "smoker",
-  label: string,
-  kept: Values,
-): Field =>
-  select(
-    key,
-    label,
-    Object.fromEntries(
-      [...liveSuppliers(db.config), kept[key] ?? ""]
-        .filter(Boolean)
-        .map((name) => [name, name]),
-    ),
-    { search: true },
-  );
-/** The values typed under each `[kind, key]` list, in log order, worked out once per log. */
-const typedOn = perLog(() => new Map<string, string[]>());
-/** What was typed before under `key` of `kind`, as suggestions after the `first` ones. */
-const known = (
-  db: Database,
-  first: string[],
-  ...keys: [NoteKind, string][]
-) => {
-  const memo = typedOn(db);
-  const id = JSON.stringify(keys);
-  if (!memo.has(id))
-    memo.set(
-      id,
-      liveEntries(db).flatMap((e) =>
-        keys
-          .filter(([kind, key]) => e.kind === kind && e.values[key])
-          .map(([, key]) => e.values[key]),
-      ),
-    );
-  return [...new Set([...first, ...memo.get(id)!])].map((value) => ({
-    value,
-    label: value,
-  }));
-};
+const vendorLabel = "ผู้ขาย / ผู้ให้บริการ";
+const vendorField = (db: Database, key: "supplier" | "smoker" | "vendor") =>
+  nameField(db, "vendor", key, vendorLabel);
+/** A PO's vendor's contact and address, remembered with it (`rememberedKeys`). */
+const vendorParts = (key: "supplier" | "smoker") => [
+  text(`${key}Contact`, "ผู้รับออเดอร์"),
+  {
+    key: `${key}Address`,
+    label: `ที่อยู่${vendorLabel}`,
+    type: "address" as const,
+  },
+];
 const isStock = (values: Values) => stockCategories.includes(values.category);
 /** A place to keep stock in (`places`), and the one `kept` names, its project deleted since. */
 const placeField = (
@@ -689,9 +684,12 @@ export function fields(
       return [
         ...buyer,
         ...inSection(
-          "ผู้ขาย",
-          core(vendorField(db, "supplier", "ผู้ขาย", kept)),
-          more(text("reference", "เลขอ้างอิงผู้ขาย")),
+          vendorLabel,
+          core(vendorField(db, "supplier")),
+          more(
+            ...vendorParts("supplier"),
+            text("reference", `เลขอ้างอิง${vendorLabel}`),
+          ),
         ),
         ...inSection(
           "รายการสินค้า",
@@ -760,15 +758,10 @@ export function fields(
       return [
         ...buyer,
         ...inSection(
-          "ผู้ให้บริการ",
+          vendorLabel,
           more(
-            vendorField(db, "smoker", "ผู้ให้บริการ", kept),
-            text("smokerContact", "ผู้รับออเดอร์"),
-            {
-              key: "smokerAddress",
-              label: "ที่อยู่ผู้ให้บริการ",
-              type: "address",
-            },
+            vendorField(db, "smoker"),
+            ...vendorParts("smoker"),
             date("requestedSmokeDate", "วันที่ขอรม"),
             date("expectedFinishedDate", "วันที่คาดว่าเสร็จ"),
           ),
@@ -834,7 +827,7 @@ export function fields(
           text("origin", "ต้นทาง"),
           text("destination", "ปลายทาง"),
           time("pickupTime", "เวลารถรับ"),
-          ...truck,
+          ...truck(db),
           note,
         ),
       ];
@@ -862,7 +855,7 @@ export function fields(
         ...more(
           text("origin", "ต้นทาง"),
           text("destination", "ปลายทาง"),
-          ...truck,
+          ...truck(db),
           note,
         ),
       ];
@@ -881,9 +874,13 @@ export function fields(
       // receipt's number (`receiptNumber`, GR-YYYY-NNNN) and never changes it.
       return [
         // The seller is the shop itself, prefilled from Settings: no supplier list (2026-12-10).
-        text("vendor", "ชื่อผู้ขาย"),
-        { key: "vendorAddress", label: "ที่อยู่ผู้ขาย", type: "address" },
-        { key: "vendorPhone", label: "โทรผู้ขาย", type: "tel" },
+        text("vendor", `ชื่อ${vendorLabel}`),
+        {
+          key: "vendorAddress",
+          label: `ที่อยู่${vendorLabel}`,
+          type: "address",
+        },
+        { key: "vendorPhone", label: `โทร${vendorLabel}`, type: "tel" },
         text("poNumber", "เลขที่ใบสั่งซื้อ"),
         text("orderNumber", "เลขที่ใบสั่งของ"),
         { key: "phone", label: "โทร / Tel.", type: "tel" },
@@ -903,7 +900,7 @@ export function fields(
         { key: "companyAddress", label: "ที่อยู่บริษัท", type: "address" },
         text("companyContact", "โทร / อีเมล"),
         text("companyTaxId", "เลขผู้เสียภาษีบริษัท"),
-        text("customer", "ลูกค้า"),
+        nameField(db, "customer", "customer", "ลูกค้า"),
         { key: "customerAddress", label: "ที่อยู่ลูกค้า", type: "address" },
         text("customerTaxId", "เลขผู้เสียภาษีลูกค้า"),
         { key: "items", label: "รายการสินค้า", type: "receiptLines" },
@@ -911,7 +908,7 @@ export function fields(
         vatModeField,
         { key: "remark", label: "หมายเหตุ", type: "textarea" },
         ...paperExtras,
-        text("signer", "ชื่อผู้เสนอราคา"),
+        nameField(db, "person", "signer", "ชื่อผู้เสนอราคา"),
         text("signerPosition", "ตำแหน่ง"),
       ];
     case "taxInvoice":
@@ -929,7 +926,7 @@ export function fields(
         { key: "companyAddress", label: "ที่อยู่บริษัท", type: "address" },
         text("companyContact", "โทร / อีเมล"),
         text("companyTaxId", "เลขผู้เสียภาษีบริษัท"),
-        text("customer", "ลูกค้า"),
+        nameField(db, "customer", "customer", "ลูกค้า"),
         { key: "customerAddress", label: "ที่อยู่ลูกค้า", type: "address" },
         text("customerTaxId", "เลขผู้เสียภาษีลูกค้า"),
         { key: "items", label: "รายการสินค้า", type: "receiptLines" },
@@ -937,7 +934,7 @@ export function fields(
         vatModeField,
         { key: "remark", label: "หมายเหตุ", type: "textarea" },
         ...paperExtras,
-        text("signer", "ชื่อผู้ลงนาม"),
+        nameField(db, "person", "signer", "ชื่อผู้ลงนาม"),
         text("signerPosition", "ตำแหน่ง"),
       ];
     case "pay": {
@@ -984,23 +981,8 @@ export function fields(
           when: (values) => isStock(values) && by.role !== "branch",
           options: branches.map((value) => ({ value, label: value })),
         },
-        text("supplier", "ผู้ขาย", {
-          options: known(
-            db,
-            liveSuppliers(db.config),
-            ["purchase", "supplier"],
-            ["smokeOrder", "smoker"],
-            ["pay", "supplier"],
-          ),
-        }),
-        text("payer", "ผู้จ่าย / ผู้สำรองจ่าย", {
-          options: known(
-            db,
-            [companyPayer],
-            ["pay", "payer"],
-            ["sale", "payer"],
-          ),
-        }),
+        vendorField(db, "supplier"),
+        nameField(db, "person", "payer", "ผู้จ่าย / ผู้สำรองจ่าย"),
         sourceField,
         ...more(
           number("fullAmount", "ชำระบางส่วน", "บาท"),
@@ -1036,7 +1018,7 @@ export function fields(
             number(channel.key, `ยอดขาย ${channel.name}`, "บาท"),
           ),
         number("expense", "ค่าใช้จ่ายสาขา", "บาท", { hint: once }),
-        text("payer", "ผู้จ่าย / ผู้สำรองจ่าย"),
+        nameField(db, "person", "payer", "ผู้จ่าย / ผู้สำรองจ่าย"),
         ...more(file("หลักฐานยอดขาย"), note),
       ];
     case "receive":
@@ -1067,7 +1049,7 @@ export function fields(
           ["waste", "Waste"],
           ["reason", "สาเหตุ Waste", "text"],
         ]),
-        text("reporter", "ผู้บันทึก"),
+        nameField(db, "person", "reporter", "ผู้บันทึก"),
         note,
       ];
     // One row of the material list: `id` empty adds it, an id of the list changes that row.
@@ -1081,7 +1063,7 @@ export function fields(
       return [
         // A PO row is worked out from the log: a hand-jotted row is one of the others.
         sourceField,
-        text("payer", "ผู้สำรองจ่าย", {
+        nameField(db, "person", "payer", "ผู้สำรองจ่าย", {
           when: (values) => values.source === "advance",
         }),
         text("reference", "เลขที่อ้างอิง (PO / ใบเสร็จ)"),
@@ -1098,9 +1080,7 @@ export function fields(
           filterBy: "itemType",
         }),
         text("detail", "รายละเอียด / สเปก"),
-        text("vendor", "ผู้ขาย / ร้านค้า", {
-          options: choices(ledgerChoices(db, "vendor")),
-        }),
+        vendorField(db, "vendor"),
         number("qty", "จำนวนซื้อ"),
         select("purpose", "ค่าใช้จ่ายของ", ledgerPurposes),
         // บริษัทส่วนกลาง has no project: the field is not shown, and not saved.
@@ -1156,9 +1136,7 @@ export function fields(
           }),
         ),
         text("detail", "รายละเอียด"),
-        text("customer", "รับจาก", {
-          options: choices(ledgerChoices(db, "customer", [], "income")),
-        }),
+        nameField(db, "customer", "customer", "รับจาก"),
         text("reference", "เลขที่อ้างอิง"),
         select("purpose", "รายรับของ", ledgerPurposes),
         select("project", "Project", projectChoices(db, kept.project), {
@@ -1314,16 +1292,28 @@ export function defaults(kind: NoteKind, db?: Database): Values {
       taxId: config?.taxId,
     }).filter(([, value]) => value),
   ) as Values;
+  const vendor = (
+    key: "supplier" | "smoker",
+    of: "purchase" | "smokeOrder",
+  ) => {
+    const name = defaultVendor(db ?? seed, of);
+    const { contact, address } = rememberedParts(db ?? seed, "vendor", name);
+    return {
+      [key]: name,
+      ...(contact && { [`${key}Contact`]: contact }),
+      ...(address && { [`${key}Address`]: address }),
+    };
+  };
   if (kind === "purchase")
     return {
-      supplier: defaultVendor(db ?? seed, kind),
+      ...vendor("supplier", kind),
       ...(meatType ? { meatType } : {}),
       ...buyer,
     };
   if (kind === "smokeOrder")
     return {
       ...buyer,
-      smoker: defaultVendor(db ?? seed, kind),
+      ...vendor("smoker", kind),
       ...(kinds[0] ? { meatType: kinds[0].id } : {}),
       ...(config && live(cookedMeatTypes(config))[0]
         ? { outputMeatType: live(cookedMeatTypes(config))[0].id }
