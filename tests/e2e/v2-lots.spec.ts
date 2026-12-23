@@ -7,6 +7,7 @@ import {
   form,
   jot,
   openBell,
+  delivery,
   openPage,
   pick,
   popup,
@@ -25,15 +26,20 @@ import {
 const year = bangkokDate().slice(0, 4);
 const SO = `SO-${year}-0001`;
 const PO = `PO-${year}-0001`;
-/** A PO รมควัน or a PO เนื้อ in the list at the left of Lots. */
+/** A PO รมควัน or a PO เนื้อ in the table of its tab (hidden, not gone, while a PO is open). */
 const listed = (page: Page, number: string) =>
   page.locator("[data-lot]").filter({ hasText: number });
-/** Shows one group of the list: its tab over the list. */
+/** Shows one group: its tab over the table, which closes the PO that is open. */
 const show = (page: Page, group: "PO เนื้อ" | "PO รมควัน") =>
   page.getByRole("radio", { name: new RegExp(`^${group}`) }).click();
-/** The count on a PO รมควัน in the list: what it still lacks. */
+/** Opens a PO from its row of the table in view. */
+const openPo = (page: Page, number: string) =>
+  listed(page, number)
+    .getByRole("button", { name: number, exact: true })
+    .click();
+/** The badge on a PO รมควัน in the table: what it still lacks. */
 const lacks = (page: Page, number: string) =>
-  listed(page, number).getByLabel(/^ยังไม่ได้จด \d+ อย่าง$/);
+  listed(page, number).getByText(/^ยังไม่ได้จด \d+ อย่าง$/);
 /** A figure of the PO in view, by its label. */
 const fact = (detail: Locator, label: string) =>
   detail
@@ -67,7 +73,7 @@ const dispatch = async (page: Page, lot: Locator) => {
 };
 /** The first PO เนื้อ line of the dispatch form. */
 const line = (page: Page) => form(page).getByLabel("PO เนื้อ บรรทัด 1");
-/** The round's three steps and the Chef House invoice, from the PO รมควัน's own buttons. */
+/** The round's three steps and the smoking invoice, from the PO รมควัน's own buttons. */
 const finish = async (
   page: Page,
   lot: Locator,
@@ -86,9 +92,7 @@ const finish = async (
   await tile(lot, /^ส่งกลับ/).click();
   await fill(page, [/^น้ำหนักส่งกลับ/, v.smoked], [/^ค่าขนส่งไป-กลับ/, "3000"]);
   await save(page);
-  await lot
-    .getByRole("button", { name: "+ บันทึก Invoice Chef House" })
-    .click();
+  await lot.getByRole("button", { name: "+ บันทึก Invoice ค่ารมควัน" }).click();
   await fill(page, [/^ยอดค่ารม/, v.fee], [/^เลข Invoice/, "CH-001"]);
   await save(page);
 };
@@ -98,7 +102,7 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   await expect(page.getByText(/ยังไม่มี PO รมควันและ PO เนื้อ/)).toBeVisible();
 
   // No PO เนื้อ exists yet: the PO รมควัน is its own document, with the number it will get.
@@ -109,7 +113,8 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
   await savePo(page);
   await expect(toast(page, "จดแล้ว: PO รมควัน")).toBeVisible();
   await expect(page.locator("[data-lot]")).toHaveCount(1);
-  await expect(lacks(page, SO)).toHaveText("5");
+  await expect(lacks(page, SO)).toHaveText("ยังไม่ได้จด 5 อย่าง");
+  await openPo(page, SO);
   await expect(rows(page, "smokeOrder")).toContainText("100 กก.");
 
   // The PO เนื้อ asks for no PO รมควัน (and no payment): the web gives it its number (V2-PO-01).
@@ -118,19 +123,19 @@ test("5 · V2-PO-02 V2-LOT-04 a PO รมควัน is jotted before any PO �
   await expect(form(page).getByLabel(/^PO รมควัน/)).toHaveCount(0);
   await savePo(page);
   await expect(toast(page, "จดแล้ว: PO เนื้อ")).toBeVisible();
-  // The list shows the PO รมควัน tab; the PO เนื้อ is on its own tab.
+  // The PO รมควัน stays open on its tab; the PO เนื้อ is on its own tab.
   await expect(page.locator("[data-lot]")).toHaveCount(1);
   await show(page, "PO เนื้อ");
   await expect(listed(page, PO)).toContainText("ฝากไว้ 150 กก.");
-  await listed(page, PO).click();
+  await openPo(page, PO);
   const po = region(page, PO);
   await expect(fact(po, "มูลค่า")).toHaveText("฿105,000.00");
   await expect(fact(po, "น้ำหนักที่ส่งไปรมแล้ว")).toHaveText("0 กก.");
   await expect(fact(po, "PO รมควันที่ใช้เนื้อนี้")).toHaveText("ยังไม่มี");
   // The PO รมควัน is as it was: the PO เนื้อ did not join it by itself.
   await show(page, "PO รมควัน");
-  await expect(lacks(page, SO)).toHaveText("5");
-  await openPage(page, "Finance");
+  await expect(lacks(page, SO)).toHaveText("ยังไม่ได้จด 5 อย่าง");
+  await openPage(page, "Finance", delivery);
   await expect(region(page, "รายการเงินเข้า–ออกล่าสุด")).toContainText(
     "ยังไม่มีรายการเงินเข้า–ออก",
   );
@@ -141,13 +146,14 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   await purchase(page, "100", "500");
   await savePo(page);
   await smokeOrder(page, "60");
   await savePo(page);
   // The page opens on PO เนื้อ (2026-12-18).
   await show(page, "PO รมควัน");
+  await openPo(page, SO);
   const lot = region(page, SO);
 
   // The round starts at what the PO รมควัน has left, and names no PO เนื้อ: it cannot be saved.
@@ -187,7 +193,7 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   await expect(listed(page, PO)).toContainText("ฝากไว้ 40 กก.");
 
   // Its PO เนื้อ deleted, the round is linked to nothing.
-  await listed(page, PO).click();
+  await openPo(page, PO);
   const bought = rows(page, "purchase");
   await bought.getByRole("button").first().click();
   await bought.getByRole("button", { name: "ลบ", exact: true }).click();
@@ -195,7 +201,8 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   await expect(listed(page, PO)).toHaveCount(0);
   await show(page, "PO รมควัน");
   await expect(listed(page, SO)).toHaveAttribute("data-tone", "warning");
-  await expect(lacks(page, SO)).toHaveText("1");
+  await expect(lacks(page, SO)).toHaveText("ยังไม่ได้จด 1 อย่าง");
+  await openPo(page, SO);
   await expect(lot).toContainText("ยังไม่ได้จด 1 อย่าง");
   await expect(fact(lot, "Yield")).toHaveText("50%");
   for (const label of ["ค่าเนื้อ", "ต้นทุนต่อ กก.", "ต้นทุนต่อกล่อง"])
@@ -207,7 +214,6 @@ test("6 · V2-LOT-03 a round is not saved without its PO เนื้อ; a PO �
   const PO2 = `PO-${year}-0002`;
   await purchase(page, "100", "400");
   await savePo(page);
-  await listed(page, SO).click();
   const link = tile(lot, /^PO เนื้อที่ใช้/);
   await expect(link).toContainText("ยังไม่ได้เลือก PO เนื้อ");
   await link.click();
@@ -232,7 +238,7 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   await purchase(page, "200", "700");
   await savePo(page);
 
@@ -240,7 +246,7 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
   const lot = region(page, SO);
   const left = async (count: number, ...tiles: string[]) => {
     await expect(listed(page, SO)).toHaveAttribute("data-tone", "warning");
-    await expect(lacks(page, SO)).toHaveText(String(count));
+    await expect(lacks(page, SO)).toHaveText(`ยังไม่ได้จด ${count} อย่าง`);
     await expect(lot).toContainText(`ยังไม่ได้จด ${count} อย่าง`);
     await expect(lot.locator('button[data-tone="warning"] strong')).toHaveText(
       tiles,
@@ -249,6 +255,7 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
   await smokeOrder(page, "200");
   await savePo(page);
   await show(page, "PO รมควัน");
+  await openPo(page, SO);
   await left(5);
   await dispatch(page, lot);
   await expect(form(page).getByLabel(/^PO รมควัน/)).toHaveValue(SO);
@@ -276,9 +283,7 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
   await fill(page, [/^น้ำหนักส่งกลับ/, "104"]);
   await save(page);
   await left(1);
-  await lot
-    .getByRole("button", { name: "+ บันทึก Invoice Chef House" })
-    .click();
+  await lot.getByRole("button", { name: "+ บันทึก Invoice ค่ารมควัน" }).click();
   await fill(page, [/^ยอดค่ารม/, "24000"], [/^เลข Invoice/, "INV-CH-031"]);
   await save(page);
 
@@ -307,21 +312,25 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Finance");
-  const balances = region(page, "ยอดค้างจ่ายแยกผู้ขาย");
-  await expect(balances).toContainText("ยังไม่มีใบจากผู้ขาย");
+  // The meat is the company's: what is owed for it is on Accounting.
+  await openPage(page, "Accounting");
+  const balances = region(page, "ยอดค้างจ่ายแยกผู้ขาย / ผู้ให้บริการ");
+  // Nothing jotted at all: the empty page, with no balance.
+  await expect(page.getByText(/^ยังไม่มีรายการ PO เนื้อ/)).toBeVisible();
+  await expect(balances).toHaveCount(0);
   const foodiva = balances.getByRole("row", { name: /^Foodiva/ });
 
-  // The bill is the PO เนื้อ's Invoice Foodiva, a note of its own on the PO.
-  await openPage(page, "Lots");
+  // The bill is the PO เนื้อ's Invoice, a note of its own on the PO.
+  await openPage(page, "Lots & Documents");
   await purchase(page, "100", "500");
   await savePo(page);
+  await openPo(page, PO);
   await region(page, PO)
-    .getByRole("button", { name: "+ บันทึก Invoice Foodiva" })
+    .getByRole("button", { name: "+ บันทึก Invoice เนื้อ" })
     .click();
   await fill(page, [/^เลข Invoice/, "INV-F-0912"], [/^ยอด Invoice/, "50000"]);
   await save(page);
-  await openPage(page, "Finance");
+  await openPage(page, "Accounting");
   await expect(foodiva.getByRole("cell")).toHaveText(
     ["Foodiva", "฿50,000.00", "฿0.00", "฿50,000.00"],
     { useInnerText: true },
@@ -354,7 +363,8 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   );
   // The rest from the PO itself: its 「จ่ายเงิน」 opens the same form with the seller and what
   // is left, and its badge follows what was paid.
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
+  await openPo(page, PO);
   const po = region(page, PO);
   await expect(po).toContainText("จ่ายแล้ว ฿20,000.00 ค้างจ่าย ฿30,000.00");
   await po.getByRole("button", { name: "จ่ายเงิน", exact: true }).click();
@@ -369,7 +379,7 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
   await expect(
     po.getByRole("button", { name: "จ่ายเงิน", exact: true }),
   ).toHaveCount(0);
-  await openPage(page, "Finance");
+  await openPage(page, "Accounting");
   await expect(foodiva.getByRole("cell")).toHaveText(
     ["Foodiva", "฿50,000.00", "฿50,000.00", "จ่ายครบแล้ว"],
     { useInnerText: true },
@@ -378,7 +388,12 @@ test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what 
     "data-tone",
     "ok",
   );
+  // Neither payment is the project's: both are in the log, none on its Finance.
+  await openPage(page, "Daily Log");
   await expect(rows(page, "pay")).toHaveCount(2);
+  await openPage(page, "Finance", delivery);
+  await expect(balances).toContainText("ยังไม่มีใบจากผู้ขาย / ผู้ให้บริการ");
+  await expect(rows(page, "pay")).toHaveCount(0);
 });
 
 test("PO เนื้อ: เนื้อสไลด์ is what there is to smoke, what slicing lost is its Waste, and the meat waiting stays on the bell until the Owner receives it", async ({
@@ -386,7 +401,7 @@ test("PO เนื้อ: เนื้อสไลด์ is what there is to smo
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   // 1100 bought, 900 sliced, 100 waiting for the Owner → 100 lost to the saw.
   await purchase(page, "1100", "500");
   await fill(
@@ -395,6 +410,7 @@ test("PO เนื้อ: เนื้อสไลด์ is what there is to smo
     [/^น้ำหนักเนื้อรอรับ/, "100"],
   );
   await savePo(page);
+  await openPo(page, PO);
   const detail = page.getByRole("main");
   await expect(fact(detail, "เนื้อสไลด์")).toHaveText("900 กก.");
   await expect(fact(detail, "เนื้อรอรับ")).toHaveText(/^100 กก\./);
@@ -428,7 +444,7 @@ test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; ยกเ�
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   await purchase(page, "100", "1500");
   const submit = form(page).getByRole("button", {
     name: "บันทึก",
@@ -447,5 +463,6 @@ test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; ยกเ�
   await check.getByRole("button", { name: "ยืนยัน", exact: true }).click();
   await expect(form(page)).toHaveCount(0);
   await expect(toast(page, "จดแล้ว: PO เนื้อ")).toBeVisible();
+  await openPo(page, PO);
   await expect(fact(region(page, PO), "มูลค่า")).toHaveText("฿120,000.00");
 });

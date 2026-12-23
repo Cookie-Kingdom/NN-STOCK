@@ -9,6 +9,7 @@ import {
   jotButtons,
   logRows,
   openBell,
+  delivery,
   openPage,
   openProjectSettings,
   openRow,
@@ -96,6 +97,7 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
     "0 กก.",
     "0 กก.",
     "0 กก.",
+    "0 กก.",
     "—",
     "0 กก.",
     "ยังไม่ตั้งยอด",
@@ -114,6 +116,7 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
     "คลังกลาง",
     "สาขาศาลาแดง",
     "สาขามีนบุรี",
+    "Nerdnuea x Paragon",
     "ระหว่างส่ง",
     "รวม",
     "สถานะ",
@@ -128,11 +131,12 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   // Nothing was bought into the central warehouse, and nothing is on its way.
   await expect(boxes.nth(3)).toHaveText("0");
   await expect(boxes.nth(5)).toHaveText("0 กล่อง");
-  await expect(boxes.nth(6)).toHaveText("—");
-  await expect(boxes.nth(7)).toHaveText("0");
+  await expect(boxes.nth(6)).toHaveText("0");
+  await expect(boxes.nth(7)).toHaveText("—");
+  await expect(boxes.nth(8)).toHaveText("0");
   // No branch set it and nothing moved it: not "หมด".
-  await expect(boxes.nth(8)).toHaveText("ยังไม่ตั้งยอด");
-  await openPage(page, "Finance");
+  await expect(boxes.nth(9)).toHaveText("ยังไม่ตั้งยอด");
+  await openPage(page, "Finance", delivery);
   await jot(page, "จ่ายเงิน");
   await fill(
     page,
@@ -144,7 +148,7 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   );
   await save(page);
   await openPage(page, "Inventory");
-  await expect(boxes.nth(7)).toHaveText("50");
+  await expect(boxes.nth(8)).toHaveText("50");
   // The search takes the code the web issued (a material's own id is never shown).
   await page.getByLabel("ค้นหา").fill("mat-0001");
   await expect(table).toContainText("1 จาก 23 รายการ");
@@ -221,7 +225,7 @@ test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are 
   await expect(rows(page, "pay")).toHaveCount(0);
 
   await signInAs(page, "owner");
-  await openPage(page, "Overview", true);
+  await openPage(page, "Overview", delivery);
   const pl = region(page, "P&L รายเดือน");
   const line = (name: RegExp) =>
     pl.getByRole("row", { name }).getByRole("cell").nth(1);
@@ -233,7 +237,7 @@ test("10 · V2-PAY-06 a sale's branch expense and a gift box's shipping fee are 
   await expect(region(page, "ตัวเลขของเดือน")).toContainText("−฿230.00");
   await expect(line(/^กำไรจากการดำเนินงาน/)).toHaveText("−฿230.00");
   // Finance: ฿230.00 paid in all, ฿150.00 of it out of น้องฝน's pocket and still owed to her.
-  await openPage(page, "Finance");
+  await openPage(page, "Finance", delivery);
   await expect(region(page, "เงินของเดือน")).toContainText("−฿230.00");
   await expect(
     region(page, "เงินที่พนักงานสำรองจ่าย")
@@ -348,7 +352,7 @@ test("11 · V2-PG-01 a sale is due only for a day of the last 7 the branch itsel
   await noSheetAsked();
   await page.keyboard.press("Escape");
   // A payment the Owner jots for the other branch today is not that branch being open.
-  await openPage(page, "Finance");
+  await openPage(page, "Finance", delivery);
   await jot(page, "จ่ายเงิน");
   await fill(
     page,
@@ -733,7 +737,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
 
   // The Owner: two notes of a PO รมควัน's round, of weeks ago.
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   // The page opens on PO เนื้อ (2026-12-18).
   await page.getByRole("radio", { name: /^PO รมควัน/ }).click();
   await page
@@ -759,18 +763,19 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   const weighed = lot.locator('[data-kind="cmReceive"]');
   await press(weighed, "ลบ");
   await expect(weighed).toHaveCount(0);
-  await toast(page, "ลบแล้ว: รับเนื้อที่ Chef House")
+  await toast(page, "ลบแล้ว: รับเนื้อที่โรงรมควัน")
     .getByRole("button", { name: "เลิกทำ" })
     .click();
   await expect(weighed).toContainText("199.2 กก.");
 
   // A payment of 20 days ago: edit it and delete it. Its log row offers an undo.
-  await openPage(page, "Finance");
-  const foodiva = region(page, "ยอดค้างจ่ายแยกผู้ขาย")
+  // What is paid for meat is the company's: the balance is on Accounting.
+  await openPage(page, "Accounting");
+  const foodiva = region(page, "ยอดค้างจ่ายแยกผู้ขาย / ผู้ให้บริการ")
     .getByRole("row", { name: /^Foodiva/ })
     .getByRole("cell");
   await expect(foodiva.nth(2)).toHaveText("฿70,000.00");
-  // Finance's latest 12 rows hold the project's expenses too: the deposit is changed from Daily Log.
+  // The deposit is part of its PO's row there: it is changed from Daily Log.
   await openPage(page, "Daily Log");
   const deposit = logRows(page, "jot")
     .and(rows(page, "pay"))
@@ -787,7 +792,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
   await page
     .getByRole("button", { name: "บันทึก จ่ายเงิน", exact: true })
     .click();
-  await openPage(page, "Finance");
+  await openPage(page, "Accounting");
   await expect(foodiva.nth(2)).toHaveText("฿60,000.00");
   await openPage(page, "Daily Log");
   await (
@@ -796,7 +801,7 @@ test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by
     .getByRole("button", { name: "ลบ", exact: true })
     .click();
   await confirmDelete(page);
-  await openPage(page, "Finance");
+  await openPage(page, "Accounting");
   await expect(foodiva.nth(2)).toHaveText("฿0.00");
   await openPage(page, "Daily Log");
   // By its text, not its place: the restore becomes the newest row of the log.

@@ -6,11 +6,13 @@ import {
 } from "@/components/organisms/workspace/storyWorkspace";
 import { seed } from "@/lib/store";
 import { today } from "@/lib/format";
-import { legacyDb } from "../../../../.storybook/fixtures";
+import { legacyDb, paragonFinanceDb } from "../../../../.storybook/fixtures";
 import { ProjectOverviewPage } from "./ProjectOverviewPage";
 
-const Overview = () => (
-  <WithWorkspace>{(ws) => <ProjectOverviewPage ws={ws} />}</WithWorkspace>
+const Overview = ({ project }: { project?: string }) => (
+  <WithWorkspace>
+    {(ws) => <ProjectOverviewPage ws={ws} project={project} />}
+  </WithWorkspace>
 );
 
 const meta = {
@@ -40,6 +42,13 @@ export const Empty: Story = { parameters: { db: seed } };
  *  · ยอดขายแยกสาขา มีแถว 「ไม่ระบุสาขา」 เมื่อมียอดที่ไฟล์เดิมไม่บอกสาขา
  *  · ยอดขายแยกช่องทางขาย มีแถว 「ยอดเดิม (หลัง GP แล้ว)」 */
 export const LegacySales: Story = { parameters: { db: legacyDb(today()) } };
+
+/** โปรเจกต์อื่น: หน้าเดียวกัน เฉพาะเงินของโปรเจกต์นั้น · ไม่มีสินค้าที่ขาย สินค้าแจก ยอดขายแยกสาขา
+ *  และสรุปยอดขายสาขา เพราะมาจากที่สาขาจด ซึ่งเป็นของ Nerdnuea x Delivery เท่านั้น */
+export const Paragon: Story = {
+  args: { project: "nn-x-prg" },
+  parameters: { db: paragonFinanceDb(today()) },
+};
 
 /** จอ 390px: คอลัมน์เดียว */
 export const Phone: Story = { ...phone };

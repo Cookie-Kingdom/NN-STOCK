@@ -1,5 +1,5 @@
-import { notFound, redirect } from "next/navigation";
-import { navFor, oldProjectPath, pagePath, tabAt } from "@/lib/nav";
+import { notFound } from "next/navigation";
+import { navFor, pagePath, tabAt } from "@/lib/nav";
 
 const account = { path: "/branch", role: "branch" } as const;
 
@@ -20,11 +20,5 @@ export default async function BranchPage({
 }: PageProps<"/branch/[...path]">) {
   const path = (await params).path.join("/");
   if (tabAt(account, `/branch/${path}`)) return null;
-  // Nerdnuea x Delivery's address when it was Nerdnuea x LINE MAN (/branch/nn-x-lm/lots).
-  const moved = oldProjectPath(`/branch/${path}`);
-  if (moved !== `/branch/${path}`) redirect(moved);
-  // An address from before the pages were named after the menu (/branch/log).
-  const old = navFor(account).find((tab) => tab === path);
-  if (old) redirect(pagePath(account, old));
   notFound();
 }

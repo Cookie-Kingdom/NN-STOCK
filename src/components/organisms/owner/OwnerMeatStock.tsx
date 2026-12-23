@@ -23,6 +23,7 @@ import {
   centralPlace,
   centralMeatStock,
   editMeatStock,
+  entries,
   ingredientList,
   isMeatItem,
   lotMeatType,
@@ -34,8 +35,11 @@ import {
   pendingTransfers,
   placeLabel,
   places,
+  placesOf,
   purchaseLots,
   poInfo,
+  shopProject,
+  smokerOf,
   stockLines,
   titles,
   sheetItems,
@@ -46,11 +50,12 @@ import {
   type Entry,
   type Material,
   type Sheet,
+  type Values,
 } from "@/lib/store";
 
 import { MeatStockDialog } from "./MeatStockDialog";
 import { figureGrid } from "./PlTable";
-import { StockNotes } from "./StockNotes";
+import { StockNotes, notedAt } from "./StockNotes";
 import {
   BalanceInput,
   StockRowActions,
@@ -210,10 +215,26 @@ export function WasteWeekCard({
   );
 }
 
+/** Every place but คลังกลาง: the branches, then the projects; or those of one `project`. */
+const sitesOf = (config: Values, project?: string) =>
+  project
+    ? placesOf(project)
+    : places(config).filter((place) => place !== centralPlace);
+
 /** Raw PO balances and cooked stock by code; expand a row to trace lots and allocate meat.
- * Legacy shipments retain their original meat identity until explicitly migrated. */
-export function OwnerMeatStock({ ws }: { ws: Workspace }) {
+ * Legacy shipments retain their original meat identity until explicitly migrated.
+ * With `project`, that project's page: the balances and notes of its own places alone, with
+ * nothing of the raw meat, the POs or คลังกลาง. */
+export function OwnerMeatStock({
+  ws,
+  project,
+}: {
+  ws: Workspace;
+  project?: string;
+}) {
   const { db, today } = ws;
+  /** Whether a branch is shown: only one saves sheets, wastes and waits for a transfer. */
+  const branched = !project || project === shopProject;
   const [adding, setAdding] = useState(false);
   /** A Manager reads the meat and sets or moves the ingredients: the Owner allocates meat. */
   const manager = ws.account.role === "manager";
@@ -246,16 +267,28 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
   );
   const types = meatTypes(db.config);
   const ingredients = new Set(ingredientList(db.config).map((i) => i.sku));
+  const sites = useMemo(
+    () => sitesOf(db.config, project),
+    [db.config, project],
+  );
   /** The notes this page is worked out from: the meat added or set directly, the meat sent to
-   *  a branch (no SKU), and an ingredient's moves and set balances. */
+   *  a place (no SKU), and an ingredient's moves and set balances. */
   const fedBy = (e: Entry) =>
-    e.kind === "meatStock" ||
-    (e.kind === "transfer" &&
-      (!e.values.sku || ingredients.has(e.values.sku))) ||
-    (e.kind === "stockAdjust" &&
-      (ingredients.has(e.values.sku ?? "") ||
-        types.some((type) => type.code === e.values.sku)));
-  const where = [...places.map(placeLabel), "ระหว่างส่ง", "รวม", "สถานะ"];
+    (!project || notedAt(e, sites)) &&
+    (e.kind === "meatStock" ||
+      (e.kind === "transfer" &&
+        (!e.values.sku || ingredients.has(e.values.sku))) ||
+      (e.kind === "stockAdjust" &&
+        (ingredients.has(e.values.sku ?? "") ||
+          types.some((type) => type.code === e.values.sku))));
+  const where = [
+    ...(project ? sites : [centralPlace, ...sites]).map((place) =>
+      placeLabel(db.config, place),
+    ),
+    // One place alone, with nothing on its way, is its own total.
+    ...(branched ? ["ระหว่างส่ง", "รวม"] : []),
+    "สถานะ",
+  ];
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a row edit.
   const { waiting, held, groups, heldKg, centralKg } = useMemo(() => {
     const { waiting } = meatStock(db);
@@ -275,26 +308,28 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       stockLines(db, today).map((line) => [line.sku, line]),
     );
     const sent = branches.flatMap((branch) => pendingTransfers(db, branch));
-    /** Where an item is besides the branches: a kind of meat in the smoked meat kept in the central warehouse
+    /** Where an item is besides the `sites` (no คลังกลาง on a project's page, and on its way
+     *  only to a branch): a kind of meat in the smoked meat kept in the central warehouse
      *  (its คลังกลาง) and on its way to a branch, by its meat code; an ingredient in the central
      *  warehouse and on its way, by its ING code (`stockLines`). */
     const whereOf = (item: Material) => {
       if (!isMeatItem(item.id)) {
         const line = lines.get(item.sku);
-        const zero = Quantity.zero(item.unit);
         return {
           code: item.sku,
-          central: line?.at[centralPlace] ?? zero,
-          transit: line?.inTransit ?? zero,
+          central:
+            (!project && line?.at[centralPlace]) || Quantity.zero(item.unit),
+          transit: (branched && line?.inTransit) || Quantity.zero(item.unit),
         };
       }
       return {
         code: meatTypes(db.config).find((type) => type.id === item.id)?.code,
-        central: centralMeatStock(db, item.id),
+        central: project ? Weight.zero : centralMeatStock(db, item.id),
         transit: Quantity.sum(
           sent
             .filter(
               (e) =>
+                branched &&
                 (e.lotId
                   ? lotMeatType(db, e.lotId, e.values.lineId)
                   : e.values.meatType) === item.id,
@@ -315,9 +350,8 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       return (
         !stock.central.isZero() ||
         !stock.transit.isZero() ||
-        branches.some(
-          (branch) =>
-            !branchItem(db, branch, type.id, today).remaining.isZero(),
+        sites.some(
+          (place) => !branchItem(db, place, type.id, today).remaining.isZero(),
         )
       );
     });
@@ -331,7 +365,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
       cookedMeatTypes(db.config).map((type) => centralMeatStock(db, type.id)),
       kgUnit,
     );
-    /** Each table's rows, an item each with where it is and its branches' sheets. */
+    /** Each table's rows, an item each with where it is and its `sites`' figures. */
     const groups = [
       {
         title: "เนื้อปรุงสุก (กก.)",
@@ -343,7 +377,11 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         types: rawMeatTypes(db.config),
         legacy: true,
       },
-      { title: "วัตถุดิบของสาขา", types: null, legacy: false },
+      {
+        title: branched ? "วัตถุดิบของสาขา" : "วัตถุดิบ",
+        types: null,
+        legacy: false,
+      },
     ]
       .filter((group) => !group.legacy || legacyHeld)
       .map((group) => ({
@@ -360,11 +398,11 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         ).map((item) => ({
           item,
           ...whereOf(item),
-          sheets: branches.map((b) => branchItem(db, b, item.id, today)),
+          sheets: sites.map((place) => branchItem(db, place, item.id, today)),
         })),
       }));
     return { waiting, held, groups, heldKg, centralKg };
-  }, [db, today]);
+  }, [db, today, project, branched, sites]);
   /** A kind of meat's row: its name and its balance (`kg`) in place. */
   const meatEdit = (
     id: string,
@@ -376,7 +414,8 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
     const open = edit.editing(key);
     return {
       open,
-      name: (
+      // The name and คลังกลาง's balance are the company's page's to change.
+      name: project ? undefined : (
         <EditCell
           editing={open}
           label={`ชื่อชนิดเนื้อ ${name}`}
@@ -411,14 +450,14 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
             previousKg: String(kg.rounded().value),
             ...(scope === "central"
               ? Object.fromEntries(
-                  branches.flatMap((branch) => {
+                  sites.flatMap((place) => {
                     const balance = String(
-                      branchItem(db, branch, id, today).remaining.rounded()
+                      branchItem(db, place, id, today).remaining.rounded()
                         .value,
                     );
                     return [
-                      [branch, balance],
-                      [`previous.${branch}`, balance],
+                      [place, balance],
+                      [`previous.${place}`, balance],
                     ];
                   }),
                 )
@@ -434,18 +473,36 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         // Two figures and two button cards: four even tracks, so the row never wraps.
         className={cn(
           figureGrid,
-          manager ? "md:grid-cols-3" : "md:grid-cols-4",
+          project
+            ? "md:grid-cols-2"
+            : manager
+              ? "md:grid-cols-3"
+              : "md:grid-cols-4",
         )}
         aria-label="สรุปเนื้อ"
       >
-        <Stat label="เนื้อดิบฝากผู้ขาย" value={heldKg.format()} />
-        <Stat label="เนื้อรมควันที่คลังกลาง" value={centralKg.format()} />
+        {project ? (
+          <Stat
+            label="เนื้อปรุงสุกคงเหลือ"
+            value={Quantity.sum(
+              groups[0].rows.flatMap((row) =>
+                row.sheets.map((sheet) => sheet.remaining),
+              ),
+              kgUnit,
+            ).format()}
+          />
+        ) : (
+          <>
+            <Stat label="เนื้อดิบฝากผู้ขาย" value={heldKg.format()} />
+            <Stat label="เนื้อรมควันที่คลังกลาง" value={centralKg.format()} />
+          </>
+        )}
         {/* The page's jot buttons, a tile each: two tracks of the row, the row's gap between. */}
         <div
           role="group"
           aria-label="จดบันทึก"
           className={
-            manager
+            manager || project
               ? "grid max-md:col-span-2"
               : "col-span-2 grid grid-cols-2 gap-4 max-md:gap-3"
           }
@@ -461,15 +518,17 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                 : cookedMeatTypes(db.config).find((type) => !type.removed);
               ws.jot({
                 kind: "transfer",
-                values: first
-                  ? { meatType: first.id, from: centralPlace }
-                  : undefined,
+                values: {
+                  ...(first && { meatType: first.id, from: centralPlace }),
+                  // A project of one place sends to it, until another is picked.
+                  ...(!branched && { to: project }),
+                },
               });
             }}
           >
             {manager ? titles.transfer : "จัดสรรเนื้อ"}
           </Button>
-          {!manager && (
+          {!manager && !project && (
             <Button
               variant="secondary"
               className="h-full"
@@ -481,83 +540,90 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
         </div>
       </Panel>
       {adding && <MeatStockDialog ws={ws} onClose={() => setAdding(false)} />}
-      <DayCard aria-label="เนื้อดิบ (กก.)" title="เนื้อดิบ (กก.)">
-        <StockTable
-          columns={["รหัส", "รายการ", "ฝากผู้ขาย", "รายละเอียด"]}
-          right={["ฝากผู้ขาย"]}
-          wideOnly={["รหัส"]}
-        >
-          {rawMeatTypes(db.config).map((type) => {
-            const pos = held.filter((po) => po.meatType === type.id);
-            // A round sends its PO รมควัน line's raw kind.
-            const processing = waiting.filter(
-              ({ lot, round }) =>
-                orderLine(db, lot.id, round.lineId)?.meatType === type.id,
-            );
-            const kg = Quantity.sum(
-              pos.map((po) => po.kg),
-              kgUnit,
-            );
-            if (type.removed && !pos.length && !processing.length) return null;
-            return (
-              <tr key={type.id}>
-                <Cell className="font-mono whitespace-nowrap text-accent max-md:hidden">
-                  {type.code}
-                </Cell>
-                <Cell className="min-w-28 font-semibold">{type.name}</Cell>
-                <Cell right tone={kg.isNegative() ? "danger" : undefined}>
-                  {kg.format()}
-                </Cell>
-                <Cell>
-                  {pos.length || processing.length ? (
-                    <details>
-                      <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
-                        รายละเอียด PO และรอบรมควัน
-                      </summary>
-                      <div className="flex flex-col gap-2 py-2 text-caption">
-                        {pos.map(({ lot, kg, lineId }) => (
-                          <span key={`${lot.id}:${lineId}`}>
-                            {lot.poId} · {lot.values.supplier} · ฝากผู้ขาย{" "}
-                            {kg.format()}
-                          </span>
-                        ))}
-                        {processing.map(({ lot, round }) => (
-                          <div
-                            key={round.dispatch.id}
-                            className="flex flex-wrap items-center gap-2"
-                          >
-                            <span>
-                              {lot.poId} · {round.number} · Chef House · ส่ง{" "}
-                              {round.sentKg.format()} · รอจดหลังรมควัน
+      {!project && (
+        <DayCard aria-label="เนื้อดิบ (กก.)" title="เนื้อดิบ (กก.)">
+          <StockTable
+            columns={["รหัส", "รายการ", "ฝากผู้ขาย", "รายละเอียด"]}
+            right={["ฝากผู้ขาย"]}
+            wideOnly={["รหัส"]}
+          >
+            {rawMeatTypes(db.config).map((type) => {
+              const pos = held.filter((po) => po.meatType === type.id);
+              // A round sends its PO รมควัน line's raw kind.
+              const processing = waiting.filter(
+                ({ lot, round }) =>
+                  orderLine(db, lot.id, round.lineId)?.meatType === type.id,
+              );
+              const kg = Quantity.sum(
+                pos.map((po) => po.kg),
+                kgUnit,
+              );
+              if (type.removed && !pos.length && !processing.length)
+                return null;
+              return (
+                <tr key={type.id}>
+                  <Cell className="font-mono whitespace-nowrap text-accent max-md:hidden">
+                    {type.code}
+                  </Cell>
+                  <Cell className="min-w-28 font-semibold">{type.name}</Cell>
+                  <Cell right tone={kg.isNegative() ? "danger" : undefined}>
+                    {kg.format()}
+                  </Cell>
+                  <Cell>
+                    {pos.length || processing.length ? (
+                      <details>
+                        <summary className="cursor-pointer text-accent pointer-coarse:min-h-11 pointer-coarse:content-center">
+                          รายละเอียด PO และรอบรมควัน
+                        </summary>
+                        <div className="flex flex-col gap-2 py-2 text-caption">
+                          {pos.map(({ lot, kg, lineId }) => (
+                            <span key={`${lot.id}:${lineId}`}>
+                              {lot.poId} · {lot.values.supplier} · ฝากผู้ขาย{" "}
+                              {kg.format()}
                             </span>
-                            {!manager && (
-                              <Button
-                                variant="table-secondary"
-                                aria-label={`จดหลังรมควัน ${lot.poId} ${round.number}`}
-                                onClick={() =>
-                                  ws.jot({
-                                    kind: "smoked",
-                                    lotId: lot.id,
-                                    values: { dispatchId: round.dispatch.id },
-                                  })
-                                }
-                              >
-                                + จดหลังรมควัน
-                              </Button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  ) : (
-                    <Muted as="span">-</Muted>
-                  )}
-                </Cell>
-              </tr>
-            );
-          })}
-        </StockTable>
-      </DayCard>
+                          ))}
+                          {processing.map(({ lot, round }) => (
+                            <div
+                              key={round.dispatch.id}
+                              className="flex flex-wrap items-center gap-2"
+                            >
+                              <span>
+                                {lot.poId} · {round.number} ·{" "}
+                                {smokerOf(
+                                  entries(db, "smokeOrder", lot.id).at(-1)
+                                    ?.values,
+                                )}{" "}
+                                · ส่ง {round.sentKg.format()} · รอจดหลังรมควัน
+                              </span>
+                              {!manager && (
+                                <Button
+                                  variant="table-secondary"
+                                  aria-label={`จดหลังรมควัน ${lot.poId} ${round.number}`}
+                                  onClick={() =>
+                                    ws.jot({
+                                      kind: "smoked",
+                                      lotId: lot.id,
+                                      values: { dispatchId: round.dispatch.id },
+                                    })
+                                  }
+                                >
+                                  + จดหลังรมควัน
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    ) : (
+                      <Muted as="span">-</Muted>
+                    )}
+                  </Cell>
+                </tr>
+              );
+            })}
+          </StockTable>
+        </DayCard>
+      )}
       {groups.map((group) => (
         <DayCard
           key={group.title}
@@ -565,7 +631,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           title={group.title}
           // A light rule between the columns.
           className="[&_:is(td,th)+:is(td,th)]:border-l"
-          aside={<SheetStatus db={db} sheet="meat" today={today} />}
+          aside={branched && <SheetStatus db={db} sheet="meat" today={today} />}
         >
           <StockTable
             columns={[
@@ -590,7 +656,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                 transit,
                 ...sheets.map((sheet) => sheet.remaining),
               ]);
-              // Never set at a branch and nothing anywhere: no figure yet, grey (as Inventory).
+              // Never set at any place and nothing anywhere: no figure yet, grey (as Inventory).
               const unset =
                 sheets.every((sheet) => !sheet.set) && total.isZero();
               // A row deleted in Settings only while it has a figure.
@@ -604,6 +670,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
               const input = (place: string) => (
                 <BalanceInput
                   key={place}
+                  db={db}
                   edit={edit}
                   place={place}
                   name={item.name}
@@ -617,7 +684,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                   <Cell className="min-w-28 font-semibold">
                     {meat?.name ?? item.name}
                   </Cell>
-                  {open ? (
+                  {project ? null : open ? (
                     (meat?.kg ?? input(centralPlace))
                   ) : (
                     <Cell
@@ -627,19 +694,26 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
                       {central.format()}
                     </Cell>
                   )}
-                  {branches.map((branch, i) =>
+                  {sites.map((place, i) =>
                     open ? (
-                      input(branch)
+                      input(place)
                     ) : (
-                      <SheetCells key={branch} sheet={sheets[i]} stacked />
+                      <SheetCells key={place} sheet={sheets[i]} stacked />
                     ),
                   )}
-                  <Cell right>
-                    {transit.isZero() ? none : transit.digits()}
-                  </Cell>
-                  <Cell right tone={total.isNegative() ? "danger" : undefined}>
-                    {total.format()}
-                  </Cell>
+                  {branched && (
+                    <>
+                      <Cell right>
+                        {transit.isZero() ? none : transit.digits()}
+                      </Cell>
+                      <Cell
+                        right
+                        tone={total.isNegative() ? "danger" : undefined}
+                      >
+                        {total.format()}
+                      </Cell>
+                    </>
+                  )}
                   <Cell
                     tone={
                       unset
@@ -681,7 +755,7 @@ export function OwnerMeatStock({ ws }: { ws: Workspace }) {
           </StockTable>
         </DayCard>
       ))}
-      <WasteWeekCard db={db} sheet="meat" today={today} />
+      {branched && <WasteWeekCard db={db} sheet="meat" today={today} />}
       <StockNotes ws={ws} title="บันทึกเนื้อและวัตถุดิบ" pick={fedBy} />
     </div>
   );

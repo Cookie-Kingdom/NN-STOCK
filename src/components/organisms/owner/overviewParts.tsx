@@ -19,10 +19,12 @@ import {
   type ChartStep,
 } from "@/lib/period";
 import {
+  advances,
   capexCategory,
   liveEntries,
   payCategories,
   plBetween,
+  supplierBalances,
   type Database,
 } from "@/lib/store";
 import { Money } from "@/lib/units";
@@ -31,6 +33,15 @@ import { percent, share } from "./PlTable";
 /* The small pieces the shop's Overview, the project's Overview and Finance draw with. No page
  * layout lives here: each page lays out its own sections, so a change to one page's sections
  * never reaches another page. */
+
+/** 「ยังไม่ได้จ่าย」 of a project, on its Overview and its Finance: the suppliers and the people
+ *  still to pay. One paid past its figure takes nothing off the others. */
+export function toPayOf(db: Database, project: string) {
+  const open = [...supplierBalances(db, project), ...advances(db, project)]
+    .map((x) => x.left)
+    .filter((left) => left.isPositive());
+  return { amount: Money.sum(open), count: open.length };
+}
 
 /** How a figure moved against the like-for-like span before it: green up, red down, and
  *  never the colour alone (an arrow and a word). `versus` names that span, `none` is said

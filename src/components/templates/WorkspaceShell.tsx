@@ -9,8 +9,8 @@ import { DatabaseErrorToast, Toast } from "@/components/molecules/Toast";
 import { AppSidebar } from "@/components/organisms/workspace/AppSidebar";
 import { Composer } from "@/components/organisms/workspace/Composer";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { pages } from "@/lib/nav";
-import { kindsForPage, titles } from "@/lib/store";
+import { groupOf, pages } from "@/lib/nav";
+import { kindsForPage, projectName, shopProject, titles } from "@/lib/store";
 
 /** The layout of every signed-in page: the sidebar (a top bar and bottom tabs on a phone)
  *  beside one column holding the page's head with a button per note kind of the page, and
@@ -24,19 +24,29 @@ export function WorkspaceShell({
   children: ReactNode;
 }) {
   const page = pages[ws.tab];
-  const kinds = kindsForPage(
-    ws.account,
-    ws.tab === "projectFinance" ? "accounting" : ws.tab,
-  );
+  const kinds = kindsForPage(ws.account, ws.tab);
+  // The company's pages and the projects' share names: a project's says whose it is. A branch
+  // has one project.
+  const project =
+    ws.account.role !== "branch" &&
+    groupOf(ws.account, ws.tab) &&
+    projectName(ws.db.config, ws.project || shopProject);
   return (
     <div className="grid min-h-dvh grid-cols-[256px_minmax(0,1fr)] items-start bg-bg text-body text-text-primary tabular-nums max-lg:block">
       <AppSidebar ws={ws} />
       <main className="mx-auto flex w-full min-w-0 flex-col gap-6 px-8 pt-7 pb-16 max-lg:gap-4 max-lg:px-4 max-lg:pt-5 max-lg:pb-24">
         <PageHeading
-          title={page.label}
+          title={
+            <>
+              {page.label}
+              {project && (
+                <span className="text-text-secondary"> · {project}</span>
+              )}
+            </>
+          }
           action={
-            // Lots and the Owner's Inventory draw their own jot buttons on the page; Overview,
-            // Daily Log and Settings have none.
+            // Lots & Documents and the Owner's Inventory draw their own jot buttons on the page;
+            // Overview, Daily Log and Settings have none.
             ws.tab !== "lots" &&
             !(ws.tab === "stock" && ws.account.role !== "branch") &&
             kinds.length > 0 && (

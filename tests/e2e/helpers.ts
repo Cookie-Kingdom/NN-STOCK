@@ -57,22 +57,29 @@ export const pageButtons = (page: Page) =>
     .locator("button:not([aria-expanded]):not([aria-haspopup])")
     .filter({ visible: true });
 
-/** Opens a page by its (English) name and waits for its heading. */
-export async function openPage(page: Page, name: string, project = false) {
-  // The Owner has two pages named Overview, Settings and Finance: the shop's (Nerdnuea x Delivery's for
-  // Finance) first, and (`project`) the project's (Paragon's for Finance) last.
-  const buttons = nav(page).getByRole("button", { name, exact: true });
-  await (project ? buttons.last() : buttons.first()).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+/** The projects' headings in the sidebar, for `openPage`. */
+export const delivery = "Nerdnuea x Delivery";
+export const paragon = "Nerdnuea x Paragon";
+
+/** Opens a page by its (English) name and waits for its heading: the company's (or a
+ *  branch's own), or the one under the heading of `project` in the Owner's sidebar. */
+export async function openPage(page: Page, name: string, project?: string) {
+  const menu = project
+    ? nav(page)
+        .getByRole("button", { name: project, exact: true })
+        .locator("xpath=following-sibling::div[1]")
+    : nav(page);
+  // The company's pages come first in the menu.
+  await menu.getByRole("button", { name, exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    project ? `${name} · ${project}` : name,
+  );
 }
 
-/** The Owner opens Nerdnuea x Delivery's Settings, the second of the three (the shop's comes
- *  first): its numbers and its lists of meat, products, ingredients and materials. */
+/** The Owner opens Nerdnuea x Delivery's Settings: its numbers and its lists of meat,
+ *  products, ingredients and materials. */
 export async function openProjectSettings(page: Page) {
-  await nav(page)
-    .getByRole("button", { name: "Settings", exact: true })
-    .nth(1)
-    .click();
+  await openPage(page, "Settings", delivery);
   await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/settings$/);
 }
 

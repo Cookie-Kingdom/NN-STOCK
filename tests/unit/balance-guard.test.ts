@@ -1104,6 +1104,6 @@ describe("prices in Settings take 2 decimals at most", () => {
     expect(() => save(db, money({ ...row, cost: "30" }))).not.toThrow();
     expect(() => save(db, money({ ...row, price: "350.556" }))).toThrow(past);
     // A return's form starts at a fee its own field takes.
-    expect(defaults("return", db.config).shippingFee).toBe("6000.13");
+    expect(defaults("return", db).shippingFee).toBe("6000.13");
   });
 });

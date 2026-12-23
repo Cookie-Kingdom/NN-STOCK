@@ -8,6 +8,7 @@ import { DatePicker } from "@/components/atoms/DatePicker";
 import { Panel } from "@/components/atoms/Panel";
 import { ReadRow } from "@/components/atoms/ReadRow";
 import { ScrollX } from "@/components/atoms/ScrollX";
+import { Select } from "@/components/atoms/Select";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { EmptyState } from "@/components/molecules/EmptyState";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
@@ -21,7 +22,6 @@ import {
   NoteEditGrid,
   inlineFields,
   noteDraft,
-  shownFields,
 } from "@/components/organisms/shared/NoteEditFields";
 import {
   NoteEditActions,
@@ -47,9 +47,11 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { dateLabel, thaiDay } from "@/lib/format";
 import {
   editBlock,
+  live,
   liveEntries,
   logRows,
   noBranch,
+  projects,
   titles,
   voidBlock,
   type LogGroup,
@@ -66,6 +68,8 @@ const laterText = {
   edited: "แก้ไขภายหลัง",
   undone: "ย้อนกลับแล้ว",
 };
+/** 「ทั้งหมด」 of the project filter: "" is the company, and no slug holds a "*". */
+const everyProject = "*";
 const tones = { in: "text-success", out: "text-danger" };
 
 /** One row of the log, and under it once pressed: every value of the note as it read then,
@@ -112,15 +116,15 @@ function Row({
   );
   // The live note with its edits laid over: what the form and the confirm read.
   const change = action === "void" || action === "edit" || e.kind === "lotEdit";
-  const live =
+  const current =
     action === "jot" && !change
       ? liveEntries(db).find((x) => x.id === e.id)
       : undefined;
   const canUndo = change && !voidBlock(db, e, account);
-  const canEdit = live && !editBlock(db, live, account);
-  const canDelete = live && !voidBlock(db, live, account);
-  const inline = live && inlineFields(db, live, account);
-  const editing = !!live && edit.editing(live.id);
+  const canEdit = current && !editBlock(db, current, account);
+  const canDelete = current && !voidBlock(db, current, account);
+  const inline = current && inlineFields(db, current, account);
+  const editing = !!current && edit.editing(current.id);
   const hidden = "max-xl:hidden";
   return (
     <>
@@ -233,10 +237,7 @@ function Row({
                 </div>
               )}
               {editing && inline ? (
-                <NoteEditGrid
-                  fields={shownFields(inline, edit.draft)}
-                  edit={edit}
-                />
+                <NoteEditGrid fields={inline} edit={edit} />
               ) : (
                 Object.keys(note.values).length > 0 && (
                   <NoteValues entry={note} ws={ws} />
@@ -245,8 +246,8 @@ function Row({
               <Caption>
                 {row.label}โดย {entryWho(e)} · {jottedAt(e.at)}
               </Caption>
-              {editing && live ? (
-                <NoteEditActions entry={live} ws={ws} edit={edit} />
+              {editing && current ? (
+                <NoteEditActions entry={current} ws={ws} edit={edit} />
               ) : (
                 (canEdit || canDelete || canUndo) && (
                   // Not the row's press: a button here acts, it does not close the row.
@@ -261,7 +262,10 @@ function Row({
                         disabled={!!edit.id || edit.saving}
                         onClick={() =>
                           inline
-                            ? edit.start(live.id, noteDraft(db, live, inline))
+                            ? edit.start(
+                                current.id,
+                                noteDraft(db, current, inline),
+                              )
                             : ws.edit(e.id)
                         }
                       >
@@ -284,13 +288,13 @@ function Row({
                         className="max-xl:min-h-11"
                         // An archive's delete is its Unarchive: no confirm, like the Archive.
                         onClick={() =>
-                          live &&
-                          (live.kind === "archive"
-                            ? confirmRemove(live)
-                            : remove(live))
+                          current &&
+                          (current.kind === "archive"
+                            ? confirmRemove(current)
+                            : remove(current))
                         }
                       >
-                        {live?.kind === "archive" ? "Unarchive" : "ลบ"}
+                        {current?.kind === "archive" ? "Unarchive" : "ลบ"}
                       </Button>
                     )}
                   </div>
@@ -308,39 +312,71 @@ function Row({
  *  saved (`logRows`): a note jotted, an edit, a delete and an undo are each a row.
  *  วันที่รายการ is the day the note is about, so one jotted for
  *  an earlier day reads as such. A page for looking: nothing here opens a new note, only a
- *  row its edit, delete or undo, and nothing here reminds (the bell does). The Owner filters
- *  by group, every account by the days of saving. */
+ *  row its edit, delete or undo, and nothing here reminds (the bell does). The Owner
+ *  and the Manager filter by group and by project (`projectsOf`), every account by the days of
+ *  saving. */
 export function DailyLog({ ws }: { ws: Workspace }) {
   const { db, account, today } = ws;
   const table = useStableColumns();
   const [group, setGroup] = useState<LogGroup>("all");
+  const [project, setProject] = useState(everyProject);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const own = account.role === "branch";
-  const all = useMemo(() => logRows(db, account, group), [db, account, group]);
+  const all = useMemo(
+    () =>
+      logRows(
+        db,
+        account,
+        group,
+        project === everyProject ? undefined : project,
+      ),
+    [db, account, group, project],
+  );
   const rows = all.filter(
     (row) => (!from || row.day >= from) && (!to || row.day <= to),
   );
-  const pagination = usePagination(rows.length, `${group}|${from}|${to}`);
+  const pagination = usePagination(
+    rows.length,
+    `${group}|${project}|${from}|${to}`,
+  );
   const columns = own ? 7 : 8;
   const edit = useNoteEdit(ws);
-  const filtered = group !== "all" || !!from || !!to;
+  const filtered =
+    group !== "all" || project !== everyProject || !!from || !!to;
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         {!own && (
-          <SegmentedChoice
-            label="กรองบันทึก"
-            value={group}
-            onChange={setGroup}
-            options={[
-              { value: "all", label: "ทั้งหมด" },
-              { value: "lot", label: "Lot" },
-              { value: "money", label: "เงิน" },
-              { value: "branch", label: "สาขา" },
-            ]}
-          />
+          <>
+            <SegmentedChoice
+              label="กรองบันทึก"
+              value={group}
+              onChange={setGroup}
+              options={[
+                { value: "all", label: "ทั้งหมด" },
+                { value: "lot", label: "Lot" },
+                { value: "money", label: "เงิน" },
+                { value: "branch", label: "สาขา" },
+              ]}
+            />
+            <TableFilter label="โปรเจกต์">
+              <Select
+                variant="filter"
+                value={project}
+                onChange={setProject}
+                options={[
+                  { value: everyProject, label: "ทั้งหมด" },
+                  { value: "", label: "ส่วนกลาง" },
+                  ...live(projects(db.config)).map((p) => ({
+                    value: p.slug,
+                    label: p.name,
+                  })),
+                ]}
+              />
+            </TableFilter>
+          </>
         )}
         <TableFilter label="บันทึกตั้งแต่">
           <DatePicker

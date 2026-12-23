@@ -12,12 +12,12 @@ import {
   toast,
 } from "./helpers";
 
-/* จัดสรรสินค้า (`transfer`) of a material, not meat: from the project's central warehouse to a
+/* จัดสรรสินค้า (`transfer`) of a material, not meat: from the central warehouse to a
  * branch that must confirm it (`transferReceive`); on its way it is in neither place. */
 
 const item = "ถุงหิ้วพลาสติกใส 12x20";
 /** The item's cells on the Owner's Inventory: รหัส, รายการ, รายละเอียด, คลังกลาง,
- *  สาขาศาลาแดง, สาขามีนบุรี, ระหว่างส่ง, … */
+ *  สาขาศาลาแดง, สาขามีนบุรี, Nerdnuea x Paragon, ระหว่างส่ง, … */
 const ownerRow = async (page: Page) => {
   await openPage(page, "Inventory");
   await page.getByRole("main").getByRole("searchbox").fill(item);
@@ -32,15 +32,14 @@ test("V2-CAL-10 the Owner sends a material from the central warehouse to a branc
   await start(page, "seed");
   await signInAs(page, "owner");
   // No stock may go below zero (Stock 2026-12-19): the central warehouse buys 5 first. (A set
-  // balance would not do: it counts after the day's other moves.)
+  // balance would not do: it counts after the day's other moves.) What goes into it is the
+  // company's, as the form starts.
   await openPage(page, "Accounting");
   await jot(page, "บันทึกค่าใช้จ่าย");
   await fill(
     page,
     [/^ประเภทสินค้า/, "วัสดุบรรจุภัณฑ์"],
     [/^รายการ/, item],
-    [/^ค่าใช้จ่ายของ/, "โปรเจกต์"],
-    [/^Project/, "Nerdnuea x Delivery"],
     [/^จำนวนซื้อ/, "5"],
     [/^ยอดจ่ายจริง/, "100"],
   );
@@ -59,7 +58,7 @@ test("V2-CAL-10 the Owner sends a material from the central warehouse to a branc
   // It leaves the central warehouse at once.
   await expect(cells.nth(3)).toHaveText("0");
   await expect(cells.nth(4)).toHaveText(/^0 ห่อ/);
-  await expect(cells.nth(6)).toHaveText("5");
+  await expect(cells.nth(7)).toHaveText("5");
 
   await signInAs(page, "saladaeng");
   await openPage(page, "Inventory");
@@ -78,7 +77,7 @@ test("V2-CAL-10 the Owner sends a material from the central warehouse to a branc
   cells = await ownerRow(page);
   await expect(cells.nth(3)).toHaveText("0");
   await expect(cells.nth(4)).toHaveText(/^5 ห่อ/);
-  await expect(cells.nth(6)).toHaveText("—");
+  await expect(cells.nth(7)).toHaveText("—");
 });
 
 test("stock adjustments keep same-name material and ingredient balances separate after reload", async ({

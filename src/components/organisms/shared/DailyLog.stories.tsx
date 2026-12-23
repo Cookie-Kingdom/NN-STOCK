@@ -10,7 +10,7 @@ import {
 import type { AccountId } from "@/lib/accounts";
 import { seed } from "@/lib/store";
 import { today } from "@/lib/format";
-import { longLogDb } from "../../../../.storybook/fixtures";
+import { longLogDb, paragonFinanceDb } from "../../../../.storybook/fixtures";
 import { DailyLog } from "./DailyLog";
 
 const Log = ({ account }: { account: AccountId }) => (
@@ -32,9 +32,26 @@ type Story = StoryObj<typeof meta>;
 
 /** Owner: ตารางเดียว ใหม่สุดอยู่บน เรียงตามเวลาที่บันทึกจริง แถวคั่นบอกวันที่บันทึก
  *  · คอลัมน์「วันที่รายการ」คือวันที่ของบันทึกเอง · กดแถวเพื่อเปิดทุกค่าของบันทึก พร้อม「แก้ไข」「ลบ」
- *  (รวมแถวของสาขา: Owner แก้และลบบันทึกของสาขาได้ ยกเว้นรายการสต็อกรายวัน) · ตัวกรอง ทั้งหมด / Lot / เงิน / สาขา และช่วงวันที่บันทึก
+ *  (รวมแถวของสาขา: Owner แก้และลบบันทึกของสาขาได้ ยกเว้นรายการสต็อกรายวัน) · ตัวกรอง ทั้งหมด / Lot / เงิน / สาขา โปรเจกต์ (ทั้งหมด / ส่วนกลาง / แต่ละโปรเจกต์) และช่วงวันที่บันทึก
  *  · หน้าละ 10 แถว เลือก 10–50 แถวและเปลี่ยนหน้าได้ · หน้านี้ไม่มีป้ายเตือนหรือกล่อง「ยังไม่ได้จด」(อยู่ที่กระดิ่ง) */
 export const Owner: Story = {};
+
+/** ตัวกรอง「โปรเจกต์」เลือก Nerdnuea x Paragon: เหลือเฉพาะบันทึกของโปรเจกต์นั้น */
+export const ByProject: Story = {
+  parameters: { db: paragonFinanceDb(today()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("combobox", { name: /โปรเจกต์/ }));
+    await userEvent.click(
+      canvas.getByRole("option", { name: "Nerdnuea x Paragon" }),
+    );
+    await expect(
+      [...canvasElement.querySelectorAll("tr[data-entry]")].map((row) =>
+        row.getAttribute("data-kind"),
+      ),
+    ).toEqual(["income", "expense"]);
+  },
+};
 
 /** สาขา: เฉพาะบันทึกของสาขาตัวเอง ไม่มีคอลัมน์สาขา ไม่มีตัวกรองกลุ่ม */
 export const Branch: Story = {

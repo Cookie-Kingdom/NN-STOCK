@@ -168,7 +168,13 @@ export const kindInfo: Record<
 /** The pages a note is jotted from (`Tab` in lib/nav.ts, minus the ones with no picker:
  *  Daily Log is for looking), each with its kinds in the order its buttons stand. */
 type NotePage =
-  "lots" | "meatStock" | "stock" | "sales" | "finance" | "accounting";
+  | "lots"
+  | "meatStock"
+  | "stock"
+  | "sales"
+  | "finance"
+  | "projectFinance"
+  | "accounting";
 const pageNoteKinds: Record<NotePage, NoteKind[]> = {
   lots: [
     "purchase",
@@ -189,8 +195,11 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
   // A branch's Sales (the Owner has no such page, and may jot neither).
   sales: ["sale", "influencerBox"],
   finance: ["pay", "reimburse", "income"],
+  // Any other project's: a `pay` or a `reimburse` is never its own (`ownerOf`).
+  projectFinance: ["expense", "income"],
   // The ledger's hand-jotted rows (the PO rows are worked out, never jotted).
-  accounting: ["expense", "income"],
+  // `pay`: what the company pays a meat supplier or a smoker (`ownerOf`).
+  accounting: ["expense", "pay", "income"],
 };
 /** The kinds a Manager jots: the money out, and the stock that is not meat (`isMeatEntry`). */
 export const managerKinds: EntryKind[] = [
@@ -273,39 +282,53 @@ export const entryBy = (e: Pick<Entry, "role" | "actor">) =>
     e.actor && e.role !== "owner" ? ` · แทน ${roleName[e.role]}` : ""
   }`;
 export const branches = ["ศาลาแดง", "มีนบุรี"];
-/** Where stock is kept (a "place"): the central warehouse, or a branch by its name. */
+/** Where stock is kept (a "place"): the central warehouse, a branch by its name, or a project
+ *  but the shop's by its slug. */
 export const centralPlace = "central";
-export const places = [centralPlace, ...branches];
-/** Where smoked meat is kept until a `transfer` on its PO รมควัน sends it to a branch: at
- *  Foodiva, with the waste meat. A meat transfer's `from`; no SKU is ever kept there. */
+/** The places of project `slug`: the shop's are its branches, any other's is itself. */
+export const placesOf = (slug: string) =>
+  slug === shopProject ? branches : [slug];
+/** Every place: the central warehouse, the branches, then each live project's. */
+export const places = (config: Values) => [
+  centralPlace,
+  ...branches,
+  ...live(projects(config))
+    .map((p) => p.slug)
+    .filter((slug) => slug !== shopProject),
+];
+/** Where smoked meat is kept until a `transfer` on its PO รมควัน sends it to a branch: at the
+ *  meat's seller, with the waste meat (the value names the first one). A meat transfer's
+ *  `from`; no SKU is ever kept there. */
 export const foodivaPlace = "foodiva";
-/** Label of a place: "คลังกลาง", "Foodiva" or `สาขา${branch}`. */
-export const placeLabel = (place: string) =>
+/** Label of a place: "คลังกลาง", "ผู้ขายเนื้อ", `สาขา${branch}` or the project's name. */
+export const placeLabel = (config: Values, place: string) =>
   place === centralPlace
     ? "คลังกลาง"
     : place === foodivaPlace
-      ? "Foodiva"
-      : `สาขา${place}`;
-/** The project every PO belongs to, by its slug (`config.projects`): the sidebar section of the
- *  shop's pages (nav.ts). What an `expense` buys for it is its stock (stockMoves). */
+      ? "ผู้ขายเนื้อ"
+      : branches.includes(place)
+        ? `สาขา${place}`
+        : projectName(config, place);
+/** The project the branches sell for, by its slug (`config.projects`): the sidebar section of
+ *  the shop's pages (nav.ts). Its places are the branches (`placesOf`). */
 export const shopProject = "nn-x-delivery";
 /** Kinds jotted on a PO รมควัน. Sent with `lotId === ""` they open a new one. */
 export const batchKinds: EntryKind[] = noteKinds.filter(
   (kind) => kindInfo[kind].lot === "batch",
 );
-/** Title per entry kind: the picker button, the form heading and the row. A retired kind
- *  keeps the title it had. */
+/** Title per entry kind: the picker button, the form heading and the row. No seller is
+ *  named: a PO has its own. */
 export const titles: Record<EntryKind, string> = {
   meatStock: "เพิ่ม / ปรับยอดเนื้อ",
   stockAdjust: "ปรับยอดคงเหลือสินค้า",
   purchase: "PO เนื้อ",
-  meatInvoice: "บันทึก Invoice Foodiva",
+  meatInvoice: "บันทึก Invoice เนื้อ",
   smokeOrder: "PO รมควัน",
   dispatch: "ส่งไปรมควัน",
-  cmReceive: "รับเนื้อที่ Chef House",
+  cmReceive: "รับเนื้อที่โรงรมควัน",
   smoked: "น้ำหนักหลังรมควัน",
   return: "ส่งกลับ",
-  smokingInvoice: "บันทึก Invoice Chef House",
+  smokingInvoice: "บันทึก Invoice ค่ารมควัน",
   goodsReceipt: "ใบรับสินค้า",
   quotation: "ใบเสนอราคา",
   taxInvoice: "ใบกำกับภาษี / ใบเสร็จรับเงิน",
@@ -327,14 +350,14 @@ export const titles: Record<EntryKind, string> = {
   lotEdit: "แก้ไขเลข PO",
   // Retired.
   packingList: "Packing List",
-  foodivaReturnReceive: "รับเข้าตู้ที่ Foodiva",
+  foodivaReturnReceive: "รับเข้าตู้ของผู้ขายเนื้อ",
   opening: "ตั้งสต๊อกเริ่มต้น",
   meatCount: "นับเนื้อคงเหลือ",
   materials: "นับวัสดุคงเหลือ",
   central: "รับกลับเข้าสต๊อกกลาง",
   prepare: "น้ำหนักก่อนสโมค",
   smoke: "สโมค",
-  meatPayment: "ชำระ Invoice เนื้อ Foodiva",
+  meatPayment: "ชำระ Invoice เนื้อ",
   smokeOrderAccept: "ยืนยันรับ PO รมควัน",
   invoiceReview: "ตรวจยอด Invoice ค่ารมควัน",
   invoicePayment: "ชำระ Invoice ค่ารมควัน",
@@ -464,12 +487,21 @@ export type Material = {
   unit: string;
 } & Removed;
 type PayCategory = { id: string; name: string } & Removed;
+/** The two vendors the shop started with, by the PO kind each is the first default of
+ *  (`defaultVendor`). Always in the list (`suppliers`), renamed or deleted like any other. */
+export const firstVendors = {
+  purchase: { id: "foodiva", name: "Foodiva" },
+  smokeOrder: { id: "chef-house", name: "Chef House" },
+};
+/** Who smokes a PO รมควัน (its `smokeOrder` values); one saved without a name is of the first. */
+export const smokerOf = (v?: Values) =>
+  v?.smoker || firstVendors.smokeOrder.name;
 const listDefaults = {
   // รายการเนื้อ: one kind until the Owner adds another (meatTypes).
   meatTypes: JSON.stringify([{ id: "meat", code: "RM-0001", name: "เนื้อ" }]),
-  /* รายชื่อผู้ขาย: Foodiva until the Owner adds another (suppliers). No contact or address
-   * keys: the reader takes them from the settings kept before the list. */
-  suppliers: JSON.stringify([{ id: "foodiva", name: "Foodiva" }]),
+  /* ผู้ขาย / ผู้ให้บริการ (suppliers). No contact or address keys: the reader takes Foodiva's
+   * from the settings kept before the list. */
+  suppliers: JSON.stringify(Object.values(firstVendors)),
   // รายชื่อวัตถุดิบ: empty until Accounting buys one or the Owner adds one (ingredientList).
   ingredientList: "[]",
   salesChannels: JSON.stringify([
@@ -558,12 +590,12 @@ export const projects = (config: Values): Project[] =>
  *  slug (a name saved before the slugs). */
 export const projectName = (config: Values, value: string) =>
   projects(config).find((p) => p.slug === value)?.name ?? value;
-/** The first segments of the pages' addresses under /owner and /branch (nav.ts) and Nerdnuea x Delivery's
- *  old address: a project's slug is never one of them. */
+/** The first segments of the pages' addresses under /owner and /branch (nav.ts), Nerdnuea x Delivery's
+ *  old address and the central warehouse: a project's slug is never one of them. */
 export const reservedSlugs = [
   "overview",
   "daily-log",
-  "lots",
+  "lots-documents",
   "stock",
   "inventory",
   "sales",
@@ -571,6 +603,8 @@ export const reservedSlugs = [
   "settings",
   "accounting",
   "nn-x-lm",
+  centralPlace,
+  foodivaPlace,
 ];
 /** A new project's slug: its name in a-z 0-9 and dashes ("Nerdnuea x ICONSIAM" →
  *  `nerdnuea-x-iconsiam`), then `-2`, `-3`… past one taken; a name with none of them (Thai) is
@@ -686,48 +720,48 @@ export const rawMeatTypes = (config: Values) =>
   meatTypes(config).filter((type) => type.stage === "raw");
 export const cookedMeatTypes = (config: Values) =>
   meatTypes(config).filter((type) => type.stage === "cooked");
-/** A seller of 「รายชื่อผู้ขาย」 (`config.suppliers`): a PO เนื้อ's `supplier` picks one by
- *  `name`, and its PO document prints the `contact` and `address`. `foodiva` stays in the
- *  list (deleted or not, renamable); one added later is `sup-<id>`. */
+/** A row of 「ผู้ขาย / ผู้ให้บริการ」 (`config.suppliers`): a PO เนื้อ's `supplier` and a PO รมควัน's
+ *  `smoker` pick one by `name`, and the PO's document prints the `contact` and `address`. The
+ *  `firstVendors` stay in the list (deleted or not, renamable); one added later is `sup-<id>`. */
 export type Supplier = {
   id: string;
   name: string;
   contact: string;
   address: string;
 } & Removed;
-const firstSupplier = "foodiva";
-/** 「รายชื่อผู้ขาย」 in its saved order, `foodiva` always there (first when the list lacks it). A row saved before the list has no `contact` /
- *  `address`: Foodiva's are the settings kept before it (`foodivaContact`, `foodivaAddress`).
+/** 「ผู้ขาย / ผู้ให้บริการ」 in its saved order. A list saved without one of the `firstVendors`
+ *  still reads with it (Foodiva first, Chef House last), unless a row goes by its name. A row
+ *  saved before the list has no `contact` / `address`: Foodiva's are the settings kept before
+ *  it (`foodivaContact`, `foodivaAddress`).
  *  shortcut: notes keep the supplier's name, so a rename does not reach past notes; key them
  *  by id if that matters. */
 export const suppliers = (config: Values): Supplier[] => {
+  const { purchase: foodiva, smokeOrder: chefHouse } = firstVendors;
+  const read = (row: Values): Supplier => {
+    const legacy = row.id === foodiva.id;
+    return {
+      id: String(row.id),
+      name: String(row.name ?? "").trim() || (legacy ? foodiva.name : ""),
+      contact: String(
+        row.contact ?? (legacy ? config.foodivaContact : "") ?? "",
+      ),
+      address: String(
+        row.address ?? (legacy ? config.foodivaAddress : "") ?? "",
+      ),
+      ...removedOf(row),
+    };
+  };
   const rows = list(config, "suppliers")
     .filter((row) => row?.id)
-    .map((row) => {
-      const legacy = row.id === firstSupplier;
-      return {
-        id: String(row.id),
-        name: String(row.name ?? "").trim() || (legacy ? "Foodiva" : ""),
-        contact: String(
-          row.contact ?? (legacy ? config.foodivaContact : "") ?? "",
-        ),
-        address: String(
-          row.address ?? (legacy ? config.foodivaAddress : "") ?? "",
-        ),
-        ...removedOf(row),
-      };
-    });
-  return rows.some((row) => row.id === firstSupplier)
-    ? rows
-    : [
-        {
-          id: firstSupplier,
-          name: "Foodiva",
-          contact: config.foodivaContact ?? "",
-          address: config.foodivaAddress ?? "",
-        },
-        ...rows,
-      ];
+    .map(read);
+  const lacking = (vendor: Values) =>
+    rows.some(
+      (row) =>
+        row.id === vendor.id || normName(row.name) === normName(vendor.name),
+    )
+      ? []
+      : [read(vendor)];
+  return [...lacking(foodiva), ...rows, ...lacking(chefHouse)];
 };
 /** The kind of meat of a PO เนื้อ or a Lot รมควัน (`values.meatType`); one saved before the
  *  list is of `meat`. */

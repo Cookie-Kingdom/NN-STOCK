@@ -13,6 +13,7 @@ import {
   type Database,
   type Entry,
   type Lot,
+  smokerOf,
   suppliers,
   type Values,
 } from "@/lib/store";
@@ -73,16 +74,23 @@ export const company = (db: Database, own: Values = {}): DocumentRows => [
   ["โลโก้", db.config.logoStorageKey || db.config.logoData || ""],
 ];
 
-/** The seller block: `known` is the seller's contact and address as Settings holds them, if
- *  it holds that seller. */
+/** The vendor block: the contact and address typed on the note (a PO รมควัน's), else as
+ *  「ผู้ขาย / ผู้ให้บริการ」 holds them, a removed row's too: an old PO still prints its own. */
 const seller = (
+  db: Database,
   name: string,
-  known?: { contact: string; address: string },
-): DocumentRows => [
-  ["Supplier", name || "—"],
-  ["ผู้รับออเดอร์", known?.contact || "—"],
-  ["ที่อยู่ผู้ให้บริการ", known?.address || "—"],
-];
+  contact = "",
+  address = "",
+): DocumentRows => {
+  const known = suppliers(db.config).find(
+    (row) => norm(row.name) === norm(name),
+  );
+  return [
+    ["Supplier", name || "—"],
+    ["ผู้รับออเดอร์", contact || known?.contact || "—"],
+    ["ที่อยู่ผู้ให้บริการ", address || known?.address || "—"],
+  ];
+};
 /** A name as matched: trimmed, case-insensitive. */
 const norm = (name: string) => name.trim().toLowerCase();
 
@@ -118,13 +126,7 @@ export function purchaseOrderRows(db: Database, purchase: Note): DocumentRows {
   }));
   return [
     ...company(db, v),
-    // Any seller of 「รายชื่อผู้ขาย」, a removed one too: an old PO still prints its own.
-    ...seller(
-      v.supplier ?? "",
-      suppliers(db.config).find(
-        (row) => norm(row.name) === norm(v.supplier ?? ""),
-      ),
-    ),
+    ...seller(db, v.supplier ?? ""),
     ["วันที่ PO", purchase.date],
     // Line 1's, as before lines; the paper's table is `paperLinesKey`.
     ["สินค้า", paper[0].name],
@@ -149,8 +151,8 @@ const packingSummary = (list: Entry | undefined) =>
     .join(" · ");
 
 /** The Smoking Service PO (PO รมควัน), from its `smokeOrder` note: the kg of smoking bought,
- *  the service rate and its estimate. The buyer, the smoker's contact and address, the item
- *  name and pack size are the note's when typed. `lot`: the PO รมควัน it opened (none for a
+ *  the service rate and its estimate. The buyer, the smoker's contact and address (else
+ *  Settings'), the item name and pack size are the note's when typed. `lot`: the PO รมควัน it opened (none for a
  *  draft). */
 export function smokeOrderPrintRows(
   db: Database,
@@ -186,13 +188,13 @@ export function smokeOrderPrintRows(
   }));
   return [
     ...company(db, v),
-    // A blank address (or an old one of blank parts) prints "—".
-    ...seller(v.smoker || "Chef House", {
-      contact: v.smokerContact ?? "",
-      address: addressText(v.smokerAddress).trim()
-        ? (v.smokerAddress ?? "")
-        : "",
-    }),
+    ...seller(
+      db,
+      smokerOf(v),
+      v.smokerContact,
+      // An old address of blank parts is none.
+      addressText(v.smokerAddress).trim() && v.smokerAddress,
+    ),
     ["วันที่ PO", v.requestedSmokeDate || order.date],
     ["กำหนดเสร็จ", v.expectedFinishedDate || "—"],
     // The print's smoke layout reads this label for the PO รมควัน number.

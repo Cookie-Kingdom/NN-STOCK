@@ -39,7 +39,7 @@ export const Row: Story = {
       <StatusTile label="PO รมควัน" value="100 กก." />
       <StatusTile label="ส่งไปรม" value="100 กก." />
       <StatusTile label="ส่งกลับ" onJot={onJot} />
-      <StatusTile label="Invoice Chef House" onJot={onJot} />
+      <StatusTile label="Invoice ค่ารมควัน" onJot={onJot} />
     </div>
   ),
 };

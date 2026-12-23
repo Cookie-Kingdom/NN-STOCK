@@ -7,6 +7,7 @@ import {
   canChange,
   capexCategory,
   centralPlace,
+  firstVendors,
   foodivaPlace,
   changeKinds,
   companyPayer,
@@ -42,6 +43,8 @@ import {
   saleTotal,
   type incomeTypes,
   shopProject,
+  smokerOf,
+  suppliers,
   type Database,
   type Entry,
   type EntryKind,
@@ -227,8 +230,107 @@ type Outflow = {
   amount: Money;
   payer: string;
   branch: string;
+  /** Whose cost it is (`ownerOf`). */
+  project: string;
   entryId: string;
 };
+/** Whether an `expense` buys stock: an item with a code and a typed quantity. */
+export const buysStock = (v: Values) => !!v.sku && typed(v, "qty");
+/** The place an `expense` buys into, "" for none: the company's its warehouse (an old one saved
+ *  none, and stays out of stock), the shop project's its branch (an old one คลังกลาง), any other
+ *  project's its own place. */
+export const expensePlace = (v: Values) => {
+  if (v.purpose !== "project") return v.warehouse || "";
+  const project = (v.project ?? "").trim();
+  return project === shopProject ? v.warehouse || centralPlace : project;
+};
+/** An old `expense` of the shop project bought into คลังกลาง: a new one is the company's. */
+export const oldCentral = (v: Values) =>
+  v.purpose === "project" &&
+  expensePlace(v) === centralPlace &&
+  (!!v.warehouse || buysStock(v));
+/** Who a live PO เนื้อ buys from and a live PO รมควัน is smoked by, by `normName`. */
+const poSuppliers = perLog(
+  (db) =>
+    new Set(
+      [
+        ...entries(db, "purchase").map((e) => e.values.supplier),
+        ...entries(db, "smokeOrder").map((e) => smokerOf(e.values)),
+      ]
+        .map(normName)
+        .filter(Boolean),
+    ),
+);
+/** The vendor a new PO of `kind` starts with: the one the PO of its kind jotted last names,
+ *  leaving out any no longer in 「ผู้ขาย / ผู้ให้บริการ」; else the kind's first vendor, by the
+ *  name its row has now; else the first in the list ("" when it is empty). */
+export function defaultVendor(
+  db: Database,
+  kind: keyof typeof firstVendors,
+): string {
+  const rows = live(suppliers(db.config));
+  const named = (name = "") =>
+    rows.find((row) => normName(row.name) === normName(name))?.name;
+  const { id, name } = firstVendors[kind];
+  return (
+    entries(db, kind)
+      .map((e) =>
+        named(kind === "purchase" ? e.values.supplier : smokerOf(e.values)),
+      )
+      .findLast(Boolean) ??
+    rows.find((row) => row.id === id)?.name ??
+    named(name) ??
+    rows[0]?.name ??
+    ""
+  );
+}
+/** Whose money a note is: a project's slug, "" the company's (บริษัทส่วนกลาง). What goes into
+ *  คลังกลาง is the company's cost, whichever project a note was jotted for: goods bought into
+ *  it, and a payment (of no branch) for meat or smoking. Any other payment, a branch's note and
+ *  a `reimburse` are the shop project's. Worked out on read, so it holds for old notes too. */
+export function ownerOf(db: Database, e: Entry): string {
+  const v = e.values;
+  if (e.kind === "expense" || e.kind === "income") {
+    const project = v.purpose === "project" ? (v.project ?? "").trim() : "";
+    return e.kind === "expense" &&
+      project === shopProject &&
+      buysStock(v) &&
+      expensePlace(v) === centralPlace
+      ? ""
+      : project;
+  }
+  return e.kind === "pay" &&
+    !e.branch &&
+    (["meat", "smoke"].includes(v.category) ||
+      poSuppliers(db).has(normName(v.supplier)))
+    ? ""
+    : shopProject;
+}
+/** The project a place belongs to (the reverse of `placesOf`), "" the company. */
+const placeProject = (place = "") =>
+  ["", centralPlace, foodivaPlace].includes(place)
+    ? ""
+    : branches.includes(place)
+      ? shopProject
+      : place;
+/** Whose notes a note is among: slugs, "" the company. Money goes by `ownerOf`, a move of stock
+ *  by its places (a `transfer` by both ends), any other is the shop project's when a branch's. */
+export function projectsOf(db: Database, e: Entry): string[] {
+  const v = e.values;
+  switch (e.kind) {
+    case "expense":
+    case "income":
+    case "pay":
+    case "reimburse":
+      return [ownerOf(db, e)];
+    case "transfer":
+      return [placeProject(v.from), placeProject(v.to)];
+    case "stockAdjust":
+      return [placeProject(v.warehouse)];
+    default:
+      return [e.role === "branch" || e.branch ? shopProject : ""];
+  }
+}
 /** V2-PAY-06: every money-out line, each counted once: a payment, a sale's branch expense
  *  (อื่น ๆ) and a gift box's shipping fee (การตลาด). The only reader of money out. */
 export function outflows(db: Database): Outflow[] {
@@ -241,6 +343,7 @@ export function outflows(db: Database): Outflow[] {
         amount: moneyOf(e.values, key),
         payer,
         branch: e.branch,
+        project: ownerOf(db, e),
         entryId: e.id,
       });
   };
@@ -258,7 +361,7 @@ type Inflow = {
   item: string;
   /** A sales receipt's channel key; "" when it names none, and on any other income. */
   channel: string;
-  purpose: "company" | "project";
+  /** Whose money it is (`ownerOf`). */
   project: string;
   amount: Money;
   /** In hand (status รับแล้ว); false while it is still awaited (รอรับ). */
@@ -271,16 +374,15 @@ type Inflow = {
 function inflows(db: Database): Inflow[] {
   return entries(db, "income")
     .filter((e) => e.values.status !== "cancelled" && typed(e.values, "amount"))
-    .map(({ id, date, values: v }) => ({
-      date,
-      type: v.incomeType === "sales" ? "sales" : "other",
-      item: v.item ?? "",
-      channel: v.incomeType === "sales" ? (v.channel ?? "") : "",
-      purpose: v.purpose === "project" ? "project" : "company",
-      project: v.purpose === "project" ? (v.project ?? "") : "",
-      amount: moneyOf(v, "amount"),
-      received: v.status !== "pending",
-      entryId: id,
+    .map((e) => ({
+      date: e.date,
+      type: e.values.incomeType === "sales" ? "sales" : "other",
+      item: e.values.item ?? "",
+      channel: e.values.incomeType === "sales" ? (e.values.channel ?? "") : "",
+      project: ownerOf(db, e),
+      amount: moneyOf(e.values, "amount"),
+      received: e.values.status !== "pending",
+      entryId: e.id,
     }));
 }
 type Pl = {
@@ -318,17 +420,16 @@ const expenseTypes: Record<string, string> = {
   อื่นๆ: "other",
 };
 /** V2-LED-06 (2026-10-14): the `expense` notes of Accounting that are paid (จ่ายแล้ว, or an
- *  amount typed with no status), as money out. With `project`, only those jotted for it;
- *  without, every one, บริษัทส่วนกลาง too. */
+ *  amount typed with no status), as money out. With `project`, only its own (`ownerOf`; "" the
+ *  company's); without, every one. */
 function expensesPaid(db: Database, project?: string) {
   const names = new Map(payCategories(db.config).map((c) => [c.name, c.id]));
   return entries(db, "expense")
     .filter(
-      ({ values: v }) =>
-        typed(v, "amount") &&
-        (v.status === "paid" || !v.status) &&
-        (project === undefined ||
-          (v.purpose === "project" && v.project === project)),
+      (e) =>
+        typed(e.values, "amount") &&
+        (e.values.status === "paid" || !e.values.status) &&
+        (project === undefined || ownerOf(db, e) === project),
     )
     .map(({ date, values: v }) => ({
       date,
@@ -338,15 +439,19 @@ function expensesPaid(db: Database, project?: string) {
         (v.itemType || "other"),
       amount: moneyOf(v, "amount"),
       advanced: v.source === "advance",
+      payer: v.payer || "",
     }));
 }
+/** The money-out lines of `project` (`ownerOf`; "" the company's), of all without one. */
+const outflowsOf = (db: Database, project?: string) =>
+  outflows(db).filter((o) => project === undefined || o.project === project);
 /** V2-CAL-02 over the entries dated `from`..`to`, both ends included:
  *  `profit = sales − gp + otherIncome − opex`. อุปกรณ์/ลงทุน stays out of the profit. The
  *  revenue is the `income` notes received, on their dates (2026-10-14: the sales receipts are
- *  the sales, a branch's `sale` notes are not money here, only `byBranch`); with `project`, only what was
- *  jotted for that project (none of บริษัทส่วนกลาง). The money out is the shop project's
- *  money-out lines (`outflows`) and the paid `expense` notes (`expensesPaid`, of `project`
- *  when given). The bounds compare as text: a prefix is a `from` (`2026-09`), and a prefix
+ *  the sales, a branch's `sale` notes are not money here, only `byBranch`). The money out is the
+ *  money-out lines (`outflows`) and the paid `expense` notes (`expensesPaid`). With `project`,
+ *  only what is its own (`ownerOf`), "" being the company: every project and the company add up
+ *  to the figures without one. The bounds compare as text: a prefix is a `from` (`2026-09`), and a prefix
  *  with `~` behind it a `to` that takes in every date under it. */
 export function plBetween(
   db: Database,
@@ -359,16 +464,16 @@ export function plBetween(
   const sold = products(db.config);
   let boxes = Quantity.zero(pieceUnit(sold));
   const shops = project === undefined || project === shopProject;
-  for (const sale of entries(db, "sale"))
+  for (const sale of shops ? entries(db, "sale") : [])
     if (within(sale.date)) {
       boxes = boxes.plus(pieces(sold, sale.values));
-      if (shops) addTo(byBranch, sale.branch, salesOf(db.config, sale));
+      addTo(byBranch, sale.branch, salesOf(db.config, sale));
     }
   // A category deleted in Settings is a line only while money went out under it.
   const byCategory: Record<string, Money> = Object.fromEntries(
     live(payCategories(db.config)).map((c) => [c.id, Money.zero]),
   );
-  for (const o of [...outflows(db), ...expensesPaid(db, project)])
+  for (const o of [...outflowsOf(db, project), ...expensesPaid(db, project)])
     if (within(o.date)) addTo(byCategory, o.category, o.amount);
   const capex = byCategory[capexCategory] ?? Money.zero;
   const opex = Money.sum(Object.values(byCategory)).minus(capex);
@@ -380,8 +485,7 @@ export function plBetween(
     if (
       i.received &&
       within(i.date) &&
-      (project === undefined ||
-        (i.purpose === "project" && i.project === project))
+      (project === undefined || i.project === project)
     ) {
       if (i.type === "sales") {
         sales = sales.plus(i.amount);
@@ -673,7 +777,7 @@ const purchaseOf = (db: Database, poLotId: string) =>
 export const invoiceOf = (db: Database, lotId: string) =>
   entries(db, "meatInvoice", lotId).at(-1) ??
   entries(db, "smokingInvoice", lotId).at(-1);
-/** A Foodiva invoice's per-line terms (`values.lineTerms`): JSON `{ [lineId]: { orderedKg?,
+/** A meat invoice's per-line terms (`values.lineTerms`): JSON `{ [lineId]: { orderedKg?,
  *  wasteKg?, price? } }`. Anything unreadable is none. */
 export function invoiceLineTerms(json = ""): Record<string, Values> {
   let terms: unknown = null;
@@ -868,7 +972,7 @@ type LotLineInfo = RoundFigures & {
   /** The raw kind sent, and the kind it puts in stock (`lineMeatType`). */
   meatType: string;
   outputMeatType: string;
-  /** The line's part of the Chef House invoice: by kg sent to smoke on each line (by rawKg
+  /** The line's part of the smoking invoice: by kg sent to smoke on each line (by rawKg
    *  while nothing is sent), rounded to the satang, the last line taking the remainder, so the
    *  parts add up to `fee` exactly. */
   feeShare: Money;
@@ -880,7 +984,7 @@ type LotLineInfo = RoundFigures & {
 };
 type LotInfo = RoundFigures & {
   lot: Lot;
-  /** The PO รมควัน's one Chef House invoice: its netPayable. */
+  /** The PO รมควัน's one smoking invoice: its netPayable. */
   fee: Money;
   /** The steps not done (V2-LOT-01): `dispatch` with no round; a round kind when there is
    *  no round or a round lacks it; `smokingInvoice` with no invoice. */
@@ -980,7 +1084,7 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
     (dispatches.length && !whole.f.linked ? 1 : 0);
   const box = products(db.config).find((p) => p.id === boxProduct);
   const pack = productMoney(db.config, boxProduct).cost ?? 0;
-  /** V2-CAL-05: (meat + the Chef House invoice + shipping) ÷ the weight after smoking, and per
+  /** V2-CAL-05: (meat + the smoking invoice + shipping) ÷ the weight after smoking, and per
    *  box at `type` (no meat of it in the box, 0 kg: no cost from it, so boxCost looks on). */
   const costs = (
     { f, meat }: ReturnType<typeof figures>,
@@ -1214,7 +1318,7 @@ export const meatStock = perLog((db: Database) => ({
     ),
 }));
 /** Manual central stock, kept apart from PO quantities and costs; a meat transfer leaves
- *  (from คลังกลาง; an old note's Foodiva or none is it) or arrives (to it) on its date. */
+ *  (from คลังกลาง; an old note's `foodivaPlace` or none is it) or arrives (to it) on its date. */
 export function directMeatStock(
   db: Database,
   meatType: string,
@@ -1342,8 +1446,9 @@ const receiptOf = (db: Database, transfer: Entry) =>
   entries(db, "transferReceive", undefined, transfer.values.to).find(
     (e) => e.values.transferId === transfer.id,
   );
+// Only a branch has an account to confirm with: what goes anywhere else is there at once.
 const awaitsReceipt = (e: Entry) =>
-  e.values.to !== centralPlace && e.values.receive === "confirm";
+  branches.includes(e.values.to) && e.values.receive === "confirm";
 /** The `transfer` entries still waiting for `branch` to confirm, oldest first. */
 export const pendingTransfers = (db: Database, branch: string) =>
   entries(db, "transfer")
@@ -1351,7 +1456,7 @@ export const pendingTransfers = (db: Database, branch: string) =>
       (e) => e.values.to === branch && awaitsReceipt(e) && !receiptOf(db, e),
     )
     .sort(byDateAt);
-/** One SKU's quantity into (+) or out of (−) a place: "central" or a branch name. */
+/** One SKU's quantity into (+) or out of (−) a place (`places`). */
 type StockMove = {
   sku: string;
   place: string;
@@ -1361,8 +1466,8 @@ type StockMove = {
   /** A `stockAdjust`: `qty` is the balance the place holds at the end of `date`, not a change. */
   set?: boolean;
 };
-/** Every move of SKU stock in the log: what an `expense` of the shop project bought goes into
- *  its warehouse (the central one unless it names a branch; a cancelled row buys nothing), and
+/** Every move of SKU stock in the log: what an `expense` bought goes into its place
+ *  (`expensePlace`; a cancelled row buys nothing), and
  *  a `transfer` leaves `from` on its date and arrives at `to`, at once or, sent with "confirm",
  *  when the branch's receipt says so. Until then it is in `transit`, in neither place. The
  *  Owner's `stockAdjust` sets the balance at its `warehouse` to its `qty` (`set`): whoever
@@ -1410,14 +1515,8 @@ function walkStockMoves(db: Database) {
   };
   for (const e of entries(db, "expense")) {
     const v = e.values;
-    if (
-      v.sku &&
-      typed(v, "qty") &&
-      v.purpose === "project" &&
-      (v.project ?? "").trim() === shopProject &&
-      v.status !== "cancelled"
-    )
-      move(v, v.warehouse || centralPlace, 1, e);
+    if (buysStock(v) && v.status !== "cancelled")
+      move(v, expensePlace(v), 1, e);
   }
   // The Owner's set balance at one place (adjustStock).
   for (const e of entries(db, "stockAdjust"))
@@ -1615,7 +1714,8 @@ export const noteTakes = (
       (itemId === "chili" ? Number(values.chiliAddons) || 0 : 0),
     unit,
   );
-/** One item of a branch's stock on `date`, as its daily sheet reads (V2-CAL-10):
+/** One item of a branch's stock on `date`, as its daily sheet reads (V2-CAL-10), or of a
+ *  project's place, which has no sheet, sale or receipt: only what was moved, bought and set.
  *  `remaining = opening + autoReceived + received − used − sold + adjusted`.
  *  - `opening` ("ยกมา"): the balance at the start of the day, the day before's remaining
  *    carried forward. Every item starts from 0: a branch starts empty, and an `opening` note
@@ -1876,9 +1976,15 @@ type SupplierBalance = {
   paid: Money;
   left: Money;
 };
-/** V2-CAL-13: per supplier, the bills (a PO เนื้อ's Invoice Foodiva, a PO รมควัน's Chef House invoice, a payment's
- *  "ยอดเต็มจำนวน") less the payments naming it. Only suppliers with a bill are listed. */
-export function supplierBalances(db: Database): SupplierBalance[] {
+/** V2-CAL-13: per supplier, the bills (a PO เนื้อ's and a PO รมควัน's invoice, a payment's
+ *  "ยอดเต็มจำนวน") less the payments naming it. Only suppliers with a bill are listed. With
+ *  `project`, only its own (`ownerOf`), "" being the company, which owes the POs' bills: any
+ *  payment to their supplier comes off them, a branch's too. */
+export function supplierBalances(
+  db: Database,
+  project?: string,
+): SupplierBalance[] {
+  const pos = project === undefined || project === "";
   // `billed` in baht, unrounded: kg × price of several POs is rounded once, at the end.
   // Keyed by the name trimmed and in any case (normName); the first spelling seen is shown.
   const all = new Map<
@@ -1896,7 +2002,7 @@ export function supplierBalances(db: Database): SupplierBalance[] {
     of(supplier).on = true;
   };
   // A PO เนื้อ's invoice (or, saved before meatInvoice, the PO's own Invoice amount).
-  for (const e of entries(db, "purchase")) {
+  for (const e of pos ? entries(db, "purchase") : []) {
     const invoice = entries(db, "meatInvoice", e.lotId).at(-1);
     // An invoice with no net payable yet bills its kg × price (poTerms).
     const terms = poTerms(db, e.lotId);
@@ -1908,13 +2014,17 @@ export function supplierBalances(db: Database): SupplierBalance[] {
     if (e.values.supplier && (invoice || typed(e.values, "invoiceAmount")))
       bill(e.values.supplier, amount);
   }
-  for (const e of entries(db, "smokingInvoice"))
+  for (const e of pos ? entries(db, "smokingInvoice") : [])
     bill(
-      entries(db, "smokeOrder", e.lotId).at(-1)?.values.smoker || "Chef House",
+      smokerOf(entries(db, "smokeOrder", e.lotId).at(-1)?.values),
       num(e.values, "netPayable"),
     );
   for (const e of entries(db, "pay")) {
     if (!e.values.supplier) continue;
+    const owner = poSuppliers(db).has(normName(e.values.supplier))
+      ? ""
+      : ownerOf(db, e);
+    if (project !== undefined && owner !== project) continue;
     const balance = of(e.values.supplier);
     balance.paid = balance.paid.plus(moneyOf(e.values, "amount"));
     if (typed(e.values, "fullAmount"))
@@ -1932,7 +2042,10 @@ export function supplierBalances(db: Database): SupplierBalance[] {
 /** A money-out line a person paid out of pocket, not the company (V2-PAY-07). */
 const isAdvance = (o: Outflow) => !!o.payer && o.payer !== companyPayer;
 /** V2-PAY-07: per person, what they paid out of pocket over every money-out line, what the
- *  shop paid back (`reimburse`) and what it still owes them. */
+ *  shop paid back (`reimburse`) and what it still owes them. With `project`, its own `expense`
+ *  notes (`ownerOf`).
+ *  shortcut: a payment a person advanced stays the shop project's, one for the company's meat
+ *  too, as a `reimburse` names no project; give it one when the company pays people back. */
 export function advances(db: Database, project?: string) {
   const by = new Map<string, { advanced: Money; repaid: Money }>();
   const of = (payer: string) => {
@@ -1946,17 +2059,8 @@ export function advances(db: Database, project?: string) {
     ? outflows(db)
     : [])
     if (isAdvance(o)) add(o.payer, "advanced", o.amount);
-  for (const e of entries(db, "expense")) {
-    const v = e.values;
-    if (
-      v.source === "advance" &&
-      typed(v, "amount") &&
-      (v.status === "paid" || !v.status) &&
-      (project === undefined ||
-        (v.purpose === "project" && v.project === project))
-    )
-      add(v.payer || "", "advanced", moneyOf(v, "amount"));
-  }
+  for (const x of expensesPaid(db, project))
+    if (x.advanced) add(x.payer, "advanced", x.amount);
   for (const e of project === undefined || project === shopProject
     ? entries(db, "reimburse")
     : [])
@@ -1975,8 +2079,8 @@ export function advances(db: Database, project?: string) {
  *  `out` is what really left the shop: `company` + `repaid`. Money in is the `income` notes
  *  received in the span (V2-PAY-09), never the sales as jotted: `salesReceived` is what the
  *  channels paid, `otherReceived` the other income, `received` both, and `net` is
- *  `received − out`. With `project`, only the money in and the `expense` notes jotted for that
- *  project, as `plBetween` reads them; the other money out is the shop project's either way. */
+ *  `received − out`. With `project`, only its own, as `plBetween` reads it (`repaid`: the shop
+ *  project's). */
 export function cashBetween(
   db: Database,
   from: string,
@@ -1990,13 +2094,16 @@ export function cashBetween(
     if (byPerson) advanced = advanced.plus(amount);
     else company = company.plus(amount);
   };
-  for (const o of outflows(db))
+  for (const o of outflowsOf(db, project))
     if (within(o.date)) spend(o.amount, isAdvance(o));
   // An expense a staff member advanced (พนักงานสำรองจ่าย) left their pocket, not the shop's.
   for (const x of expensesPaid(db, project))
     if (within(x.date)) spend(x.amount, x.advanced);
   const repaid = sumMoney(
-    entries(db, "reimburse").filter((e) => within(e.date)),
+    entries(db, "reimburse").filter(
+      (e) =>
+        within(e.date) && (project === undefined || ownerOf(db, e) === project),
+    ),
     "amount",
   );
   let salesReceived = Money.zero,
@@ -2005,8 +2112,7 @@ export function cashBetween(
     if (
       i.received &&
       within(i.date) &&
-      (project === undefined ||
-        (i.purpose === "project" && i.project === project))
+      (project === undefined || i.project === project)
     ) {
       if (i.type === "sales") salesReceived = salesReceived.plus(i.amount);
       else otherReceived = otherReceived.plus(i.amount);

@@ -16,7 +16,12 @@ import { TablePagination, usePagination } from "./TablePagination";
 function rowsOf(children: ReactNode): ReactNode[] {
   return Children.toArray(children).flatMap((child) =>
     isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment
-      ? rowsOf(child.props.children)
+      ? // Two fragments' rows share their inner keys: each takes its fragment's too.
+        rowsOf(child.props.children).map((row) =>
+          isValidElement(row)
+            ? cloneElement(row, { key: `${child.key}${row.key}` })
+            : row,
+        )
       : [child],
   );
 }

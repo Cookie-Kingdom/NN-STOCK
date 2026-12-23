@@ -17,11 +17,8 @@ import {
   legacySale,
   noBranch,
   salesChannels,
-  advances,
   cashBetween,
   cashCarried,
-  ledgerRows,
-  ledgerSummary,
 } from "@/lib/store";
 import { shopProject } from "@/lib/store/ledger";
 import { Money } from "@/lib/units";
@@ -35,11 +32,12 @@ import {
   Delta,
   profitSteps,
   revenueBars,
+  toPayOf,
   usePeriod,
 } from "./overviewParts";
 import { MoneySummary } from "./MoneySummary";
 
-/** The project's Financial Overview: cash, outstanding balances and operating results by
+/** A project's Financial Overview, the same page for every one: cash, outstanding balances and operating results by
  *  month or year. Revenue against the like-for-like span before it, a chart over a span picked on two calendars (the period until another is picked; a bar a day up to 62 days, else a month),
  *  the figures of the period, how the revenue becomes the operating profit, the branches,
  *  the sales channels and the other income, each branch's sales per day or month
@@ -47,29 +45,24 @@ import { MoneySummary } from "./MoneySummary";
  *  รายได้รวม is ยอดขาย (the sales receipts) and รายได้อื่น (V2-PAY-09) together; a figure per
  *  box or per channel is of ยอดขาย alone, the branches' share is of what they jotted, and
  *  each says so. Only the project's own
- *  other income counts, the company's left out. The shop's Overview (`OverviewPage`) is a
+ *  other income counts, the company's left out. The branches sell for Nerdnuea x Delivery
+ *  alone, so what comes from their notes (pieces sold and given away, ยอดขายแยกสาขา,
+ *  `BranchSalesSummary`) is on its page only. The shop's Overview (`OverviewPage`) is a
  *  page of its own: nothing of this layout is shared with it. */
-export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
+export function ProjectOverviewPage({
+  ws,
+  project = shopProject,
+}: {
+  ws: Workspace;
+  project?: string;
+}) {
   const { db, today } = ws;
+  const shop = project === shopProject;
   const { key, span, current, period, control } = usePeriod(db, today);
 
-  const now = monthPl(db, key, shopProject);
-  const cash = cashBetween(db, key, `${key}~`, shopProject);
-  const summary = ledgerSummary(
-    ledgerRows(db).filter(
-      (row) => row.purpose === "project" && row.project === shopProject,
-    ),
-  );
-  const owing = advances(db, shopProject).filter((person) =>
-    person.left.isPositive(),
-  );
-  const owed = Money.sum(owing.map((person) => person.left));
-  const before = plBetween(
-    db,
-    period.before.from,
-    period.before.to,
-    shopProject,
-  );
+  const now = monthPl(db, key, project);
+  const cash = cashBetween(db, key, `${key}~`, project);
+  const before = plBetween(db, period.before.from, period.before.to, project);
   // The chart's own span: the page's period until another is picked.
   const range = useChartRange(period.start, period.end);
   const { chart, bars, months } = revenueBars(
@@ -77,7 +70,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
     today,
     range,
     (pl) => pl.income,
-    shopProject,
+    project,
   );
   const chartName = `${stepName[chart.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
   // From the revenue down to the profit: the four largest categories, the rest as one.
@@ -91,6 +84,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
   const piece = pieceUnit(products(db.config));
   const several = piece !== "กล่อง";
   const gifts = giftBoxes(db, key);
+  const perDay = Money.of(now.sales.baht / period.days).format();
   const fall =
     "grid grid-cols-[minmax(7.5em,max-content)_minmax(0,1fr)_max-content] items-center gap-x-3.5 gap-y-2.5 px-5 py-4 text-body-sm max-md:px-4";
   const track = "relative h-5.5";
@@ -104,7 +98,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
       <Panel aria-label="สรุปเงิน">
         <MoneySummary
           period={period.name}
-          carried={cashCarried(db, key, shopProject)}
+          carried={cashCarried(db, key, project)}
           received={{
             amount: cash.received,
             note: (
@@ -116,10 +110,7 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
             ),
           }}
           paid={{ amount: cash.paid }}
-          toPay={{
-            amount: summary.reserved.plus(owed),
-            count: summary.waiting + owing.length,
-          }}
+          toPay={toPayOf(db, project)}
         />
       </Panel>
 
@@ -160,32 +151,36 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
             )
           }
         />
-        <Stat
-          label={several ? "สินค้าที่ขาย" : "กล่องที่ขาย"}
-          value={now.boxes.format()}
-          note={
-            <span className="flex flex-wrap gap-1.5">
-              <Badge>
-                เฉลี่ย{piece}ละ{" "}
-                {now.boxes.isZero()
-                  ? "—"
-                  : Money.of(now.sales.baht / now.boxes.value).format()}
-              </Badge>
-              <Badge>
-                ขายเฉลี่ยวันละ {Money.of(now.sales.baht / period.days).format()}
-              </Badge>
-            </span>
-          }
-        />
-        <Stat
-          label={`${several ? "สินค้าแจก" : "กล่องแจก"}${current ? `${span}นี้` : ` ${period.name}`}`}
-          value={gifts.boxes.format()}
-          note={
-            gifts.value !== null && (
-              <Badge>ต้นทุนประมาณ {gifts.value.format()}</Badge>
-            )
-          }
-        />
+        {shop ? (
+          <>
+            <Stat
+              label={several ? "สินค้าที่ขาย" : "กล่องที่ขาย"}
+              value={now.boxes.format()}
+              note={
+                <span className="flex flex-wrap gap-1.5">
+                  <Badge>
+                    เฉลี่ย{piece}ละ{" "}
+                    {now.boxes.isZero()
+                      ? "—"
+                      : Money.of(now.sales.baht / now.boxes.value).format()}
+                  </Badge>
+                  <Badge>ขายเฉลี่ยวันละ {perDay}</Badge>
+                </span>
+              }
+            />
+            <Stat
+              label={`${several ? "สินค้าแจก" : "กล่องแจก"}${current ? `${span}นี้` : ` ${period.name}`}`}
+              value={gifts.boxes.format()}
+              note={
+                gifts.value !== null && (
+                  <Badge>ต้นทุนประมาณ {gifts.value.format()}</Badge>
+                )
+              }
+            />
+          </>
+        ) : (
+          <Stat label="ขายเฉลี่ยวันละ" value={perDay} />
+        )}
       </Panel>
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -266,21 +261,23 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
           </div>
         </FigureCard>
         <div className="grid gap-4">
-          <FigureCard title="ยอดขายแยกสาขา">
-            <Bars
-              total={Money.sum(Object.values(now.byBranch))}
-              rows={[
-                ...branches.map((name) => ({
-                  name,
-                  value: now.byBranch[name] ?? Money.zero,
-                })),
-                // Sales from the old books that name no branch, when there are some.
-                ...(now.byBranch[""] && !now.byBranch[""].isZero()
-                  ? [{ name: noBranch, value: now.byBranch[""] }]
-                  : []),
-              ].sort((a, b) => b.value.compare(a.value))}
-            />
-          </FigureCard>
+          {shop && (
+            <FigureCard title="ยอดขายแยกสาขา">
+              <Bars
+                total={Money.sum(Object.values(now.byBranch))}
+                rows={[
+                  ...branches.map((name) => ({
+                    name,
+                    value: now.byBranch[name] ?? Money.zero,
+                  })),
+                  // Sales from the old books that name no branch, when there are some.
+                  ...(now.byBranch[""] && !now.byBranch[""].isZero()
+                    ? [{ name: noBranch, value: now.byBranch[""] }]
+                    : []),
+                ].sort((a, b) => b.value.compare(a.value))}
+              />
+            </FigureCard>
+          )}
           <FigureCard title="ยอดขายแยกช่องทางขาย">
             <Bars
               total={now.sales}
@@ -316,9 +313,9 @@ export function ProjectOverviewPage({ ws }: { ws: Workspace }) {
         </div>
       </div>
 
-      <BranchSalesSummary db={db} period={key} />
+      {shop && <BranchSalesSummary db={db} period={key} />}
 
-      <PlTable db={db} month={key} full project={shopProject} />
+      <PlTable db={db} month={key} full project={project} />
     </div>
   );
 }

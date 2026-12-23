@@ -182,21 +182,37 @@ describe("what a Manager may write", () => {
       "transfer",
     ]);
     expect(
-      ["accounting", "finance", "stock", "lots", "meatStock", "sales"].map(
-        (page) => kindsForPage(manager, page),
-      ),
-    ).toEqual([["expense"], ["pay", "reimburse"], ["transfer"], [], [], []]);
+      [
+        "accounting",
+        "finance",
+        "projectFinance",
+        "stock",
+        "lots",
+        "meatStock",
+        "sales",
+      ].map((page) => kindsForPage(manager, page)),
+    ).toEqual([
+      ["expense", "pay"],
+      ["pay", "reimburse"],
+      ["expense"],
+      ["transfer"],
+      [],
+      [],
+      [],
+    ]);
     expect(navFor(manager)).toEqual([
       "accounting",
-      "finance",
       "lots",
       "meatStock",
       "stock",
       "log",
-      "projectSettings",
+      "finance",
       "projectFinance",
+      "projectMeatStock",
+      "projectStock",
+      "projectSettings",
     ]);
-    expect(barFor(manager)).toEqual(["accounting", "finance", "stock", "log"]);
+    expect(barFor(manager)).toEqual(["accounting", "lots", "stock", "log"]);
   });
 
   test("a note is the shop's, says the Manager wrote it, and the server takes it as mutate stamps it", () => {

@@ -89,7 +89,7 @@ export function PoDocumentDialog({
   const [values, setValues] = useState<Values>(() => {
     const start = saved
       ? { ...saved.values }
-      : { ...defaults(kind, db.config), ...preset };
+      : { ...defaults(kind, db), ...preset };
     // Every PO is edited as lines: one saved before them opens as its one line (2026-12-13).
     const lines = orderLines(start, kind);
     if (legacyOutput) lines[0].outputMeatType = legacyOutput;

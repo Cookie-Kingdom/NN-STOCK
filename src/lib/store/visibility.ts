@@ -30,6 +30,7 @@ import {
   outflows,
   archivedLots,
   poInfo,
+  projectsOf,
   purchaseLots,
   shipments,
 } from "./derived";
@@ -112,11 +113,14 @@ const ledgerGroups: Partial<Record<EntryKind, LogGroup>> = {
 };
 /** The Daily Log of an account: one row per entry it may see (`visibleEntries`; settings are
  *  not notes), newest first by when it was saved (`at`), never by the day a note is about.
- *  `group` keeps the notes of one group, and a change with the note it is about. */
+ *  `group` keeps the notes of one group, and a change with the note it is about. `project` keeps
+ *  the notes of one project (`projectsOf`; "" the company's), and an edit that moved a note
+ *  between projects under both. */
 export function logRows(
   db: Database,
   by: Actor,
   group: LogGroup = "all",
+  project?: string,
 ): LogRow[] {
   const seen = new Set(visibleEntries(db, by).map((e) => e.id));
   const byId = new Map(db.entries.map((e) => [e.id, e]));
@@ -134,6 +138,7 @@ export function logRows(
     let action: LogAction = "jot";
     let label = "จด";
     let note = e;
+    let was = e;
     if (changeKinds.includes(e.kind)) {
       const target = byId.get(v.targetId);
       // An undo names the change it undoes, and that names the note.
@@ -151,6 +156,7 @@ export function logRows(
         change.kind === "archive" || change.kind === "lotEdit"
           ? change
           : (now.get(change.values.targetId) ?? named(change));
+      was = before;
       action = undone ? "undo" : e.kind === "void" ? "void" : "edit";
       label = undo ?? (e.kind === "void" ? "ลบ" : "แก้ไข");
       note =
@@ -182,13 +188,15 @@ export function logRows(
       (isNoteKind(note.kind) ? kindInfo[note.kind].group : "");
     if (
       !seen.has(e.id) ||
-      // The retired notes of a Lot (Packing List, Foodiva's freezer) are Lot notes too.
+      // The retired notes of a Lot (Packing List, the seller's freezer) are Lot notes too.
       (group !== "all" &&
         noteGroup !== group &&
         !(
           group === "lot" &&
           (note.kind === "packingList" || note.kind === "foodivaReturnReceive")
-        ))
+        )) ||
+      (project !== undefined &&
+        ![was, note].some((x) => projectsOf(db, x).includes(project)))
     )
       continue;
     rows.push({
@@ -371,7 +379,7 @@ export function todos(db: Database, by: Actor, today: string): Todo[] {
         });
       if (po.sentKg.isPositive() && !po.invoice)
         list.push({
-          text: `${lot.poId}: ยังไม่ได้จด Invoice Foodiva`,
+          text: `${lot.poId}: ยังไม่ได้จด Invoice เนื้อ`,
           kind: "meatInvoice",
           lotId: lot.id,
         });

@@ -55,7 +55,6 @@ const createPo = async (
   await savePo(page);
 };
 const payFoodiva = async (page: Page, amount: string) => {
-  await openPage(page, "Finance");
   await jot(page, "จ่ายเงิน");
   await fill(
     page,
@@ -64,7 +63,6 @@ const payFoodiva = async (page: Page, amount: string) => {
     [/^ผู้ขาย/, "Foodiva"],
   );
   await save(page);
-  await openPage(page, "Accounting");
 };
 /** Jots an expense from the Accounting page. */
 const expense = async (page: Page, ...pairs: [RegExp, string][]) => {
@@ -125,7 +123,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await openPage(page, "Accounting");
   await expect(page.getByText(/^ยังไม่มีรายการ PO เนื้อ/)).toBeVisible();
 
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   await createPo(
     page,
     "PO เนื้อ",
@@ -167,8 +165,9 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(first.nth(3)).toHaveText(PO1);
   await expect(first.nth(4)).toHaveText("วัตถุดิบ");
   await expect(first.nth(7)).toHaveText("Foodiva");
-  await expect(first.nth(8)).toHaveText("โปรเจกต์");
-  await expect(first.nth(9)).toHaveText("Nerdnuea x Delivery");
+  // The meat is the company's cost, not a project's.
+  await expect(first.nth(8)).toHaveText("บริษัทส่วนกลาง");
+  await expect(first.nth(9)).toHaveText("ส่วนกลาง");
   await expect(first.nth(10)).toHaveText("100 กก.");
   await expect(first.nth(11)).toHaveText("฿70,000.00");
   await expect(first.nth(12)).toHaveText("฿0.00");
@@ -228,10 +227,12 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
     page.getByRole("button", { name: "PO รอจ่าย (1)" }),
   ).toBeVisible();
 
-  // The PO's number leads to the PO in Lots.
+  // The PO's number leads to the PO in Lots & Documents, open.
   await first.nth(3).getByRole("button", { name: PO1 }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Lots");
-  await expect(page.getByRole("main")).toContainText(PO1);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Lots & Documents",
+  );
+  await expect(region(page, PO1)).toBeVisible();
 });
 
 test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no branch receives one", async ({
@@ -347,7 +348,7 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   await createPo(
     page,
     "PO เนื้อ",
@@ -408,15 +409,13 @@ test("V2-LED-08 the search and the filters by Project, status and source narrow 
     "ทั้งหมด",
     "Nerdnuea x Paragon",
     "ส่วนกลาง",
-    "Nerdnuea x Delivery",
   ]);
   await pick(project, "Nerdnuea x Paragon");
   await expect(ledgerRows(page)).toHaveCount(1);
   await expect(ledgerRows(page)).toContainText("ซองข้าวเหนียว");
   await pick(project, "ส่วนกลาง");
-  await expect(ledgerRows(page)).toContainText(["หมึกพิมพ์"]);
-  await pick(project, "Nerdnuea x Delivery");
-  await expect(ledgerRows(page)).toContainText([PO1]);
+  // The PO is the company's too.
+  await expect(ledgerRows(page)).toContainText(["หมึกพิมพ์", PO1]);
   await pick(project, "ทั้งหมด");
 
   await pick(status, "จ่ายแล้ว");

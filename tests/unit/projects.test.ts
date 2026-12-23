@@ -1,7 +1,17 @@
 import { describe, expect, test } from "vitest";
 import { accountById } from "@/lib/accounts";
 import { fields } from "@/lib/forms";
-import { oldProjectPath, pagePath, pages, tabAt } from "@/lib/nav";
+import {
+  barFor,
+  groupOf,
+  navFor,
+  pagePath,
+  pages,
+  projectNav,
+  tabAt,
+  takesProject,
+  type Tab,
+} from "@/lib/nav";
 import {
   live,
   liveEntries,
@@ -61,8 +71,13 @@ describe("a new project's slug", () => {
     expect(newProjectSlug(seed.config, "nn x lm")).toBe("nn-x-lm-2");
   });
   test("every page's address segment is reserved", () => {
-    for (const { label } of Object.values(pages))
-      expect(reservedSlugs).toContain(label.toLowerCase().replace(" ", "-"));
+    for (const tab of Object.keys(pages) as Tab[])
+      expect(reservedSlugs).toContain(
+        pagePath(owner, tab, "x").split("/").at(-1),
+      );
+    expect(newProjectSlug(seed.config, "Lots & Documents")).toBe(
+      "lots-documents-2",
+    );
   });
 });
 
@@ -135,7 +150,7 @@ describe("creating a project", () => {
 
 describe("a project's addresses", () => {
   test("Nerdnuea x Delivery's pages under /nn-x-delivery, another project's Finance under its slug", () => {
-    expect(pagePath(owner, "lots")).toBe("/owner/nn-x-delivery/lots");
+    expect(pagePath(owner, "finance")).toBe("/owner/nn-x-delivery/finance");
     expect(pagePath(owner, "projectFinance", "nn-x-prg")).toBe(
       "/owner/nn-x-prg/finance",
     );
@@ -148,17 +163,119 @@ describe("a project's addresses", () => {
   test("Nerdnuea x Delivery's and a reserved slug are never a project's Finance", () => {
     expect(tabAt(owner, "/owner/nn-x-delivery/finance")).toBe("finance");
     expect(tabAt(owner, "/owner/nn-x-lm/finance")).toBe(undefined);
-    expect(oldProjectPath("/owner/nn-x-lm/finance")).toBe(
-      "/owner/nn-x-delivery/finance",
-    );
     expect(tabAt(owner, "/owner/settings/finance")).toBe(undefined);
   });
-  test("Nerdnuea x Delivery's old address goes to the same page", () => {
-    expect(oldProjectPath("/owner/nn-x-lm/daily-log")).toBe(
-      "/owner/nn-x-delivery/daily-log",
+});
+
+/* System Restructure, 2026-12-23: production, stock and the log are the company's; every
+ * project has its own Finance, Stock and Inventory. */
+describe("the menu", () => {
+  const manager = accountById("manager")!;
+  const branch = accountById("saladaeng")!;
+  const slug = "nerdnuea-x-iconsiam";
+  const names = (tabs: Tab[]) => tabs.map((tab) => pages[tab].label);
+  const central = (account: typeof owner) =>
+    names(navFor(account).filter((tab) => !groupOf(account, tab)));
+
+  test("the Owner's: the company's pages, Settings last, and each project's", () => {
+    expect(central(owner)).toEqual([
+      "Overview",
+      "Lots & Documents",
+      "Stock",
+      "Inventory",
+      "Daily Log",
+      "Accounting",
+      "Settings",
+    ]);
+    for (const project of [shopProject, "nn-x-prg", slug])
+      expect(names(projectNav(owner, project))).toEqual([
+        "Overview",
+        "Finance",
+        "Stock",
+        "Inventory",
+        "Settings",
+      ]);
+    expect(barFor(owner)).toEqual(["overview", "lots", "stock", "log"]);
+  });
+  test("the Manager's: no Overview, no central Settings, Settings of the shop's alone", () => {
+    expect(central(manager)).toEqual([
+      "Accounting",
+      "Lots & Documents",
+      "Stock",
+      "Inventory",
+      "Daily Log",
+    ]);
+    expect(names(projectNav(manager, shopProject))).toEqual([
+      "Finance",
+      "Stock",
+      "Inventory",
+      "Settings",
+    ]);
+    expect(names(projectNav(manager, slug))).toEqual([
+      "Finance",
+      "Stock",
+      "Inventory",
+    ]);
+  });
+  test("a branch's pages and addresses are as they were", () => {
+    expect(central(branch)).toEqual([]);
+    expect(projectNav(branch, "nn-x-prg")).toEqual([]);
+    expect(
+      projectNav(branch, shopProject).map((tab) => pagePath(branch, tab)),
+    ).toEqual([
+      "/branch/nn-x-delivery/sales",
+      "/branch/nn-x-delivery/stock",
+      "/branch/nn-x-delivery/inventory",
+      "/branch/nn-x-delivery/daily-log",
+    ]);
+  });
+  test("every page's address leads back to it, and no two share one", () => {
+    for (const account of [owner, manager, branch]) {
+      const paths = [
+        ...navFor(account)
+          .filter((tab) => !takesProject(tab))
+          .map((tab) => [tab, ""] as const),
+        ...[shopProject, "nn-x-prg", slug].flatMap((project) =>
+          projectNav(account, project)
+            .filter(takesProject)
+            .map((tab) => [tab, project] as const),
+        ),
+      ].map(([tab, project]) => {
+        const path = pagePath(account, tab, project);
+        expect(tabAt(account, path)).toBe(tab);
+        return path;
+      });
+      expect(new Set(paths).size).toBe(paths.length);
+    }
+    expect(pagePath(owner, "lots")).toBe("/owner/lots-documents");
+    expect(tabAt(owner, "/owner/overview")).toBe("overview");
+    for (const project of [shopProject, slug])
+      expect(pagePath(owner, "projectOverview", project)).toBe(
+        `/owner/${project}/overview`,
+      );
+    expect(tabAt(manager, `/manager/${slug}/overview`)).toBe(undefined);
+    expect(pagePath(owner, "projectStock", slug)).toBe(
+      `/owner/${slug}/inventory`,
     );
-    expect(oldProjectPath("/branch/nn-x-lm")).toBe("/branch/nn-x-delivery");
-    expect(oldProjectPath("/owner/settings")).toBe("/owner/settings");
+    expect(tabAt(owner, "/owner/stock")).toBe("meatStock");
+    expect(tabAt(owner, "/owner/nn-x-delivery/stock")).toBe("projectMeatStock");
+    expect(tabAt(owner, "/owner/lots-documents/stock")).toBe(undefined);
+  });
+  test("an address from before the restructure is no page", () => {
+    for (const account of [owner, manager])
+      for (const old of [
+        "lots",
+        "log",
+        "nn-x-delivery/lots",
+        "nn-x-delivery/daily-log",
+        "nn-x-lm/lots",
+        "nn-x-lm/daily-log",
+        "nn-x-lm/finance",
+        "nn-x-lm/stock",
+      ])
+        expect(tabAt(account, `${account.path}/${old}`)).toBe(undefined);
+    for (const old of ["log", "nn-x-lm", "nn-x-lm/stock"])
+      expect(tabAt(branch, `/branch/${old}`)).toBe(undefined);
   });
 });
 
@@ -347,7 +464,6 @@ describe("a project's Settings: rename, delete, restore, delete for good", () =>
     );
     expect(tabAt(owner, "/owner/settings")).toBe("settings");
     expect(tabAt(owner, "/owner/nn-x-lm/settings")).toBe(undefined);
-    expect(tabAt(owner, "/owner/lots/settings")).toBe(undefined);
     expect(tabAt(accountById("manager")!, "/manager/nn-x-prg/settings")).toBe(
       undefined,
     );

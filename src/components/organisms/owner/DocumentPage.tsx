@@ -51,7 +51,7 @@ import {
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-/** The documents edited on their paper (2026-12-16), listed and created on the Lots page. */
+/** The documents edited on their paper (2026-12-16), listed and created on Lots & Documents. */
 export const groupLabel: Record<PaperKind, string> = {
   quotation: "ใบเสนอราคา",
   taxInvoice: "ใบกำกับภาษี / ใบเสร็จ",
@@ -134,36 +134,6 @@ const openValues = (saved: Entry): Values => ({
  *  ancestors lose their own layout, so the paper starts at the top of the sheet. */
 export const PRINT_CSS = `@media print{@page{size:A4;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}:has(>.doc-paper,* .doc-paper)>:not(.doc-paper):not(:has(.doc-paper)){display:none!important}:has(.doc-paper){display:block!important;position:static!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:#fff!important;min-height:0!important;height:auto!important;width:auto!important;max-width:none!important;overflow:visible!important;transform:none!important;animation:none!important}.doc-paper{width:100%!important;min-height:0!important;margin:0!important;padding:5mm 8mm!important;border:0!important;box-shadow:none!important}}`;
 
-/** A card of the list: its number over a grey line; pressed while it is open. */
-export const Card = ({
-  pressed,
-  title,
-  line,
-  onClick,
-  className,
-}: {
-  pressed?: boolean | null;
-  title: string;
-  line: string;
-  onClick: () => void;
-  className?: string;
-}) => (
-  <button
-    type="button"
-    aria-pressed={!!pressed}
-    onClick={onClick}
-    className={cn(
-      "group flex min-h-11 shrink-0 cursor-pointer flex-col rounded-md border-l-3 border-l-border-strong py-2 pr-2 pl-2.25 text-left outline-focus-ring focus-visible:outline-2 aria-pressed:border-l-accent aria-pressed:bg-accent-subtle",
-      className,
-    )}
-  >
-    <strong className="font-semibold whitespace-nowrap transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:text-accent">
-      {title}
-    </strong>
-    <span className="text-caption text-text-secondary">{line}</span>
-  </button>
-);
-
 /** One ใบเสนอราคา, ใบกำกับภาษี / ใบเสร็จ or ใบรับสินค้า: the toolbar over its paper. Saving goes
  *  through `mutate` (a new one gets its number, an edit keeps it) and keeps it open as saved. */
 export function DocumentEditor({
@@ -172,6 +142,7 @@ export function DocumentEditor({
   entryId,
   onKind,
   onSaved,
+  onDirty,
 }: {
   ws: Workspace;
   kind: PaperKind;
@@ -179,6 +150,8 @@ export function DocumentEditor({
   /** A new document switched to another kind. */
   onKind: (kind: PaperKind) => void;
   onSaved: (id: string) => void;
+  /** Whether it holds edits not saved; false once it is closed. */
+  onDirty: (dirty: boolean) => void;
 }) {
   const { db, account, today } = ws;
   const saved = entryId
@@ -194,6 +167,10 @@ export function DocumentEditor({
   });
   const [date, setDateState] = useState(saved?.date ?? today);
   const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  }, [dirty, onDirty]);
   const [signature, setSignature, signatureError] = useSignature();
   const { error, setError, run, saving } = useSaveMutation("บันทึกไม่สำเร็จ");
   const { remove } = useEntryActions(ws);

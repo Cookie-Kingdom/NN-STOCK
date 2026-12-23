@@ -21,8 +21,18 @@ import { DailyLog } from "@/components/organisms/shared/DailyLog";
 import { useWorkspace } from "@/components/organisms/workspace/useWorkspace";
 import { WorkspaceShell } from "@/components/templates/WorkspaceShell";
 import type { Account } from "@/lib/accounts";
-const ProjectFinance = ({ ws }: { ws: ReturnType<typeof useWorkspace> }) => (
+type Props = { ws: ReturnType<typeof useWorkspace> };
+const ProjectOverview = ({ ws }: Props) => (
+  <ProjectOverviewPage ws={ws} project={ws.project} />
+);
+const ProjectFinance = ({ ws }: Props) => (
   <FinancePage ws={ws} project={ws.project} />
+);
+const ProjectMeatStock = ({ ws }: Props) => (
+  <OwnerMeatStock ws={ws} project={ws.project} />
+);
+const ProjectStock = ({ ws }: Props) => (
+  <OwnerStock ws={ws} project={ws.project} />
 );
 
 /** The one workspace of every account: the shell, and the page of the tab in view. Which
@@ -33,7 +43,7 @@ export function Workspace({ account }: { account: Account }) {
   const branch = account.role === "branch";
   const Page = {
     overview: OverviewPage,
-    projectOverview: ProjectOverviewPage,
+    projectOverview: ProjectOverview,
     log: DailyLog,
     lots: LotsPage,
     meatStock: branch ? BranchMeatStock : OwnerMeatStock,
@@ -42,6 +52,8 @@ export function Workspace({ account }: { account: Account }) {
     sales: BranchSales,
     finance: FinancePage,
     projectFinance: ProjectFinance,
+    projectMeatStock: ProjectMeatStock,
+    projectStock: ProjectStock,
     projectConfig: ProjectConfigPage,
     accounting: AccountingPage,
     projectSettings: ProjectSettingsPage,

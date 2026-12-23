@@ -635,7 +635,13 @@ it("kindsForPage: the jot buttons of each page, per account", () => {
     "reimburse",
     "income",
   ]);
-  expect(kindsForPage(owner, "accounting")).toEqual(["expense", "income"]);
+  expect(kindsForPage(owner, "accounting")).toEqual([
+    "expense",
+    "pay",
+    "income",
+  ]);
+  // A project's own: a `pay` is never its (`ownerOf`).
+  expect(kindsForPage(owner, "projectFinance")).toEqual(["expense", "income"]);
   // Its documents (ใบเสนอราคา, ใบกำกับภาษี, ใบรับสินค้า) are edited on their paper, not jotted.
   expect(kindsForPage(owner, "lots")).toHaveLength(9);
   // Daily Log is for looking: no account jots from it.
@@ -2134,9 +2140,9 @@ describe("figures (V2-CAL)", () => {
         {
           itemType: "วัตถุดิบ",
           qty: "10",
-          // Into the project's (the central) warehouse.
-          purpose: "project",
-          project: "nn-x-delivery",
+          // Into the central warehouse.
+          purpose: "company",
+          warehouse: "central",
           ...values,
         },
         "",
@@ -2835,16 +2841,27 @@ describe("Inventory: what the project owns", () => {
     d = buy(d, {
       itemType: "วัสดุบรรจุภัณฑ์",
       item: "กล่องบรรจุ",
+      warehouse: "ศาลาแดง",
       qty: "50",
       amount: "500",
     });
     d = buy(d, {
       itemType: "วัสดุบรรจุภัณฑ์",
       item: "กล่องบรรจุ",
+      warehouse: "มีนบุรี",
       qty: "30",
       amount: "300",
     });
-    // Not the project's: the office's, another project's, a cancelled one.
+    // Not the project's: the central warehouse's, the office's, another project's, a
+    // cancelled one.
+    d = buy(d, {
+      itemType: "วัสดุบรรจุภัณฑ์",
+      item: "กล่องบรรจุ",
+      purpose: "company",
+      warehouse: "central",
+      qty: "20",
+      amount: "200",
+    });
     d = buy(d, { itemType: "สินทรัพย์", item: "โต๊ะ", purpose: "company" });
     d = buy(d, { itemType: "สินทรัพย์", item: "ป้าย", project: "nn-x-prg" });
     d = buy(d, { itemType: "สินทรัพย์", item: "พัดลม", status: "cancelled" });
@@ -2865,7 +2882,7 @@ describe("Inventory: what the project owns", () => {
       });
     }
     const accounting = ledgerRows(d);
-    expect(projectAssets(d)).toMatchObject([
+    expect(projectAssets(d, "nn-x-delivery")).toMatchObject([
       {
         type: "วัสดุบรรจุภัณฑ์",
         // The material of Settings: its SKU.
@@ -2879,7 +2896,11 @@ describe("Inventory: what the project owns", () => {
         ],
       },
     ]);
-    expect(projectAssets(d)).toHaveLength(1);
+    expect(projectAssets(d, "nn-x-delivery")).toHaveLength(1);
+    // With no project, all of it.
+    expect(projectAssets(d)[0].rows).toMatchObject([
+      { sku: "MAT-0001", qty: Quantity.of(100), paid: Money.of(1000) },
+    ]);
     expect(ledgerRows(d)).toEqual(accounting);
     expect(accounting.find((row) => row.item === "ตู้เย็น")).toMatchObject({
       paid: Money.of(9000),
@@ -2896,7 +2917,13 @@ describe("central warehouse: stock per place", () => {
       d,
       owner,
       "expense",
-      { purpose: "project", project: "nn-x-delivery", ...values },
+      {
+        // Into the central warehouse it is the company's, into a branch the project's.
+        ...(values.warehouse
+          ? { purpose: "project", project: "nn-x-delivery" }
+          : { purpose: "company", warehouse: "central" }),
+        ...values,
+      },
       "",
       date,
     );
@@ -2918,16 +2945,28 @@ describe("central warehouse: stock per place", () => {
   // A material: only an item with a code is stock (a ledger item has none).
   const box = "MAT-0001";
 
-  it("an expense of the project goes into its warehouse, the central one unless it names a branch", () => {
+  it("an expense goes into the place it names: the company's the central warehouse, the shop's a branch, another project's its own", () => {
     let d = buy(seed, { item: "กล่องบรรจุ", qty: "3" });
     expect(last(d).branch).toBe("");
     d = buy(d, { item: "กล่องบรรจุ", qty: "2", warehouse: "มีนบุรี" });
     // Stamped with the branch, so its stock line reaches that branch's copy.
     expect(last(d).branch).toBe("มีนบุรี");
-    // Not stock: the office's, another project's, a cancelled one, one with no quantity.
-    d = buy(d, { item: "กล่องบรรจุ", qty: "9", purpose: "company" });
+    d = buy(d, {
+      item: "กล่องบรรจุ",
+      qty: "9",
+      purpose: "project",
+      project: "nn-x-prg",
+    });
     expect(last(d).values.warehouse).toBeUndefined();
-    d = buy(d, { item: "กล่องบรรจุ", qty: "9", project: "nn-x-prg" });
+    expect(last(d).branch).toBe("");
+    // Not stock: the company's that names no warehouse (an old one), a cancelled one, one with
+    // no quantity.
+    d = buy(d, {
+      item: "กล่องบรรจุ",
+      qty: "9",
+      warehouse: "",
+      purpose: "company",
+    });
     d = buy(d, { item: "กล่องบรรจุ", qty: "9", status: "cancelled" });
     d = buy(d, { item: "กล่องบรรจุ" });
     // A ledger item has no code: no line.
@@ -2943,6 +2982,7 @@ describe("central warehouse: stock per place", () => {
         central: Quantity.of(3, "กล่อง"),
         ศาลาแดง: Quantity.of(0, "กล่อง"),
         มีนบุรี: Quantity.of(2, "กล่อง"),
+        "nn-x-prg": Quantity.of(9, "กล่อง"),
       },
       inTransit: Quantity.of(0, "กล่อง"),
     });
@@ -2965,18 +3005,25 @@ describe("central warehouse: stock per place", () => {
     d = edit(d, id, { qty: "5" });
     expect(line(d, box).at.central).toEqual(Quantity.of(5, "กล่อง"));
     // Into a branch it goes by a transfer: the entry's branch is fixed when it is saved.
-    expect(() => edit(d, id, { warehouse: "มีนบุรี" })).toThrow(
-      "แก้เป็นคลังของสาขาอื่นไม่ได้",
-    );
+    expect(() =>
+      edit(d, id, {
+        purpose: "project",
+        project: "nn-x-delivery",
+        warehouse: "มีนบุรี",
+      }),
+    ).toThrow("แก้เป็นคลังของสาขาอื่นไม่ได้");
     // A cancelled or deleted one bought nothing.
     expect(line(edit(d, id, { status: "cancelled" }), box).at.central).toEqual(
       Quantity.of(0, "กล่อง"),
     );
     d = mutate(d, owner, "void", { targetId: id }, "", day);
     expect(line(d, box).at.central).toEqual(Quantity.of(0, "กล่อง"));
-    // One bought into a branch may be edited back to the central warehouse.
+    // One bought into a branch may be edited back to the central warehouse, as the company's.
     d = buy(seed, { item: "กล่องบรรจุ", qty: "2", warehouse: "มีนบุรี" });
-    d = edit(d, last(d).id, { warehouse: "central" });
+    expect(() => edit(d, last(d).id, { warehouse: "central" })).toThrow(
+      "บริษัทส่วนกลาง",
+    );
+    d = edit(d, last(d).id, { purpose: "company", warehouse: "central" });
     expect(line(d, box).at).toMatchObject({
       central: Quantity.of(2, "กล่อง"),
       มีนบุรี: Quantity.of(0, "กล่อง"),
@@ -3001,6 +3048,7 @@ describe("central warehouse: stock per place", () => {
       central: Quantity.of(6, "กล่อง"),
       ศาลาแดง: Quantity.of(1, "กล่อง"),
       มีนบุรี: Quantity.of(0, "กล่อง"),
+      "nn-x-prg": Quantity.of(0, "กล่อง"),
     });
     // A balance never goes below zero (2026-12-18).
     expect(() =>
@@ -3855,7 +3903,7 @@ describe("รายการเนื้อ: each kind of meat bought, smoked an
         { value: "meat-wagyu", label: "RM-0002 · วากิว · ใบพาย" },
       ],
     });
-    expect(defaults("purchase", listed.config).meatType).toBe("meat");
+    expect(defaults("purchase", listed).meatType).toBe("meat");
     expect(d.lots.find((l) => l.id === lot)?.values).toEqual({
       meatType: "meat-wagyu",
     });
@@ -4004,7 +4052,7 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
     });
     // One kind left: a new PO still offers it, with no explicit default.
     expect(keys(d, "purchase")).toContain("meatType");
-    expect(defaults("purchase", d.config).meatType).toBeFalsy();
+    expect(defaults("purchase", d).meatType).toBeFalsy();
     // A note of it still offers it, under its name.
     const field = fields("purchase", d, owner, undefined, {
       meatType: wagyu.id,
@@ -4088,7 +4136,7 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
       ),
     });
     expect(meatTypes(d.config).map((t) => t.id)).toEqual(["meat-a", "meat"]);
-    expect(defaults("receive", d.config).meatType).toBeUndefined();
+    expect(defaults("receive", d).meatType).toBeUndefined();
     expect(products(d.config)[0]).toMatchObject({ id: "box", removed: true });
     // Old notes still count: the box's `boxes`, LINE MAN's money.
     expect(
@@ -4141,7 +4189,7 @@ describe("Settings: a row deleted stays in its list, so what was jotted of it st
   });
 });
 
-describe("รายชื่อผู้ขาย", () => {
+describe("ผู้ขาย / ผู้ให้บริการ", () => {
   const save = (d: Database, rows: Values[]) =>
     mutate(d, owner, "config", { suppliers: JSON.stringify(rows) }, "", day);
   const listed = save(seed, [
@@ -4150,10 +4198,11 @@ describe("รายชื่อผู้ขาย", () => {
     { id: "sup-b", name: "ฟาร์มเหนือ", contact: "", address: "", removed: "1" },
   ]);
 
-  it("a config saved before the list reads as Foodiva with its old contact and address", () => {
+  it("a config saved before the list reads as Foodiva with its old contact and address, and Chef House", () => {
     const config: Values = { ...seed.config, foodivaContact: "คุณสมชาย" };
     expect(suppliers(config)).toEqual([
       { id: "foodiva", name: "Foodiva", contact: "คุณสมชาย", address: "" },
+      { id: "chef-house", name: "Chef House", contact: "", address: "" },
     ]);
     delete config.suppliers;
     expect(suppliers(config)[0].contact).toBe("คุณสมชาย");
@@ -4169,15 +4218,16 @@ describe("รายชื่อผู้ขาย", () => {
     expect(suppliers(moved.config).map((s) => s.id)).toEqual([
       "sup-a",
       "foodiva",
+      "chef-house",
     ]);
-    expect(defaults("purchase", moved.config).supplier).toBe("สยามมีท");
+    expect(defaults("purchase", moved).supplier).toBe("สยามมีท");
     expect(() =>
       save(seed, [
         { id: "foodiva", name: "Foodiva" },
         { ...sup, name: " " },
       ]),
     ).toThrow("ยังไม่ได้ใส่ชื่อ");
-    expect(suppliers(listed.config).length).toBe(3);
+    expect(suppliers(listed.config).length).toBe(4);
   });
 
   it("the PO เนื้อ form picks a live supplier, and keeps an old one on its own note", () => {
@@ -4185,13 +4235,14 @@ describe("รายชื่อผู้ขาย", () => {
       fields("purchase", listed, owner, undefined, kept)
         .find((f) => f.key === "supplier")!
         .options!.map((o) => o.value);
-    expect(options()).toEqual(["Foodiva", "สยามมีท"]);
+    expect(options()).toEqual(["Foodiva", "สยามมีท", "Chef House"]);
     expect(options({ supplier: "ร้านเก่า" })).toEqual([
       "Foodiva",
       "สยามมีท",
+      "Chef House",
       "ร้านเก่า",
     ]);
-    expect(defaults("purchase", listed.config).supplier).toBe("Foodiva");
+    expect(defaults("purchase", listed).supplier).toBe("Foodiva");
     expect(() =>
       mutate(listed, owner, "purchase", { supplier: "ฟาร์มเหนือ" }, "", day),
     ).toThrow();

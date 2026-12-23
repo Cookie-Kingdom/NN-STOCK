@@ -31,8 +31,8 @@ import {
   materialList,
   placeLabel,
   places,
+  placesOf,
   projectAssets,
-  projectName,
   shopProject,
   stockLines,
   titles,
@@ -44,7 +44,7 @@ import { Money, Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { SheetCells, SheetStatus, WasteWeekCard } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
-import { StockNotes } from "./StockNotes";
+import { StockNotes, notedAt } from "./StockNotes";
 import {
   BalanceInput,
   StockRowActions,
@@ -52,12 +52,9 @@ import {
   setBalances,
 } from "./StockRowEdit";
 
-/** A column per place: the central warehouse, then the branches. */
-const heads = places.map(placeLabel);
 const transit = "ระหว่างส่ง";
 // What it is, where it is, its purchase details.
 const what = ["SKU", "รายการ", "รายละเอียด / สเปก"];
-const where = [...heads, transit, "รวม", "สถานะ"];
 const cost = ["ผู้ขาย", "วันที่ซื้อล่าสุด", "จำนวนซื้อ"];
 const action = "แก้ไข";
 const all = { value: "", label: "ทั้งหมด" };
@@ -73,9 +70,18 @@ const Transit = ({ n }: { n: Quantity }) => (
   <Cell right>{n.isZero() ? none : n.digits()}</Cell>
 );
 
+/** The purchase figures of an item nothing was bought of. */
+const neverBought = {
+  vendor: "",
+  lastDate: "",
+  qty: null,
+  paid: Money.zero,
+  times: 0,
+};
+
 /** A row of the table: what was bought under its SKU (`times` 0: never), its ประเภทสินค้า,
  *  for a row of the material list the `material` (a branch's cell is then its daily sheet's),
- *  and what it holds at every place and on its way (`held`, by the column's name). `unset`: a
+ *  and what it holds at every place and on its way (`held`, by the place or `transit`). `unset`: a
  *  material no branch ever set or moved (`branchItem`'s `set`), with none in the central
  *  warehouse or on its way: its 0 is no figure yet. */
 type Row = ProjectAsset & {
@@ -87,10 +93,10 @@ type Row = ProjectAsset & {
   unset: boolean;
 };
 
-/** Inventory as the Owner sees it: everything the project owns and where it is, in one table with a row per item (its SKU). A row of the material list holds
+/** Inventory as the Owner sees it: everything owned and where it is, in one table with a row per item (its SKU) and a column per place (`places`). A row of the material list holds
  *  at a branch what its daily sheet says is left, with today's waste (V2-CAL-10), the day's
  *  status of each branch at the table's head and the waste of the last 7 days under it;
- *  packaging Accounting bought for the project
+ *  packaging Accounting bought, for the company or a project
  *  (`projectAssets`), its SKU's balance at every place
  *  (`stockLines`); a material that was also bought is one row with both. A search and the
  *  ประเภท, สถานะ and ที่เก็บ filters over it, the totals of the rows shown at its foot. A
@@ -99,13 +105,31 @@ type Row = ProjectAsset & {
  *  row's balances in the row itself (「แก้ไข」: a field per place, the day and a reason,
  *  `adjustStock`) and edits or deletes the moves in the
  *  notes under the table (`StockNotes`). The meat and the ingredients are on the Stock page
- *  (`OwnerMeatStock`). */
-export function OwnerStock({ ws }: { ws: Workspace }) {
+ *  (`OwnerMeatStock`). With `project`, that project's page: the balances and notes of its own
+ *  places alone, and what was bought at its own cost. */
+export function OwnerStock({
+  ws,
+  project,
+}: {
+  ws: Workspace;
+  project?: string;
+}) {
   const { db, today } = ws;
+  /** Whether a branch is shown: only one saves sheets, wastes and waits for a transfer. */
+  const branched = !project || project === shopProject;
+  const spots = useMemo(
+    () => (project ? placesOf(project) : places(db.config)),
+    [db.config, project],
+  );
+  const heads = spots.map((p) => placeLabel(db.config, p));
+  // One place alone, with nothing on its way, is its own total.
+  const where = [...heads, ...(branched ? [transit, "รวม"] : []), "สถานะ"];
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
   const [status, setStatus] = useState("");
-  const [place, setPlace] = useState("");
+  const [picked, setPlace] = useState("");
+  // A place whose project was deleted since it was picked reads as ทั้งหมด.
+  const place = [...spots, transit].includes(picked) ? picked : "";
   const edit = useRowEdit(
     (sku, draft) => setBalances(ws, sku, draft),
     () => ws.setToast("บันทึกแล้ว: ตั้งยอด"),
@@ -115,43 +139,48 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
     const lines = new Map(
       stockLines(db, today).map((line) => [line.sku, line]),
     );
-    const bought = new Map<string, Omit<Row, "held" | "sheets" | "unset">>();
     // An ingredient's row is on the Stock page, with the meat; its money still counts here.
     const ingredients = new Set(ingredientList(db.config).map((i) => i.sku));
-    for (const group of projectAssets(db))
-      for (const asset of group.rows) {
-        const row = bought.get(asset.key);
-        // One row per item: bought under a second ประเภท, it adds to the first.
-        if (row) {
-          row.paid = row.paid.plus(asset.paid);
-          row.times += asset.times;
-          if (asset.qty) row.qty = row.qty?.plus(asset.qty) ?? asset.qty;
-        } else
-          bought.set(asset.key, {
-            ...asset,
-            type: group.type || "ไม่ระบุประเภท",
-          });
-      }
+    const boughtBy = (owner?: string) => {
+      const bought = new Map<string, Omit<Row, "held" | "sheets" | "unset">>();
+      for (const group of projectAssets(db, owner))
+        for (const asset of group.rows) {
+          const row = bought.get(asset.key);
+          // One row per item: bought under a second ประเภท, it adds to the first.
+          if (row) {
+            row.paid = row.paid.plus(asset.paid);
+            row.times += asset.times;
+            if (asset.qty) row.qty = row.qty?.plus(asset.qty) ?? asset.qty;
+          } else
+            bought.set(asset.key, {
+              ...asset,
+              type: group.type || "ไม่ระบุประเภท",
+            });
+        }
+      return bought;
+    };
+    const bought = boughtBy(project);
+    // A project's page also lists what another owner bought and moved here, with no purchase.
+    const listed = new Map(bought);
+    if (project)
+      for (const [key, row] of boughtBy())
+        if (!listed.has(key)) listed.set(key, { ...row, ...neverBought });
     const materials = materialList(db);
     const rows: Row[] = [
       ...materials.map((m) => ({
         // "" until the materials list is saved again (a list stored before SKUs): nothing was
         // bought or moved under it.
-        ...((m.sku && bought.get(m.sku)) || {
+        ...((m.sku && listed.get(m.sku)) || {
           key: m.id,
           sku: m.sku,
           detail: "",
-          vendor: "",
-          lastDate: "",
-          qty: null,
-          paid: Money.zero,
-          times: 0,
+          ...neverBought,
           type: "วัสดุ",
         }),
         item: m.name,
         material: m,
       })),
-      ...[...bought.values()].filter(
+      ...[...listed.values()].filter(
         (row) =>
           !ingredients.has(row.sku) &&
           (!row.sku || materials.every((m) => m.sku !== row.sku)),
@@ -161,21 +190,24 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         // None for a row without a SKU, or one with no quantity ever typed.
         const line = lines.get(row.sku);
         const { material } = row;
-        // A material: each branch's daily sheet.
+        // A material: each branch's daily sheet; a project's own place reads the same way.
         const sheets = new Map(
           material
-            ? branches.map((b) => [b, branchItem(db, b, material.id, today)])
+            ? (project ? placesOf(project) : branches).map((b) => [
+                b,
+                branchItem(db, b, material.id, today),
+              ])
             : [],
         );
         const zero = Quantity.zero(material?.unit);
         const held: Row["held"] = {
           ...Object.fromEntries(
-            places.map((p) => [
-              placeLabel(p),
+            spots.map((p) => [
+              p,
               sheets.get(p)?.remaining ?? line?.at[p] ?? zero,
             ]),
           ),
-          [transit]: line?.inTransit ?? zero,
+          [transit]: (branched && line?.inTransit) || zero,
         };
         return {
           ...row,
@@ -188,14 +220,23 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
         };
       })
       // A material deleted in Settings only while it has a figure or a purchase.
-      .filter((row) => !(row.material?.removed && row.unset && !row.times));
+      .filter((row) => !(row.material?.removed && row.unset && !row.times))
+      // Nor, on a project's page, an item it neither bought nor holds.
+      .filter(
+        (row) =>
+          !project ||
+          row.material ||
+          row.times ||
+          Object.values(row.held).some((n) => !n.isZero()),
+      );
     return { lines, bought, ingredients, rows };
-  }, [db, today]);
+  }, [db, today, project, branched, spots]);
   /** The moves of a SKU the Stock page does not list (an ingredient's are there). */
   const fedBy = (e: Entry) =>
     (e.kind === "transfer" || e.kind === "stockAdjust") &&
     !!e.values.sku &&
-    !ingredients.has(e.values.sku);
+    !ingredients.has(e.values.sku) &&
+    (!project || notedAt(e, spots));
   const totalOf = (row: Row) => Quantity.sum(Object.values(row.held));
   /** A material's status; "" for anything else. */
   const statusOf = (row: Row) =>
@@ -232,9 +273,9 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Panel className={figureGrid} aria-label="สรุปวัสดุบรรจุภัณฑ์ของ Project">
+      <Panel className={figureGrid} aria-label="สรุปวัสดุบรรจุภัณฑ์">
         <Stat
-          label={`มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า ${projectName(db.config, shopProject)}`}
+          label="มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า"
           value={Money.sum(
             [...bought.values()].map((row) => row.paid),
           ).format()}
@@ -262,7 +303,13 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
             variant="primary"
             icon={<Plus />}
             className="h-full"
-            onClick={() => ws.jot({ kind: "transfer" })}
+            onClick={() =>
+              ws.jot({
+                kind: "transfer",
+                // A project of one place sends to it, until another is picked.
+                values: branched ? undefined : { to: project! },
+              })
+            }
           >
             {titles.transfer}
           </Button>
@@ -307,7 +354,8 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
               onChange={setPlace}
               options={[
                 all,
-                ...[...heads, transit].map((value) => ({ value })),
+                ...spots.map((value, i) => ({ value, label: heads[i] })),
+                ...(branched ? [{ value: transit }] : []),
               ]}
             />
           </TableFilter>
@@ -316,11 +364,13 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
       <DayCard
         aria-label="รายการทั้งหมด"
         title="รายการทั้งหมด"
-        // Up to thirteen columns: tighter cells, and a light rule between them.
+        // Many columns (one per place): tighter cells, and a light rule between them.
         className="md:[&_:is(td,th)]:px-2 [&_:is(td,th)+:is(td,th)]:border-l"
         aside={
           <>
-            <SheetStatus db={db} sheet="materials" today={today} />
+            {branched && (
+              <SheetStatus db={db} sheet="materials" today={today} />
+            )}
             <Caption aria-live="polite">
               {shown.length} จาก {rows.length} รายการ
             </Caption>
@@ -354,6 +404,7 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
             const input = (place: string) => (
               <BalanceInput
                 key={place}
+                db={db}
                 edit={edit}
                 place={place}
                 name={row.item}
@@ -375,57 +426,49 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
                 <Cell className="min-w-24 max-xl:hidden">
                   {row.detail || none}
                 </Cell>
-                {open ? (
-                  input(places[0])
-                ) : line ? (
-                  <Left n={row.held[heads[0]]} />
-                ) : (
-                  blank
-                )}
-                {branches.map((branch) =>
+                {spots.map((place) =>
                   open ? (
-                    input(branch)
-                  ) : // A material: the branch's daily sheet. Anything else: its balance.
-                  row.material ? (
+                    input(place)
+                  ) : // A material at a branch: its daily sheet. Anything else: its balance.
+                  row.sheets.has(place) ? (
                     <SheetCells
-                      key={branch}
-                      sheet={row.sheets.get(branch)!}
+                      key={place}
+                      sheet={row.sheets.get(place)!}
                       stacked
                     />
                   ) : line ? (
-                    <Left key={branch} n={row.held[placeLabel(branch)]} />
+                    <Left key={place} n={row.held[place]} />
                   ) : (
-                    <Cell key={branch} right>
+                    <Cell key={place} right>
                       {none}
                     </Cell>
                   ),
                 )}
-                <Transit n={row.held[transit]} />
+                {branched && (
+                  <>
+                    <Transit n={row.held[transit]} />
+                    {row.material || line ? <Left n={totalOf(row)} /> : blank}
+                  </>
+                )}
                 {row.material ? (
-                  <>
-                    <Left n={totalOf(row)} />
-                    <Cell
-                      // Never set: grey, not a warning.
-                      tone={
-                        row.unset
-                          ? undefined
-                          : totalOf(row).isPositive()
-                            ? "success"
-                            : "danger"
-                      }
-                      className={cn(
-                        "whitespace-nowrap",
-                        row.unset && "text-text-secondary",
-                      )}
-                    >
-                      {statusOf(row)}
-                    </Cell>
-                  </>
+                  <Cell
+                    // Never set: grey, not a warning.
+                    tone={
+                      row.unset
+                        ? undefined
+                        : totalOf(row).isPositive()
+                          ? "success"
+                          : "danger"
+                    }
+                    className={cn(
+                      "whitespace-nowrap",
+                      row.unset && "text-text-secondary",
+                    )}
+                  >
+                    {statusOf(row)}
+                  </Cell>
                 ) : (
-                  <>
-                    {line ? <Left n={totalOf(row)} /> : blank}
-                    <Cell>{none}</Cell>
-                  </>
+                  <Cell>{none}</Cell>
                 )}
                 <Cell className="min-w-24 max-xl:hidden">
                   {row.vendor || none}
@@ -462,14 +505,14 @@ export function OwnerStock({ ws }: { ws: Workspace }) {
               >
                 {rows.length
                   ? "ไม่พบรายการที่ค้นหา"
-                  : `ยังไม่มีวัสดุบรรจุภัณฑ์ของ ${projectName(db.config, shopProject)} เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting`}
+                  : "ยังไม่มีวัสดุบรรจุภัณฑ์ เพิ่มรายชื่อวัสดุใน Settings หรือบันทึกซื้อประเภทวัสดุบรรจุภัณฑ์ใน Accounting"}
               </Cell>
             </tr>
           )}
         </StockTable>
         <TablePagination total={shown.length} {...pagination} />
       </DayCard>
-      <WasteWeekCard db={db} sheet="materials" today={today} />
+      {branched && <WasteWeekCard db={db} sheet="materials" today={today} />}
       <StockNotes ws={ws} title="บันทึกการจัดสรรและปรับยอด" pick={fedBy} />
     </div>
   );

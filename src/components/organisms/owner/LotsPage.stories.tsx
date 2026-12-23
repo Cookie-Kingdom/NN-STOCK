@@ -11,6 +11,7 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import type { AccountId } from "@/lib/accounts";
 import {
   liveEntries,
+  mutate,
   purchaseLots,
   roundsOf,
   seed,
@@ -63,9 +64,9 @@ type Story = StoryObj<typeof meta>;
 
 export const RawAndCooked: Story = {
   parameters: { db: rawCookedStockDb(today()) },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await details(canvasElement);
+  play: async (context) => {
+    const canvas = within(context.canvasElement);
+    await pick(/SO-\d+-0001/)!(context);
     // The PO's pane fades in.
     await waitFor(() =>
       expect(canvas.getByText("เนื้อดิบที่ใช้", { exact: true })).toBeVisible(),
@@ -89,13 +90,7 @@ const tab = (canvasElement: HTMLElement, name: string) =>
     within(canvasElement).getByRole("radio", { name: new RegExp(`^${name}`) }),
   );
 
-/** Opens the open PO's inner tab 「รายละเอียด」 (where a PO opens; after 「เอกสาร」 it goes back). */
-const details = (canvasElement: HTMLElement) =>
-  userEvent.click(
-    within(canvasElement).getByRole("radio", { name: "รายละเอียด" }),
-  );
-
-/** Opens the tab of a Lot or a PO (PO- numbers are PO เนื้อ), then presses its card, by its
+/** Opens the tab of a Lot or a PO (PO- numbers are PO เนื้อ), then presses its row, by its
  *  number (not its 「Archive」, named after it too): it opens on 「รายละเอียด」. */
 const pick =
   (number: RegExp): Story["play"] =>
@@ -114,10 +109,10 @@ const pick =
     ).toHaveAttribute("aria-checked", "true");
   };
 
-/** เปิดหน้ามาที่แท็บ PO เนื้อ กับ PO เนื้อใหม่สุด (2026-12-18; เปิดที่แท็บ「รายละเอียด」ของ PO ก่อน) · แท็บทั้งห้า
- *  (PO เนื้อ / PO รมควัน / ใบเสนอราคา / ใบกำกับภาษี / ใบรับสินค้า) เหนือรายการ แสดงทีละกลุ่ม ·
- *  ปุ่มสร้าง PO สองปุ่มและเอกสารสามปุ่มอยู่บนสุดเสมอ · รายการ PO:
- *  ขอบเขียว = จดครบแล้ว ขอบเหลือง + ตัวเลขแดง = ยังไม่ได้จด N อย่าง */
+/** เปิดหน้ามาที่ตารางของแท็บ PO เนื้อ (2026-12-18) · แท็บทั้งห้า
+ *  (PO เนื้อ / PO รมควัน / ใบเสนอราคา / ใบกำกับภาษี / ใบรับสินค้า) เหนือตาราง แสดงทีละกลุ่ม ·
+ *  ปุ่มสร้าง PO สองปุ่มและเอกสารสามปุ่มอยู่บนสุดเสมอ · ตาราง: เลขที่ วันที่ ผู้ขาย เนื้อ ยอดเงิน
+ *  การจ่ายเงิน สถานะ (ป้ายเหลือง = ยังไม่ได้จด) Archive · กดแถวเปิด PO */
 export const Owner: Story = {
   play: async ({ canvasElement, args }) => {
     await expect(
@@ -133,7 +128,7 @@ export const Owner: Story = {
 /** PO รมควัน ที่จดครบ: รอบเดียว สามขั้นเป็นสีเขียว ✎ แก้ตัวเลขในการ์ด มีต้นทุนต่อ กก. และต่อกล่อง */
 export const LotComplete: Story = { play: pick(/SO-\d+-0001/) };
 
-/** PO รมควัน สองรอบ: รอบ 1 ครบสามขั้น รอบ 2 เพิ่งส่ง · กด「+ จดรับเนื้อที่ Chef House」ของรอบ 2
+/** PO รมควัน สองรอบ: รอบ 1 ครบสามขั้น รอบ 2 เพิ่งส่ง · กด「+ จดรับเนื้อที่โรงรมควัน」ของรอบ 2
  *  เปิดฟอร์มของรอบนั้น */
 export const TwoRounds: Story = {
   parameters: { db: twoRoundsDb },
@@ -145,7 +140,7 @@ export const TwoRounds: Story = {
     const card = canvasElement.querySelector(`[data-round="${second}"]`);
     await userEvent.click(
       within(card as HTMLElement).getByRole("button", {
-        name: /\+ จดรับเนื้อที่ Chef House/,
+        name: /\+ จดรับเนื้อที่โรงรมควัน/,
       }),
     );
     await expect(args.jot).toHaveBeenLastCalledWith({
@@ -205,7 +200,7 @@ export const PurchaseOrder: Story = {
   },
 };
 
-/** PO เนื้อ ที่ Invoice Foodiva ให้น้ำหนักและราคาต่างจาก PO: ตัวเลขขึ้น「(ตาม Invoice)」 */
+/** PO เนื้อ ที่ Invoice ให้น้ำหนักและราคาต่างจาก PO: ตัวเลขขึ้น「(ตาม Invoice)」 */
 export const InvoiceOverride: Story = {
   parameters: { db: invoiceOverrideDb },
   play: pick(/PO-\d+-0003/),
@@ -214,12 +209,17 @@ export const InvoiceOverride: Story = {
 /** PO เนื้อ ที่ Invoice แนบไว้สองไฟล์: แถว「เอกสาร」มีปุ่มละไฟล์ ชื่อปุ่มตามชื่อไฟล์ (2026-12-18) */
 export const AttachedFiles: Story = {
   parameters: { db: attachedFilesDb },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    // The page opens on the newest PO เนื้อ, this one.
-    await expect(
-      canvas.getByRole("button", { name: "invoice-1004.pdf" }),
-    ).toBeVisible();
+  play: async (context) => {
+    const canvas = within(context.canvasElement);
+    await pick(new RegExp(purchaseLots(attachedFilesDb).at(-1)!.poId))!(
+      context,
+    );
+    // The PO's pane fades in.
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: "invoice-1004.pdf" }),
+      ).toBeVisible(),
+    );
     await expect(
       canvas.getByRole("button", { name: "slip.jpg" }),
     ).toBeVisible();
@@ -233,15 +233,15 @@ export const SlicedMeat: Story = {
   play: pick(/PO-\d+-0003/),
 };
 
-/** มีเนื้อสองชนิด (Settings「รายการเนื้อ」): รายการ PO ด้านซ้ายบอกชนิดใต้เลข PO หัว PO บอกชนิด
+/** มีเนื้อสองชนิด (Settings「รายการเนื้อ」): ตารางบอกชนิดเนื้อ หัว PO บอกชนิด
  *  และรอบส่งของ PO รมควันวากิวเลือกได้เฉพาะ PO เนื้อวากิว */
 export const MeatTypes: Story = {
   parameters: { db: meatTypesDb },
   play: pick(/SO-\d+-0004/),
 };
 
-/** PO รมควันสองรายการ (เนื้อ → เนื้อรมควัน, วากิว → วากิวรมควัน): การ์ดซ้ายบอกทั้งสองรายการ หัว PO
- *  มีตารางรายการ (สั่งรม ส่งแล้ว เหลือ หลังรมควัน คงเหลือที่ Foodiva ค่ารมส่วนของรายการ ต้นทุนต่อ กก.)
+/** PO รมควันสองรายการ (เนื้อ → เนื้อรมควัน, วากิว → วากิวรมควัน): ตารางบอกทั้งสองรายการ หัว PO
+ *  มีตารางรายการ (สั่งรม ส่งแล้ว เหลือ หลังรมควัน คงเหลือที่ผู้ขาย ค่ารมส่วนของรายการ ต้นทุนต่อ กก.)
  *  แทนช่องเนื้อดิบ / เนื้อปรุงสุก แต่ละรอบบอกรายการของมัน · PO เนื้อแบบรายการเดียวยังเหมือนเดิม */
 export const MultiLineSmokeOrder: Story = {
   parameters: { db: multiLineDb },
@@ -321,14 +321,14 @@ export const DocumentTabs: Story = {
     );
     await expect(list.getAllByRole("button").map((b) => b.textContent)).toEqual(
       [
-        expect.stringMatching(/^GR-\d{4}-0002/),
-        expect.stringMatching(/^GR-\d{4}-0001/),
+        expect.stringMatching(/^GR-\d{4}-0002$/),
+        expect.stringMatching(/^GR-\d{4}-0001$/),
       ],
     );
   },
 };
 
-/** กดการ์ดใบเสนอราคา: แถบเครื่องมือ (VAT สามแบบ, อัตรา VAT, แสดงลายเซ็น, พิมพ์, บันทึก, ลบ) และ
+/** กดแถวใบเสนอราคา: แถบเครื่องมือ (VAT สามแบบ, อัตรา VAT, แสดงลายเซ็น, พิมพ์, บันทึก, ลบ) และ
  *  กระดาษ A4 ที่แก้บนกระดาษได้ ใบเก่าไม่มีรูปแบบ VAT = บวก VAT เพิ่ม */
 export const OpenQuotation: Story = {
   parameters: { db: documentPageDb },
@@ -386,13 +386,79 @@ export const NewTaxInvoice: Story = {
   },
 };
 
+/** แก้เอกสารแล้วยังไม่บันทึก: 「เปลี่ยนเอกสาร」 แท็บอื่น และปุ่มสร้างเอกสารถามก่อน ·「ยกเลิก」อยู่ที่เดิม
+ *  สิ่งที่พิมพ์ยังอยู่ ·「ยืนยัน」ออกโดยไม่บันทึก */
+export const UnsavedDocument: Story = {
+  parameters: { db: documentPageDb },
+  play: async (context) => {
+    await OpenQuotation.play!(context);
+    const canvas = within(context.canvasElement);
+    const rate = () => canvas.getByRole("textbox", { name: "อัตรา VAT (%)" });
+    await userEvent.clear(rate());
+    await userEvent.type(rate(), "5");
+    const ask = { name: "ยังไม่ได้บันทึกเอกสาร" };
+    for (const press of [
+      () => tab(context.canvasElement, "PO เนื้อ"),
+      () =>
+        userEvent.click(
+          canvas.getByRole("button", { name: "+ สร้างใบเสนอราคา" }),
+        ),
+      () =>
+        userEvent.click(canvas.getByRole("button", { name: "เปลี่ยนเอกสาร" })),
+    ]) {
+      await press();
+      const dialog = within(await canvas.findByRole("dialog", ask));
+      await userEvent.click(dialog.getByRole("button", { name: "ยกเลิก" }));
+      await expect(rate()).toHaveValue("5");
+    }
+    await userEvent.click(
+      canvas.getByRole("button", { name: "เปลี่ยนเอกสาร" }),
+    );
+    const dialog = within(await canvas.findByRole("dialog", ask));
+    await userEvent.click(dialog.getByRole("button", { name: "ยืนยัน" }));
+    await expect(
+      canvas.getByRole("region", { name: "รายการใบเสนอราคา" }),
+    ).toBeVisible();
+  },
+};
+
+/** PO เนื้อ 12 ใบ: เปิดใบจากหน้า 2 ของตาราง แล้ว「เปลี่ยน PO」กลับมาที่หน้า 2 เหมือนเดิม */
+export const BackToPage: Story = {
+  parameters: {
+    db: Array.from({ length: 12 }).reduce<typeof seed>(
+      (db) =>
+        mutate(
+          db,
+          { role: "owner" },
+          "purchase",
+          { supplier: "Foodiva", orderedKg: "10", price: "700" },
+          "",
+          today(),
+        ),
+      seed,
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const back = () => canvas.queryByRole("button", { name: "เปลี่ยน PO" });
+    await userEvent.click(canvas.getByRole("button", { name: "ไปหน้า 2" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^PO-\d+-0001$/ }),
+    );
+    await expect(canvas.queryByRole("table")).toBeNull();
+    await userEvent.click(back()!);
+    await expect(back()).toBeNull();
+    await expect(canvas.getByText("11–12 จาก 12 รายการ")).toBeVisible();
+  },
+};
+
 /** ธีมมืด: กระดาษยังเป็นกระดาษขาว */
 export const OpenQuotationDark: Story = {
   ...OpenQuotation,
   globals: { theme: "dark" },
 };
 
-/** จอ 390px: เลือกใบเสนอราคาแล้วรายการยุบเหลือการ์ดของใบนั้นกับ「เปลี่ยนเอกสาร」 กระดาษเลื่อนด้านข้างได้ */
+/** จอ 390px: เลือกใบเสนอราคาแล้วเอกสารมาแทนตาราง มี「เปลี่ยนเอกสาร」 กระดาษเลื่อนด้านข้างได้ */
 export const PhoneQuotation: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: documentPageDb },
@@ -432,7 +498,7 @@ export const ArchivedPo: Story = {
   },
 };
 
-/** PO รมควันแรกถูกแก้เลขเป็น SO-RENAMED-01: การ์ด หัว PO (แท็บ「รายละเอียด」) และปุ่มพิมพ์「PO รมควัน」ในแท็บ
+/** PO รมควันแรกถูกแก้เลขเป็น SO-RENAMED-01: ตาราง หัว PO (แท็บ「รายละเอียด」) และปุ่มพิมพ์「PO รมควัน」ในแท็บ
  *  「เอกสาร」ใช้เลขใหม่ */
 export const RenamedPo: Story = {
   parameters: { db: renamedLotDb },
@@ -453,10 +519,13 @@ export const RenamedPo: Story = {
   },
 };
 
-/** Opens the head's PO number in place and types `to` over it. */
-const retype = async (canvasElement: HTMLElement, to: string) => {
-  const canvas = within(canvasElement);
-  await details(canvasElement);
+/** Opens the first PO รมควัน, its head's number in place, and types `to` over it. */
+const retype = async (
+  context: Parameters<NonNullable<Story["play"]>>[0],
+  to: string,
+) => {
+  const canvas = within(context.canvasElement);
+  await pick(/SO-\d+-0001/)!(context);
   await userEvent.click(canvas.getByRole("button", { name: /^แก้ไข เลข PO / }));
   const input = canvas.getByRole("textbox", { name: "เลข PO" });
   await userEvent.clear(input);
@@ -464,16 +533,17 @@ const retype = async (canvasElement: HTMLElement, to: string) => {
   return canvas;
 };
 
-/** ✎ ข้างเลข PO: หัว PO กลายเป็นช่องพิมพ์ ใส่เลขใหม่แล้วกด「✓ บันทึก」 หัว PO การ์ดซ้ายใช้เลขใหม่ */
+/** ✎ ข้างเลข PO: หัว PO กลายเป็นช่องพิมพ์ ใส่เลขใหม่แล้วกด「✓ บันทึก」 หัว PO และตารางใช้เลขใหม่ */
 export const RenamePo: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = await retype(canvasElement, "SO-NEW-01");
+  play: async (context) => {
+    const canvas = await retype(context, "SO-NEW-01");
     await userEvent.click(
       canvas.getByRole("button", { name: /^บันทึก เลข PO / }),
     );
     await expect(
       await canvas.findByRole("heading", { name: "SO-NEW-01" }),
     ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "เปลี่ยน PO" }));
     await expect(
       canvas.getByRole("button", { name: /^SO-NEW-01/ }),
     ).toBeVisible();
@@ -482,9 +552,9 @@ export const RenamePo: Story = {
 
 /** ✎ ข้างเลข PO แล้วกด「✕ ยกเลิก」: เลขเดิม ไม่บันทึกอะไร */
 export const RenameCancel: Story = {
-  play: async ({ canvasElement }) => {
-    const was = shipments(sampleDb).at(-1)!.poId;
-    const canvas = await retype(canvasElement, "SO-DROPPED");
+  play: async (context) => {
+    const was = shipments(sampleDb)[0].poId;
+    const canvas = await retype(context, "SO-DROPPED");
     await userEvent.click(
       canvas.getByRole("button", { name: /^ยกเลิก เลข PO / }),
     );
@@ -495,8 +565,8 @@ export const RenameCancel: Story = {
 
 /** เลข PO ซ้ำกับ PO อื่นแล้วกด「✓ บันทึก」: ข้อความแดงใต้ปุ่ม ช่องยังเปิดอยู่ */
 export const RenameDuplicate: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = await retype(canvasElement, purchaseLots(sampleDb)[0].poId);
+  play: async (context) => {
+    const canvas = await retype(context, purchaseLots(sampleDb)[0].poId);
     await userEvent.click(
       canvas.getByRole("button", { name: /^บันทึก เลข PO / }),
     );
@@ -562,12 +632,11 @@ export const EditStepCancel: Story = {
 
 /** 「ลบ Lot」ถามก่อน ยืนยันแล้ว PO หายจากรายการ (ข้อความ「ลบแล้ว」กับ「เลิกทำ」อยู่ใน WorkspaceShell) */
 export const DeleteLot: Story = {
-  play: async ({ canvasElement }) => {
+  play: async (context) => {
+    const { canvasElement } = context;
     const canvas = within(canvasElement);
-    // The PO open: the newest PO รมควัน, once its tab is pressed.
-    await tab(canvasElement, "PO รมควัน");
-    const open = shipments(sampleDb).at(-1)!.id;
-    await details(canvasElement);
+    const { id: open, poId } = shipments(sampleDb).at(-1)!;
+    await pick(new RegExp(poId))!(context);
     await userEvent.click(canvas.getByRole("button", { name: "ลบ Lot" }));
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(body.getByRole("button", { name: "ยืนยัน" }));
@@ -595,8 +664,7 @@ export const WithoutOld: Story = {
   },
 };
 
-/** จอ 390px: เปิดมาเป็นการ์ด PO ให้เลือกจากแท็บ PO เนื้อ / PO รมควัน / ใบรับสินค้า ก่อน (ยังไม่แสดง PO
- *  ไหน) เลือกแล้วยุบเหลือการ์ดของ PO นั้นกับ「เปลี่ยน PO」 รอบส่งเรียงลงมาทีละขั้น */
+/** จอ 390px: เลือก PO จากตารางแล้ว PO มาแทนตาราง มี「เปลี่ยน PO」 รอบส่งเรียงลงมาทีละขั้น */
 export const Phone: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: twoRoundsDb },
@@ -610,17 +678,19 @@ export const Phone: Story = {
   },
 };
 
-/** จอ 390px: แท็บ PO เนื้อ เปิดอยู่ */
+/** จอ 390px: ตาราง PO เนื้อ วันที่ ผู้ขาย และชนิดเนื้ออยู่ใต้เลขที่ */
 export const PhoneList: Story = {
   ...phone,
   parameters: { ...phone.parameters, db: twoRoundsDb },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("radio", { name: /PO เนื้อ/ }));
+    for (const under of canvas.getAllByText(/ · Foodiva · เนื้อ$/))
+      await expect(under).toBeVisible();
   },
 };
 
-/** จอ 1920px: บันทึกของ PO อยู่ข้างตัวเลข */
+/** จอ 1920px: ตารางเต็มความกว้างของหน้า (PO ที่เปิด: บันทึกอยู่ข้างตัวเลข) */
 export const Wide: Story = {
   ...wide,
   parameters: { ...wide.parameters, db: twoRoundsDb },

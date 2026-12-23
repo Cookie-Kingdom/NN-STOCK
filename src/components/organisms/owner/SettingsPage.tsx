@@ -162,15 +162,15 @@ const lists: Record<
     prefix: "meat-",
   },
   suppliers: {
-    title: "รายชื่อผู้ขาย",
+    title: "ผู้ขาย / ผู้ให้บริการ",
     key: "suppliers",
     id: "id",
-    name: "ผู้ขาย",
+    name: "ชื่อ",
     extras: [
       { key: "contact", label: "ผู้รับออเดอร์" },
       { key: "address", label: "ที่อยู่", lines: true },
     ],
-    add: "เพิ่มผู้ขาย",
+    add: "เพิ่มผู้ขาย / ผู้ให้บริการ",
     prefix: "sup-",
   },
 };
@@ -202,7 +202,7 @@ const notes: Record<
   categories:
     "หมวดของฟอร์มจ่ายเงิน ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
   suppliers:
-    "ผู้ขายในฟอร์ม PO เนื้อ ผู้รับออเดอร์และที่อยู่พิมพ์บนใบ PO ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
+    "ใช้ในฟอร์ม PO เนื้อ PO รมควัน และจ่ายเงิน ผู้รับออเดอร์และที่อยู่พิมพ์บนใบ PO ลบแล้วไม่ขึ้นในฟอร์มใหม่ ยอดที่จดไว้ยังนับ และกู้คืนได้",
   header: "หัวของใบ PO เนื้อ, PO รมควัน, Packing List และใบขนส่ง",
   opening:
     "เงินที่มีก่อนเริ่มใช้เว็บ ไม่นับเป็นรายรับ เข้า「ยอดยกมา」ตั้งแต่เดือนของวันที่ที่ใส่",
@@ -283,8 +283,9 @@ const allRows = (db: Database, list: OrderedList): Values[] =>
       }))
     : rowsOf(db, list);
 /** A list's rows as `config` stores them, or null when it holds none (the seed's or a
- *  reader's default stands). */
+ *  reader's default stands) or is saved whole as read (`suppliers`, which adds the first ones). */
 const storedRows = (db: Database, key: ConfigList): Values[] | null => {
+  if (key === "suppliers") return null;
   try {
     const rows: unknown = JSON.parse(db.config[key] ?? seed.config[key]);
     if (Array.isArray(rows)) return rows;

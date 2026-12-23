@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -32,7 +32,7 @@ import {
   incomeStatuses,
   incomeTypes,
   ledgerSources,
-  liveEntries,
+  ownerOf,
   receivables,
   salesChannels,
   shopProject,
@@ -43,37 +43,16 @@ import {
   type Entry,
   type LedgerSource,
 } from "@/lib/store";
-import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { BranchSalesSummary } from "./BranchSalesSummary";
 import { CashFlowChart } from "./CashFlowChart";
 import { ChartRange, useChartRange } from "./ChartRange";
 import { flowBaht, MoneySummary } from "./MoneySummary";
 import { FigureCard, FigureTable, Num, PlTable, cardGrid } from "./PlTable";
-import { usePeriod } from "./overviewParts";
+import { toPayOf, usePeriod } from "./overviewParts";
+import { SupplierBalances, folded, gross } from "./SupplierBalances";
 
-/** What is still open over the rows: one paid past its figure takes nothing off the others. */
-const openOf = (rows: { left: Money }[]) =>
-  Money.sum(rows.map((x) => x.left).filter((left) => left.isPositive()));
 const none = <Muted as="span">—</Muted>;
-/** The two gross columns of an owed table, hidden on a phone: their figures fold under the
- *  name (`folded`), so the name, what is still open and its button fit. */
-const gross = "max-md:hidden";
-const folded = (pairs: [string, ReactNode][]) => (
-  <Caption as="span" className="block tabular-nums md:hidden">
-    {pairs.map(([label, value]) => (
-      <span key={label} className="block">
-        {label} <span className="whitespace-nowrap">{value}</span>
-      </span>
-    ))}
-  </Caption>
-);
-
-/** Whether `e` is a `kind` note jotted for `project`. */
-const noteOf = (e: Entry, kind: "income" | "expense", project: string) =>
-  e.kind === kind &&
-  e.values.purpose === "project" &&
-  e.values.project === project;
 
 /** The project's money as it really moved, both ways, by month or by year. From the top: the
  *  cash position (what came in, what left the shop, what is left of the two, and what is
@@ -84,7 +63,8 @@ const noteOf = (e: Entry, kind: "income" | "expense", project: string) =>
  *  is still unpaid per supplier, what each person paid out of pocket and is still owed
  *  (V2-PAY-07) with the button that pays them back; each branch's sales per day or month
  *  (`BranchSalesSummary`); and the latest money in and out, a table
- *  with 「แก้ไข」 and 「ลบ」 at the end of each row. Money in is the `income` notes jotted for
+ *  with 「แก้ไข」 and 「ลบ」 at the end of each row. Only the project's own money (`ownerOf`): what
+ *  the company pays for meat, smoking and the goods of คลังกลาง is on Accounting. Money in is the `income` notes jotted for
  *  the project (V2-PAY-09), never the sales as jotted: the revenue is the project's Overview.
  *  A Manager reads the money out alone: its copy holds no money in, so no figure made with it
  *  shows. */
@@ -95,41 +75,17 @@ export function FinancePage({
   ws: Workspace;
   project?: string;
 }) {
-  const { account, today } = ws;
+  const { db, account, today } = ws;
   const shop = project === shopProject;
   const outOnly = account.role === "manager";
-  const isIncome = (e: Entry) => noteOf(e, "income", project);
-  const isExpense = (e: Entry) => noteOf(e, "expense", project);
-  // A read-only resolved view excludes shop-wide payments; edits always use the full ws.db.
-  // Built once per db and project, not on every render.
-  const db = useMemo(
-    () =>
-      project === shopProject
-        ? ws.db
-        : {
-            ...ws.db,
-            lots: [],
-            entries: liveEntries(ws.db).filter(
-              (e) =>
-                noteOf(e, "income", project) || noteOf(e, "expense", project),
-            ),
-          },
-    [ws.db, project],
-  );
   const { remove } = useEntryActions(ws);
   const { view, key, span, control } = usePeriod(db, today);
   const [show, setShow] = useState<"all" | "in" | "out">("all");
   const cash = cashBetween(db, key, `${key}~`, project);
   const carried = cashCarried(db, key, project);
-  const balances = supplierBalances(db);
+  const balances = supplierBalances(db, project);
   const advanced = advances(db, project);
   const due = receivables(db);
-  const unpaid = openOf(balances);
-  const owed = openOf(advanced);
-  // The suppliers and people still to pay.
-  const waiting = [...balances, ...advanced].filter((x) =>
-    x.left.isPositive(),
-  ).length;
   /* The chart opens on the month and the five before it, or a year as its twelve months,
    * never past today (a future bar would read as a real ฿0).
    * ponytail: a bar reads the whole log once: one pass that buckets by date if a long log
@@ -160,11 +116,9 @@ export function FinancePage({
   const flowName = `${flowTitle}${stepName[flow.by].name} ${dateLabel(range.from)} – ${dateLabel(range.to)}`;
   const latest = visibleNotes(db, account).filter(
     (e) =>
-      (e.kind === "pay" ||
-        e.kind === "reimburse" ||
-        isIncome(e) ||
-        isExpense(e)) &&
-      (show === "all" || show === (isIncome(e) ? "in" : "out")),
+      ["pay", "reimburse", "income", "expense"].includes(e.kind) &&
+      ownerOf(db, e) === project &&
+      (show === "all" || show === (e.kind === "income" ? "in" : "out")),
   );
   const payFields = fieldsOf(db, "pay", account);
   const payField = (key: string) => payFields.find((f) => f.key === key);
@@ -323,7 +277,7 @@ export function FinancePage({
             received: { amount: cash.received },
           })}
           paid={{ amount: cash.paid }}
-          toPay={{ amount: unpaid.plus(owed), count: waiting }}
+          toPay={toPayOf(db, project)}
         />
         <section className="mt-5 border-t border-border pt-4">
           <h3 className="m-0 mb-3 text-label text-text-secondary">
@@ -450,49 +404,7 @@ export function FinancePage({
                 )}
               </FigureCard>
             )}
-            <FigureCard title="ยอดค้างจ่ายแยกผู้ขาย">
-              {balances.length ? (
-                <FigureTable paginate>
-                  <thead>
-                    <tr>
-                      <th className={th}>ผู้ขาย</th>
-                      {["ยอดตามใบ", "จ่ายแล้ว", "ค้างจ่าย"].map((name, i) => (
-                        <th
-                          key={name}
-                          className={cn(th, "text-right", i < 2 && gross)}
-                        >
-                          {name}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {balances.map((x) => (
-                      <tr key={x.supplier}>
-                        <td className={td}>
-                          {x.supplier}
-                          {folded([
-                            ["ยอดตามใบ", x.billed.format()],
-                            ["จ่ายแล้ว", x.paid.format()],
-                          ])}
-                        </td>
-                        <Num className={gross}>{x.billed.format()}</Num>
-                        <Num className={gross}>{x.paid.format()}</Num>
-                        {x.left.isPositive() ? (
-                          <Num tone="warning">{x.left.format()}</Num>
-                        ) : (
-                          <Num tone="ok">จ่ายครบแล้ว</Num>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </FigureTable>
-              ) : (
-                <Muted className="px-5 py-3 text-body-sm max-md:px-4">
-                  ยังไม่มีใบจากผู้ขาย
-                </Muted>
-              )}
-            </FigureCard>
+            <SupplierBalances balances={balances} />
             <FigureCard title="เงินที่พนักงานสำรองจ่าย">
               {advanced.length ? (
                 <FigureTable paginate>

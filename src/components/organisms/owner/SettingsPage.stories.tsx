@@ -225,8 +225,8 @@ export const Products: Story = {
   },
 };
 
-/** 「รายชื่อผู้ขาย」มีสามราย: Foodiva, สยามมีท (ที่อยู่สองบรรทัด) และ
- *  ฟาร์มเนื้อเหนือ (ยังไม่ใส่ผู้รับออเดอร์และที่อยู่: ขึ้น「—」) · ฟอร์ม PO เนื้อเลือกผู้ขายจากรายชื่อนี้ */
+/** 「ผู้ขาย / ผู้ให้บริการ」มีสี่ราย: Foodiva, สยามมีท (ที่อยู่สองบรรทัด),
+ *  Chef House (รายการที่บันทึกก่อนมีรายนี้ ขึ้นให้เอง) และ ฟาร์มเนื้อเหนือ (ยังไม่ใส่ผู้รับออเดอร์และที่อยู่: ขึ้น「—」) · ฟอร์ม PO เนื้อและ PO รมควันเลือกจากรายชื่อนี้ */
 export const Suppliers: Story = {
   parameters: {
     db: mutate(
@@ -266,7 +266,7 @@ export const Suppliers: Story = {
 export const EditSuppliers: Story = {
   ...Suppliers,
   play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
     await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข สยามมีท" }),
     );
@@ -278,12 +278,12 @@ export const EditSuppliers: Story = {
 export const RefusedSupplier: Story = {
   ...Suppliers,
   play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
     await userEvent.click(
       await canvas.findByRole("button", { name: "แก้ไข สยามมีท" }),
     );
     await userEvent.clear(
-      await canvas.findByRole("textbox", { name: "ผู้ขาย สยามมีท" }),
+      await canvas.findByRole("textbox", { name: "ชื่อ สยามมีท" }),
     );
     await userEvent.click(
       await canvas.findByRole("button", { name: "บันทึก สยามมีท" }),
@@ -291,13 +291,13 @@ export const RefusedSupplier: Story = {
   },
 };
 
-/** กด「เพิ่มผู้ขาย」: แถวว่างใหม่ท้ายตาราง พร้อม「✓ บันทึก」/「✕ ยกเลิก」 ยังไม่บันทึกจนกด ✓ */
+/** กด「เพิ่มผู้ขาย / ผู้ให้บริการ」: แถวว่างใหม่ท้ายตาราง พร้อม「✓ บันทึก」/「✕ ยกเลิก」 ยังไม่บันทึกจนกด ✓ */
 export const AddSupplier: Story = {
   ...Suppliers,
   play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
     await userEvent.click(
-      await canvas.findByRole("button", { name: "เพิ่มผู้ขาย" }),
+      await canvas.findByRole("button", { name: "เพิ่มผู้ขาย / ผู้ให้บริการ" }),
     );
   },
 };
@@ -605,22 +605,22 @@ export const BoundedPreview: Story = {
   ...DenseCompany,
   play: async ({ canvas, userEvent }) => {
     const card = within(
-      await canvas.findByRole("region", { name: "รายชื่อผู้ขาย" }),
+      await canvas.findByRole("region", { name: "ผู้ขาย / ผู้ให้บริการ" }),
     );
     await expect(card.getAllByRole("listitem")).toHaveLength(3);
     await expect(
       getComputedStyle(card.getAllByRole("listitem")[0]).webkitLineClamp,
     ).toBe("2");
-    await expect(card.getByText(/ทั้งหมด 7 รายการ/)).toBeVisible();
-    await expect(card.getByText(/อีก 4 รายการ/)).toBeVisible();
+    await expect(card.getByText(/ทั้งหมด 8 รายการ/)).toBeVisible();
+    await expect(card.getByText(/อีก 5 รายการ/)).toBeVisible();
     await expect(
       card.queryByText("ผู้ขายรายการทดสอบ 6"),
     ).not.toBeInTheDocument();
-    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
     let dialog = within(
-      await canvas.findByRole("dialog", { name: "รายชื่อผู้ขาย" }),
+      await canvas.findByRole("dialog", { name: "ผู้ขาย / ผู้ให้บริการ" }),
     );
-    await expect(dialog.getAllByRole("row")).toHaveLength(8);
+    await expect(dialog.getAllByRole("row")).toHaveLength(9);
     await expect(
       dialog.getByText("ผู้ขายรายการทดสอบ 6", { exact: true }),
     ).toBeVisible();
@@ -628,17 +628,17 @@ export const BoundedPreview: Story = {
       dialog.getByRole("button", { name: "แก้ไข Foodiva" }),
     );
     await userEvent.clear(
-      dialog.getByRole("textbox", { name: "ผู้ขาย Foodiva" }),
+      dialog.getByRole("textbox", { name: "ชื่อ Foodiva" }),
     );
     await userEvent.type(
-      dialog.getByRole("textbox", { name: "ผู้ขาย Foodiva" }),
+      dialog.getByRole("textbox", { name: "ชื่อ Foodiva" }),
       "ยังไม่บันทึก",
     );
     await userEvent.click(dialog.getByRole("button", { name: /^ปิด$/ }));
     await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
-    await openList(canvas, userEvent, "รายชื่อผู้ขาย");
+    await openList(canvas, userEvent, "ผู้ขาย / ผู้ให้บริการ");
     dialog = within(
-      await canvas.findByRole("dialog", { name: "รายชื่อผู้ขาย" }),
+      await canvas.findByRole("dialog", { name: "ผู้ขาย / ผู้ให้บริการ" }),
     );
     await expect(dialog.queryByRole("textbox")).not.toBeInTheDocument();
     await expect(dialog.getByText("Foodiva", { exact: true })).toBeVisible();

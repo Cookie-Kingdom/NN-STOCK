@@ -8,20 +8,27 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { latestDatabase } from "@/lib/persistence";
 import {
   adjustStock,
-  branches,
+  centralPlace,
   editMeatStock,
   meatTypes,
   placeLabel,
   places,
   stockLines,
+  type Database,
   type Values,
 } from "@/lib/store";
 
+/** The places whose typed balance changed. */
+const changedPlaces = (db: Database, draft: Values) =>
+  places(db.config).filter(
+    (place) =>
+      place in draft &&
+      Number(draft[place]) !== Number(draft[`previous.${place}`]),
+  );
+
 export function setMeatBalances(ws: Workspace, id: string, draft: Values) {
   let db = latestDatabase();
-  const changed = branches.filter(
-    (branch) => Number(draft[branch]) !== Number(draft[`previous.${branch}`]),
-  );
+  const changed = changedPlaces(db, draft).filter((p) => p !== centralPlace);
   if (
     draft.name !== draft.previousName ||
     Number(draft.kg) !== Number(draft.previousKg) ||
@@ -42,11 +49,11 @@ export function setMeatBalances(ws: Workspace, id: string, draft: Values) {
       draft.date,
     );
   const sku = meatTypes(db.config).find((type) => type.id === id)!.code;
-  for (const branch of changed)
+  for (const place of changed)
     db = adjustStock(
       db,
       ws.account,
-      { sku, place: branch, qty: draft[branch], note: draft.note.trim() },
+      { sku, place, qty: draft[place], note: draft.note.trim() },
       draft.date,
     );
   return db;
@@ -60,7 +67,7 @@ export function setMeatBalances(ws: Workspace, id: string, draft: Values) {
 export const balancesOf = (ws: Workspace, sku: string): Values => {
   const at = stockLines(ws.db, ws.today).find((l) => l.sku === sku)?.at ?? {};
   return Object.fromEntries(
-    places.flatMap((p) => {
+    places(ws.db.config).flatMap((p) => {
       const balance = String(at[p]?.rounded().value ?? 0);
       return [
         [p, balance],
@@ -74,11 +81,7 @@ export const balancesOf = (ws: Workspace, sku: string): Values => {
  *  place whose typed balance changed, preserving receipts at untouched places meanwhile. */
 export function setBalances(ws: Workspace, sku: string, draft: Values) {
   let db = latestDatabase();
-  const changed = places.filter(
-    (place) =>
-      place in draft &&
-      Number(draft[place]) !== Number(draft[`previous.${place}`]),
-  );
+  const changed = changedPlaces(db, draft);
   if (!changed.length) throw new Error("ไม่มีข้อมูลเปลี่ยนแปลง");
   for (const place of changed)
     db = adjustStock(
@@ -92,10 +95,12 @@ export function setBalances(ws: Workspace, sku: string, draft: Values) {
 
 /** A place's balance of the open row, as a field in its own cell. */
 export function BalanceInput({
+  db,
   edit,
   place,
   name,
 }: {
+  db: Database;
   edit: RowEdit;
   place: string;
   name: string;
@@ -105,7 +110,7 @@ export function BalanceInput({
       <EditCell
         editing
         type="number"
-        label={`ยอดคงเหลือ${placeLabel(place)} ${name}`}
+        label={`ยอดคงเหลือ${placeLabel(db.config, place)} ${name}`}
         value={edit.draft[place] ?? ""}
         onChange={(value) => edit.set(place, value)}
       />

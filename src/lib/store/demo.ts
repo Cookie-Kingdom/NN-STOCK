@@ -296,8 +296,10 @@ export function sampleData(endDate: string): Database {
     qty: 20,
     payer: "น้องฝน",
   });
+  // Goods bought into the central warehouse are the company's.
+  const central = { purpose: "company", warehouse: "central" };
   // The purchase ledger's hand-jotted rows (Accounting): every status and source, an item
-  // bought twice, a project's and the office's.
+  // bought twice, the central warehouse's and the office's.
   add(owner, "expense", 20, "16:00", {
     source: "advance",
     reference: "RC-6701",
@@ -315,8 +317,7 @@ export function sampleData(endDate: string): Database {
     item: "ถุงสูญญากาศ",
     detail: "20x30 ซม.",
     vendor: "แพ็คดี",
-    purpose: "project",
-    project: "nn-x-delivery",
+    ...central,
     qty: 1000,
     amount: 3200,
     link: "https://example.com/inv-pk-2209",
@@ -345,18 +346,17 @@ export function sampleData(endDate: string): Database {
     itemType: "วัตถุดิบ",
     item: "พริกป่น",
     vendor: "ตลาดไท",
-    purpose: "project",
-    project: "nn-x-delivery",
+    ...central,
     qty: 5,
     amount: 900,
     status: "cancelled",
   });
-  /* The project's stock (Inventory): a Settings material bought into the central warehouse, an
-   * asset there and one bought straight into ศาลาแดง; then three transfers to ศาลาแดง: one in
+  /* The stock (Inventory): a Settings material bought into the central warehouse, an
+   * asset there and one the project bought straight into ศาลาแดง; then three transfers to ศาลาแดง: one in
    * at once (auto received on its sheet that day), one it confirmed, one it has yet to. */
   const project = { purpose: "project", project: "nn-x-delivery" };
   add(owner, "expense", 12, "14:20", {
-    ...project,
+    ...central,
     reference: "INV-PK-2231",
     itemType: "วัสดุบรรจุภัณฑ์",
     item: "ถุงกระดาษ",
@@ -365,7 +365,7 @@ export function sampleData(endDate: string): Database {
     amount: 7000,
   });
   add(owner, "expense", 11, "13:00", {
-    ...project,
+    ...central,
     itemType: "สินทรัพย์",
     item: "ตู้เย็น",
     detail: "2 ประตู 14 คิว",

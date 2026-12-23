@@ -261,6 +261,108 @@ it("reads a deleted note as its edits left it", () => {
   });
 });
 
+const delivery = "nn-x-delivery";
+const paragon = "nn-x-prg";
+/** The actions of the rows about the note `id` under `project`, oldest first. */
+const under = (log: Database, id: string, project: string) =>
+  logRows(log, owner, "all", project)
+    .filter((row) => row.note.id === id)
+    .map((row) => row.action)
+    .reverse();
+/** Which of the company, Delivery and Paragon show the note `values` make. */
+const shownUnder = (by: Actor, kind: NoteKind, values: Values) => {
+  const log = save(seed, by, kind, values, "2026-09-09", "08:00");
+  const id = log.entries.at(-1)!.id;
+  return ["", delivery, paragon].filter((slug) => under(log, id, slug).length);
+};
+const forProject = (project: string) => ({ purpose: "project", project });
+
+it("keeps a note under its project only, the company's under its own", () => {
+  for (const slug of [delivery, paragon])
+    for (const kind of ["expense", "income"] as const)
+      expect(shownUnder(owner, kind, forProject(slug))).toEqual([slug]);
+  expect(shownUnder(owner, "expense", { purpose: "company" })).toEqual([""]);
+  expect(shownUnder(owner, "pay", pay)).toEqual([delivery]);
+  expect(shownUnder(owner, "pay", { ...pay, category: "meat" })).toEqual([""]);
+  expect(shownUnder(owner, "smokeOrder", {})).toEqual([""]);
+  expect(shownUnder(saladaeng, "sale", { boxes: "5" })).toEqual([delivery]);
+});
+
+it("keeps what the shop bought into the central warehouse under the company", () => {
+  // As an old note reads: a new one is jotted for the company (`mutate`).
+  const log = save(seed, owner, "expense", {}, "2026-09-09", "08:00");
+  const bought = log.entries.at(-1)!;
+  bought.values = {
+    ...forProject(delivery),
+    sku: "PK-001",
+    qty: "5",
+    warehouse: "central",
+  };
+  expect(under(log, bought.id, "")).toEqual(["jot"]);
+  expect(under(log, bought.id, delivery)).toEqual([]);
+});
+
+it("keeps a move of stock under the project of each of its places", () => {
+  const move = { item: "ถุงมือ", qty: "1", from: "central" };
+  expect(shownUnder(owner, "transfer", { ...move, to: "ศาลาแดง" })).toEqual([
+    "",
+    delivery,
+  ]);
+  expect(shownUnder(owner, "transfer", { ...move, to: paragon })).toEqual([
+    "",
+    paragon,
+  ]);
+  const log = save(seed, owner, "transfer", move, "2026-09-09", "08:00");
+  const adjust = log.entries.at(-1)!;
+  adjust.kind = "stockAdjust";
+  for (const [warehouse, slug] of [
+    ["", ""],
+    ["มีนบุรี", delivery],
+    [paragon, paragon],
+  ]) {
+    adjust.values = { warehouse };
+    expect(
+      ["", delivery, paragon].filter((s) => under(log, adjust.id, s).length),
+    ).toEqual([slug]);
+  }
+});
+
+it("shows an edit that moves a note between projects, and its undo, under both", () => {
+  let log = save(
+    seed,
+    owner,
+    "expense",
+    forProject(delivery),
+    "2026-09-09",
+    "08:00",
+  );
+  const id = log.entries.at(-1)!.id;
+  log = editOf(log, id, { project: paragon }, "09:00");
+  const moved = save(
+    log,
+    owner,
+    "void",
+    { targetId: id },
+    "2026-09-09",
+    "10:00",
+  );
+  // The delete follows the note to where it is now.
+  expect(under(moved, id, delivery)).toEqual(["jot", "edit"]);
+  expect(under(moved, id, paragon)).toEqual(["edit", "void"]);
+  expect(under(moved, id, "")).toEqual([]);
+  const undone = voidLast(log, "10:00");
+  expect(under(undone, id, delivery)).toEqual(["jot", "edit", "undo"]);
+  expect(under(undone, id, paragon)).toEqual(["edit", "undo"]);
+});
+
+it("keeps one group of one project", () => {
+  const kinds = (group: "money" | "branch") =>
+    logRows(db, owner, group, delivery).map((row) => row.note.kind);
+  expect(kinds("money")).toEqual(["pay", "pay", "pay", "pay"]);
+  expect(kinds("branch")).toEqual(["sale", "sale"]);
+  expect(logRows(db, owner, "money", paragon)).toEqual([]);
+});
+
 it("shows a branch its own rows only", () => {
   for (const log of [db, scopeDatabase(db, ["ศาลาแดง"])]) {
     const rows = logRows(log, saladaeng);

@@ -71,9 +71,9 @@ import {
   centralPlace,
   foodivaPlace,
   placeLabel,
-  places,
   defaultRound,
   dispatchLines,
+  entries,
   isProductKey,
   isRoundKind,
   productQty,
@@ -96,6 +96,7 @@ import {
   roundsOf,
   salePreview,
   shipments,
+  smokerOf,
   supplierBalances,
   titles,
   visibleNotes,
@@ -342,7 +343,7 @@ function NoteForm({
   const [values, setValues] = useState<Values>(() => {
     if (!target)
       return {
-        ...defaults(kind, db.config),
+        ...defaults(kind, db),
         ...prefill(lotId, draft.values?.lineId),
         ...draft.values,
       };
@@ -400,7 +401,8 @@ function NoteForm({
   /** What each note saved lays over the form's shared values: one per person typed. */
   const notes = multi && typedPeople.length ? typedPeople : [{}];
 
-  const visible = fields(kind, db, by, lotId, target?.values)
+  const allFields = fields(kind, db, by, lotId, target?.values);
+  const visible = allFields
     .filter((f) => !f.when || f.when(values))
     .map((f) => {
       // The code the name typed gets (V2-LED-03): a catalogue item's; a ledger item has none.
@@ -425,7 +427,7 @@ function NoteForm({
     typed.current.add(key);
     setValues((last) => {
       // Another ประเภทสินค้า drops a รายการ picked of the old one.
-      const v = dropFiltered(visible, { ...last, [key]: value }, key);
+      const v = dropFiltered(allFields, { ...last, [key]: value }, key);
       if (kind !== "dispatch" || key !== "lineId") return v;
       // Another line of the PO รมควัน: the kg it has left, and PO เนื้อ of its raw kind.
       if (!typed.current.has("dispatchKg")) {
@@ -1031,7 +1033,7 @@ function noteFigures(
     const typedKg = Weight.parse(v.qty ?? "");
     const kg = typeof typedKg === "string" ? null : typedKg;
     const place = (at: string | undefined, sign: 1 | -1): Figures["rows"] => {
-      if (!at || !places.includes(at))
+      if (!at)
         return [
           { label: "คงเหลือตอนนี้", value: "—" },
           { label: "หลังจัดสรร", value: "—" },
@@ -1044,12 +1046,12 @@ function noteFigures(
       return [
         // Blue for what is held now; red where it drops, green where it grows.
         {
-          label: `${placeLabel(at)} คงเหลือตอนนี้`,
+          label: `${placeLabel(db.config, at)} คงเหลือตอนนี้`,
           value: now.format(),
           tone: "primary",
         },
         {
-          label: `${placeLabel(at)} หลังจัดสรร`,
+          label: `${placeLabel(db.config, at)} หลังจัดสรร`,
           // Below zero is refused on save (balanceBlock): say how much is missing.
           value: !after
             ? "—"
@@ -1066,7 +1068,7 @@ function noteFigures(
       ];
     };
     const [toNow, ...toRest] = place(v.to, 1);
-    // An old note's Foodiva (or none) is คลังกลาง, as `mutate` reads it.
+    // An old note's `foodivaPlace` (or none) is คลังกลาง, as `mutate` reads it.
     const from = !v.from || v.from === foodivaPlace ? centralPlace : v.from;
     return {
       rows: [...place(from, -1), { ...toNow, rule: true }, ...toRest],
@@ -1135,7 +1137,7 @@ function noteFigures(
         ],
       };
     }
-    // The base: what Chef House received this round, else what was sent.
+    // The base: what the smoker received this round, else what was sent.
     const base = round.received ? round.receivedKg : round.sentKg;
     const smoked = typed("smokedKg") ? Weight.of(Number(v.smokedKg)) : null;
     const waste = smoked && base.minus(smoked);
@@ -1143,7 +1145,7 @@ function noteFigures(
       rows: [
         {
           label: round.received
-            ? "น้ำหนักที่ Chef House รับ"
+            ? `น้ำหนักที่ ${smokerOf(entries(db, "smokeOrder", lotId).at(-1)?.values)} รับ`
             : "น้ำหนักที่ส่งรอบนี้",
           value: base.format(),
         },

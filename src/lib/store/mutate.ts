@@ -29,6 +29,7 @@ import {
   branches,
   changeKinds,
   editLockedKeys,
+  firstVendors,
   isNoteKind,
   isProductKey,
   productMoney,
@@ -55,6 +56,7 @@ import {
   payrollCategory,
   seed,
   shopProject,
+  suppliers,
   type Actor,
   type Database,
   type Entry,
@@ -77,6 +79,7 @@ import {
   skuBalance,
   skuEnds,
   branchEnds,
+  buysStock,
   centralMeatEnds,
   type DayEnds,
   centralMeatStock,
@@ -85,6 +88,7 @@ import {
   defaultRound,
   dispatchLines,
   entries,
+  expensePlace,
   isVoided,
   liveEntries,
   liveLots,
@@ -92,6 +96,7 @@ import {
   materialList,
   sheetItems,
   nextNumberPreview,
+  oldCentral,
   orderLine,
   orderLineKeys,
   orderLines,
@@ -104,7 +109,7 @@ import {
   shipments,
   smokeServiceRate,
 } from "./derived";
-import { skuCatalogue, skuFor, skuItem } from "./ledger";
+import { skuCatalogue, skuFor, skuItem, stockLines } from "./ledger";
 import { editBlock, voidBlock } from "./visibility";
 const forbidden = "บัญชีนี้ไม่มีสิทธิ์จดรายการนี้";
 function assert(ok: unknown, message: string): asserts ok {
@@ -245,7 +250,7 @@ function receiptLinesValue(f: Field, raw: string, stored = ""): string {
     .filter((line) => Object.values(line).some(Boolean));
   return lines.length ? JSON.stringify(lines) : "";
 }
-/** What a number of a PO line or a Foodiva invoice line is called in a refusal. */
+/** What a number of a PO line or a meat invoice line is called in a refusal. */
 const lineNumbers: Values = {
   orderedKg: "น้ำหนักเนื้อ",
   slicedKg: "น้ำหนักเนื้อสไลด์",
@@ -326,7 +331,7 @@ function orderLinesValue(
     });
   return lines.length ? JSON.stringify(lines) : "";
 }
-/** A Foodiva invoice's per-line terms as saved (`lineTerms`): JSON `{ [lineId]: { orderedKg?,
+/** A meat invoice's per-line terms as saved (`lineTerms`): JSON `{ [lineId]: { orderedKg?,
  *  wasteKg?, price? } }` over lines the PO has, numbers only, empty ones dropped; "" for none. */
 function lineTermsValue(
   db: Database,
@@ -383,6 +388,8 @@ const linesKg = (value = "") =>
     poLines(value).map((line) => line.kg),
     kgUnit,
   );
+const centralGoods =
+  "ของเข้าคลังกลางให้จดเป็นค่าใช้จ่ายของบริษัทส่วนกลาง ถ้าซื้อให้ร้านให้เลือกคลังสาขา";
 /** What a refused choice is called, per select. */
 const selectError: Record<string, string> = {
   poLotId: "ไม่พบ PO เนื้อที่เลือก",
@@ -456,7 +463,9 @@ function noteValues(
         f.key === "category" &&
           payCategories(db.config).some((c) => c.id === value)
           ? forbidden
-          : (selectError[f.key] ?? `เลือก${f.label}`),
+          : kind === "expense" && value === centralPlace
+            ? centralGoods
+            : (selectError[f.key] ?? `เลือก${f.label}`),
       );
     // The bytes (until persistence moves them to storage) and where they went.
     if (f.type === "file")
@@ -506,7 +515,7 @@ function noteValues(
         if (lines.some((line) => !line[key])) missing.push(key);
     }
   }
-  // A Foodiva invoice's own kg and price per line of its PO (blank: the PO line's).
+  // A meat invoice's own kg and price per line of its PO (blank: the PO line's).
   if (kind === "meatInvoice" && input.lineTerms !== undefined)
     v.lineTerms = lineTermsValue(db, lotId, input.lineTerms, kept.lineTerms);
   /* The PO รมควัน line a dispatch, a branch's receipt or a transfer of smoked meat takes from:
@@ -631,8 +640,17 @@ function noteValues(
     );
   // V2-LED-03: an item of the catalogue (a material) has its code, any other item typed none;
   // an ingredient (วัตถุดิบ, added to its list by `mutate` first) its code.
-  if (kind === "expense")
+  if (kind === "expense") {
     v.sku = skuFor(db, v.item, kept, v.itemType === ingredientType).sku;
+    // The shop's goods go into a branch; what goes into คลังกลาง is the company's (`ownerOf`).
+    if (
+      v.purpose === "project" &&
+      v.project === shopProject &&
+      buysStock(v) &&
+      !oldCentral(kept)
+    )
+      assert(branches.includes(v.warehouse), centralGoods);
+  }
   if (kind === "meatStock") {
     assert(v.meatType, "เลือกชนิดเนื้อ");
     assert(
@@ -641,11 +659,16 @@ function noteValues(
     );
     assert(v.note, "ใส่เหตุผลการเพิ่มหรือปรับยอดเนื้อ");
   }
+  /** A place there is, or the one the note had, its project deleted since. */
+  const isPlace = (key: string) =>
+    places(db.config).includes(v[key]) ||
+    (v[key] === kept[key] &&
+      projects(db.config).some((p) => p.slug === v[key]));
   if (kind === "transfer" && !lotId && v.meatType) {
-    // An old note's Foodiva (or none) is คลังกลาง, so an edit of it still saves.
+    // An old note's `foodivaPlace` (or none) is คลังกลาง, so an edit of it still saves.
     if (!v.from || v.from === foodivaPlace) v.from = centralPlace;
-    assert(places.includes(v.from), "เลือกต้นทาง");
-    assert(places.includes(v.to), "เลือกปลายทาง");
+    assert(isPlace("from"), "เลือกต้นทาง");
+    assert(isPlace("to"), "เลือกปลายทาง");
     assert(v.from !== v.to, "คลังต้นทางและปลายทางเป็นที่เดียวกันไม่ได้");
     assert(v.qty && Number(v.qty) > 0, "ใส่น้ำหนักมากกว่า 0");
     v.item = v.itemName = meatTypes(db.config).find(
@@ -653,7 +676,7 @@ function noteValues(
     )!.name;
     v.sku = "";
   } else if (kind === "transfer" && lotId) {
-    // Smoked meat, kg of its PO รมควัน, from Foodiva: no SKU, so no warehouse moves it.
+    // Smoked meat, kg of its PO รมควัน, from its seller: no SKU, so no warehouse moves it.
     v.from = foodivaPlace;
     v.item =
       v.itemName = `เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`;
@@ -672,7 +695,7 @@ function noteValues(
   }
   if (kind === "stockAdjust") {
     // One item of the catalogue, at one place, set to a balance, with a reason.
-    assert(places.includes(v.warehouse), "เลือกคลัง");
+    assert(isPlace("warehouse"), "เลือกคลัง");
     // The item picked now; the kept code only when the item did not change (a renamed meat).
     const meat =
       types.find((type) => type.id === v.item) ??
@@ -838,7 +861,7 @@ const settingLists: Record<string, { label: string; id: string }> = {
   payCategories: { label: "หมวดจ่ายเงิน", id: "id" },
   meatTypes: { label: "รายการเนื้อ", id: "id" },
   ingredientList: { label: "รายชื่อวัตถุดิบ", id: "id" },
-  suppliers: { label: "รายชื่อผู้ขาย", id: "id" },
+  suppliers: { label: "ผู้ขาย / ผู้ให้บริการ", id: "id" },
   projects: { label: "โปรเจกต์", id: "slug" },
 };
 /** The rows of list `key` of `config`, as stored (the seed's when none is). */
@@ -1037,7 +1060,8 @@ function checkConfig(v: Values, before: Values) {
       }
     }
     if (key === "ingredientList") assert(ids.every(isIngredientItem), broken);
-    if (key === "suppliers") assert(ids.includes("foodiva"), broken);
+    if (key === "suppliers")
+      assert(ids.includes(firstVendors.purchase.id), broken);
     if (key === "salesChannels") {
       // A channel added in Settings keeps its money under a `sales.` key.
       assert(
@@ -1179,7 +1203,7 @@ function withCodes(
   });
 }
 /** A stock balance a write may move, named for a refusal: `read` as it stands, and for one
- *  that moves by day (คลังกลาง, a branch's sheet, a SKU) `byDay`, its balance on each day. */
+ *  that moves by day (คลังกลาง, a branch's sheet, a project's place, a SKU) `byDay`, its balance on each day. */
 type Balance = {
   place: string;
   item: string;
@@ -1187,13 +1211,15 @@ type Balance = {
   byDay?: (db: Database) => DayEnds;
   /** Moved through a PO's meat, which counts on every day: checked from the first day. */
   fromStart?: boolean;
+  /** The place is a deleted project's: no table shows it, so nothing may be left there. */
+  removed?: boolean;
 };
 /** A balance by day on `date`: what the last day it moved by then ended on. */
 const onDay = (series: DayEnds, date: string) =>
   series.ends.findLast((d) => d.date <= date)?.qty ?? series.base;
 /** The balances entry `e` (as the log `db` holds it) moves, by key: the meat of คลังกลาง per
  *  cooked kind, a PO รมควัน line's meat at คลังกลาง, a PO เนื้อ line's meat held at the seller, a
- *  branch's item (its sheet), a SKU at คลังกลาง. `own`: a branch's save, on its scoped copy
+ *  branch's or a project's item, a SKU at คลังกลาง. `own`: a branch's save, on its scoped copy
  *  (role-scope), which holds only its own branch whole: only that branch's items are read; the
  *  Owner's saves guard the rest. */
 function balancesOf(
@@ -1218,7 +1244,7 @@ function balancesOf(
     if (type && !own)
       out.set(`central ${type}`, {
         fromStart: fromStart || out.get(`central ${type}`)?.fromStart,
-        place: placeLabel(centralPlace),
+        place: placeLabel(db.config, centralPlace),
         item: types.find((t) => t.id === type)?.name ?? type,
         read: (db, date) =>
           centralMeatStock(db, type)
@@ -1231,19 +1257,22 @@ function balancesOf(
     const item = stock.find((i) => i.id === id);
     if (branch && item && (!own || branch === own))
       out.set(`branch ${branch} ${id}`, {
-        place: placeLabel(branch),
+        place: placeLabel(db.config, branch),
+        removed: projects(db.config).some(
+          (p) => p.slug === branch && !!p.removed,
+        ),
         item: item.name,
         read: (db, date) => branchItem(db, branch, id, date).remaining,
         byDay: (db) => branchEnds(db, branch, id),
       });
   };
-  /** An item moved by its SKU (or a meat by its id) at a place: คลังกลาง or a branch. */
+  /** An item moved by its SKU (or a meat by its id) at a place (`places`). */
   const at = (place: string, sku: string, id = "") => {
     if (place === centralPlace && sku) {
       if (own) return;
       const item = stock.find((i) => i.sku === sku);
       out.set(`sku ${sku}`, {
-        place: placeLabel(centralPlace),
+        place: placeLabel(db.config, centralPlace),
         item: item?.name ?? sku,
         read: (db, date) => skuBalance(db, sku, centralPlace, date),
         byDay: (db) => skuEnds(db, sku, centralPlace),
@@ -1291,8 +1320,9 @@ function balancesOf(
       e.lotId ? lotMeatType(db, e.lotId, v.lineId) : v.meatType || meatItem,
     );
   if (e.kind === "pay") atBranch(e.branch, v.item);
-  if (e.kind === "stockAdjust" || e.kind === "expense")
+  if (e.kind === "stockAdjust")
     at(v.warehouse || centralPlace, v.sku, isMeatItem(v.item) ? v.item : "");
+  if (e.kind === "expense") at(expensePlace(v), v.sku);
   if (e.kind === "daily")
     for (const key of Object.keys(v)) {
       const id = /^(received|used)\.(.+)$/.exec(key)?.[2];
@@ -1327,10 +1357,18 @@ function held(
         : undefined) ?? Weight.zero,
   });
 }
+/** Whether anything is left at the live place `place` today: an item by its SKU or a kind of
+ *  meat. */
+const holdsStock = (db: Database, place: string) =>
+  stockLines(db, today()).some((line) => !line.at[place].isZero()) ||
+  meatTypes(db.config).some(
+    (type) => !branchItem(db, place, type.id, today()).remaining.isZero(),
+  );
 /** Why a write is refused, or "": no weight or stock balance it moves may go below 0, nor one
  *  already below 0 (old data) further down. `ids`: the entries it adds, edits or deletes, read
  *  as each log holds them. A balance that moves by day is read at its lowest from the earliest
- *  day they touch on, so a dip between two days counts too. */
+ *  day they touch on, so a dip between two days counts too. Nor may one at a deleted project's
+ *  place change and leave anything there. */
 function balanceBlock(
   before: Database,
   after: Database,
@@ -1366,6 +1404,9 @@ function balanceBlock(
     // Day by day from the earliest day touched: refused on the first that goes below 0 and
     // lower than that same day was (old data's own dip elsewhere does not hide it).
     const [was, now] = [before, after].map((db) => balance.byDay!(db));
+    const [had, left] = [was, now].map((series) => onDay(series, today()));
+    if (balance.removed && !left.isZero() && left.compare(had) !== 0)
+      return `โปรเจกต์「${balance.place}」ถูกลบแล้ว ให้กู้คืนโปรเจกต์ก่อน จึงแก้รายการที่ทำให้มี ${balance.item} ค้างอยู่ได้`;
     const start = balance.fromStart ? firstDay : from;
     const days = [
       ...new Set([start, ...[...was.ends, ...now.ends].map((d) => d.date)]),
@@ -1681,6 +1722,18 @@ export function mutate(
     if (v.logoData === db.config.logoData) delete v.logoData;
     if (v.projects !== undefined) v.projects = withSlugs(db, v.projects);
     checkConfig(v, settingsNow(db));
+    if (v.projects !== undefined) {
+      // A deleted project is no place any more: what it holds goes back first.
+      const kept = live(projects(db.config)).find(
+        ({ slug }) =>
+          projects(v).some((p) => p.slug === slug && p.removed) &&
+          holdsStock(db, slug),
+      );
+      assert(
+        !kept,
+        `โปรเจกต์「${kept?.name}」ยังมีของคงเหลือ ให้จัดสรรกลับคลังกลางก่อน`,
+      );
+    }
     if (v.materialList !== undefined) {
       // V2-LED-03: a material keeps its code (whatever is sent), a new one gets the next
       // MAT- code. The row stores it under `code`.
@@ -1950,7 +2003,7 @@ export function editMeatStock(
 }
 
 /** One save from an Inventory row: sets the balance of the item of `sku` at `place` (the
- *  central warehouse or a branch) to `qty` at the end of `date`, as a `stockAdjust` of that
+ *  central warehouse, a branch or a project's) to `qty` at the end of `date`, as a `stockAdjust` of that
  *  balance. The difference is worked out when read (`stockMoves`), from the balance before
  *  in date order, so the set balance holds when an earlier day is set or moved later. */
 export function adjustStock(
@@ -2005,7 +2058,7 @@ export const renameLot = (
 
 /** What a PO รมควัน put in stock, as notes on no PO that `deleteLot` saves before deleting it
  *  (2026-12-18: a PO is only a document; the meat that came is ours either way): each cooked
- *  kind still at คลังกลาง, and each arrival at a branch (or a transfer still waiting for it) as
+ *  kind still at คลังกลาง, and each arrival at a branch or a project (or a transfer still waiting for it) as
  *  meat added to คลังกลาง and sent on the same day, so every balance reads as before. */
 function carryOvers(db: Database, lot: Lot) {
   const note = `ยกยอดจาก PO ${lot.poId} ที่ถูกลบ`;
@@ -2104,7 +2157,12 @@ export function deleteLot(
   let next = db;
   for (const carry of lot.kind ? carryOvers(db, lot) : [])
     next = mutate(next, by, carry.kind, carry.input, "", carry.date, {
-      kept: { meatType: carry.input.meatType, qty: carry.input.qty },
+      kept: {
+        meatType: carry.input.meatType,
+        qty: carry.input.qty,
+        // A project deleted since it got the meat.
+        ...(carry.input.to && { to: carry.input.to }),
+      },
       group,
       checked: false,
     });
@@ -2164,6 +2222,8 @@ export type ConfigList = keyof typeof settingLists | "products";
 function listRows(db: Database, key: ConfigList): Values[] {
   if (key === "materialList")
     return materialList(db).map((m) => ({ ...m }) as unknown as Values);
+  // With the first vendors a list saved before them lacks.
+  if (key === "suppliers") return suppliers(db.config);
   if (key === "products" && !db.config.products)
     return products(db.config).map(
       (p) =>
@@ -2249,26 +2309,33 @@ export const restoreConfigRow = (
 /** The rows old rules hang on (checkConfig): never deleted for good. */
 const fixedRows: Partial<Record<ConfigList, string[]>> = {
   meatTypes: [meatItem],
-  suppliers: ["foodiva"],
+  suppliers: Object.values(firstVendors).map((vendor) => vendor.id),
   salesChannels: ["lineMan"],
   products: [boxProduct],
   payCategories: payCategories(seed.config).map((c) => c.id),
   projects: [shopProject],
 };
-/** What names project `slug`: a live note's `project`, an edit's old or new one (`from.project`,
- *  `to.project`, kept in the history) and an opening cash balance (`cashOpeningBalances`). */
-const projectUses = (db: Database, slug: string) =>
-  liveEntries(db).filter(
-    (e) => e.kind !== "config" && e.values.project === slug,
-  ).length +
-  db.entries.filter(
-    (e) =>
-      e.kind === "entryEdit" &&
-      (e.values["from.project"] === slug || e.values["to.project"] === slug),
-  ).length +
-  cashOpeningBalances(db.config.cashOpeningBalances ?? "[]").filter(
-    (row) => row.project === slug,
-  ).length;
+/** What names project `slug`: a live note's `project` or place (`from`, `to`, `warehouse`), an
+ *  edit's old or new one (`from.project`, `to.project`, …, kept in the history) and an opening
+ *  cash balance (`cashOpeningBalances`). */
+const projectUses = (db: Database, slug: string) => {
+  const names = (v: Values, prefix = "") =>
+    ["project", "from", "to", "warehouse"].some(
+      (key) => v[prefix + key] === slug,
+    );
+  return (
+    liveEntries(db).filter((e) => e.kind !== "config" && names(e.values))
+      .length +
+    db.entries.filter(
+      (e) =>
+        e.kind === "entryEdit" &&
+        (names(e.values, "from.") || names(e.values, "to.")),
+    ).length +
+    cashOpeningBalances(db.config.cashOpeningBalances ?? "[]").filter(
+      (row) => row.project === slug,
+    ).length
+  );
+};
 /** The live notes that name a row by one of `tokens` (its id, its code): as a value
  *  (`meatType`, `category`, `item`, `sku`, `channel`) or as the end of a key (`used.<id>`,
  *  `product.<id>`, a channel's `sales.` key). A Settings save and a branch's sheet row
@@ -2289,7 +2356,8 @@ const inUse = (n: number) =>
   `ลบถาวรไม่ได้: มีบันทึก ${n} รายการที่ใช้รายการนี้อยู่`;
 /** Why row `id` of Settings list `key` cannot be deleted for good, or undefined: it must be
  *  deleted (`removed`) first, not a row old rules hang on, named on no live note (a seller by
- *  its name, on a note's `supplier` or an expense's `vendor`), and no product's component. */
+ *  its name, on a note's `supplier` or `smoker` or an expense's `vendor`), and no product's
+ *  component. */
 export function purgeBlock(
   db: Database,
   key: ConfigList,
@@ -2298,13 +2366,20 @@ export function purgeBlock(
   const row = listRows(db, key).find((row) => row[rowKey(key)] === id);
   if (!row) return "ไม่พบแถวนี้ในรายการ";
   if (!row.removed) return "ลบรายการนี้ก่อน จึงลบถาวรได้";
-  if (fixedRows[key]?.includes(id)) return "รายการตั้งต้น ลบถาวรไม่ได้";
+  if (
+    fixedRows[key]?.includes(id) ||
+    // A row by a first vendor's name stands in for it (suppliers): dropped, that one is back.
+    (key === "suppliers" &&
+      Object.values(firstVendors).some((v) => norm(v.name) === norm(row.name)))
+  )
+    return "รายการตั้งต้น ลบถาวรไม่ได้";
   const used =
     key === "suppliers"
       ? liveEntries(db).filter(
           (e) =>
             e.kind !== "config" &&
             (norm(e.values.supplier) === norm(row.name) ||
+              norm(e.values.smoker) === norm(row.name) ||
               (e.kind === "expense" &&
                 norm(e.values.vendor) === norm(row.name))),
         ).length

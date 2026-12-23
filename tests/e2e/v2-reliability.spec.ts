@@ -3,6 +3,7 @@ import {
   fill,
   form,
   jot,
+  delivery,
   openPage,
   rows,
   save,
@@ -111,7 +112,7 @@ test("Persistence: a committed write with a dropped response is confirmed by rec
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openPage(page, "Finance");
+  await openPage(page, "Finance", delivery);
   const before = await readStored(page);
   expect(before.payload.entries).toEqual([]);
   await jot(page, "จ่ายเงิน");

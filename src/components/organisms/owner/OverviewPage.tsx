@@ -8,11 +8,14 @@ import { dateLabel } from "@/lib/format";
 import { stepName } from "@/lib/period";
 import {
   branches,
+  entries,
   monthPl,
   netSalesByBranch,
   plBetween,
   noBranch,
   live,
+  ownerOf,
+  projects,
   salesChannels,
   advances,
   cashBetween,
@@ -40,8 +43,9 @@ import { MoneySummary } from "./MoneySummary";
  *  across projects, by month or year. Every
  *  revenue figure here is after the sales channels' GP (`income − gp`: the sales less the GP,
  *  and the other income of V2-PAY-09), and says so: the total against the like-for-like span
- *  before it, a chart over a span picked on two calendars (the period until another is picked; a bar a day up to 62 days, else a month), a row per project and one for the company's own
- *  other income, how that revenue becomes the operating profit, the branches and the other
+ *  before it, a chart over a span picked on two calendars (the period until another is picked; a bar a day up to 62 days, else a month), a row per project and one for the company's own income and
+ *  costs (the meat, the smoking and the goods of คลังกลาง: `ownerOf`), which add up to the
+ *  total, how that revenue becomes the operating profit, the branches and the other
  *  income. One project's detail (its P&L, its channels, its boxes) is on the project's
  *  Overview (`ProjectOverviewPage`), a page of its own: nothing of this layout is shared
  *  with it. */
@@ -51,19 +55,30 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
 
   const now = monthPl(db, key);
   const before = plBetween(db, period.before.from, period.before.to);
-  // The project's own figures, and what is left is the company's.
-  const own = monthPl(db, key, shopProject);
-  const ownBefore = plBetween(
-    db,
-    period.before.from,
-    period.before.to,
-    shopProject,
-  );
-  const central = now.otherIncome.minus(own.otherIncome);
-  const centralBefore = before.otherIncome.minus(ownBefore.otherIncome);
   /** What the shop keeps of a span's revenue: the channels' GP is never its money. Sales
    *  from the old books carry no GP (`saleMoney`), so nothing is taken off them twice. */
   const net = (pl: { income: Money; gp: Money }) => pl.income.minus(pl.gp);
+  /** A row per live project, then any other a note's money is of (a deleted one) and the
+   *  company ("") while they have a figure. */
+  const ofLive = live(projects(db.config)).map((p) => p.slug);
+  const owners = new Set([
+    ...ofLive,
+    ...[...entries(db, "expense"), ...entries(db, "income")]
+      .map((e) => ownerOf(db, e))
+      .filter(Boolean),
+    "",
+  ]);
+  const rows = [...owners]
+    .map((slug) => ({
+      slug,
+      own: monthPl(db, key, slug),
+      ownBefore: plBetween(db, period.before.from, period.before.to, slug),
+    }))
+    .filter(
+      ({ slug, own, ownBefore }) =>
+        ofLive.includes(slug) ||
+        [net(own), own.profit, net(ownBefore)].some((x) => !x.isZero()),
+    );
   const cash = cashBetween(db, key, `${key}~`);
   const summary = ledgerSummary(ledgerRows(db));
   const owing = advances(db).filter((person) => person.left.isPositive());
@@ -127,10 +142,6 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
         />
       </Panel>
 
-      {/* ponytail: the shop has one project, and every sale and payment is its own; only
-          other income can be the company's (ส่วนกลาง), so the two rows add up to the figure
-          at the top. Split the figures per project (a row and a bar colour each) when a
-          second one is stored. */}
       <FigureCard title="รายได้แต่ละ Project" note={period.name}>
         <FigureTable>
           <thead>
@@ -145,70 +156,53 @@ export function OverviewPage({ ws }: { ws: Workspace }) {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td className={td}>
-                <span className="flex items-center gap-2.5">
-                  <i className="size-3 shrink-0 rounded-[3px] bg-accent" />
-                  <span>
-                    <strong className="block font-semibold">
-                      {projectName(db.config, shopProject)}
-                    </strong>
-                    <Caption>
-                      {live(salesChannels(db.config))
-                        .map((c) => c.name)
-                        .join(" · ")}
-                    </Caption>
-                  </span>
-                </span>
-              </td>
-              <Num className="font-semibold">{net(own).format()}</Num>
-              <Num className="max-md:hidden">
-                <Delta now={net(own)} before={net(ownBefore)} />
-                {net(own).isZero() && net(ownBefore).isZero() && "—"}
-              </Num>
-              <Num
-                tone={
-                  own.profit.isNegative()
-                    ? "out"
-                    : own.profit.isPositive()
-                      ? "in"
-                      : undefined
-                }
-              >
-                {own.profit.format()}
-              </Num>
-              <Num className="max-md:hidden">
-                {share(own.profit, net(own)) || "—"}
-              </Num>
-            </tr>
-            {/* The company's other income has no expense of its own on this page: all of
-                it is profit, so a margin would say nothing. */}
-            {!(central.isZero() && centralBefore.isZero()) && (
-              <tr>
+            {rows.map(({ slug, own, ownBefore }) => (
+              <tr key={slug}>
                 <td className={td}>
                   <span className="flex items-center gap-2.5">
-                    <i className="size-3 shrink-0 rounded-[3px] bg-border-strong" />
-                    <strong className="block font-semibold">ส่วนกลาง</strong>
+                    <i
+                      className={cn(
+                        "size-3 shrink-0 rounded-[3px]",
+                        slug ? "bg-accent" : "bg-border-strong",
+                      )}
+                    />
+                    <span>
+                      <strong className="block font-semibold">
+                        {slug ? projectName(db.config, slug) : "ส่วนกลาง"}
+                      </strong>
+                      {slug === shopProject && (
+                        <Caption>
+                          {live(salesChannels(db.config))
+                            .map((c) => c.name)
+                            .join(" · ")}
+                        </Caption>
+                      )}
+                    </span>
                   </span>
                 </td>
-                <Num className="font-semibold">{central.format()}</Num>
+                <Num className="font-semibold">{net(own).format()}</Num>
                 <Num className="max-md:hidden">
-                  <Delta now={central} before={centralBefore} />
+                  <Delta now={net(own)} before={net(ownBefore)} />
+                  {net(own).isZero() && net(ownBefore).isZero() && "—"}
                 </Num>
                 <Num
                   tone={
-                    central.isNegative()
+                    own.profit.isNegative()
                       ? "out"
-                      : central.isPositive()
+                      : own.profit.isPositive()
                         ? "in"
                         : undefined
                   }
                 >
-                  {central.format()}
+                  {own.profit.format()}
                 </Num>
-                <Num className="max-md:hidden">—</Num>
+                {/* The company's costs are for every project: a margin of its own income
+                    would say nothing. */}
+                <Num className="max-md:hidden">
+                  {(slug && share(own.profit, net(own))) || "—"}
+                </Num>
               </tr>
-            )}
+            ))}
           </tbody>
         </FigureTable>
       </FigureCard>

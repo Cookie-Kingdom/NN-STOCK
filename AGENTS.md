@@ -23,7 +23,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # Git Workflow
 
-No branch is fixed. Phase 2 work goes on `feature/phase-2` unless the developer says otherwise.
+No branch is fixed. Phase 2 follows the Requirement Checklist: one branch per topic, off `main`, named after the topic in English (topic 1 is `feature/system-restructure`). The earlier line is `archive/phase-2`: never merge it.
 
 - Inspect the branch and working tree first. Preserve unrelated changes; if a dirty
   checkout is on another branch, report it before switching.

@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect } from "storybook/test";
 import type { AccountId } from "@/lib/accounts";
+import { today } from "@/lib/format";
+import { mutate, projects } from "@/lib/store";
 import { MockSavedAccounts } from "../../../../.storybook/mocks/session";
 import { AppSidebar } from "./AppSidebar";
 import { WithWorkspace, dbFor, phone, sampleDb } from "./storyWorkspace";
@@ -23,13 +26,47 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: Overview, Accounting, Settings ของร้านอยู่บนสุด · ล่างลงมาเป็นกลุ่ม「โปรเจกต์」: Overview, Lots, Stock, Inventory, Daily Log, Finance, Settings อยู่ใต้หัวข้อ "Nerdnuea x Delivery" และ Finance ใต้หัวข้อ "Nerdnuea x Paragon" แต่ละหัวข้อขนาดเท่าปุ่มหน้าอื่นและกดพับ/กางได้ (หน้าในกลุ่มเยื้องเข้ามาหลังเส้นนำทางใต้ไอคอนหัวข้อ เลื่อนพับลงอย่างนุ่มนวล ลูกศรหมุนตาม) · กระดิ่งเปิดรายการที่ยังไม่ได้จด (รายการเดียวกับกล่องในหน้า Daily Log) · แถวสุดท้ายของกลุ่มคือ「สร้างโปรเจกต์」 (popup: CreateProjectDialog) */
+/** Owner: หน้าของบริษัทอยู่บนสุด (Overview, Lots & Documents, Stock, Inventory, Daily Log, Accounting, Settings) · ล่างลงมาเป็นกลุ่ม「โปรเจกต์」: Overview, Finance, Stock, Inventory, Settings ใต้หัวข้อของทุกโปรเจกต์ แต่ละหัวข้อขนาดเท่าปุ่มหน้าอื่นและกดพับ/กางได้ (หน้าในกลุ่มเยื้องเข้ามาหลังเส้นนำทางใต้ไอคอนหัวข้อ เลื่อนพับลงอย่างนุ่มนวล ลูกศรหมุนตาม) · กระดิ่งเปิดรายการที่ยังไม่ได้จด (รายการเดียวกับกล่องในหน้า Daily Log) · แถวสุดท้ายของกลุ่มคือ「สร้างโปรเจกต์」 (popup: CreateProjectDialog) */
 export const Owner: Story = {};
 
-/** Paragon's group holds its Finance alone (the Owner's only), at /owner/nn-x-prg/finance. */
+/** Paragon's own Finance open, at /owner/nn-x-prg/finance. */
 export const Paragon: Story = {
   parameters: {
     nextjs: { navigation: { pathname: "/owner/nn-x-prg/finance" } },
+  },
+};
+
+/** A project made later has the same five pages as the others; its Inventory open. */
+export const LaterProject: Story = {
+  parameters: {
+    db: mutate(
+      sampleDb,
+      { role: "owner" },
+      "config",
+      {
+        projects: JSON.stringify([
+          ...projects(sampleDb.config),
+          { name: "Nerdnuea x ICONSIAM" },
+        ]),
+      },
+      "",
+      today(),
+    ),
+    nextjs: {
+      navigation: { pathname: "/owner/nerdnuea-x-iconsiam/inventory" },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getAllByRole("button", { name: "Finance" }),
+    ).toHaveLength(3);
+    // The company's and one per project.
+    await expect(
+      canvas.getAllByRole("button", { name: "Overview" }),
+    ).toHaveLength(4);
+    const inventories = canvas.getAllByRole("button", { name: "Inventory" });
+    await expect(inventories).toHaveLength(4);
+    await expect(inventories[3]).toHaveAttribute("aria-current", "page");
   },
 };
 
@@ -43,7 +80,7 @@ const openMenu: Story["play"] = async ({ canvas, userEvent }) => {
   await userEvent.click(canvas.getByRole("button", { name: "เมนู" }));
 };
 
-/** จอ 390px, Owner (สิบหน้า): แถบบน (ชื่อบัญชี กระดิ่ง ธีม ออกจากระบบ) และแถบติดขอบล่างที่มีสี่แท็บ (Overview, Lots, Daily Log, Finance) กับปุ่ม "เมนู" · ไม่เลื่อนซ้ายขวา */
+/** จอ 390px, Owner: แถบบน (ชื่อบัญชี กระดิ่ง ธีม ออกจากระบบ) และแถบติดขอบล่างที่มีสี่แท็บ (Overview, Lots, Inventory, Daily Log) กับปุ่ม "เมนู" · ไม่เลื่อนซ้ายขวา */
 export const Phone: Story = { ...phone };
 
 /** กด "เมนู": แผ่นขึ้นจากเหนือแถบล่าง มีทุกหน้าเรียงเหมือนแถบเมนูของจอกว้าง · หน้าของร้านก่อน แล้วกลุ่ม「โปรเจกต์」: หน้าใต้หัวข้อ "Nerdnuea x Delivery" และ "Nerdnuea x Paragon" เรียงสองคอลัมน์หลังเส้นนำทาง ปิดท้ายด้วย「สร้างโปรเจกต์」 · ปิดด้วย Escape กดพื้นหลัง หรือกด "เมนู" อีกครั้ง */

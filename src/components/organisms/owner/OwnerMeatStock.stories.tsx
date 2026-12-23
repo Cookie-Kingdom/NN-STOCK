@@ -16,6 +16,7 @@ import type { AccountId } from "@/lib/accounts";
 import { accountById } from "@/lib/accounts";
 import { today } from "@/lib/format";
 import {
+  cookedMeatTypes,
   ingredientList,
   purchaseLots,
   shipments,
@@ -24,7 +25,7 @@ import {
   type Database,
   type Values,
 } from "@/lib/store";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { OwnerMeatStock } from "./OwnerMeatStock";
 import { Composer } from "@/components/organisms/workspace/Composer";
 
@@ -54,11 +55,17 @@ const saladaengSaved: [AccountId, "daily", Values] = [
   },
 ];
 
-const Stock = ({ account }: { account: AccountId }) => (
+const Stock = ({
+  account,
+  project,
+}: {
+  account: AccountId;
+  project?: string;
+}) => (
   <WithWorkspace account={account}>
     {(ws) => (
       <>
-        <OwnerMeatStock ws={ws} />
+        <OwnerMeatStock ws={ws} project={project} />
         <Composer ws={ws} />
       </>
     )}
@@ -154,6 +161,61 @@ export const Phone: Story = { ...phone };
 /** จอ 1920px: กล่องเรียงลงมา เต็มความกว้างของหน้า ไม่วางเคียงกัน */
 export const Wide: Story = { ...wide };
 
+/** Stock ของ Nerdnuea x Delivery: ยอดของสองสาขา ไม่มีเนื้อดิบ PO คลังกลาง และ「เพิ่มเนื้อ」 */
+export const Delivery: Story = {
+  args: { project: "nn-x-delivery" },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.queryByRole("region", { name: "เนื้อดิบ (กก.)" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "เพิ่มเนื้อ" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("columnheader", { name: /คลังกลาง|Paragon/ }),
+    ).toBeNull();
+    await expect(
+      canvas.getByRole("region", { name: "Waste ย้อนหลัง 7 วัน" }),
+    ).toBeVisible();
+  },
+};
+
+const paragonDb = mutate(
+  rawCookedStockDb(today()),
+  { role: "owner" },
+  "transfer",
+  {
+    meatType: cookedMeatTypes(rawCookedStockDb(today()).config)[0].id,
+    from: "central",
+    to: "nn-x-prg",
+    qty: "10",
+  },
+  "",
+  today(),
+);
+/** Stock ของโปรเจกต์ที่ไม่มีสาขา: เนื้อ 10 กก. ที่โอนมา ไม่มีสถานะใบสต๊อก ระหว่างส่ง และ Waste ·
+ *  ดินสอเปิดช่องยอดของโปรเจกต์ช่องเดียว */
+export const Paragon: Story = {
+  args: { project: "nn-x-prg" },
+  parameters: { db: paragonDb },
+  play: async ({ canvas }) => {
+    const cooked = within(
+      canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+    );
+    await expect(cooked.getByRole("cell", { name: "10 กก." })).toBeVisible();
+    await expect(canvas.queryByText(/^Waste|รอบันทึกวันนี้/)).toBeNull();
+    await userEvent.click(
+      cooked.getByRole("button", { name: "แก้ไข เนื้อรมควัน" }),
+    );
+    await expect(cooked.getAllByRole("textbox")).toHaveLength(1);
+  },
+};
+export const ParagonPhone: Story = {
+  ...phone,
+  args: { project: "nn-x-prg" },
+  parameters: { ...phone.parameters, db: paragonDb },
+};
+
 /** Two SOs share one cooked code; direct cooked stock is included once. */
 export const RawAndCooked: Story = {
   parameters: { db: rawCookedStockDb(today()) },
@@ -171,22 +233,9 @@ export const RawAndCooked: Story = {
     const cells = row.getAllByRole("cell", { hidden: true });
     // 70 kg + 80 kg from two SOs + 25 kg direct, counted once.
     await expect(cells[2]).toHaveTextContent(/^175 กก\.$/);
-    await expect(cells[6]).toHaveTextContent(/^175 กก\.$/);
-    const summary = cooked.getByText("รายละเอียด Lot และจัดสรร");
-    const details = summary.closest("details")!;
-    await expect(details).not.toHaveAttribute("open");
+    await expect(cells[7]).toHaveTextContent(/^175 กก\.$/);
     const raw = within(canvas.getByRole("region", { name: "เนื้อดิบ (กก.)" }));
     await expect(raw.getByText("100 กก.", { exact: true })).toBeVisible();
-    await userEvent.click(summary);
-    await waitFor(async () => {
-      await expect(details).toHaveAttribute("open");
-      await expect(
-        cooked.getByRole("button", { name: /จัดสรร .*ที่เพิ่มโดยตรง/ }),
-      ).toBeVisible();
-      const transfers = cooked.getAllByRole("button", { name: /จัดสรร SO-/ });
-      await expect(transfers.length).toBeGreaterThanOrEqual(2);
-      for (const button of transfers) await expect(button).toBeVisible();
-    });
   },
 };
 
@@ -227,8 +276,8 @@ export const RawAndCookedPendingTransfer: Story = {
     );
     const cells = row.getAllByRole("cell", { hidden: true });
     await expect(cells[2]).toHaveTextContent(/^165 กก\.$/);
-    await expect(cells[5]).toHaveTextContent(/^10$/);
-    await expect(cells[6]).toHaveTextContent(/^175 กก\.$/);
+    await expect(cells[6]).toHaveTextContent(/^10$/);
+    await expect(cells[7]).toHaveTextContent(/^175 กก\.$/);
   },
 };
 
@@ -263,9 +312,9 @@ export const NegativeRawStock: Story = {
   },
 };
 
-/** เนื้อที่ส่งไปรมควันแล้วแต่ยังไม่ได้จดหลังรมควัน: แถว「Chef House (รอจดหลังรมควัน)」คงเหลือเป็น
- *  「ยังไม่ได้จด」 ปุ่ม「+ จดหลังรมควัน」เปิดฟอร์มหลังรมควันของรอบนั้น · จดแล้วแถวนี้หายไป
- *  และเนื้อขึ้นเป็น Foodiva (รมควันแล้ว) ให้จัดสรรได้ */
+/** เนื้อที่ส่งไปรมควันแล้วแต่ยังไม่ได้จดหลังรมควัน: ใน「รายละเอียด PO และรอบรมควัน」มีบรรทัดของรอบ
+ *  บอกโรงรมควันของ PO นั้น ปุ่ม「+ จดหลังรมควัน」เปิดฟอร์มหลังรมควันของรอบนั้น · จดแล้วบรรทัดนี้หายไป
+ *  และเนื้อเข้าคลังกลางให้จัดสรรได้ */
 export const WaitingForSmoked: Story = {
   parameters: {
     db: (() => {
@@ -385,7 +434,8 @@ export const NoDetails: Story = {
     await expect(
       cooked.queryByText("รายละเอียด Lot และจัดสรร"),
     ).not.toBeInTheDocument();
-    await expect(cooked.getByText("-", { exact: true })).toBeVisible();
+    // Nothing on its way to a branch.
+    await expect(cooked.getByText("—", { exact: true })).toBeVisible();
   },
 };
 export const NoDetailsDark: Story = {

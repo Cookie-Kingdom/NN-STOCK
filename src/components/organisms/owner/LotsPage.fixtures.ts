@@ -1,6 +1,6 @@
 // Samples for the Lots stories, built by the real `mutate`: the documents one (the header
 // from Settings, an old Packing List and a truck back on the first PO รมควัน), rounds, over
-// capacity and a Foodiva invoice that overrides its PO.
+// capacity and a meat invoice that overrides its PO.
 import { sampleDb } from "@/components/organisms/workspace/storyWorkspace";
 import { today } from "@/lib/format";
 import {
@@ -147,7 +147,7 @@ export const overCapacityDb: Database = round(
   50,
 ).db;
 
-/** A third PO เนื้อ whose Foodiva invoice gives other meat kg and price than the PO. */
+/** A third PO เนื้อ whose invoice gives other meat kg and price than the PO. */
 export const invoiceOverrideDb: Database = (() => {
   let db = mutate(
     sampleDb,
@@ -174,7 +174,7 @@ export const invoiceOverrideDb: Database = (() => {
   return db;
 })();
 
-/** A third PO เนื้อ whose Foodiva invoice carries two files. */
+/** A third PO เนื้อ whose invoice carries two files. */
 export const attachedFilesDb: Database = (() => {
   const db = mutate(
     sampleDb,
@@ -368,7 +368,7 @@ export const quotationsDb: Database = mutate(
 
 /** A two-line PO เนื้อ (เนื้อ 100 kg, วากิว 50 kg) and a two-line PO รมควัน off it (เนื้อ →
  *  เนื้อรมควัน 80 kg, วากิว → วากิวรมควัน 40 kg): a round on each line, both smoked, and one
- *  Chef House invoice spread over the lines by the kg sent. */
+ *  smoking invoice spread over the lines by the kg sent. */
 export const multiLineDb: Database = (() => {
   let db = mutate(
     sampleDb,

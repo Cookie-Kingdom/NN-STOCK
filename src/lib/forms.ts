@@ -3,6 +3,7 @@
 import {
   branchCategories,
   branches,
+  centralPlace,
   companyPayer,
   incomeTypes,
   ingredientList,
@@ -24,6 +25,8 @@ import {
   salesChannels,
   saleTotal,
   sheets,
+  seed,
+  shopProject,
   stockCategories,
   type Actor,
   type Database,
@@ -35,10 +38,12 @@ import { dateLabel } from "./format";
 import { Money, Quantity, Weight } from "./units";
 import {
   advances,
+  defaultVendor,
   entries,
   liveEntries,
   lotLines,
   materialList,
+  oldCentral,
   orderLines,
   poInfo,
   purchaseLots,
@@ -79,7 +84,7 @@ export type Field = {
     /* A PO's lines (`items`): a JSON list `[{ id, ...orderLineKeys }]` (`orderLines()` reads it),
      * one row per line, each of `columns`. A new row has no id: mutate gives it one. */
     | "orderLines"
-    /* A Foodiva invoice's own kg and price per line of its PO (`lineTerms`): JSON `{ [lineId]:
+    /* A meat invoice's own kg and price per line of its PO (`lineTerms`): JSON `{ [lineId]:
      * { ...columns } }`, one row per `options` line (value its id); blank keeps the PO's. */
     | "lineTerms"
     /* A Thai address typed in one box (AddressFields), newlines kept; one saved in parts
@@ -237,6 +242,12 @@ export const dropFiltered = (list: Field[], values: Values, key: string) => {
     )
       next[f.key] = "";
   }
+  // Another purpose or project keeps its goods elsewhere: the one place it has, else one to pick.
+  const place =
+    (key === "purpose" || key === "project") &&
+    list.find((f) => f.key === "warehouse" && f.when?.(next));
+  if (place && !place.options?.some((o) => o.value === next.warehouse))
+    next.warehouse = place.options?.length === 1 ? place.options[0].value : "";
   return next;
 };
 /** The units a 「หน่วยนับ」 field suggests (a material's, a product's): the usual ones, then
@@ -338,9 +349,26 @@ const truck: Field[] = [
   { key: "driverPhone", label: "เบอร์คนขับ", type: "tel" },
 ];
 
-/** The names of the sellers 「รายชื่อผู้ขาย」 still offers. */
+/** The names 「ผู้ขาย / ผู้ให้บริการ」 still offers. */
 const liveSuppliers = (config: Values) =>
   live(suppliers(config)).map((row) => row.name);
+/** A PO's vendor, picked from that list; a removed or renamed one only on a note that names it. */
+const vendorField = (
+  db: Database,
+  key: "supplier" | "smoker",
+  label: string,
+  kept: Values,
+): Field =>
+  select(
+    key,
+    label,
+    Object.fromEntries(
+      [...liveSuppliers(db.config), kept[key] ?? ""]
+        .filter(Boolean)
+        .map((name) => [name, name]),
+    ),
+    { search: true },
+  );
 /** The values typed under each `[kind, key]` list, in log order, worked out once per log. */
 const typedOn = perLog(() => new Map<string, string[]>());
 /** What was typed before under `key` of `kind`, as suggestions after the `first` ones. */
@@ -366,19 +394,28 @@ const known = (
   }));
 };
 const isStock = (values: Values) => stockCategories.includes(values.category);
-/** A place to keep stock in: the central warehouse or a branch. */
+/** A place to keep stock in (`places`), and the one `kept` names, its project deleted since. */
 const placeField = (
+  config: Values,
   key: string,
   label: string,
+  kept: Values,
   extra?: Partial<Field>,
 ): Field => ({
   key,
   label,
   type: "select",
-  options: places.map((value) => ({ value, label: placeLabel(value) })),
+  options: [
+    ...new Set([
+      ...places(config),
+      ...(projects(config).some((p) => p.slug === kept[key])
+        ? [kept[key]]
+        : []),
+    ]),
+  ].map((value) => ({ value, label: placeLabel(config, value) })),
   ...extra,
 });
-/** How a transfer to a branch arrives. What goes to the central warehouse is there at once. */
+/** How a transfer to a branch arrives. What goes anywhere else is there at once. */
 const receiveField: Field = {
   key: "receive",
   label: "การรับของ",
@@ -630,7 +667,7 @@ export function fields(
             ],
           }),
         ),
-        core(placeField("warehouse", "คลัง")),
+        core(placeField(db.config, "warehouse", "คลัง", kept)),
         core(number("qty", "ยอดคงเหลือ", undefined, { signed: true })),
         core(text("note", "เหตุผล", { type: "textarea" })),
       ];
@@ -642,7 +679,7 @@ export function fields(
           text("packSize", "ขนาดบรรจุ"),
         ),
         core(number("orderedKg", "น้ำหนักเนื้อ", "กก.")),
-        // What is left to smoke once Foodiva has sliced it: the saw takes some (Waste).
+        // What is left to smoke once the seller has sliced it: the saw takes some (Waste).
         number("slicedKg", "น้ำหนักเนื้อสไลด์", "กก."),
         number("wasteKg", "น้ำหนักเนื้อรอรับ", "กก."),
         core(number("price", "ราคา / กก.", "บาท")),
@@ -653,19 +690,7 @@ export function fields(
         ...buyer,
         ...inSection(
           "ผู้ขาย",
-          core(
-            // A removed or renamed seller only on a note that names it.
-            select(
-              "supplier",
-              "ผู้ขาย",
-              Object.fromEntries(
-                [...liveSuppliers(db.config), ...[kept.supplier ?? ""]]
-                  .filter(Boolean)
-                  .map((name) => [name, name]),
-              ),
-              { search: true },
-            ),
-          ),
+          core(vendorField(db, "supplier", "ผู้ขาย", kept)),
           more(text("reference", "เลขอ้างอิงผู้ขาย")),
         ),
         ...inSection(
@@ -737,7 +762,7 @@ export function fields(
         ...inSection(
           "ผู้ให้บริการ",
           more(
-            text("smoker", "โรงรม"),
+            vendorField(db, "smoker", "ผู้ให้บริการ", kept),
             text("smokerContact", "ผู้รับออเดอร์"),
             {
               key: "smokerAddress",
@@ -962,7 +987,7 @@ export function fields(
         text("supplier", "ผู้ขาย", {
           options: known(
             db,
-            [...liveSuppliers(db.config), "Chef House"],
+            liveSuppliers(db.config),
             ["purchase", "supplier"],
             ["smokeOrder", "smoker"],
             ["pay", "supplier"],
@@ -1083,10 +1108,27 @@ export function fields(
           search: true,
           when: (values) => values.purpose === "project",
         }),
-        // Where what was bought is kept; none typed (an old row) is the central warehouse.
-        placeField("warehouse", "คลัง", {
-          when: (values) => values.purpose === "project",
-        }),
+        // Where what was bought is kept (`expensePlace`): the company buys into คลังกลาง, the
+        // shop into a branch (an old note of it into คลังกลาง), any other project into its own.
+        select(
+          "warehouse",
+          "คลัง",
+          { [centralPlace]: placeLabel(db.config, centralPlace) },
+          { when: (values) => values.purpose !== "project" },
+        ),
+        select(
+          "warehouse",
+          "คลัง",
+          Object.fromEntries(
+            [...(oldCentral(kept) ? [centralPlace] : []), ...branches].map(
+              (place) => [place, placeLabel(db.config, place)],
+            ),
+          ),
+          {
+            when: (values) =>
+              values.purpose === "project" && values.project === shopProject,
+          },
+        ),
         number("amount", "ยอดจ่ายจริง", "บาท"),
         select("status", "สถานะ", ledgerStatuses),
         file("เอกสารแนบ"),
@@ -1129,15 +1171,20 @@ export function fields(
         ...more(linkField, note),
       ];
     case "transfer":
-      // Smoked meat (jotted on its PO รมควัน): from where it is kept at Foodiva to a branch.
+      // Smoked meat (jotted on its PO รมควัน): from where it is kept at the seller to a branch or a
+      // project.
       if (lotId)
         return [
           ...lineField(db, lotId),
           core(
             select(
               "to",
-              "สาขาปลายทาง",
-              Object.fromEntries(branches.map((b) => [b, placeLabel(b)])),
+              "ปลายทาง",
+              Object.fromEntries(
+                [...places(db.config), kept.to]
+                  .filter((place) => place && place !== centralPlace)
+                  .map((place) => [place, placeLabel(db.config, place)]),
+              ),
             ),
           ),
           core(number("qty", "น้ำหนัก", "กก.")),
@@ -1174,12 +1221,12 @@ export function fields(
           }),
         ),
         core(
-          placeField("from", "คลังต้นทาง", {
+          placeField(db.config, "from", "คลังต้นทาง", kept, {
             when: (values) => !values.meatType,
           }),
         ),
         core(
-          placeField("to", "คลังปลายทาง", {
+          placeField(db.config, "to", "คลังปลายทาง", kept, {
             when: (values) => !values.meatType,
           }),
         ),
@@ -1191,10 +1238,14 @@ export function fields(
         /* A meat type picked (as 「จัดสรรเนื้อ」 opens it): kg from one place to another.
            After the item pair, so a label read without `when` (`fieldLabel`) stays theirs. */
         core(
-          placeField("from", "ต้นทาง", { when: (values) => !!values.meatType }),
+          placeField(db.config, "from", "ต้นทาง", kept, {
+            when: (values) => !!values.meatType,
+          }),
         ),
         core(
-          placeField("to", "ปลายทาง", { when: (values) => !!values.meatType }),
+          placeField(db.config, "to", "ปลายทาง", kept, {
+            when: (values) => !!values.meatType,
+          }),
         ),
         core(
           number("qty", "น้ำหนัก", "กก.", {
@@ -1231,7 +1282,7 @@ export function fields(
   }
 }
 /** The storage folder a file of a `kind` note goes to (attachment-store.ts): the kind, but a
- *  payroll receipt goes to `payroll` (Owner only), a Foodiva invoice to `foodivaConfirm`, a
+ *  payroll receipt goes to `payroll` (Owner only), a meat invoice to `foodivaConfirm`, a
  *  ledger expense's or income's document to `purchase` and a sale's or reimbursement's proof
  *  to `pay`, the one folder a branch may write to (folders the storage policies already take,
  *  so no SQL change: a folder they do not list is refused with a 400). */
@@ -1245,9 +1296,11 @@ export const attachmentFolder = (kind: NoteKind, values: Values) =>
         : kind === "sale" || kind === "reimburse"
           ? "pay"
           : kind;
-/** What a new form of `kind` starts with; every other field starts empty. With `config`, a
- *  return's shippingFee starts at the Settings round trip (mutate fills it in when left empty). */
-export function defaults(kind: NoteKind, config?: Values): Values {
+/** What a new form of `kind` starts with; every other field starts empty. With `db`, a
+ *  PO starts at the vendor used last (`defaultVendor`) and a return's shippingFee at the
+ *  Settings round trip (mutate fills it in when left empty). */
+export function defaults(kind: NoteKind, db?: Database): Values {
+  const config = db?.config;
   // A new PO or receipt starts at the first kind of meat, once there is a choice.
   const kinds = config ? live(rawMeatTypes(config)) : [];
   const meatType = kinds.length > 1 ? kinds[0].id : "";
@@ -1263,14 +1316,14 @@ export function defaults(kind: NoteKind, config?: Values): Values {
   ) as Values;
   if (kind === "purchase")
     return {
-      supplier: config ? liveSuppliers(config)[0] : "Foodiva",
+      supplier: defaultVendor(db ?? seed, kind),
       ...(meatType ? { meatType } : {}),
       ...buyer,
     };
   if (kind === "smokeOrder")
     return {
       ...buyer,
-      smoker: "Chef House",
+      smoker: defaultVendor(db ?? seed, kind),
       ...(kinds[0] ? { meatType: kinds[0].id } : {}),
       ...(config && live(cookedMeatTypes(config))[0]
         ? { outputMeatType: live(cookedMeatTypes(config))[0].id }

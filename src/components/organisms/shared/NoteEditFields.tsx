@@ -75,7 +75,7 @@ export const noteDraft = (db: Database, e: Entry, list: Field[]): Values =>
   );
 
 /** The fields shown for the draft typed: a field whose `when` is false is not saved. */
-export const shownFields = (list: Field[], draft: Values) =>
+const shownFields = (list: Field[], draft: Values) =>
   list.filter((f) => !f.when || f.when(draft));
 
 /** One field of a note being edited in place, as its form's control would be. */
@@ -136,7 +136,8 @@ function NoteEditCell({
   );
 }
 
-/** A note's fields being edited in place, each under its label, laid out as `NoteValues`. */
+/** A note's fields being edited in place (`inlineFields`; those the draft shows), each under its
+ *  label, laid out as `NoteValues`. */
 export function NoteEditGrid({
   fields: list,
   edit,
@@ -146,7 +147,7 @@ export function NoteEditGrid({
 }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-5 gap-y-3">
-      {list.map((f, index) => (
+      {shownFields(list, edit.draft).map((f, index) => (
         <div key={f.key} className="flex min-w-0 flex-col gap-1">
           <span className="text-caption text-text-secondary">
             {f.label}

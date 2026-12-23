@@ -41,7 +41,7 @@ export function NotificationPopover({ ws }: { ws: Workspace }) {
         icon={
           <>
             <Bell size={19} />
-            {unread > 0 && <CountPill variant="overlay">{unread}</CountPill>}
+            {unread > 0 && <CountPill>{unread}</CountPill>}
           </>
         }
       />

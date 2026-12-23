@@ -1,5 +1,5 @@
-import { notFound, redirect } from "next/navigation";
-import { navFor, oldProjectPath, pagePath, pages, tabAt } from "@/lib/nav";
+import { notFound } from "next/navigation";
+import { navFor, pagePath, tabAt, takesProject } from "@/lib/nav";
 
 const account = { path: "/owner", role: "owner" } as const;
 
@@ -10,8 +10,8 @@ const account = { path: "/owner", role: "owner" } as const;
 export const generateStaticParams = () =>
   process.env.NODE_ENV === "production"
     ? navFor(account)
-        // A project's Finance and Settings are at any project's slug: rendered on its first visit.
-        .filter((tab) => pages[tab].group !== "project")
+        // A page of any project is at that project's slug: rendered on its first visit.
+        .filter((tab) => !takesProject(tab))
         .map((tab) => ({ path: pagePath(account, tab).split("/").slice(2) }))
     : [];
 
@@ -21,11 +21,5 @@ export default async function OwnerPage({
 }: PageProps<"/owner/[...path]">) {
   const path = (await params).path.join("/");
   if (tabAt(account, `/owner/${path}`)) return null;
-  // Nerdnuea x Delivery's address when it was Nerdnuea x LINE MAN (/owner/nn-x-lm/lots).
-  const moved = oldProjectPath(`/owner/${path}`);
-  if (moved !== `/owner/${path}`) redirect(moved);
-  // An address from before the pages were named after the menu (/owner/log).
-  const old = navFor(account).find((tab) => tab === path);
-  if (old) redirect(pagePath(account, old));
   notFound();
 }

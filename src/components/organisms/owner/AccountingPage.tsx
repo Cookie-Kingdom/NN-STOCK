@@ -42,6 +42,7 @@ import {
   ledgerSources,
   ledgerStatuses,
   ledgerSummary,
+  supplierBalances,
   liveEntries,
   voidBlock,
   type LedgerRow,
@@ -54,6 +55,7 @@ import { ChartRange, useChartRange } from "./ChartRange";
 import { balanceBaht, flowBaht, MoneySummary } from "./MoneySummary";
 import { Delta } from "./overviewParts";
 import { Num } from "./PlTable";
+import { SupplierBalances } from "./SupplierBalances";
 
 const statusTone: Record<LedgerStatus, "warning" | "success" | "danger"> = {
   pending: "warning",
@@ -263,7 +265,8 @@ const filterCell =
  *  hand. Newest first, under the figures worked out from it (this month's money in, out and
  *  the net of the two; what is still awaited and what the POs still to pay hold) and a span
  *  picked on two calendars as bars (by day up to 62 days, by month past that; six months first), with a search, a filter under the head of every column, and the
- *  totals of what is shown. Green is money that came in (รับแล้ว), not money awaited. A Manager
+ *  totals of what is shown; over it what the company still owes each supplier
+ *  (`SupplierBalances`), paid with 「จ่ายเงิน」. Green is money that came in (รับแล้ว), not money awaited. A Manager
  *  reads the money out alone: its copy holds no money in, so no figure made with it shows. */
 export function AccountingPage({ ws }: { ws: Workspace }) {
   const { db, account, today } = ws;
@@ -279,24 +282,30 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const { from, to } = range;
   const month = today.slice(0, 7);
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a filter.
-  const { all, live, summary, cash, carried, previous, owing } = useMemo(() => {
-    // The table, its filter and the sheet name a project, not its slug.
-    const all = ledgerRows(db).map((row) => ({
-      ...row,
-      project: projectName(db.config, row.project),
-    }));
-    return {
-      all,
-      // A Finance row is of the note it was worked out from (a payment, a branch's sale or
-      // gift box): its 「แก้ไข」 and 「ลบ」 act on that note.
-      live: new Map(liveEntries(db).map((e) => [e.id, e])),
-      summary: ledgerSummary(all),
-      cash: cashBetween(db, month, `${month}~`),
-      carried: cashCarried(db, month),
-      previous: cashBetween(db, shiftKey(month, -1), `${shiftKey(month, -1)}~`),
-      owing: advances(db).filter((person) => person.left.isPositive()),
-    };
-  }, [db, month]);
+  const { all, live, summary, cash, carried, previous, owing, balances } =
+    useMemo(() => {
+      // The table, its filter and the sheet name a project, not its slug.
+      const all = ledgerRows(db).map((row) => ({
+        ...row,
+        project: projectName(db.config, row.project),
+      }));
+      return {
+        all,
+        // A Finance row is of the note it was worked out from (a payment, a branch's sale or
+        // gift box): its 「แก้ไข」 and 「ลบ」 act on that note.
+        live: new Map(liveEntries(db).map((e) => [e.id, e])),
+        summary: ledgerSummary(all),
+        cash: cashBetween(db, month, `${month}~`),
+        carried: cashCarried(db, month),
+        previous: cashBetween(
+          db,
+          shiftKey(month, -1),
+          `${shiftKey(month, -1)}~`,
+        ),
+        owing: advances(db).filter((person) => person.left.isPositive()),
+        balances: supplierBalances(db, ""),
+      };
+    }, [db, month]);
   const word = search.trim().toLowerCase();
   const rows = all.filter(
     (row) =>
@@ -369,8 +378,8 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
       <EmptyState
         text={
           outOnly
-            ? 'ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots จะอยู่ที่นี่ ส่วนรายจ่ายอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย"'
-            : 'ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย" และ "บันทึกรายรับ"'
+            ? 'ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots & Documents จะอยู่ที่นี่ ส่วนรายจ่ายอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย"'
+            : 'ยังไม่มีรายการ PO เนื้อและ PO รมควันจากหน้า Lots & Documents จะอยู่ที่นี่ ส่วนรายจ่ายและรายรับอื่นจดได้จากปุ่ม "บันทึกค่าใช้จ่าย" และ "บันทึกรายรับ"'
         }
       />
     );
@@ -589,6 +598,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
           outOnly={outOnly}
         />
       </Panel>
+      <SupplierBalances balances={balances} />
       <Panel flush className="overflow-hidden">
         {/* The strip over the table, as on Finance's list; px-3 is this table's cell inset. */}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-border px-3 py-3">

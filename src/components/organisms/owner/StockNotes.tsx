@@ -8,6 +8,10 @@ import { useNoteEdit } from "@/components/organisms/shared/useEntryActions";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { visibleNotes, type Entry } from "@/lib/store";
 
+/** Whether a move or a set balance is at one of the places `spots`: a project page's notes. */
+export const notedAt = ({ values: v }: Entry, spots: string[]) =>
+  [v.from, v.to, v.warehouse].some((place) => spots.includes(place));
+
 /** The notes a stock page's figures are worked out from (`pick`), newest first, five at a
  *  time: each a NoteRow, whose 「แก้ไข」 (in place, one row at a time) and 「ลบ」 follow
  *  editBlock / voidBlock. */

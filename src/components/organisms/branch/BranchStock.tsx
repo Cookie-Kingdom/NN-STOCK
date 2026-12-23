@@ -202,7 +202,7 @@ function PendingTransfers({ ws, rows }: { ws: Workspace; rows: Entry[] }) {
             </Cell>
             <Cell right>{sentQty(e).format()}</Cell>
             <Cell className="whitespace-nowrap max-md:hidden">
-              {placeLabel(e.values.from)}
+              {placeLabel(ws.db.config, e.values.from)}
             </Cell>
             <Cell right className="py-1.5">
               <Button

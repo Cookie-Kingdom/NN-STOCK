@@ -5,6 +5,7 @@ import { fields, type Field } from "@/lib/forms";
 import { dateLabel } from "@/lib/format";
 import { Money, Quantity, Weight, kgUnit } from "@/lib/units";
 import {
+  branches,
   dispatchLines,
   entries,
   entryBy,
@@ -160,7 +161,7 @@ export const addedKeys = Object.keys(addedLabels);
 export const fieldLabel = (list: Field[], key: string) =>
   list.find((f) => f.key === key)?.label ?? addedLabels[key] ?? key;
 
-/** A Foodiva invoice's per-line terms (`lineTerms`), when no form field carries them (a form
+/** A meat invoice's per-line terms (`lineTerms`), when no form field carries them (a form
  *  read with no lot, as an edit's diff reads it): its lines by number. */
 const invoiceTerms: Field = {
   key: "lineTerms",
@@ -227,6 +228,9 @@ export function fieldText(
   // Not from `options`: a form offers only the categories of the account it is for.
   if (f.key === "category")
     return payCategories(db.config).find((c) => c.id === value)?.name ?? value;
+  // Two fields of one key may each offer their own places.
+  if (["warehouse", "from", "to"].includes(f.key))
+    return placeLabel(db.config, value);
   if (f.type === "select")
     return f.options?.find((o) => o.value === value)?.label ?? value;
   if (f.type === "date") return dateLabel(value);
@@ -371,7 +375,7 @@ export function noteLine(db: Database, e: Entry): string {
           `${n("orderedKg", kgUnit)} × ${money(v.price).digits()} บาท`,
         has("slicedKg") && `สไลด์ ${n("slicedKg", kgUnit)}`,
         has("wasteKg") && `เนื้อรอรับ ${n("wasteKg", kgUnit)}`,
-        // Saved before Invoice Foodiva was its own note.
+        // Saved before the meat invoice was its own note.
         has("invoiceNo") && `Invoice ${v.invoiceNo}`,
       );
     }
@@ -475,8 +479,8 @@ export function noteLine(db: Database, e: Entry): string {
           n("qty", v.from === foodivaPlace || v.meatType ? kgUnit : ""),
         has("from") &&
           has("to") &&
-          `${placeLabel(v.from)} → ${placeLabel(v.to)}`,
-        v.receive === "confirm" && "รอสาขายืนยันรับ",
+          `${placeLabel(db.config, v.from)} → ${placeLabel(db.config, v.to)}`,
+        branches.includes(v.to) && v.receive === "confirm" && "รอสาขายืนยันรับ",
       );
     case "transferReceive": {
       const sent = entries(db, "transfer").find((t) => t.id === v.transferId);
@@ -527,7 +531,7 @@ export function noteLine(db: Database, e: Entry): string {
     case "stockAdjust":
       return join(
         v.itemName || v.item,
-        placeLabel(v.warehouse || "central"),
+        placeLabel(db.config, v.warehouse || "central"),
         has("qty") && `ตั้งยอด ${n("qty")}`,
         v.note,
       );

@@ -54,7 +54,7 @@ export function cashOpeningBalances(value: string): CashOpeningBalance[] {
   return rows as CashOpeningBalance[];
 }
 
-/** Effective on its date; Accounting reads all scopes, Finance its project alone. */
+/** Effective on its date; Accounting reads all scopes, Finance its project alone ("": the company's). */
 export function cashOpening(
   db: Pick<Database, "config">,
   through: string,
@@ -71,8 +71,7 @@ export function cashOpening(
       .filter(
         (row) =>
           row.date <= through &&
-          (project === undefined ||
-            (row.purpose === "project" && row.project === project)),
+          (project === undefined || row.project === project),
       )
       .map((row) => Money.of(Number(row.amount))),
   );

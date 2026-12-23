@@ -5,7 +5,7 @@
 import { Money, Quantity, kgUnit } from "../units";
 import { importedAccounting } from "./imported-accounting";
 import {
-  branches,
+  centralPlace,
   codeText,
   incomeTypes,
   ingredientList,
@@ -16,6 +16,7 @@ import {
   salesChannels,
   seed,
   shopProject,
+  smokerOf,
   type Database,
   type Entry,
   type Values,
@@ -29,6 +30,7 @@ import {
   orderLines,
   materialList,
   outflows,
+  ownerOf,
   poTerms,
   purchaseLots,
   shipments,
@@ -116,6 +118,8 @@ export type LedgerRow = {
   sku: string;
   detail: string;
   vendor: string;
+  /** Whose money it is (`ownerOf`), whatever an `expense` was jotted for; `project` "" is the
+   *  company's. */
   purpose: keyof typeof ledgerPurposes;
   /** An imported blank is distinct from the native project/company calculation scope. */
   purposeLabel?: string;
@@ -303,8 +307,9 @@ function workLedgerRows(db: Database): LedgerRow[] {
     sku: "",
     detail,
     vendor,
-    purpose: "project",
-    project: shopProject,
+    // The meat and the smoking are the company's cost (`ownerOf`).
+    purpose: "company",
+    project: "",
     qty,
     unit: kgUnit,
     poAmount: amount === null ? null : Money.of(amount),
@@ -321,7 +326,7 @@ function workLedgerRows(db: Database): LedgerRow[] {
     const invoice = invoiceOf(db, lot.id)?.values;
     const terms = poTerms(db, lot.id);
     const lines = orderLines(v, "purchase");
-    // The Foodiva invoice once it has a net payable (what supplierBalances bills), else
+    // The meat invoice once it has a net payable (what supplierBalances bills), else
     // Σ line kg × price (the invoice's where typed: poTerms) once every line has both.
     const amount = invoice?.netPayable
       ? Number(invoice.netPayable)
@@ -354,7 +359,7 @@ function workLedgerRows(db: Database): LedgerRow[] {
     if (!e) continue;
     const v = e.values;
     const invoice = invoiceOf(db, lot.id)?.values;
-    // The Chef House invoice once there is one, else the estimate (kg × rate).
+    // The smoking invoice once there is one, else the estimate (kg × rate).
     const amount = invoice?.netPayable
       ? Number(invoice.netPayable)
       : v.estimatedCost
@@ -367,7 +372,7 @@ function workLedgerRows(db: Database): LedgerRow[] {
         lot.poId,
         "ค่ารมควัน",
         invoice?.invoiceNumber ? `Invoice ${invoice.invoiceNumber}` : "",
-        v.smoker || "Chef House",
+        smokerOf(v),
         linesKg(orderLines(v, "smokeOrder"), "rawKg"),
         amount,
         "PO รมควัน",
@@ -438,9 +443,8 @@ function workLedgerRows(db: Database): LedgerRow[] {
         .filter(Boolean)
         .join(" · "),
       vendor: v.supplier ?? "",
-      // Finance is the shop project's book: every line of it is the project's.
-      purpose: "project",
-      project: shopProject,
+      purpose: o.project ? "project" : "company",
+      project: o.project,
       qty: pay ? qtyOr(v, "qty") : null,
       unit: "",
       poAmount: null,
@@ -456,6 +460,9 @@ function workLedgerRows(db: Database): LedgerRow[] {
   const names = new Map(skuCatalogue(db).map((item) => [item.sku, item.name]));
   for (const e of entries(db, "expense")) {
     const v = e.values;
+    const project = ownerOf(db, e);
+    // One for a project it does not name stays a project's, the name still to be filled in.
+    const unnamed = v.purpose === "project" && !(v.project ?? "").trim();
     rows.push({
       id: e.id,
       date: e.date,
@@ -475,8 +482,8 @@ function workLedgerRows(db: Database): LedgerRow[] {
       sku: names.has(v.sku) ? v.sku : "",
       detail: v.detail ?? "",
       vendor: v.vendor ?? "",
-      purpose: v.purpose === "project" ? "project" : "company",
-      project: v.purpose === "project" ? (v.project ?? "") : "",
+      purpose: project || unnamed ? "project" : "company",
+      project,
       qty: qtyOr(v, "qty"),
       unit: "",
       poAmount: null,
@@ -533,6 +540,11 @@ function workLedgerRows(db: Database): LedgerRow[] {
           item: row.entry.values.item ?? "",
         }),
         ...original,
+        // The label of the project it was jotted for, not of the company whose cost it is.
+        ...(row.purpose === "company" &&
+          row.entry?.values.purpose === "project" && {
+            purposeLabel: undefined,
+          }),
         statusLabel: (row.direction === "in" ? incomeStatuses : ledgerStatuses)[
           row.status
         ],
@@ -556,13 +568,14 @@ export type ProjectAsset = {
   times: number;
 };
 
-/** Packaging bought for `project` (Inventory): the hand-jotted rows of the ledger (no PO
+/** Packaging bought (Inventory), all of it or with `project` its own cost only (`ownerOf`, ""
+ *  the company's): the hand-jotted rows of the ledger (no PO
  *  row, no Finance row, no money in), a row
  *  per item (its SKU), in a group per ประเภทสินค้า, the suggested types first. A cancelled
  *  row is left out; the PO rows are the meat, which is on the Stock page.
  *  ponytail: what was bought, not what is left: nothing takes an item out again (used up,
  *  sold, broken). Needs a note of its own when the shop wants a balance. */
-export function projectAssets(db: Database, project = shopProject) {
+export function projectAssets(db: Database, project?: string) {
   const groups = new Map<string, Map<string, ProjectAsset>>(
     defaultLedgerTypes.map((type) => [type, new Map()]),
   );
@@ -570,7 +583,7 @@ export function projectAssets(db: Database, project = shopProject) {
   for (const row of ledgerRows(db)) {
     if (row.origin !== "manual" || row.direction === "in") continue;
     if (row.status === "cancelled") continue;
-    if (row.purpose !== "project" || row.project.trim() !== project) continue;
+    if (project !== undefined && row.project !== project) continue;
     const type = row.itemType.trim();
     if (type !== categoryTypes.packaging) continue;
     const items = groups.get(type) ?? new Map<string, ProjectAsset>();
@@ -602,19 +615,20 @@ type StockLine = {
   name: string;
   /** The Settings material's or ingredient's id when the SKU is one, else "". */
   materialId: string;
-  /** Balance per place: "central" and every branch name. */
+  /** Balance per place (`places`). */
   at: Record<string, Quantity>;
   /** Sent with "confirm" and not yet received. */
   inTransit: Quantity;
 };
-/** The stock of every SKU that an expense of the shop project or a transfer ever moved, plus
+/** The stock of every SKU that an expense or a transfer ever moved, plus
  *  every Settings material and ingredient with a SKU: what came in less what went out, per
- *  place (`stockMoves`); a material's or an ingredient's figure at a branch is what its daily
+ *  place (`stockMoves`); a material's or an ingredient's figure anywhere but คลังกลาง is what its daily
  *  sheet leaves on `today`
  *  (`branchItem`). A balance may be negative. On a branch's copy only its own branch's figure is true:
  *  it holds nothing of the other places. */
 export function stockLines(db: Database, today: string): StockLine[] {
   const names = new Map(skuCatalogue(db).map((item) => [item.sku, item.name]));
+  const all = places(db.config);
   const lines = new Map<string, StockLine>();
   const line = (sku: string, materialId = "") => {
     const held = lines.get(sku);
@@ -624,7 +638,7 @@ export function stockLines(db: Database, today: string): StockLine[] {
       sku,
       name: names.get(sku) ?? "",
       materialId,
-      at: Object.fromEntries(places.map((place) => [place, zero])),
+      at: Object.fromEntries(all.map((place) => [place, zero])),
       inTransit: zero,
     };
     lines.set(sku, made);
@@ -632,9 +646,9 @@ export function stockLines(db: Database, today: string): StockLine[] {
   };
   for (const m of [...materialList(db), ...ingredientList(db.config)])
     if (m.sku) line(m.sku, m.id);
-  const { moves: all, transit: sent } = stockMoves(db);
+  const { moves: moved, transit: sent } = stockMoves(db);
   // A code an old ledger item still carries names nothing: no line of it.
-  const moves = all.filter((move) => isItemCode(db, move.sku));
+  const moves = moved.filter((move) => isItemCode(db, move.sku));
   const transit = sent.filter((e) => isItemCode(db, e.values.sku));
   // In date order, a day's set balance (`stockAdjust`) after its other moves: it holds.
   for (const move of moves.sort(byMoveOrder)) {
@@ -651,13 +665,14 @@ export function stockLines(db: Database, today: string): StockLine[] {
   }
   for (const made of lines.values())
     if (made.materialId)
-      for (const branch of branches)
-        made.at[branch] = branchItem(
-          db,
-          branch,
-          made.materialId,
-          today,
-        ).remaining;
+      for (const place of all)
+        if (place !== centralPlace)
+          made.at[place] = branchItem(
+            db,
+            place,
+            made.materialId,
+            today,
+          ).remaining;
   return [...lines.values()];
 }
 

@@ -9,7 +9,6 @@ import {
   NoteEditGrid,
   inlineFields,
   noteDraft,
-  shownFields,
 } from "@/components/organisms/shared/NoteEditFields";
 import {
   addedKeys,
@@ -148,10 +147,7 @@ export function NoteRow({
       {open && (
         <div className="flex animate-fade-in flex-col gap-3 px-5 pt-1 pb-5 max-md:px-4 md:pl-19">
           {editing && inline ? (
-            <NoteEditGrid
-              fields={shownFields(inline, edit.draft)}
-              edit={edit}
-            />
+            <NoteEditGrid fields={inline} edit={edit} />
           ) : (
             <NoteValues entry={e} ws={ws} />
           )}

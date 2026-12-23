@@ -79,11 +79,11 @@ describe("raw/cooked form boundaries", () => {
       core: true,
       options: [{ value: "meat-cooked", label: "CM-0001 · เนื้อรมควัน" }],
     });
-    expect(defaults("smokeOrder", seed.config)).toMatchObject({
+    expect(defaults("smokeOrder", seed)).toMatchObject({
       meatType: "meat",
       outputMeatType: "meat-cooked",
     });
-    expect(defaults("receive", seed.config)).toEqual({
+    expect(defaults("receive", seed)).toEqual({
       meatType: "meat-cooked",
     });
     const incomplete = mutate(

@@ -44,11 +44,17 @@ const saladaengSaved: [AccountId, "daily", Values] = [
   { "used.m1": "24", "used.m2": "24", "used.m4": "10", reporter: "น้องฝน" },
 ];
 
-const Stock = ({ account }: { account: AccountId }) => (
+const Stock = ({
+  account,
+  project,
+}: {
+  account: AccountId;
+  project?: string;
+}) => (
   <WithWorkspace account={account}>
     {(ws) => (
       <>
-        <OwnerStock ws={ws} />
+        <OwnerStock ws={ws} project={project} />
         <Composer ws={ws} />
       </>
     )}
@@ -66,16 +72,16 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: บนสุดคือมูลค่าและจำนวนวัสดุบรรจุภัณฑ์ที่ซื้อเข้า Project ช่องที่สามของแถวเดียวกันคือปุ่ม
+/** Owner: บนสุดคือมูลค่าและจำนวนวัสดุบรรจุภัณฑ์ที่ซื้อเข้าทั้งหมด ช่องที่สามของแถวเดียวกันคือปุ่ม
  *  「จัดสรรสินค้า」(สูงและกว้างเท่าการ์ดตัวเลข สี accent) เปิดฟอร์มจัดสรร · ถัดมาคือช่องค้นหากับตัวกรอง
  *  ประเภท · สถานะ · ที่เก็บ แล้วตารางเดียว แถวละรายการ (SKU): SKU · รายการ · รายละเอียด / สเปก ·
- *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · แก้ไข ·
+ *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · โปรเจกต์อื่นช่องละโปรเจกต์ · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · แก้ไข ·
  *  หัวตารางมีป้ายสถานะของแต่ละสาขา (บันทึกวันนี้แล้ว · <ผู้บันทึก> / รอบันทึกวันนี้) ·
  *  วัสดุของรายชื่อวัสดุขึ้นก่อน: ช่องของสาขาคือคงเหลือตามใบสต๊อกรายวัน พร้อมหน่วยของวัสดุนั้น ติดลบเป็นสีแดง
  *  ใต้ตัวเลขคือ Waste วันนี้กับสาเหตุ · ยอดล่าสุดที่ยกมาไม่มีข้อความใต้ตัวเลข ป้ายหัวตารางบอกแทน ·
  *  สถานะ: หมด / พร้อมใช้ / ยังไม่ตั้งยอด (สีเทา: ยังไม่มีสาขาใดตั้งยอดและยังไม่เคยมีรับเข้าหรือใช้ไป) · วัสดุที่ซื้อผ่าน Accounting ด้วยเป็นแถวเดียว มีทั้งคงเหลือและข้อมูลการซื้อ
- *  วัสดุที่ไม่เคยซื้อ ช่องการซื้อเป็น「—」· บรรจุภัณฑ์อื่นที่ซื้อเข้า Project: ยอดของแต่ละที่เป็นตัวเลขธรรมดา
- *  ติดลบเป็นสีแดง สถานะเป็น「—」· รายการที่ยกเลิกและที่ซื้อเข้าบริษัทส่วนกลางไม่ขึ้น ·
+ *  วัสดุที่ไม่เคยซื้อ ช่องการซื้อเป็น「—」· บรรจุภัณฑ์อื่นที่ซื้อเข้า: ยอดของแต่ละที่เป็นตัวเลขธรรมดา
+ *  ติดลบเป็นสีแดง สถานะเป็น「—」· รายการที่ยกเลิกไม่ขึ้น ·
  *  ท้ายตาราง: จำนวนแถวที่แสดง · ใต้ตารางคือ「Waste ย้อนหลัง 7 วัน」ของวัสดุ
  *  (ถุงกระดาษ ศาลาแดง 4 ถุง「ถุงเปียกน้ำ」) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ */
 export const Owner: Story = {
@@ -316,6 +322,73 @@ export const NegativeRemaining: Story = {
 /** จอ 390px: ตารางเหลือ รายการ ยอดของแต่ละที่ ระหว่างส่ง รวม และสถานะ (ไม่มี SKU ประเภท รายละเอียด
  *  และคอลัมน์การซื้อ) · ปุ่มจัดสรรเต็มความกว้างใต้การ์ดตัวเลข · ตารางเลื่อนในกรอบของตัวเอง หน้าไม่เลื่อนข้าง */
 export const Phone: Story = { ...phone };
+
+/** Inventory ของ Nerdnuea x Delivery: ช่องของสองสาขา ระหว่างส่ง และรวมของสองสาขา ไม่มีคลังกลางและ
+ *  โปรเจกต์อื่น · มูลค่าที่ซื้อเข้าเป็นของโปรเจกต์นี้ */
+export const Delivery: Story = {
+  args: { project: "nn-x-delivery" },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("columnheader", { name: "สาขาศาลาแดง" }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("columnheader", { name: /คลังกลาง|Paragon/ }),
+    ).toBeNull();
+    await expect(
+      canvas.getByRole("region", { name: "Waste ย้อนหลัง 7 วัน" }),
+    ).toBeVisible();
+  },
+};
+
+const paragonDb = mutate(
+  adjustStock(
+    sampleDb,
+    accountById("owner")!,
+    {
+      sku: materialList(sampleDb).find((m) => m.sku)!.sku,
+      place: "nn-x-prg",
+      qty: "40",
+      note: "นับจริง",
+    },
+    today(),
+  ),
+  accountById("owner")!,
+  "expense",
+  {
+    purpose: "project",
+    project: "nn-x-prg",
+    itemType: "วัสดุบรรจุภัณฑ์",
+    item: materialList(sampleDb).filter((m) => m.sku)[1].name,
+    qty: "60",
+    amount: "900",
+  },
+  "",
+  today(),
+);
+/** Inventory ของโปรเจกต์ที่ไม่มีสาขา: ช่องเดียวคือที่เก็บของโปรเจกต์ ไม่มีสถานะใบสต๊อก ระหว่างส่ง และ Waste ·
+ *  「จัดสรรสินค้า」เปิดฟอร์มที่ปลายทางเป็นโปรเจกต์นี้ */
+export const Paragon: Story = {
+  args: { project: "nn-x-prg" },
+  parameters: { db: paragonDb },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText("฿900.00")).toBeVisible();
+    await expect(
+      canvas.queryByRole("columnheader", { name: /คลังกลาง|สาขา|ระหว่างส่ง/ }),
+    ).toBeNull();
+    await expect(canvas.queryByText(/^Waste/)).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "จัดสรรสินค้า" }));
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByLabelText(
+        /คลังปลายทาง/,
+      ),
+    ).toHaveTextContent("Nerdnuea x Paragon");
+  },
+};
+export const ParagonPhone: Story = {
+  ...phone,
+  args: { project: "nn-x-prg" },
+  parameters: { ...phone.parameters, db: paragonDb },
+};
 
 /** จอ 1920px: ตารางเต็มความกว้างของหน้า */
 export const Wide: Story = { ...wide };

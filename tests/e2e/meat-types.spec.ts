@@ -28,12 +28,12 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   await signInAs(page, "owner");
 
   // A PO เนื้อ always asks its kind (a searchable choice), even of one kind.
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
   await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(1);
   await page.keyboard.press("Escape");
 
-  // รายการเนื้อ is on the project's Settings: the second of the three Settings.
+  // รายการเนื้อ is on the project's Settings.
   await openProjectSettings(page);
   const meats = region(page, "รายการเนื้อ");
   await meats.getByRole("button", { name: "เปิดรายการ" }).click();
@@ -71,7 +71,7 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   await expect(catalogue).toHaveCount(0);
 
   // A PO เนื้อ of each kind; the first kind is the default.
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   const po = async (kind: string | null, kg: string) => {
     await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
     await expect(popupTitle(page)).toHaveText("PO เนื้อ");
@@ -107,6 +107,7 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   // The page stays on the PO เนื้อ tab it was on (Lots 2026-12-18).
   await page.getByRole("radio", { name: /^PO รมควัน/ }).click();
   const lot = region(page, SO);
+  await page.getByRole("button", { name: SO, exact: true }).click();
   await expect(lot).toContainText("PO รมควัน · Chef House · วากิว");
 
   // The round offers only the PO เนื้อ of the Lot's kind.
@@ -122,7 +123,7 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   await save(page);
 
   // The central warehouse holds it by kind, ready to allocate.
-  await openPage(page, "Stock", true);
+  await openPage(page, "Stock");
   const raw = region(page, "เนื้อดิบ (กก.)");
   await expect(
     raw
@@ -161,8 +162,10 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("100 กก.");
   await expect(smoked.getByRole("cell").nth(3)).toContainText("0 กก.");
   await expect(smoked.getByRole("cell").nth(4)).toContainText("20 กก.");
-  await expect(smoked.getByRole("cell").nth(5)).toHaveText("—");
-  await expect(smoked.getByRole("cell").nth(6)).toHaveText("120 กก.");
+  // Nothing at Nerdnuea x Paragon, nothing on its way.
+  await expect(smoked.getByRole("cell").nth(5)).toContainText("0 กก.");
+  await expect(smoked.getByRole("cell").nth(6)).toHaveText("—");
+  await expect(smoked.getByRole("cell").nth(7)).toHaveText("120 กก.");
 
   // The branch's sheet has a row per kind: the วากิว came in, the เนื้อ did not. Sent with
   // 「เข้าสต๊อกสาขาทันที」 (the default), it is in by itself: nothing to confirm.

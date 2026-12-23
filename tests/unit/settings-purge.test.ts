@@ -157,7 +157,8 @@ describe("ลบถาวร: a deleted Settings row taken out of its list", () 
       day,
     );
     expect(materialList(purged).map((m) => m.sku)).not.toContain("MAT-0023");
-    expect(suppliers(d.config)).toHaveLength(2);
+    // Foodiva, สยามมีท and the Chef House a list saved without it still reads with.
+    expect(suppliers(d.config)).toHaveLength(3);
     expect(salesChannels(d.config)).toHaveLength(2);
   });
 

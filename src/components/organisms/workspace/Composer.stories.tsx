@@ -77,7 +77,7 @@ const Opened = ({
 );
 
 /** Two POs เนื้อ (500 and 600 kg) and a PO รมควัน of 1,000 kg, nothing sent yet: the
- *  dispatch form's lines. With `sent`, one round of 1,000 kg that Chef House received as 980. */
+ *  dispatch form's lines. With `sent`, one round of 1,000 kg that the smoker received as 980. */
 function poDb(sent = false): Database {
   const owner = accountById("owner")!;
   const date = today();
@@ -335,8 +335,8 @@ export const ParagonIncomeReopenDark: Story = {
   globals: { theme: "dark" },
 };
 
-/** PO เนื้อ: ช่อง「ผู้ขาย」เป็นรายการให้เลือก (ค้นหาได้) จาก「รายชื่อผู้ขาย」ใน Settings:
- *  Foodiva และสยามมีท เริ่มที่ Foodiva (รายแรก) · ฟาร์มเนื้อเหนือถูกลบแล้ว จึงไม่อยู่ในรายการ */
+/** PO เนื้อ: ช่อง「ผู้ขาย」เป็นรายการให้เลือก (ค้นหาได้) จาก「ผู้ขาย / ผู้ให้บริการ」ใน Settings:
+ *  Foodiva สยามมีท และ Chef House เริ่มที่ผู้ขายของ PO เนื้อใบล่าสุด (Foodiva) · ฟาร์มเนื้อเหนือถูกลบแล้ว จึงไม่อยู่ในรายการ */
 export const PurchaseSuppliers: Story = {
   args: { open: { kind: "purchase" } },
   parameters: {
@@ -360,6 +360,40 @@ export const PurchaseSuppliers: Story = {
       "",
       today(),
     ),
+  },
+};
+
+/** PO รมควัน:「ผู้ให้บริการ」เลือกจากรายชื่อเดียวกัน เริ่มที่โรงรมของ PO รมควันใบล่าสุด (สยามสโมค)
+ *  ไม่ใช่ Chef House */
+export const SmokeOrderVendor: Story = {
+  args: { open: { kind: "smokeOrder" } },
+  parameters: {
+    db: mutate(
+      mutate(
+        sampleDb,
+        accountById("owner")!,
+        "config",
+        {
+          suppliers: JSON.stringify([
+            { id: "foodiva", name: "Foodiva" },
+            { id: "chef-house", name: "Chef House" },
+            { id: "sup-smoke", name: "สยามสโมค" },
+          ]),
+        },
+        "",
+        today(),
+      ),
+      accountById("owner")!,
+      "smokeOrder",
+      { smoker: "สยามสโมค", rawKg: "10" },
+      "",
+      today(),
+    ),
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByLabelText(/^ผู้ให้บริการ/)).toHaveValue(
+      "สยามสโมค",
+    );
   },
 };
 
@@ -397,7 +431,7 @@ export const PaySupplier: Story = {
   },
 };
 
-/** แก้ไขการจ่ายเงิน: 「ก่อนจ่าย」 ไม่นับการจ่ายครั้งที่กำลังแก้ ยอดหลังจ่ายจึงเท่ากับยอดค้างจ่ายในหน้า Finance */
+/** แก้ไขการจ่ายเงิน: 「ก่อนจ่าย」 ไม่นับการจ่ายครั้งที่กำลังแก้ ยอดหลังจ่ายจึงเท่ากับยอดค้างจ่ายในหน้า Accounting */
 export const PayEdit: Story = {
   args: {
     open: {
@@ -416,7 +450,7 @@ export const ShortNote: Story = {
 };
 
 /** จัดสรรเนื้อรมควัน (ปุ่ม「จัดสรร」ของแถว Foodiva ในหน้า Stock ของ Owner): หัว popup บอกเลข PO รมควัน ·
- *  สาขาปลายทาง · น้ำหนัก (กก.) เริ่มที่คงเหลือที่ Foodiva · การรับของ (เข้าสต๊อกสาขาทันที / รอสาขายืนยันรับ) */
+ *  ปลายทาง (สาขาหรือโปรเจกต์) · น้ำหนัก (กก.) เริ่มที่คงเหลือที่ Foodiva · การรับของ (เข้าสต๊อกสาขาทันที / รอสาขายืนยันรับ) */
 export const MeatTransfer: Story = {
   args: {
     open: {
@@ -444,7 +478,7 @@ export const PooledMeatTransfer: Story = {
   parameters: { db: rawCookedStockDb(today()) },
 };
 
-/** ช่องหลักว่างทุกช่อง: Invoice Foodiva ยังไม่ได้จดอะไร บันทึกได้ และนับไว้ท้าย popup */
+/** ช่องหลักว่างทุกช่อง: Invoice เนื้อ ยังไม่ได้จดอะไร บันทึกได้ และนับไว้ท้าย popup */
 export const AllCoreEmpty: Story = { args: { open: { kind: "meatInvoice" } } };
 
 /** ส่งไปรม: น้ำหนักที่ส่งตั้งต้นเท่าที่ PO รมควันเหลือ (1,000 กก.) · กด 「เพิ่ม PO เนื้อ」
@@ -504,7 +538,7 @@ export const Smoked: Story = {
   parameters: { db: poDb(true) },
 };
 
-/** รับเนื้อที่ Chef House: พิมพ์น้ำหนักรับเพื่อดู ตรงกับตอนส่ง หรือ ±X กก. จากที่ส่ง */
+/** รับเนื้อที่โรงรมควัน: พิมพ์น้ำหนักรับเพื่อดู ตรงกับตอนส่ง หรือ ±X กก. จากที่ส่ง */
 export const CmReceive: Story = {
   args: { open: { kind: "cmReceive" } },
   parameters: { db: poDb(true) },
@@ -645,6 +679,7 @@ export const Edit: Story = {
  *  ช่องรายการเลือกได้จากวัสดุ (มีรหัส MAT-) และชื่อที่เคยจด (ไม่มีรหัส) · พิมพ์ชื่อวัสดุเห็นรหัสของวัสดุนั้น
  *  ทั้งใต้ช่องและในแถบขวา พิมพ์ 「กระดาษ A4」 หรือชื่อใหม่ไม่มีรหัส ·
  *  เลือก โปรเจกต์ แล้วช่อง Project ขึ้นมา (บริษัทส่วนกลาง ไม่มีช่องนี้) ·
+ *  คลัง: บริษัทส่วนกลางเป็นคลังกลาง โปรเจกต์ของร้านเลือกสาขา โปรเจกต์อื่นไม่มีช่องนี้ ·
  *  ที่มาเริ่มที่ 「เงินโอน」 ไม่มี 「เงินสดย่อย」 */
 export const Expense: Story = {
   args: {
@@ -661,7 +696,7 @@ export const Expense: Story = {
   },
 };
 
-/** ค่าใช้จ่ายของวัสดุ: ชื่อตรงกับวัสดุใน Settings ได้รหัสของวัสดุนั้น (MAT- · เดิม) ไม่ขยับสต๊อก */
+/** ค่าใช้จ่ายของวัสดุ: ชื่อตรงกับวัสดุใน Settings ได้รหัสของวัสดุนั้น (MAT- · เดิม) เข้าคลังกลาง */
 export const ExpenseOfMaterial: Story = {
   args: {
     open: {

@@ -5,6 +5,7 @@ import {
   jot,
   logRows,
   openBell,
+  delivery,
   openPage,
   openRow,
   pickDay,
@@ -121,7 +122,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await sale(page, "3500");
 
   await signInAs(page, "owner");
-  await openPage(page, "Finance");
+  await openPage(page, "Finance", delivery);
   await jot(page, "จ่ายเงิน");
   await fill(page, [/^หมวด/, "ขนส่ง"], [/^ยอดค้างชำระ \(บาท\)/, "400"]);
   await save(page);
@@ -159,7 +160,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
     [/^จำนวน/, "5"],
   );
   await save(page);
-  await openPage(page, "Lots");
+  await openPage(page, "Lots & Documents");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
   await expect(popupTitle(page)).toHaveText("PO เนื้อ");
   await fill(
