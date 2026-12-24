@@ -76,12 +76,24 @@ export async function openPage(page: Page, name: string, project?: string) {
   );
 }
 
-/** The Owner opens Nerdnuea x Delivery's Settings: its numbers and its lists of meat,
- *  products, ingredients and materials. */
-export async function openProjectSettings(page: Page) {
+/** The Owner opens Nerdnuea x Delivery's Settings at a group: 「ทั่วไป」 (its name and numbers),
+ *  「ขาย」 (products, finished goods) or 「สต๊อก」 (meat, ingredients, materials). Each section
+ *  of the group is a region of the page. */
+export async function openProjectSettings(
+  page: Page,
+  group: "ทั่วไป" | "ขาย" | "สต๊อก" = "ทั่วไป",
+) {
   await openPage(page, "Settings", delivery);
   await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/settings$/);
+  await page
+    .getByRole("navigation", { name: "หมวดการตั้งค่า" })
+    .getByRole("button", { name: group, exact: true })
+    .click();
 }
+
+/** A button of a section of Settings: 「แก้ไข」 (the whole table), 「บันทึก」, 「เพิ่ม…」. */
+export const press = (section: Locator, name: string) =>
+  section.getByRole("button", { name, exact: true }).click();
 
 /** A card or section of a page, by its accessible name. */
 export const region = (page: Page, name: string | RegExp) =>

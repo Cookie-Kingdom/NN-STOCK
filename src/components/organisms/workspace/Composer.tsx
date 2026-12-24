@@ -32,7 +32,7 @@ import {
   type Figure,
   type Figures,
 } from "@/components/organisms/shared/formParts";
-import { AddItemDialog } from "@/components/organisms/owner/MaterialsDialog";
+import { AddItemDialog } from "@/components/organisms/owner/AddItemDialog";
 import {
   lotLabel,
   noteAmount,
@@ -78,7 +78,7 @@ import {
   isProductKey,
   isRoundKind,
   productQty,
-  products,
+  soldItems,
   skuFor,
   ingredientType,
   skuName,
@@ -417,7 +417,13 @@ function NoteForm({
         values.itemType === ingredientType,
       );
       return sku ? { ...f, hint: isNew ? `ใหม่: ${sku}` : sku } : f;
-    });
+    })
+    // No product is not jotted while any has a count (as `mutate` lists them).
+    .map((f) =>
+      f.core && isProductKey(f.key) && counted(values)
+        ? { ...f, core: false }
+        : f,
+    );
   /** A sale's count fields, one per product: laid out as rows (`SaleRowsControl`). */
   const counts =
     kind === "sale" ? visible.filter((f) => isProductKey(f.key)) : [];
@@ -463,7 +469,7 @@ function NoteForm({
     ? giftFigures(
         typedPeople,
         // A product deleted in Settings only when the note holds some of it.
-        products(db.config).filter(
+        soldItems(db.config).filter(
           (p) => !p.removed || typedPeople.some((row) => productQty(p, row)),
         ),
       )
@@ -471,10 +477,7 @@ function NoteForm({
   const size = figures || shown.length > 8 ? "lg" : "md";
   // No rail while there is nothing to show in it (e.g. no round picked yet).
   const rail = figures?.rows.length || figures?.note ? figures : null;
-  // A sale's products are not jotted only when none has a count (as `mutate` lists them).
-  const core = visible.filter(
-    (f) => f.core && !(counts.includes(f) && counts.some((x) => values[x.key])),
-  );
+  const core = visible.filter((f) => f.core);
   const branch = by.branch ?? target?.branch;
   const preview =
     counts.length && branch
@@ -689,7 +692,11 @@ function NoteForm({
                 ? notes.reduce(
                     (a, row) =>
                       a +
-                      core.filter((f) => !(row[f.key] ?? values[f.key])).length,
+                      core.filter(
+                        (f) =>
+                          !(row[f.key] ?? values[f.key]) &&
+                          !(isProductKey(f.key) && counted(row)),
+                      ).length,
                     0,
                   )
                 : undefined
@@ -732,6 +739,10 @@ function NoteForm({
 const isGiftKey = (key: string) =>
   key === "influencer" || key === "shippingFee" || isProductKey(key);
 
+/** Any product of a sale or a gift has a count. */
+const counted = (values: Values) =>
+  Object.keys(values).some((key) => isProductKey(key) && values[key]);
+
 /** 「ตัวเลขสรุป」 of a gift-box form: the people typed so far and what they get in all. */
 function giftFigures(rows: Values[], list: Product[]): Figures {
   const fees = Money.sum(rows.map((row) => Money.of(Number(row.shippingFee))));
@@ -751,9 +762,8 @@ function giftFigures(rows: Values[], list: Product[]): Figures {
 }
 
 /** A gift-box form's people: rows of [name | a count per product | shipping fee | remove],
- *  the name on its own line below md. A row left wholly empty is not saved.
- *  shortcut: every count shares one line, so past three products the columns get narrow at
- *  390px; wrap them when a shop lists that many. */
+ *  the counts under the name, wrapping, below md or when there are too many for its line. A
+ *  row left wholly empty is not saved. */
 function GiftRowsControl({
   fields: rowFields,
   rows,
@@ -764,6 +774,57 @@ function GiftRowsControl({
   write: (next: Values[]) => void;
 }) {
   const hint = rowFields.find((f) => f.hint);
+  const [nameField, ...countFields] = rowFields;
+  const oneLine = countFields.length <= 4;
+  const input = (f: Field, row: Values, index: number) => {
+    const value = row[f.key] ?? "";
+    const name = f === nameField;
+    return (
+      <label
+        key={f.key}
+        onClick={controlOnly}
+        className={fieldClassName(false)}
+      >
+        {/* From md up the first row's labels head the columns. */}
+        <span className={cn(oneLine && index > 0 && "md:sr-only")}>
+          {f.label}
+          {f.unit && (
+            <Caption as="span" className="font-normal">
+              {" "}
+              ({f.unit})
+            </Caption>
+          )}
+        </span>
+        <Input
+          autoFocus={name}
+          data-autofocus={(name && index === 0) || undefined}
+          inputMode={
+            f.type === "number"
+              ? f.integer
+                ? "numeric"
+                : "decimal"
+              : undefined
+          }
+          autoComplete="off"
+          value={value}
+          className={cn(
+            !name && "text-right tabular-nums",
+            f.core &&
+              !value &&
+              !(isProductKey(f.key) && counted(row)) &&
+              "border-warning/60 bg-warning-subtle",
+          )}
+          onChange={(event) =>
+            write(
+              rows.map((r, i) =>
+                i === index ? { ...r, [f.key]: event.target.value } : r,
+              ),
+            )
+          }
+        />
+      </label>
+    );
+  };
   return (
     <div className="col-span-full flex flex-col gap-3">
       {rows.map((row, index) => (
@@ -771,58 +832,22 @@ function GiftRowsControl({
           key={index}
           role="group"
           aria-label={`คนที่ ${index + 1}`}
-          style={{ "--n": rowFields.length - 1 } as CSSProperties}
-          className="grid grid-cols-[repeat(var(--n),minmax(0,1fr))_auto] items-end gap-2 border-border max-md:not-first:border-t max-md:not-first:pt-3 md:grid-cols-[minmax(0,1fr)_repeat(var(--n),5.5rem)_auto]"
+          style={{ "--n": countFields.length } as CSSProperties}
+          className={cn(
+            "grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-border not-first:border-t not-first:pt-3",
+            oneLine &&
+              "md:grid-cols-[minmax(0,1fr)_repeat(var(--n),5.5rem)_auto] md:not-first:border-t-0 md:not-first:pt-0",
+          )}
         >
-          {rowFields.map((f) => {
-            const value = row[f.key] ?? "";
-            const name = f.key === "influencer";
-            return (
-              <label
-                key={f.key}
-                onClick={controlOnly}
-                className={fieldClassName(
-                  false,
-                  name ? "max-md:col-[1/-2]" : "max-md:order-last",
-                )}
-              >
-                {/* From md up the first row's labels head the columns. */}
-                <span className={cn(index > 0 && "md:sr-only")}>
-                  {f.label}
-                  {f.unit && (
-                    <Caption as="span" className="font-normal">
-                      {" "}
-                      ({f.unit})
-                    </Caption>
-                  )}
-                </span>
-                <Input
-                  autoFocus={name}
-                  data-autofocus={(name && index === 0) || undefined}
-                  inputMode={
-                    f.type === "number"
-                      ? f.integer
-                        ? "numeric"
-                        : "decimal"
-                      : undefined
-                  }
-                  autoComplete="off"
-                  value={value}
-                  className={cn(
-                    !name && "text-right tabular-nums",
-                    f.core && !value && "border-warning/60 bg-warning-subtle",
-                  )}
-                  onChange={(event) =>
-                    write(
-                      rows.map((r, i) =>
-                        i === index ? { ...r, [f.key]: event.target.value } : r,
-                      ),
-                    )
-                  }
-                />
-              </label>
-            );
-          })}
+          {input(nameField, row, index)}
+          <div
+            className={cn(
+              "order-last col-span-full grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] items-end gap-2",
+              oneLine && "md:contents",
+            )}
+          >
+            {countFields.map((f) => input(f, row, index))}
+          </div>
           <IconButton
             tone="danger"
             label={`ลบคนที่ ${index + 1}`}

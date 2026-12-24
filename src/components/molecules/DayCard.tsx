@@ -47,7 +47,9 @@ export function DayCard({
           {title}
         </h3>
         {aside && (
-          <div className="flex flex-wrap items-center gap-1.5">{aside}</div>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+            {aside}
+          </div>
         )}
       </div>
       {children}

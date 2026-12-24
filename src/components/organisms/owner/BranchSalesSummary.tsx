@@ -17,7 +17,7 @@ import { periodName } from "@/lib/period";
 import {
   branchSalesSummary,
   noBranch,
-  products,
+  soldItems,
   type Database,
 } from "@/lib/store";
 import { Quantity } from "@/lib/units";
@@ -43,7 +43,7 @@ export function BranchSalesSummary({
   const [date, setDate] = useState("");
   const [branch, setBranch] = useState("");
   const [product, setProduct] = useState("");
-  const list = products(db.config);
+  const list = soldItems(db.config);
   // One row per product a day's branch sold, in the products' order.
   const sales = branchSalesSummary(db, period, by).rows.flatMap((row) =>
     list

@@ -18,7 +18,7 @@ import {
   placeLabel,
   places,
   productKey,
-  products,
+  soldItems,
   projects,
   salesChannels,
   saleTotal,
@@ -163,12 +163,12 @@ const more = (...fields: Field[]): Field[] =>
 /** Fields under one titled section of a form laid out as its paper (`Field.section`). */
 const inSection = (section: string, ...fields: (Field | Field[])[]): Field[] =>
   fields.flat().map((field) => ({ ...field, section }));
-/** One count field per product of 「รายการสินค้า」 still on sale, in list order; only the first
+/** One count field per product or finished good (`soldItems`) still on sale, in list order; only the first
  *  is core. A stopped product (หยุดขาย) or one deleted in Settings has one only on a note that
  *  holds a count of it (`kept`). The sale form lays them out as rows, a product picked per row (the composer), and
  *  a sale lacks its products only when none has a count (`mutate`). */
 const productFields = (db: Database, kept: Values): Field[] => {
-  const list = products(db.config);
+  const list = soldItems(db.config);
   const offered = (product: Product) => !product.off && !product.removed;
   const first = list.find(offered);
   return list
@@ -255,12 +255,12 @@ export const dropFiltered = (list: Field[], values: Values, key: string) => {
   return next;
 };
 /** The units a 「หน่วยนับ」 field suggests (a material's, a product's): the usual ones, then
- *  every material's own. A typed one stands too. */
+ *  every material's and ingredient's own. A typed one stands too. */
 export const unitOptions = (db: Database) =>
   [
     ...new Set([
-      ...["ชิ้น", "กก.", "กรัม", "ถุง", "กล่อง", "แพ็ก", "ใบ", "ลิตร"],
-      ...materialList(db).map((m) => m.unit),
+      ...["ชิ้น", "กก.", "กรัม", "ถุง", "กล่อง", "แพ็ก", "หลอด", "ใบ", "ลิตร"],
+      ...[...materialList(db), ...ingredientList(db.config)].map((m) => m.unit),
     ]),
   ].map((value) => ({ value }));
 const note: Field = { key: "note", label: "หมายเหตุ", type: "textarea" };

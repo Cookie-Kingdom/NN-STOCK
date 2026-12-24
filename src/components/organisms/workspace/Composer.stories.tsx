@@ -8,6 +8,7 @@ import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
 import { latestDatabase, saveDatabase } from "@/lib/persistence";
 import {
+  finishedPrefix,
   ingredientList,
   liveEntries,
   materialList,
@@ -128,7 +129,7 @@ const dispatchOf = (kg1: string, kg2: string): Draft => {
 };
 
 /** The sample with 「รายการสินค้า」 of two products (a box of meat, a tube and two bags; a
- *  tube sold apart), มีนบุรี's stock as the sample has it, and a sale of both jotted today. */
+ *  tube sold apart) and two finished goods, มีนบุรี's stock as the sample has it, and a sale of both jotted today. */
 const productsDb = (() => {
   const branch = accountById("minburi")!;
   const date = today();
@@ -147,6 +148,11 @@ const productsDb = (() => {
           items: items(["meat", "120"], ["ing-chili", "1"], [bag, "2"]),
         },
         { id: "tube", name: "น้ำพริกหลอด", items: items(["ing-chili", "1"]) },
+      ]),
+      ingredientList: JSON.stringify([
+        ...JSON.parse(sampleDb.config.ingredientList),
+        { id: finishedPrefix + "a", name: "น้ำพริกกล่อง", unit: "กล่อง" },
+        { id: finishedPrefix + "b", name: "น้ำพริกขวด", unit: "ขวด" },
       ]),
     },
     "",
@@ -630,6 +636,12 @@ export const SaleBelowZero: Story = {
 export const PayBranch: Story = {
   args: { account: "saladaeng" },
   parameters: { db: dbFor("saladaeng") },
+};
+
+/** กล่องแจกเมื่อขายหลายอย่าง: จำนวนของแต่ละสินค้าและสินค้าสำเร็จรูปอยู่ใต้ชื่อ */
+export const GiftProducts: Story = {
+  args: { account: "minburi", open: { kind: "influencerBox" } },
+  parameters: productsStory,
 };
 
 /** กล่องแจก: จดได้หลายคนในฟอร์มเดียว แถวละคน ปุ่ม「เพิ่มอีกคน」เพิ่มแถว แถวที่ว่างทั้งแถวไม่ถูก

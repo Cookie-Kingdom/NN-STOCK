@@ -20,7 +20,7 @@ import {
   saleTotal,
   pieces,
   productKey,
-  products,
+  soldItems,
   materialList,
   lineMeatType,
   lotLines,
@@ -332,7 +332,7 @@ export function noteLine(db: Database, e: Entry): string {
   const n = (key: string, unit?: string) =>
     Quantity.of(Number(v[key]), unit).format({ signed: true });
   /** A sale's or a gift's count of each product: "12 กล่อง", by name once there are several. */
-  const list = products(db.config);
+  const list = soldItems(db.config);
   const sold = list
     .filter((p) => has(productKey(p.id)))
     .map((p) =>
@@ -660,7 +660,7 @@ export function noteAmount(
       ? { text: `+${saleMoney(db.config, e).sales.format()}`, tone: "in" }
       : null;
   if (e.kind === "influencerBox") {
-    const list = products(db.config);
+    const list = soldItems(db.config);
     return list.some((p) => has(productKey(p.id)))
       ? { text: pieces(list, v).format() }
       : null;

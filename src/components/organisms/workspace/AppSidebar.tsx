@@ -39,6 +39,10 @@ const rowClass =
   "flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-left text-label -outline-offset-2 transition-colors duration-(--motion-fast) ease-(--ease-standard)";
 const tabClass =
   "max-lg:min-h-14 max-lg:min-w-11 max-lg:flex-col max-lg:justify-center max-lg:gap-0.5 max-lg:rounded-none max-lg:px-0.5 max-lg:text-caption max-lg:font-medium";
+/** The heads of the projects: 「โปรเจกต์」 over them all, and each one's name on a band, as a
+ *  table's head is. */
+const projectsClass = "m-0 px-3 pb-1.5 text-body font-semibold";
+const projectClass = "bg-surface-head font-semibold text-text-primary";
 const idleClass = "text-text-secondary hover:bg-bg hover:text-text-primary";
 const openTabClass =
   "max-lg:bg-transparent max-lg:text-accent max-lg:shadow-[inset_0_3px_0_var(--color-accent)]";
@@ -182,8 +186,9 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
           <p
             key="projects"
             className={cn(
-              "m-0 px-3 pt-2.5 pb-1 text-caption text-text-secondary max-lg:hidden",
-              top.length > 0 && "mt-3",
+              projectsClass,
+              "max-lg:hidden",
+              top.length > 0 && "mt-3 border-t border-border pt-4",
             )}
           >
             โปรเจกต์
@@ -203,11 +208,12 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
               }
               className={cn(
                 rowClass,
-                "hover:bg-bg hover:text-text-primary max-lg:hidden",
+                projectClass,
+                "mt-1.5 hover:bg-surface-head/70 max-lg:hidden",
                 /* a folded section still says it holds the open page */
-                folded && items.some((item) => isOpen(item.id, item.project))
-                  ? "text-accent"
-                  : "text-text-secondary",
+                folded &&
+                  items.some((item) => isOpen(item.id, item.project)) &&
+                  "text-accent",
               )}
             >
               <Store size={18} aria-hidden className="flex-none" />
@@ -235,7 +241,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
             >
               <div
                 className={cn(
-                  "max-lg:contents lg:ml-5.25 lg:flex lg:min-h-0 lg:flex-col lg:gap-0.5 lg:overflow-hidden lg:border-l lg:border-border lg:pl-2 lg:transition-[visibility] lg:duration-(--motion-base)",
+                  "max-lg:contents lg:mt-1 lg:ml-5.25 lg:flex lg:min-h-0 lg:flex-col lg:gap-0.5 lg:overflow-hidden lg:border-l lg:border-border lg:pl-2 lg:transition-[visibility] lg:duration-(--motion-base)",
                   folded && "lg:invisible",
                 )}
               >
@@ -305,18 +311,21 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
               <p
                 aria-hidden
                 className={cn(
-                  "m-0 px-3 pt-2.5 pb-1 text-caption text-text-secondary",
-                  top.length > 0 && "mt-1",
+                  projectsClass,
+                  top.length > 0 && "mt-2 border-t border-border pt-3",
                 )}
               >
                 โปรเจกต์
               </p>
             )}
             {groups.map(({ slug, name, items }) => (
-              <div key={slug} role="group" aria-label={name}>
+              <div key={slug} role="group" aria-label={name} className="mb-1.5">
                 <p
                   aria-hidden
-                  className="m-0 flex min-h-9 items-center gap-3 px-3 text-label text-text-secondary"
+                  className={cn(
+                    projectClass,
+                    "m-0 mb-1 flex min-h-10 items-center gap-3 rounded-md px-3 text-label",
+                  )}
                 >
                   <Store size={18} className="flex-none" />
                   {name}

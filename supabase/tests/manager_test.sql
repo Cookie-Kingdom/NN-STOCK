@@ -132,6 +132,7 @@ declare
    [{"id":"v3","kind":"void","values":{"targetId":"a1"}},""],
    [{"id":"k1","kind":"config","values":{"materialList":"[{\"id\":\"mn\",\"code\":\"MAT-0060\",\"name\":\"ซองใส\",\"unit\":\"ซอง\"},{\"id\":\"mo\",\"code\":\"MAT-0061\",\"name\":\"ชื่อเดิม\",\"unit\":\"ชิ้น\"}]"}},""],
    [{"id":"k2","kind":"config","values":{"ingredientList":"[{\"id\":\"ing-a\",\"code\":\"ING-0001\",\"name\":\"เกลือ\",\"unit\":\"กก.\"}]"}},""],
+   [{"id":"k4","kind":"config","values":{"ingredientList":"[{\"id\":\"ing-pd-a\",\"code\":\"PD-0001\",\"name\":\"น้ำพริกกล่อง\",\"unit\":\"กล่อง\"}]"}},""],
    [{"id":"k10","kind":"config","values":{"materialList":"[{\"id\":\"mn\",\"code\":\"MAT-0060\",\"name\":\"ซองใส\",\"unit\":\"ซอง\"}]"}},"Settings row is already in use"],
    [{"id":"k11","kind":"config","values":{"materialList":"[{\"id\":\"mz\",\"code\":\"MAT-0060\",\"name\":\"ซองใส\",\"unit\":\"ซอง\"}]"}},"Settings row is already in use"],
    [{"id":"k12","kind":"config","values":{"materialList":"[{\"id\":\"mz\",\"code\":\"MAT-0062\",\"name\":\"ซองใส\",\"unit\":\"ซอง\"}]"}},"Settings row is already in use"],
@@ -166,6 +167,9 @@ declare
    [{"id":"k40","kind":"config","values":{"ingredientList":"[{\"id\":\"ing-n\",\"code\":\"MAT-0064\",\"name\":\"พริก\",\"unit\":\"กก.\"}]"}},"Settings row is not valid"],
    [{"id":"k41","kind":"config","values":{"ingredientList":"[{\"id\":\"ing-n\",\"code\":\"ING-0002\",\"name\":\"เกลือ\",\"unit\":\"กก.\"}]"}},"Settings row is already in use"],
    [{"id":"k42","kind":"config","values":{"ingredientList":"[{\"id\":\"ing-n\",\"code\":\"ING-0001\",\"name\":\"พริก\",\"unit\":\"กก.\"}]"}},"Settings row is already in use"],
+   [{"id":"k57","kind":"config","values":{"ingredientList":"[{\"id\":\"ing-pd-b\",\"code\":\"ING-0002\",\"name\":\"ซอส\",\"unit\":\"ขวด\"}]"}},"Settings row is not valid"],
+   [{"id":"k58","kind":"config","values":{"ingredientList":"[{\"id\":\"ing-n\",\"code\":\"PD-0002\",\"name\":\"ซอส\",\"unit\":\"ขวด\"}]"}},"Settings row is not valid"],
+   [{"id":"k59","kind":"config","values":{"ingredientList":"[{\"id\":\"ing-pd-b\",\"code\":\"PD-0001\",\"name\":\"ซอส\",\"unit\":\"ขวด\"}]"}},"Settings row is already in use"],
    [{"id":"k43","kind":"config","values":{"materialList":"[]"}},"Invalid application state"],
    [{"id":"k44","kind":"config","values":{"materialList":"{}"}},"Invalid application state"],
    [{"id":"k45","kind":"config","values":{"materialList":"[\"x\"]"}},"Invalid application state"],
@@ -187,7 +191,7 @@ declare
   v_lists constant jsonb := $lists$
   {"materialList":[{"id":"m1","code":"MAT-0001","name":"Bag","unit":"ถุง"},{"id":"m2","code":"MAT-0002","name":"ชื่อเดิม","unit":"ชิ้น"},{"id":"m3","code":"MAT-0003","name":"ลบแล้ว","unit":"ชิ้น","removed":"1"},
     {"id":"mn","code":"MAT-0060","name":"ซองใส","unit":"ซอง"},{"id":"mo","code":"MAT-0061","name":"ชื่อเดิม","unit":"ชิ้น"},{"id":"mf","code":"MAT-0063","name":"ที่ลบ","unit":""}],
-   "ingredientList":[{"id":"ing-a","code":"ING-0001","name":"เกลือ","unit":"กก."}]}
+   "ingredientList":[{"id":"ing-a","code":"ING-0001","name":"เกลือ","unit":"กก."},{"id":"ing-pd-a","code":"PD-0001","name":"น้ำพริกกล่อง","unit":"กล่อง"}]}
   $lists$::jsonb;
 begin
   create or replace function auth.uid() returns uuid language sql stable
@@ -238,7 +242,7 @@ begin
   end loop;
   select string_agg(e ->> 'id', ',' order by ord) into v_err from public.app_state,
     jsonb_array_elements(payload -> 'entries') with ordinality t(e, ord) where ord > jsonb_array_length(v_state -> 'entries');
-  if v_err <> 'a1,a2,a3,a4,a5,a6,e1,e2,v1,v2,v3,k1,k2,k3' then raise exception 'appended: %', v_err; end if;
+  if v_err <> 'a1,a2,a3,a4,a5,a6,e1,e2,v1,v2,v3,k1,k2,k4,k3' then raise exception 'appended: %', v_err; end if;
   select payload - 'entries' into v_seen from public.app_state;
   if v_seen #- '{config,materialList}' #- '{config,ingredientList}'
     is distinct from v_state - 'entries' #- '{config,materialList}' then

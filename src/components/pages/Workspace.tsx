@@ -10,17 +10,14 @@ import { FinancePage } from "@/components/organisms/owner/FinancePage";
 import { LotsPage } from "@/components/organisms/owner/LotsPage";
 import { OverviewPage } from "@/components/organisms/owner/OverviewPage";
 import { ProjectOverviewPage } from "@/components/organisms/owner/ProjectOverviewPage";
-import { ProjectConfigPage } from "@/components/organisms/owner/ProjectSettings";
 import { OwnerMeatStock } from "@/components/organisms/owner/OwnerMeatStock";
 import { OwnerStock } from "@/components/organisms/owner/OwnerStock";
-import {
-  ProjectSettingsPage,
-  SettingsPage,
-} from "@/components/organisms/owner/SettingsPage";
+import { SettingsPage } from "@/components/organisms/owner/SettingsPage";
 import { DailyLog } from "@/components/organisms/shared/DailyLog";
 import { useWorkspace } from "@/components/organisms/workspace/useWorkspace";
 import { WorkspaceShell } from "@/components/templates/WorkspaceShell";
 import type { Account } from "@/lib/accounts";
+import { shopProject } from "@/lib/store";
 type Props = { ws: ReturnType<typeof useWorkspace> };
 const ProjectOverview = ({ ws }: Props) => (
   <ProjectOverviewPage ws={ws} project={ws.project} />
@@ -33,6 +30,14 @@ const ProjectMeatStock = ({ ws }: Props) => (
 );
 const ProjectStock = ({ ws }: Props) => (
   <OwnerStock ws={ws} project={ws.project} />
+);
+const OtherProjectSettings = ({ ws }: Props) => (
+  <SettingsPage ws={ws} project={ws.project} />
+);
+
+/** Nerdnuea x Delivery's: its tab is its own, so `ws.project` is empty there. */
+const ShopSettings = ({ ws }: Props) => (
+  <SettingsPage ws={ws} project={shopProject} />
 );
 
 /** The one workspace of every account: the shell, and the page of the tab in view. Which
@@ -54,9 +59,9 @@ export function Workspace({ account }: { account: Account }) {
     projectFinance: ProjectFinance,
     projectMeatStock: ProjectMeatStock,
     projectStock: ProjectStock,
-    projectConfig: ProjectConfigPage,
+    projectConfig: OtherProjectSettings,
     accounting: AccountingPage,
-    projectSettings: ProjectSettingsPage,
+    projectSettings: ShopSettings,
     settings: SettingsPage,
   }[ws.tab];
   return (

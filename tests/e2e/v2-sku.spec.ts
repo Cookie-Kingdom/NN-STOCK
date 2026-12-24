@@ -5,6 +5,7 @@ import {
   jot,
   openPage,
   openProjectSettings,
+  press,
   popup,
   region,
   save,
@@ -37,9 +38,9 @@ const stockRow = (card: Locator, item: string) =>
     .getByRole("row", { name: new RegExp(`^((MAT|RM|ING)-\\d+ )?${item}`) })
     .getByRole("cell");
 
-for (const [kind, title, name, code, confirmTitle] of [
-  ["material", "รายชื่อวัสดุ", "กล่องบรรจุ", "MAT-0001", "ลบวัสดุ"],
-  ["ingredient", "รายชื่อวัตถุดิบ", "ข้าวเหนียวดิบ", "ING-0001", "ลบวัตถุดิบ"],
+for (const [kind, title, name, code] of [
+  ["material", "รายการวัสดุ", "กล่องบรรจุ", "MAT-0001"],
+  ["ingredient", "รายการวัตถุดิบ", "ข้าวเหนียวดิบ", "ING-0001"],
 ] as const) {
   test(`${title}: cancelling deletion keeps the row; confirming hides it after reload without purging its code`, async ({
     page,
@@ -54,33 +55,28 @@ for (const [kind, title, name, code, confirmTitle] of [
       await expect(ledgerRows(page)).toContainText([`${name}${code}`]);
     }
 
-    const list = page.getByRole("dialog", { name: title, exact: true });
+    const list = region(page, title);
     const row = list
       .getByRole("row")
       .filter({ has: page.getByRole("cell", { name: code, exact: true }) });
     const openList = async () => {
-      await openProjectSettings(page);
-      await region(page, title)
-        .getByRole("button", { name: "เปิดรายการ", exact: true })
-        .click();
-      await list.getByRole("searchbox").fill(code);
+      await openProjectSettings(page, "สต๊อก");
+      // A short list has no search.
+      if (kind === "material") await list.getByRole("searchbox").fill(code);
     };
     await openList();
-    await row.getByRole("button", { name: `ลบ ${name}`, exact: true }).click();
-    const confirm = page.getByRole("dialog", {
-      name: confirmTitle,
-      exact: true,
-    });
-    await expect(confirm).toContainText(name);
-    await confirm.getByRole("button", { name: "ยกเลิก", exact: true }).click();
-    await expect(confirm).toHaveCount(0);
+    await press(list, "แก้ไข");
+    await press(row, `ลบ ${name}`);
+    await expect(row).toContainText("ลบเมื่อบันทึก");
+    await press(list, "ยกเลิก");
     await expect(row).toContainText(name);
     await page.reload();
     await openList();
     await expect(row).toContainText(name);
-    await row.getByRole("button", { name: `ลบ ${name}`, exact: true }).click();
-    await confirm.getByRole("button", { name: "ยืนยัน", exact: true }).click();
-    await expect(toast(page, `ลบแล้ว: ${name}`)).toBeVisible();
+    await press(list, "แก้ไข");
+    await press(row, `ลบ ${name}`);
+    await press(list, "บันทึก");
+    await expect(toast(page, `บันทึกแล้ว: ${title}`)).toBeVisible();
     await expect(row).toHaveCount(0);
     await page.reload();
     await openList();
@@ -91,10 +87,6 @@ for (const [kind, title, name, code, confirmTitle] of [
       row.getByRole("button", { name: `กู้คืน ${name}`, exact: true }),
     ).toBeVisible();
     if (kind === "ingredient") {
-      await list
-        .getByRole("button", { name: "ปิด", exact: true })
-        .last()
-        .click();
       await openPage(page, "Accounting");
       await expect(ledgerRows(page)).toContainText([`${name}${code}`]);
     }
@@ -136,28 +128,18 @@ test("V2-LED-03 V2-LED-04 a material renamed in Settings keeps its code, and its
   await save(page);
   await expect(ledgerRows(page)).toContainText(["กล่องบรรจุMAT-0001"]);
 
-  await openProjectSettings(page);
-  const materials = region(page, "รายชื่อวัสดุ");
-  const list = page.getByRole("dialog", { name: "รายชื่อวัสดุ" });
-  await materials.getByRole("button", { name: "เปิดรายการ" }).click();
+  await openProjectSettings(page, "สต๊อก");
+  const list = region(page, "รายการวัสดุ");
   await list.getByRole("searchbox").fill("mat-0001");
-  await list
-    .getByRole("button", { name: "แก้ไข กล่องบรรจุ", exact: true })
-    .click();
-  const name = list.getByRole("textbox", { name: "ชื่อวัสดุ MAT-0001" });
-  const saveList = () =>
-    list
-      .getByRole("button", { name: "บันทึก กล่องบรรจุ", exact: true })
-      .click();
+  await press(list, "แก้ไข");
+  const name = list.getByLabel("ชื่อวัสดุ กล่องบรรจุ", { exact: true });
   // A name another material goes by is refused.
   await name.fill("ซองเนื้อ");
-  await saveList();
+  await press(list, "บันทึก");
   await expect(list).toContainText("มีรายการนี้อยู่แล้ว");
   await name.fill("กล่องพิมพ์ลายใหม่");
-  await saveList();
-  await expect(toast(page, "บันทึกแล้ว: กล่องพิมพ์ลายใหม่")).toBeVisible();
-  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
-  await expect(list).toHaveCount(0);
+  await press(list, "บันทึก");
+  await expect(toast(page, "บันทึกแล้ว: รายการวัสดุ")).toBeVisible();
 
   // The row jotted under the old name, and the form: the new name, the same code.
   await openPage(page, "Accounting");
@@ -175,80 +157,45 @@ test("V2-LED-03 a material added in Settings gets the next code when the list is
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openProjectSettings(page);
-  // The list is a popup: searched, ten rows at a time.
-  const materials = region(page, "รายชื่อวัสดุ");
-  await expect(materials).toContainText("ทั้งหมด 23 รายการ");
-  const list = popup(page);
-  const openList = () =>
-    materials.getByRole("button", { name: "เปิดรายการ" }).click();
-  const named = (code: string) =>
-    list.getByRole("textbox", { name: `ชื่อวัสดุ ${code}` });
-  await openList();
+  await openProjectSettings(page, "สต๊อก");
+  // Searched, ten rows a page (and the head).
+  const list = region(page, "รายการวัสดุ");
+  const search = list.getByRole("searchbox");
   await expect(list.getByRole("row")).toHaveCount(11);
-  await expect(
-    list.getByRole("button", { name: /^ดูเพิ่มเติม/ }),
-  ).toBeVisible();
-  await list.getByRole("searchbox").fill("mat-0023");
+  await search.fill("mat-0023");
   await expect(list.getByRole("row")).toHaveCount(2);
-  await list
-    .getByRole("button", { name: "แก้ไข ถุงหิ้วพลาสติกใส 12x20", exact: true })
-    .click();
-  await expect(named("MAT-0023")).toHaveValue("ถุงหิ้วพลาสติกใส 12x20");
-  await expect(list.getByLabel("หน่วยนับ ถุงหิ้วพลาสติกใส 12x20")).toHaveValue(
-    "ห่อ",
-  );
-  await list
-    .getByRole("button", { name: "ยกเลิก ถุงหิ้วพลาสติกใส 12x20", exact: true })
-    .click();
-  await list.getByRole("button", { name: "เพิ่มวัสดุ" }).click();
-  // No number until the save, and none to type; the new row stays in view of any search.
-  await expect(list.getByRole("row").nth(1)).toContainText("รอบันทึก");
-  await named("ใหม่").fill("เทปปิดกล่อง");
-  await list.getByLabel("หน่วยนับ วัสดุใหม่").fill("ม้วน");
-  await list
-    .getByRole("button", { name: "บันทึก เทปปิดกล่อง", exact: true })
-    .click();
-  await expect(toast(page, "บันทึกแล้ว: เทปปิดกล่อง")).toBeVisible();
+  await expect(
+    list.getByRole("row", { name: /^MAT-0023 ถุงหิ้วพลาสติกใส 12x20/ }),
+  ).toContainText("ห่อ");
+  // No number until the save, and none to type: the new row is the last, on the last page.
+  await press(list, "เพิ่มวัสดุ");
+  await list.getByLabel("ชื่อวัสดุ ใหม่").fill("เทปปิดกล่อง");
+  await list.getByLabel("หน่วยนับ ใหม่").fill("ม้วน");
+  await press(list, "บันทึก");
+  await expect(
+    list.getByRole("row", { name: /^MAT-0024 เทปปิดกล่อง/ }),
+  ).toContainText("ม้วน");
   // A rename keeps the code.
-  await list.getByRole("searchbox").fill("mat-0001");
+  await search.fill("mat-0001");
+  await press(list, "แก้ไข");
   await list
-    .getByRole("button", { name: "แก้ไข กล่องบรรจุ", exact: true })
-    .click();
-  await named("MAT-0001").fill("กล่องพิมพ์ลายใหม่");
-  await list
-    .getByRole("button", { name: "บันทึก กล่องบรรจุ", exact: true })
-    .click();
-  await expect(toast(page, "บันทึกแล้ว: กล่องพิมพ์ลายใหม่")).toBeVisible();
-  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
-  await expect(list).toHaveCount(0);
-  await expect(materials).toContainText("ทั้งหมด 24 รายการ");
-  await openList();
-  await list.getByRole("searchbox").fill("mat-0024");
-  await list
-    .getByRole("button", { name: "แก้ไข เทปปิดกล่อง", exact: true })
-    .click();
-  await expect(named("MAT-0024")).toHaveValue("เทปปิดกล่อง");
-  await list
-    .getByRole("button", { name: "ยกเลิก เทปปิดกล่อง", exact: true })
-    .click();
-  await list.getByRole("searchbox").fill("mat-0001");
-  await list
-    .getByRole("button", { name: "แก้ไข กล่องพิมพ์ลายใหม่", exact: true })
-    .click();
-  await expect(named("MAT-0001")).toHaveValue("กล่องพิมพ์ลายใหม่");
-  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
+    .getByLabel("ชื่อวัสดุ กล่องบรรจุ", { exact: true })
+    .fill("กล่องพิมพ์ลายใหม่");
+  await press(list, "บันทึก");
+  await expect(
+    list.getByRole("row", { name: /^MAT-0001 กล่องพิมพ์ลายใหม่/ }),
+  ).toBeVisible();
 
   // Inventory lists it under its code, and an expense naming it takes that code.
   await openPage(page, "Inventory");
   const stock = region(page, "รายการทั้งหมด");
   // The table draws its first rows: the search brings these two up.
-  const search = page.getByRole("main").getByRole("searchbox");
-  await search.fill("เทปปิดกล่อง");
+  const find = page.getByRole("main").getByRole("searchbox");
+  await find.fill("เทปปิดกล่อง");
   await expect(
     stock.getByRole("row", { name: /^MAT-0024 เทปปิดกล่อง/ }),
   ).toBeVisible();
-  await search.fill("กล่องพิมพ์ลายใหม่");
+  await find.fill("กล่องพิมพ์ลายใหม่");
   await expect(
     stock.getByRole("row", { name: /^MAT-0001 กล่องพิมพ์ลายใหม่/ }),
   ).toBeVisible();
@@ -259,7 +206,7 @@ test("V2-LED-03 a material added in Settings gets the next code when the list is
   await expect(form(page)).toBeVisible();
 });
 
-test("V2-LED-03 an expense of type วัตถุดิบ adds the item to 「รายชื่อวัตถุดิบ」 under the next ING code, and it is a row of the branches' Stock sheet", async ({
+test("V2-LED-03 an expense of type วัตถุดิบ adds the item to 「รายการวัตถุดิบ」 under the next ING code, and it is a row of the branches' Stock sheet", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -278,10 +225,10 @@ test("V2-LED-03 an expense of type วัตถุดิบ adds the item to 「
   await save(page);
 
   // Settings lists it, apart from the materials.
-  await openProjectSettings(page);
-  await expect(region(page, "รายชื่อวัตถุดิบ")).toContainText(
-    "ทั้งหมด 1 รายการ",
-  );
+  await openProjectSettings(page, "สต๊อก");
+  await expect(
+    region(page, "รายการวัตถุดิบ").getByRole("row", { name: /^ING-0001/ }),
+  ).toContainText("ข้าวเหนียวดิบ");
 
   // A branch's Stock sheet has its row after the meat, and takes some in.
   await signInAs(page, "minburi");

@@ -1,583 +1,253 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { denseSettingsDb, rawCookedDb } from "../../../../.storybook/fixtures";
-import { expect, within } from "storybook/test";
-import { Caption } from "@/components/atoms/Text";
+import { within } from "storybook/test";
+import type { Canvas } from "storybook/internal/types";
 import {
   WithWorkspace,
   dbFor,
   phone,
-  wide,
   sampleDb,
+  wide,
 } from "@/components/organisms/workspace/storyWorkspace";
+import { WorkspaceShell } from "@/components/templates/WorkspaceShell";
 import { accountById, type AccountId } from "@/lib/accounts";
-import { fields } from "@/lib/forms";
 import { today } from "@/lib/format";
-import { mutate } from "@/lib/store";
-import { SettingsPage } from "./SettingsPage";
+import {
+  finishedPrefix,
+  ingredientList,
+  meatTypes,
+  mutate,
+  projects,
+  shopProject,
+} from "@/lib/store";
+import { denseSettingsDb, rawCookedDb } from "../../../../.storybook/fixtures";
+import { SettingsPage, type SettingsSection } from "./SettingsPage";
 
-/** The page, and under it what the sale form now asks for: a channel added above shows here. */
-const Settings = ({
-  project = false,
-  account = "owner",
-}: {
-  project?: boolean;
-  account?: AccountId;
-}) => (
-  <WithWorkspace account={account}>
-    {(ws) => (
-      <div className="flex flex-col gap-4">
-        <SettingsPage ws={ws} project={project} />
-        <Caption data-testid="sale-fields">
-          ช่องของฟอร์มยอดขายตอนนี้:{" "}
-          {fields("sale", ws.db, ws.account)
-            .map((f) => f.label)
-            .join(" · ")}
-        </Caption>
-      </div>
-    )}
-  </WithWorkspace>
-);
+/** The sample with raw and cooked meat, ingredients, finished goods, two products (one with
+ *  its own LINE MAN price), and one deleted project. */
+const db = (() => {
+  const base = rawCookedDb(today());
+  return mutate(
+    base,
+    accountById("owner")!,
+    "config",
+    {
+      ingredientList: JSON.stringify([
+        ...ingredientList(sampleDb.config),
+        { id: finishedPrefix + "a", name: "น้ำพริกกล่อง", unit: "กล่อง" },
+        { id: finishedPrefix + "b", name: "น้ำพริกขวด", unit: "ขวด" },
+      ]),
+      products: JSON.stringify([
+        {
+          id: "box",
+          name: "กล่องมาตรฐาน",
+          items: [
+            {
+              id: meatTypes(base.config).find((m) => m.stage === "cooked")!.id,
+              qty: "120",
+            },
+            { id: "m1", qty: "1" },
+            { id: "m2", qty: "2" },
+          ],
+        },
+        { id: "p1", name: "น้ำพริกหลอด", unit: "หลอด", items: [] },
+      ]),
+      productMoney: JSON.stringify([
+        { id: "box", price: "350", cost: "25", prices: { lineMan: "380" } },
+        { id: "p1", price: "30", cost: "12" },
+        { id: finishedPrefix + "a", price: "59" },
+      ]),
+      projects: JSON.stringify([
+        ...projects(base.config),
+        { name: "งานทดลอง", slug: "trial", removed: "1" },
+      ]),
+    },
+    "",
+    today(),
+  );
+})();
 
+type Args = { account?: AccountId; project: string; start?: SettingsSection };
+const at = (project: string, role = "owner") => ({
+  nextjs: {
+    navigation: {
+      pathname: `/${role}/${project ? `${project}/` : ""}settings`,
+    },
+  },
+});
 const meta = {
   title: "Organisms/Owner/SettingsPage",
-  component: Settings,
   tags: ["!autodocs"],
-  parameters: { db: sampleDb },
-} satisfies Meta<typeof Settings>;
-
+  parameters: { db, layout: "fullscreen", ...at(shopProject) },
+  args: { project: shopProject },
+  argTypes: {
+    account: { table: { disable: true } },
+    project: { table: { disable: true } },
+    start: { table: { disable: true } },
+  },
+  render: ({ account = "owner", project, start }: Args) => (
+    <WithWorkspace account={account}>
+      {(ws) => (
+        <WorkspaceShell ws={ws}>
+          <SettingsPage ws={ws} project={project} start={start} />
+        </WorkspaceShell>
+      )}
+    </WithWorkspace>
+  ),
+} satisfies Meta<Args>;
 export default meta;
 type Story = StoryObj<typeof meta>;
-type PlayContext = Parameters<NonNullable<Story["play"]>>[0];
-const openList = async (
-  canvas: PlayContext["canvas"],
-  userEvent: PlayContext["userEvent"],
-  name: string,
-) =>
-  userEvent.click(
-    within(await canvas.findByRole("region", { name })).getByRole("button", {
-      name: "เปิดรายการ",
-    }),
-  );
 
-/** Stable RM/CM codes and explicit stages; new product components offer cooked meat. */
-export const RawCookedMeats: Story = {
-  args: { project: true },
-  parameters: { db: rawCookedDb(today()) },
-};
-export const AddCookedMeat: Story = {
-  ...RawCookedMeats,
-  play: async ({ canvas, canvasElement, userEvent }) => {
-    await openList(canvas, userEvent, "รายการเนื้อ");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "เพิ่มชนิดเนื้อ" }),
-    );
-    await userEvent.type(
-      await canvas.findByRole("textbox", { name: "ชนิดเนื้อ ใหม่" }),
-      "เนื้อปรุงสุกใหม่",
-    );
-    await userEvent.click(
-      await canvas.findByRole("combobox", { name: "ประเภทเนื้อใหม่" }),
-    );
-    await userEvent.click(
-      await canvas.findByRole("option", { name: "เนื้อปรุงสุก (CM)" }),
-    );
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "บันทึก เนื้อปรุงสุกใหม่" }),
-    );
-    // The stage is fixed once saved: a popup asks first.
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await body.findByRole("button", { name: "ยืนยัน" }));
-    await expect(
-      await canvas.findByText("CM-0002", { exact: true }),
-    ).toBeVisible();
-  },
-};
-
-export const AddCookedProduct: Story = {
-  ...RawCookedMeats,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการสินค้า");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "เพิ่มสินค้า" }),
-    );
-  },
-};
-
-/** หน้า Settings ของร้าน (/owner/settings): ช่องทางขาย หมวดจ่ายเงิน และ
- *  ข้อมูลเอกสาร · ส่วนของโปรเจกต์อยู่ที่ story「Project」
- *  ตาราง (ช่องทางขาย หมวดจ่ายเงิน) แก้ในแถว: กดไอคอน「แก้ไข」ท้ายแถว
- *  ข้อความในแถวกลายเป็นช่องพิมพ์ แล้ว「✓ บันทึก」(หรือ Enter) /「✕ ยกเลิก」(หรือ Esc)
- *  แก้ได้ทีละแถว ค่าที่เว็บไม่รับ เช่น ชื่อว่างหรือ GP ติดลบ ขึ้นข้อความสีแดงใต้ปุ่มของแถวนั้น ·
- *  ข้อมูลเอกสาร (มีโลโก้) ยังแก้ทั้งส่วนด้วยปุ่ม「แก้ไข」บนหัวส่วน
- *  เพิ่มช่องทางขายแล้วบรรทัดล่างสุดมีช่องยอดขายของช่องทางนั้นเพิ่ม ·
- *  「รายชื่อวัสดุ」(หน้า Settings ของโปรเจกต์): จำนวนวัสดุ กด「เปิดรายการ」เพื่อดูและแก้ใน popup
- *  (MaterialsDialog) */
-export const Default: Story = {};
-
-/** หน้า Settings ของโปรเจกต์ (/owner/nn-x-delivery/settings): ตัวเลขสำหรับคำนวณ
- *  รายการเนื้อ (คอลัมน์รหัส RM-0001) รายการสินค้า รายชื่อวัตถุดิบ (2 รายการ) และรายชื่อวัสดุ ·
- *  「รายการสินค้า」: แถวละสินค้า ชื่อ ส่วนประกอบในบรรทัดเดียวใต้ชื่อ ราคา และต้นทุนอื่น ·
- *  ไอคอน「แก้ไข」ท้ายแถวเปิด popup (ชื่อ หน่วยนับ ราคาแยกช่องทาง ส่วนประกอบ และหยุดขาย) · ยังไม่เคยตั้งจะมี「กล่องมาตรฐาน」รายการเดียว「ยังไม่ตั้งส่วนประกอบ」
- *  ราคาและต้นทุนอื่นมาจากค่าเดิม (350 / 25 บาท) · บรรทัดล่างสุดคือช่องของฟอร์มยอดขาย:
- *  สินค้าละช่อง */
-export const Project: Story = { args: { project: true } };
-
-/** 「รายการเนื้อ」มีสองชนิด: เนื้อ (RM-0001) และวากิว · ใบพาย (RM-0002) · ฟอร์ม PO เนื้อ, PO รมควัน
- *  และรับเนื้อเข้าสาขามีช่อง「ชนิดเนื้อ」 ใบสต๊อกหน้า Stock ของสาขามีแถวละชนิด และส่วนประกอบของ
- *  สินค้าเลือกเนื้อแต่ละชนิดเป็นกรัมได้ */
-export const MeatTypes: Story = {
-  args: { project: true },
-  parameters: {
-    db: mutate(
-      sampleDb,
-      accountById("owner")!,
-      "config",
-      {
-        meatTypes: JSON.stringify([
-          { id: "meat", name: "เนื้อ" },
-          { id: "meat-wagyu", name: "วากิว · ใบพาย" },
-        ]),
-      },
-      "",
-      today(),
-    ),
-  },
-};
-
-/** สาขาเพิ่มรายการในใบสต๊อกของตัวเอง (ถุงซิปล็อก · ห่อ): นับรวมใน「รายชื่อวัสดุ」และอยู่ใน
- *  popup พร้อม SKU และหน่วยนับ */
-export const BranchAddedMaterial: Story = {
-  args: { project: true },
-  parameters: {
-    db: mutate(
-      sampleDb,
-      accountById("saladaeng")!,
-      "stockItem",
-      { id: "", name: "ถุงซิปล็อก", unit: "ห่อ" },
-      "",
-      today(),
-    ),
-  },
-};
-
-/** กด「เปิดรายการ」ของ「รายชื่อวัสดุ」: popup มีช่องค้นหา ปุ่ม「เพิ่มวัสดุ」แถวละช่องชื่อและช่อง
- *  「หน่วยนับ」แสดงทีละ 10 แถว */
-export const EditMaterials: Story = {
-  args: { project: true },
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
-      within(
-        await canvas.findByRole("region", { name: "รายชื่อวัสดุ" }),
-      ).getByRole("button", { name: "เปิดรายการ" }),
-    ),
-};
-
-/** กด「เปิดรายการ」ของ「รายชื่อวัตถุดิบ」: popup แบบเดียวกับรายชื่อวัสดุ คอลัมน์「รหัส」
- *  (ING-0001 ข้าวเหนียวดิบ · กก., ING-0002 น้ำพริก · หลอด) ปุ่ม「เพิ่มวัตถุดิบ」 */
-export const EditIngredients: Story = {
-  args: { project: true },
-  play: async ({ canvas, userEvent }) =>
-    userEvent.click(
-      within(
-        await canvas.findByRole("region", { name: "รายชื่อวัตถุดิบ" }),
-      ).getByRole("button", { name: "เปิดรายการ" }),
-    ),
-};
-
-/** Settings ของโปรเจกต์ มีสินค้าสองรายการ: กล่องมาตรฐาน (เนื้อ 120 กรัม · น้ำพริก 1 หลอด ·
- *  กล่องบรรจุ 1 · ซองเนื้อ 2) และน้ำพริกหลอด (หน่วยนับ「หลอด」 น้ำพริก 1 หลอด ราคา 30
- *  ต้นทุนอื่น 12 ต่อหลอด) ·
- *  ฟอร์มยอดขายมีช่อง「น้ำพริกหลอด」เพิ่ม */
-export const Products: Story = {
-  args: { project: true },
-  parameters: {
-    db: mutate(
-      sampleDb,
-      accountById("owner")!,
-      "config",
-      {
-        products: JSON.stringify([
-          {
-            id: "box",
-            name: "กล่องมาตรฐาน",
-            items: [
-              { id: "meat", qty: "120" },
-              { id: "ing-chili", qty: "1" },
-              { id: "m1", qty: "1" },
-              { id: "m2", qty: "2" },
-            ],
-          },
-          {
-            id: "p1",
-            name: "น้ำพริกหลอด",
-            unit: "หลอด",
-            items: [{ id: "ing-chili", qty: "1" }],
-          },
-        ]),
-        productMoney: JSON.stringify([
-          { id: "box", price: "350", cost: "25" },
-          { id: "p1", price: "30", cost: "12" },
-        ]),
-      },
-      "",
-      today(),
-    ),
-  },
-};
-
-const channelKey = "sales.grab";
-/** Products แล้วเพิ่มช่องทางขาย Grab · กล่องมาตรฐานตั้งราคา Grab 380 (ราคาขาย 350) ·
- *  น้ำพริกหลอด「หยุดขาย」: มีป้ายข้างชื่อ และไม่มีช่องในฟอร์มยอดขาย (บรรทัดล่างสุด) ·
- *  รหัสสินค้า PRD-0001 / PRD-0002 อยู่ข้างชื่อ · คอลัมน์ราคาบอกเฉพาะช่องทางที่ราคาต่างจากราคาขาย */
-export const StoppedAndChannelPrices: Story = {
-  args: { project: true },
-  parameters: {
-    db: mutate(
-      Products.parameters!.db,
-      accountById("owner")!,
-      "config",
-      {
-        salesChannels: JSON.stringify([
-          { key: "lineMan", name: "LINE MAN", gp: "10" },
-          { key: channelKey, name: "Grab", gp: "30" },
-        ]),
-        products: JSON.stringify([
-          {
-            id: "box",
-            name: "กล่องมาตรฐาน",
-            items: [
-              { id: "meat", qty: "120" },
-              { id: "ing-chili", qty: "1" },
-            ],
-          },
-          {
-            id: "p1",
-            name: "น้ำพริกหลอด",
-            unit: "หลอด",
-            off: true,
-            items: [{ id: "ing-chili", qty: "1" }],
-          },
-        ]),
-        productMoney: JSON.stringify([
-          {
-            id: "box",
-            price: "350",
-            cost: "25",
-            prices: { lineMan: "350", [channelKey]: "380" },
-          },
-          { id: "p1", price: "30", cost: "12" },
-        ]),
-      },
-      "",
-      today(),
-    ),
-  },
-};
-
-/** popup ของสินค้าที่มีรหัส: บรรทัด「รหัสสินค้า PRD-0001」(แก้ไม่ได้) และ「ราคาขายแยกตามช่องทางขาย」
- *  ช่องละช่องทาง ช่องที่เว้นว่างขึ้นราคาขายเป็นตัวจาง */
-export const EditChannelPrices: Story = {
-  ...StoppedAndChannelPrices,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการสินค้า");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
-    );
-  },
-};
-
-/** popup ของสินค้าที่หยุดขาย:「หยุดขาย」ติ๊กอยู่ เอาออกแล้วบันทึกเพื่อกลับมาขาย ·
- *  กด「ลบสินค้า」ข้อความยืนยันบอกว่าสินค้าจะหายจากรายการและฟอร์มใหม่ แต่ยอดที่เคยจดยังนับ */
-export const EditStoppedProduct: Story = {
-  ...StoppedAndChannelPrices,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการสินค้า");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข น้ำพริกหลอด" }),
-    );
-  },
-};
-
-/** ทุกแถวที่ลบได้มีปุ่ม「แก้ไข」ปุ่มเลื่อนขึ้น / ลง และ「ลบ」ท้ายแถว ·
- *  วากิว · ใบพาย และน้ำพริกหลอดถูกลบแล้ว: ไม่อยู่ในรายการ และไม่มีช่องในฟอร์มยอดขาย
- *  (บรรทัดล่างสุด) แต่ยังอยู่ใน config จึงนับยอดที่เคยจดตามเดิม */
-export const RemovedRows: Story = {
-  args: { project: true },
-  parameters: {
-    db: mutate(
-      mutate(
-        MeatTypes.parameters!.db,
-        accountById("owner")!,
-        "config",
-        {
-          meatTypes: JSON.stringify([
-            { id: "meat", name: "เนื้อ" },
-            { id: "meat-wagyu", name: "วากิว · ใบพาย", removed: "1" },
-            { id: "meat-kobe", name: "โกเบ · สันใน" },
-          ]),
-        },
-        "",
-        today(),
-      ),
-      accountById("owner")!,
-      "config",
-      {
-        products: JSON.stringify([
-          ...JSON.parse(Products.parameters!.db.config.products).slice(0, 1),
-          {
-            ...JSON.parse(Products.parameters!.db.config.products)[1],
-            removed: true,
-          },
-          { id: "p2", name: "ข้าวเหนียวกล่อง", items: [] },
-        ]),
-      },
-      "",
-      today(),
-    ),
-  },
-};
-
-/** กด「ลบ」ของสินค้า: popup กลางจอถามก่อนหนึ่งครั้ง「ลบ「ข้าวเหนียวกล่อง」? จะหายจากรายการและ
- *  ฟอร์มใหม่ ส่วนยอดที่เคยจดยังนับตามเดิม」พร้อม「ยกเลิก」/「ยืนยัน」 (`ConfirmDialog`) */
-export const ConfirmRemove: Story = {
-  ...RemovedRows,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการสินค้า");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "ลบ ข้าวเหนียวกล่อง" }),
-    );
-  },
-};
-
-/** 「รายการเนื้อ」กด「แสดงรายการที่ลบ (1)」: วากิว · ใบพาย กลับมาพร้อมป้าย「ลบแล้ว」
- *  「กู้คืน」และ「ลบถาวร」 · แถวที่ยังมีบันทึกใช้อยู่ (เช่นสินค้าที่มียอดขาย) ปุ่ม「ลบถาวร」กดไม่ได้
- *  ชี้ค้างดูเหตุผล */
-export const ShowRemovedRows: Story = {
-  ...RemovedRows,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการเนื้อ");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: /แสดงรายการที่ลบ/ }),
-    );
-  },
-};
-
-/** กด「ลบถาวร」ของวากิว · ใบพาย: popup ถามยืนยัน「รายการนี้จะหายจากรายการไปเลย กู้คืนไม่ได้อีก」
- *  พร้อม「ยกเลิก」/「ยืนยัน」 · ยืนยันแล้วแถวหาย รหัสของแถวว่างให้ชนิดถัดไปใช้ */
-export const ConfirmPurge: Story = {
-  ...RemovedRows,
-  play: async (context) => {
-    await ShowRemovedRows.play!(context);
-    await context.userEvent.click(
-      await context.canvas.findByRole("button", {
-        name: "ลบถาวร วากิว · ใบพาย",
-      }),
-    );
-  },
-};
-
-/** แก้ชื่อ โกเบ · สันใน เป็น「วากิว · ใบพาย」(ชื่อของแถวที่ลบไว้): ใต้ปุ่มของแถวขึ้น
- *  「มีรายการนี้อยู่แล้ว (ลบไว้ กู้คืนได้)」ทันที ✓ ไม่บันทึก · ชื่อของแถวที่ยังอยู่:
- *  「มีรายการนี้อยู่แล้ว」 */
-export const DuplicateName: Story = {
-  ...RemovedRows,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการเนื้อ");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข โกเบ · สันใน" }),
-    );
-    const input = await canvas.findByDisplayValue("โกเบ · สันใน");
-    await userEvent.clear(input);
-    await userEvent.type(input, "วากิว · ใบพาย");
-  },
-};
-
-/** จอ 390px: popup ราคาแยกช่องทาง */
-export const PhoneEditChannelPrices: Story = {
-  ...EditChannelPrices,
-  globals: phone.globals,
-  parameters: {
-    ...phone.parameters,
-    ...StoppedAndChannelPrices.parameters,
-  },
-};
-
-/** กดดินสอท้ายแถวสินค้า: popup แก้ชื่อ ราคา ต้นทุนอื่น และส่วนประกอบ (แถวละรายการ จำนวนพร้อมหน่วย ปุ่ม「ลบ」)
- *  dropdown「เพิ่มส่วนประกอบ」มีเฉพาะรายการที่ยังไม่อยู่ในสินค้า · พิมพ์ตัวอักษรหรือเลขติดลบแล้วกด
- *  「บันทึก」ขึ้นข้อความสีแดงเหนือปุ่ม */
+/** Settings ของ Nerdnuea x Delivery ในกรอบแอปจริง: กดปุ่มกลุ่มเพื่อสลับกลุ่ม แต่ละส่วนเรียงจากบนลงล่าง */
+export const Project: Story = { args: { start: "finished" } };
+/** ค่าที่ตั้งไว้ บรรทัดละค่า จัดกลุ่มตามเรื่อง */
+export const Numbers: Story = { args: { start: "numbers" } };
+export const Products: Story = { args: { start: "products" } };
+/** หน้าแก้สินค้า: ราคาแยกช่องทาง ต้นทุนอื่น และส่วนประกอบ */
 export const EditProduct: Story = {
-  ...Products,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการสินค้า");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
-    );
-  },
+  args: { start: "products" },
+  play: (context) => openFirst!(context),
 };
-
-/** กดชื่อสินค้าที่เพิ่มเอง: มีปุ่ม「ลบสินค้า」 · หน่วยนับที่พิมพ์ไว้「หลอด」อยู่ในช่อง และป้าย
- *  「ราคาขายต่อหลอด」「ต้นทุนอื่นต่อหลอด」「ส่วนประกอบต่อ 1 หลอด」ใช้หน่วยนั้น */
-export const EditAddedProduct: Story = {
-  ...Products,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการสินค้า");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข น้ำพริกหลอด" }),
-    );
-  },
-};
-
-/** กด「เพิ่มสินค้า」: popup ว่าง ยังไม่มีส่วนประกอบ */
+/** หน้าว่างของสินค้าใหม่ */
 export const AddProduct: Story = {
-  args: { project: true },
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการสินค้า");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "เพิ่มสินค้า" }),
-    );
-  },
+  args: { start: "products" },
+  play: async ({ canvas, userEvent }) =>
+    userEvent.click(await canvas.findByRole("button", { name: "เพิ่มสินค้า" })),
 };
-
-/** จอ 390px มีสินค้าสองรายการ */
-export const PhoneProducts: Story = {
-  ...Products,
-  parameters: { ...phone.parameters, ...Products.parameters },
-};
-
-/** เปิดรายการเนื้อแล้วแสดงแถวที่ลบไว้ พร้อมปุ่มกู้คืนและลบถาวร */
-export const ShowRemoved: Story = { ...ShowRemovedRows };
-
-/** กด「แก้ไข」ของสินค้า: ชื่อ ราคา และต้นทุนอื่นเป็นช่องพิมพ์ในแถว */
-export const EditProductRow: Story = {
-  ...Products,
-  play: async ({ canvas, userEvent }) => {
-    await openList(canvas, userEvent, "รายการสินค้า");
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }),
-    );
-  },
-};
-
-/** จอ 390px */
-export const Phone: Story = { ...phone };
-
-/** จอ 1920px: ส่วนต่าง ๆ เรียงสองคอลัมน์ */
-export const Wide: Story = { ...wide };
-
-/** More than three rows in every list; long names stay inside their preview. */
-export const DenseCompany: Story = {
+/** ชื่อยาวและรายการเยอะทุกส่วน */
+export const Dense: Story = {
+  args: { start: "meats" },
   parameters: { db: denseSettingsDb(today()) },
 };
-export const DenseProject: Story = {
-  ...DenseCompany,
-  args: { project: true },
+/** รายการยาว: มีช่องค้นหา */
+export const Materials: Story = { args: { start: "materials" } };
+/** The section a story is about: the others of its group are on the page too. */
+const part = async (canvas: Canvas, name: string) =>
+  within(await canvas.findByRole("region", { name }));
+const openFirst: Story["play"] = async ({ canvas, userEvent }) => {
+  await userEvent.click(
+    (await canvas.findAllByRole("button", { name: /^รายละเอียด / }))[0],
+  );
 };
-export const PhoneDenseProject: Story = {
-  ...DenseProject,
-  globals: phone.globals,
-  parameters: { ...phone.parameters, ...DenseProject.parameters },
+const names: Partial<Record<SettingsSection, string>> = {
+  products: "รายการสินค้า",
+  finished: "รายการสินค้าสำเร็จรูป",
+  meats: "รายการเนื้อ",
+  materials: "รายการวัสดุ",
+  header: "ข้อมูลเอกสาร",
 };
-export const DarkDenseProject: Story = {
-  ...DenseProject,
-  globals: { theme: "dark" },
+const openTable: Story["play"] = async ({ canvas, userEvent, args }) =>
+  userEvent.click(
+    (await part(canvas, names[args.start!]!)).getByRole("button", {
+      name: "แก้ไข",
+    }),
+  );
+/** กด「แก้ไข」: ทุกแถวแก้ได้พร้อมกัน ปุ่มลบอยู่ท้ายแถว และหัวตารางเหลือ「ยกเลิก」「บันทึก」 */
+export const EditingRow: Story = {
+  args: { start: "finished" },
+  play: openTable,
 };
-export const DarkDenseCompany: Story = {
-  ...DenseCompany,
-  globals: { theme: "dark" },
+export const EditingMeats: Story = {
+  args: { start: "meats" },
+  play: openTable,
 };
-
-/** Preview stays at three rows; the modal holds all rows and discards an unsaved edit. */
-export const BoundedPreview: Story = {
-  ...DenseCompany,
-  play: async ({ canvas, userEvent }) => {
-    const card = within(
-      await canvas.findByRole("region", { name: "ช่องทางขาย" }),
+/** รายการสินค้าในโหมดแก้ไข: แก้เฉพาะที่ตารางแสดง ส่วนที่เหลืออยู่ในหน้ารายละเอียด */
+export const EditingProducts: Story = {
+  args: { start: "products" },
+  play: openTable,
+};
+/** แถวที่กดลบ: ยังอยู่จนกว่าจะบันทึก และเลิกลบได้ */
+export const MarkedToDelete: Story = {
+  args: { start: "materials" },
+  play: async (context) => {
+    await openTable!(context);
+    await context.userEvent.click(
+      (await part(context.canvas, "รายการวัสดุ")).getAllByRole("button", {
+        name: /^ลบ /,
+      })[1],
     );
-    await expect(card.getAllByRole("listitem")).toHaveLength(3);
-    await expect(
-      getComputedStyle(card.getAllByRole("listitem")[0]).webkitLineClamp,
-    ).toBe("2");
-    await expect(card.getByText(/ทั้งหมด 7 รายการ/)).toBeVisible();
-    await expect(card.getByText(/อีก 4 รายการ/)).toBeVisible();
-    await expect(card.queryByText("ช่องทางทดสอบ 6")).not.toBeInTheDocument();
-    await openList(canvas, userEvent, "ช่องทางขาย");
-    let dialog = within(
-      await canvas.findByRole("dialog", { name: "ช่องทางขาย" }),
-    );
-    await expect(dialog.getAllByRole("row")).toHaveLength(8);
-    await expect(
-      dialog.getByText("ช่องทางทดสอบ 6", { exact: true }),
-    ).toBeVisible();
-    await userEvent.click(
-      dialog.getByRole("button", { name: "แก้ไข LINE MAN" }),
-    );
-    await userEvent.clear(
-      dialog.getByRole("textbox", { name: "ชื่อ LINE MAN" }),
-    );
-    await userEvent.type(
-      dialog.getByRole("textbox", { name: "ชื่อ LINE MAN" }),
-      "ยังไม่บันทึก",
-    );
-    await userEvent.click(dialog.getByRole("button", { name: /^ปิด$/ }));
-    await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
-    await openList(canvas, userEvent, "ช่องทางขาย");
-    dialog = within(await canvas.findByRole("dialog", { name: "ช่องทางขาย" }));
-    await expect(dialog.queryByRole("textbox")).not.toBeInTheDocument();
-    await expect(dialog.getByText("LINE MAN", { exact: true })).toBeVisible();
   },
 };
-export const PhoneBoundedPreview: Story = {
-  ...BoundedPreview,
-  globals: phone.globals,
-  parameters: { ...phone.parameters, ...BoundedPreview.parameters },
+/** ชื่อซ้ำ: บอกทันทีตอนพิมพ์ */
+export const DuplicateName: Story = {
+  args: { start: "finished" },
+  play: async (context) => {
+    await openTable!(context);
+    const input = await context.canvas.findByDisplayValue("น้ำพริกกล่อง");
+    await context.userEvent.clear(input);
+    await context.userEvent.type(input, "น้ำพริกขวด");
+  },
 };
-
-/** 「ข้อมูลเอกสาร」 with an address saved in parts (2026-12-11 to 12-16): the card reads it as
- *  one line with its prefixes (แขวง / เขต in Bangkok); 「แก้ไข」 opens it as that line in one box. */
-export const EditDocumentInfo: Story = {
-  parameters: {
-    db: mutate(
-      sampleDb,
-      { role: "owner" },
-      "config",
-      {
-        companyAddress: JSON.stringify({
-          house: "295/87",
-          moo: "5",
-          soi: "รามอินทรา 119/1",
-          subdistrict: "มีนบุรี",
-          district: "มีนบุรี",
-          province: "กรุงเทพมหานคร",
-          postcode: "10510",
-        }),
-      },
-      "",
-      today(),
+/** เพิ่มชนิดเนื้อ: แถวใหม่เปิดท้ายรายการ */
+export const AddingRow: Story = {
+  args: { start: "meats" },
+  play: async ({ canvas, userEvent }) =>
+    userEvent.click(
+      await canvas.findByRole("button", { name: "เพิ่มชนิดเนื้อ" }),
     ),
-  },
-  play: async ({ canvas, userEvent }) => {
-    const line =
-      "295/87 หมู่ 5 ซอยรามอินทรา 119/1 แขวงมีนบุรี เขตมีนบุรี กรุงเทพมหานคร 10510";
-    const card = await canvas.findByRole("region", { name: "ข้อมูลเอกสาร" });
-    await expect(card.textContent).toContain(line);
-    await userEvent.click(within(card).getByRole("button", { name: "แก้ไข" }));
-    await expect(
-      within(card).getByRole("textbox", { name: "ที่อยู่" }),
-    ).toHaveValue(line);
-  },
 };
-
-/** Manager: เฉพาะรายชื่อวัตถุดิบและรายชื่อวัสดุ เปิดดูและเพิ่มได้ รายการเดิมไม่มีปุ่ม */
+/** จัดลำดับ: ทุกแถวเป็นปุ่มเลื่อน */
+export const Ordering: Story = {
+  args: { start: "meats" },
+  play: async ({ canvas, userEvent }) =>
+    userEvent.click(
+      (await part(canvas, "รายการเนื้อ")).getByRole("button", {
+        name: "จัดลำดับ",
+      }),
+    ),
+};
+/** Settings กลางของบริษัท */
+export const Company: Story = {
+  args: { project: "", start: "channels" },
+  parameters: at(""),
+};
+export const CompanyDocuments: Story = {
+  args: { project: "", start: "header" },
+  parameters: at(""),
+};
+export const EditingDocuments: Story = {
+  ...CompanyDocuments,
+  play: openTable,
+};
+export const RemovedProjects: Story = {
+  args: { project: "", start: "removed" },
+  parameters: at(""),
+};
+/** โปรเจกต์อื่น: มีส่วนเดียว จึงไม่มีปุ่มกลุ่ม */
+export const OtherProject: Story = {
+  args: { project: "nn-x-prg" },
+  parameters: at("nn-x-prg"),
+};
+/** Manager: เห็นเฉพาะรายการที่เพิ่มได้ ไม่มีแก้หรือลบ */
 export const Manager: Story = {
-  args: { project: true, account: "manager" },
-  parameters: { db: dbFor("manager") },
-  play: async ({ canvas, userEvent }) => {
-    const open = canvas.getAllByRole("button", { name: "เปิดรายการ" });
-    await expect(open).toHaveLength(2);
-    await userEvent.click(open[1]);
-    await canvas.findByRole("button", { name: "เพิ่มวัสดุ" });
-    await expect(
-      canvas.queryByRole("button", { name: /แก้ไข|ลบ|เลื่อน/ }),
-    ).toBeNull();
-  },
+  args: { account: "manager", start: "finished" },
+  parameters: { db: dbFor("manager", db), ...at(shopProject, "manager") },
 };
+/** ข้อมูลตัวอย่างเดิม ยังไม่มีสินค้าสำเร็จรูป */
+export const EmptyList: Story = {
+  args: { start: "finished" },
+  parameters: { db: sampleDb },
+};
+export const Dark: Story = {
+  args: { start: "products" },
+  globals: { theme: "dark" },
+};
+export const Wide: Story = {
+  args: { start: "materials" },
+  globals: wide.globals,
+  parameters: wide.parameters,
+};
+/** มือถือ: ปุ่มกลุ่มอยู่บนสุด */
+export const PhoneIndex: Story = {
+  globals: phone.globals,
+  parameters: phone.parameters,
+};
+export const PhoneSection: Story = {
+  ...PhoneIndex,
+  args: { start: "finished" },
+};
+export const PhoneEditing: Story = { ...PhoneIndex, ...EditingRow };
+export const PhoneNumbers: Story = {
+  ...PhoneIndex,
+  args: { start: "numbers" },
+};
+export const PhoneProduct: Story = { ...PhoneIndex, ...EditProduct };

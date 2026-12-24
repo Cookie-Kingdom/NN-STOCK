@@ -33,6 +33,7 @@ import {
   isNoteKind,
   isProductKey,
   productMoney,
+  isFinishedItem,
   salesChannels,
   projects,
   newProjectSlug,
@@ -68,6 +69,7 @@ import {
   type NoteKind,
   type Values,
   foodivaPlace,
+  ingredientCode,
   centralPlace,
 } from "./model";
 import {
@@ -549,9 +551,9 @@ function noteValues(
     v.chiliAddons = kept.chiliAddons;
   if (kind === "sale" && kept[legacySale.key])
     v[legacySale.key] = kept[legacySale.key];
-  // A sale's products are rows of one list: none is not jotted while any has a count.
+  // The products of a sale or a gift are one list: none is not jotted while any has a count.
   if (
-    kind === "sale" &&
+    (kind === "sale" || kind === "influencerBox") &&
     Object.keys(v).some((key) => isProductKey(key) && v[key])
   ) {
     const at = missing.findIndex(isProductKey);
@@ -972,17 +974,18 @@ function checkConfig(v: Values, before: Values) {
       rows && once(rows.map((row) => row.id)),
       `${label}: อ่านรายการไม่ได้`,
     );
-    assert(
-      figures(
-        rows.flatMap((row) => [
+    for (const row of rows)
+      assert(
+        figures([
           row.price,
           row.cost,
           // A price per sales channel, by the channel's key.
           ...Object.values(row.prices ?? {}),
         ]),
-      ),
-      `${label}: ราคาและต้นทุน${figure}`,
-    );
+        isFinishedItem(row.id)
+          ? `ราคาขาย${figure}`
+          : `${label}: ราคาและต้นทุน${figure}`,
+      );
     // The prices only: `cost` is a cost per piece, which may be finer.
     for (const row of rows) {
       const was = productMoney(before, row.id);
@@ -1168,18 +1171,17 @@ const lastMaterialCode = (db: Database, sent: string[] = []) =>
 /** An item name as matched: trimmed, case-insensitive (as `skuFor` matches it). */
 const norm = (name = "") => name.trim().toLowerCase();
 /** The rows of a `key` list being saved, each with its code: the one its id has now (whatever
- *  is sent), else the next `prefix` one past the highest held now (`lastCode`). */
+ *  is sent), else the next of its prefix, one past the highest held now (`lastCode`). */
 function withCodes(
   db: Database,
   key: "meatTypes" | "ingredientList",
-  prefix: string,
   json: string,
   had: { id: string; code: string }[],
 ): Values[] {
   const codes = new Map(had.map((row) => [row.id, row.code]));
   const rows = JSON.parse(json) as Values[];
   const highs = new Map(
-    [prefix, ...(key === "meatTypes" ? ["RM", "CM"] : [])].map((p) => [
+    (key === "meatTypes" ? ["RM", "CM"] : ["ING", "PD"]).map((p) => [
       p,
       Math.max(
         lastCode(db, key, p),
@@ -1194,7 +1196,12 @@ function withCodes(
         ? meatTypes(db.config).find((type) => type.id === row.id)?.stage
         : "") ||
       (row.code?.startsWith("CM-") ? "cooked" : "raw");
-    const p = key === "meatTypes" ? (stage === "cooked" ? "CM" : "RM") : prefix;
+    const p =
+      key === "meatTypes"
+        ? stage === "cooked"
+          ? "CM"
+          : "RM"
+        : ingredientCode(row.id);
     const high = (highs.get(p) ?? 0) + 1;
     const code = codes.get(row.id) || codeText(p, high);
     if (!codes.get(row.id)) highs.set(p, high);
@@ -1757,14 +1764,13 @@ export function mutate(
     // A kind of meat and an ingredient keep their code; a row with none gets the next.
     if (v.meatTypes !== undefined)
       v.meatTypes = JSON.stringify(
-        withCodes(db, "meatTypes", "RM", v.meatTypes, meatTypes(db.config)),
+        withCodes(db, "meatTypes", v.meatTypes, meatTypes(db.config)),
       );
     if (v.ingredientList !== undefined)
       v.ingredientList = JSON.stringify(
         withCodes(
           db,
           "ingredientList",
-          "ING",
           v.ingredientList,
           ingredientList(db.config).map((i) => ({ ...i, code: i.sku })),
         ).map(({ id, code, name, unit, removed }) => ({

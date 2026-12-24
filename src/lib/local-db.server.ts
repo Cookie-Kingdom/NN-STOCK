@@ -20,6 +20,7 @@ import {
   type Entry,
   type EntryKind,
   type Values,
+  ingredientCode,
 } from "./store";
 
 type AppStateRow = { payload: Database; revision: number };
@@ -338,7 +339,6 @@ function appendCatalogueRows(log: Database, key: string, json: string): Values {
     log.config[list] ?? (list === "ingredientList" ? "[]" : undefined),
   );
   if (!rows) fail("The Owner must save this list in Settings first");
-  const prefix = list === "materialList" ? "MAT" : "ING";
   const materials = list === "materialList";
   const notes = log.entries.filter((e) => materials && e.kind === "stockItem");
   const name = (text = "") => text.trim().toLowerCase();
@@ -351,7 +351,9 @@ function appendCatalogueRows(log: Database, key: string, json: string): Values {
       fail("Invalid application state");
     if (
       !rowIds[list].test(row.id) ||
-      !new RegExp(`^${prefix}-(\\d{4}|[1-9]\\d{4,8})$`).test(row.code) ||
+      !new RegExp(
+        `^${materials ? "MAT" : ingredientCode(row.id)}-(\\d{4}|[1-9]\\d{4,8})$`,
+      ).test(row.code) ||
       !row.name ||
       row.name !== row.name.trim()
     )

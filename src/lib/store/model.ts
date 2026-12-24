@@ -845,6 +845,15 @@ export const meatTypeName = (config: Values, id: string) =>
 export const isIngredientItem = (id: string) => id.startsWith("ing-");
 /** The ประเภทสินค้า of an Accounting `expense` that buys an ingredient. */
 export const ingredientType = "วัตถุดิบ";
+/** A finished good (PD-, 「รายชื่อสินค้าสำเร็จรูป」: chili paste): a row of `ingredientList` told
+ *  apart by its id, so it is bought, moved, scoped and put on the Stock sheet as an ingredient
+ *  is. Sold and given away too, beside the products of 「รายการสินค้า」 (`soldItems`). */
+export const finishedPrefix = "ing-pd-";
+export const isFinishedItem = (id: string) => id.startsWith(finishedPrefix);
+export const finishedType = "สินค้าสำเร็จรูป";
+/** The code prefix of an `ingredientList` row. */
+export const ingredientCode = (id: string) =>
+  isFinishedItem(id) ? "PD" : "ING";
 export const ingredientList = (config: Values): Material[] =>
   list(config, "ingredientList")
     .filter((row) => isIngredientItem(String(row?.id ?? "")))
@@ -920,6 +929,22 @@ export const products = (config: Values): Product[] => {
         },
       ];
 };
+/** Everything a `sale` or an `influencerBox` note counts: the products, then the finished goods,
+ *  each as a product made of nothing (its cost is not known). */
+export const soldItems = (config: Values): Product[] => [
+  ...products(config),
+  ...ingredientList(config)
+    .filter((item) => isFinishedItem(item.id))
+    .map((item) => ({
+      id: item.id,
+      code: item.sku,
+      name: item.name,
+      unit: item.unit,
+      off: false,
+      removed: !!item.removed,
+      items: new Map<string, number>(),
+    })),
+];
 /** The value of a `sale` or an `influencerBox` note that holds its count of a product: the
  *  box's stays `boxes`, where every note saved before the list has it. */
 export const productKey = (id: string) =>
@@ -928,7 +953,7 @@ export const isProductKey = (key: string) =>
   key === "boxes" || key.startsWith("product.");
 export const productQty = (product: Product, values: Values) =>
   Number(values[productKey(product.id)]) || 0;
-/** The pieces of a `sale` or an `influencerBox` note, over every product of `list` (a product
+/** The pieces of a `sale` or an `influencerBox` note, over every one of `list` (`soldItems`; a product
  *  deleted in Settings included: it is still in the list, `removed`). */
 export const pieces = (list: Product[], values: Values) =>
   Quantity.of(
@@ -938,18 +963,20 @@ export const pieces = (list: Product[], values: Values) =>
 /** The word pieces are counted in: the product's own unit while it is the only one. */
 export const pieceUnit = (list: Product[]) =>
   list.length > 1 ? "ชิ้น" : (list[0]?.unit ?? "กล่อง");
+/** The rows of `config.productMoney`, one per product or finished good (PD-, its `price` only). */
+export const productMoneyRows = (config: Values): Values[] => {
+  try {
+    const rows: unknown = JSON.parse(config.productMoney ?? "");
+    if (Array.isArray(rows)) return rows;
+  } catch {}
+  return [];
+};
 /** A product's selling price and its cost beside the meat, per piece (`config.productMoney`,
  *  the Owner's only); null where none is set. The box's default to the old `boxPrice` and
  *  `packCost` until it has a row. `prices`: its price per sales channel, by the channel's
  *  key, as typed (`channelPrice` reads one). */
 export const productMoney = (config: Values, id: string) => {
-  let rows: unknown;
-  try {
-    rows = JSON.parse(config.productMoney ?? "");
-  } catch {}
-  const row: Values | undefined = Array.isArray(rows)
-    ? rows.find((row) => row?.id === id)
-    : undefined;
+  const row = productMoneyRows(config).find((row) => row?.id === id);
   const figure = (value = "") => (value === "" ? null : Number(value) || 0);
   const typed: unknown = row?.prices;
   const prices: Values =

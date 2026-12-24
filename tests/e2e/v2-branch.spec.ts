@@ -12,6 +12,7 @@ import {
   delivery,
   openPage,
   openProjectSettings,
+  press as pressIn,
   openRow,
   pageButtons,
   pageTo,
@@ -483,43 +484,21 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openProjectSettings(page);
-  // The chili first: an ingredient of 「รายชื่อวัตถุดิบ」, counted in tubes, issued ING-0001.
-  await region(page, "รายชื่อวัตถุดิบ")
-    .getByRole("button", { name: "เปิดรายการ" })
-    .click();
-  await popup(page).getByRole("button", { name: "เพิ่มวัตถุดิบ" }).click();
-  await popup(page)
-    .getByRole("textbox", { name: "ชื่อวัตถุดิบ ใหม่" })
-    .fill("น้ำพริก");
-  await popup(page)
-    .getByLabel(/^หน่วยนับ/)
-    .fill("หลอด");
-  await popup(page)
-    .getByRole("button", { name: "บันทึก น้ำพริก", exact: true })
-    .click();
-  await expect(toast(page, "บันทึกแล้ว: น้ำพริก")).toBeVisible();
-  await popup(page)
-    .getByRole("button", { name: "ปิด", exact: true })
-    .last()
-    .click();
-  await expect(popup(page)).toHaveCount(0);
-  await region(page, "รายชื่อวัตถุดิบ")
-    .getByRole("button", { name: "เปิดรายการ" })
-    .click();
+  await openProjectSettings(page, "สต๊อก");
+  // The chili first: an ingredient of 「รายการวัตถุดิบ」, counted in tubes, issued ING-0001.
+  const ingredients = region(page, "รายการวัตถุดิบ");
+  await pressIn(ingredients, "เพิ่มวัตถุดิบ");
+  await ingredients.getByLabel("ชื่อวัตถุดิบ ใหม่").fill("น้ำพริก");
+  await ingredients.getByLabel("หน่วยนับ ใหม่").fill("หลอด");
+  await pressIn(ingredients, "บันทึก");
+  await expect(toast(page, "บันทึกแล้ว: รายการวัตถุดิบ")).toBeVisible();
   await expect(
-    popup(page).getByRole("row", { name: /^ING-0001/ }),
+    ingredients.getByRole("row", { name: /^ING-0001/ }),
   ).toBeVisible();
-  await popup(page)
-    .getByRole("button", { name: "ปิด", exact: true })
-    .last()
-    .click();
-  // The products are a list in a popup; a product opens in a form of its own over it.
-  await region(page, "รายการสินค้า")
-    .getByRole("button", { name: "เปิดรายการ" })
-    .click();
-  const list = page.getByRole("dialog", { name: "รายการสินค้า" });
-  const product = page.getByRole("dialog", { name: /^(เพิ่ม|แก้ไข)สินค้า/ });
+  // The products are a table; one opens as a page in its place.
+  await openProjectSettings(page, "ขาย");
+  const list = region(page, "รายการสินค้า");
+  const product = list;
   /** Adds a component to the product in the form, with what a piece takes of it. */
   const component = async (item: string, qty: string) => {
     await product.getByRole("combobox", { name: "เพิ่มส่วนประกอบ" }).fill(item);
@@ -531,14 +510,14 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
     await product.getByLabel(`จำนวน ${item}`).fill(qty);
   };
   const saveProduct = async () => {
-    await product.getByRole("button", { name: "บันทึก", exact: true }).click();
-    await expect(product).toHaveCount(0);
+    await pressIn(product, "บันทึก");
+    await expect(product.getByLabel("ชื่อสินค้า")).toHaveCount(0);
   };
   // The standard box is there from the start, made of the cooked meat alone (the seed); its
-  // detailed settings open in a form.
+  // details open as a page.
   await expect(list.getByRole("row")).toHaveCount(2);
   await expect(list).toContainText("เนื้อรมควัน 120");
-  await list.getByRole("button", { name: "แก้ไข กล่องมาตรฐาน" }).click();
+  await list.getByRole("button", { name: "รายละเอียด กล่องมาตรฐาน" }).click();
   await expect(product.getByRole("button", { name: "ลบสินค้า" })).toBeVisible();
   await expect(product.getByLabel("จำนวน เนื้อรมควัน")).toHaveValue("120");
   await component("น้ำพริก", "1");
@@ -560,9 +539,7 @@ test("12b · V2-CAL-10 a product the Owner adds in Settings is a count field of 
   await saveProduct();
   await expect(list.getByRole("row")).toHaveCount(3);
   await expect(list).toContainText("น้ำพริก 2 หลอด");
-  await expect(list).toContainText("55.00 บาท");
-  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
-  await expect(list).toHaveCount(0);
+  await expect(list).toContainText("55.00");
 
   // The branch's sale form asks for both, and the tubes sold apart have no field of their own.
   await signInAs(page, "saladaeng");
@@ -658,18 +635,12 @@ test("13 · V2-CAL-10 V2-BR-11 a day opens on what the day before left, and an i
   ]);
   // The Owner's Settings lists it with its unit.
   await signInAs(page, "owner");
-  await openProjectSettings(page);
-  await region(page, "รายชื่อวัสดุ")
-    .getByRole("button", { name: "เปิดรายการ" })
-    .click();
-  await popup(page).getByRole("searchbox").fill("ช้อนไม้");
-  await popup(page)
-    .getByRole("button", { name: "แก้ไข ช้อนไม้", exact: true })
-    .click();
+  await openProjectSettings(page, "สต๊อก");
+  const materials = region(page, "รายการวัสดุ");
+  await materials.getByRole("searchbox").fill("ช้อนไม้");
   await expect(
-    popup(page).getByRole("textbox", { name: "ชื่อวัสดุ MAT-0024" }),
-  ).toHaveValue("ช้อนไม้");
-  await expect(popup(page).getByLabel("หน่วยนับ ช้อนไม้")).toHaveValue("แพ็ก");
+    materials.getByRole("row", { name: /^MAT-0024 ช้อนไม้/ }),
+  ).toContainText("แพ็ก");
 });
 
 test("20 · V2-PG-03 a note of an earlier day is edited, deleted and put back by 「เลิกทำ」: a sale, a receipt, a Lot's notes, a payment", async ({
@@ -958,4 +929,50 @@ test("the composer: its calendar offers no future day, a save closes the form, a
   await expect(
     form(page).getByRole("button", { name: "บันทึกและจดต่อ" }),
   ).toHaveCount(0);
+});
+
+test("a finished good added in Settings has a PD code and a price, and is a count of the sale and gift forms", async ({
+  page,
+}) => {
+  await start(page, "seed");
+  await signInAs(page, "owner");
+  await openProjectSettings(page, "ขาย");
+  const list = region(page, "รายการสินค้าสำเร็จรูป");
+  await pressIn(list, "เพิ่มสินค้าสำเร็จรูป");
+  await list.getByLabel("ชื่อสินค้าสำเร็จรูป ใหม่").fill("น้ำพริกกล่อง");
+  await list.getByLabel("หน่วยนับ ใหม่").fill("กล่อง");
+  await list.getByLabel("ราคาขาย ใหม่").fill("59");
+  await pressIn(list, "บันทึก");
+  await expect(
+    list.getByRole("row", { name: /^PD-0001 น้ำพริกกล่อง/ }),
+  ).toContainText("59.00");
+  // Leaving the group with something typed asks first.
+  await pressIn(list, "แก้ไข");
+  await list.getByLabel("ราคาขาย น้ำพริกกล่อง").fill("65");
+  await page
+    .getByRole("navigation", { name: "หมวดการตั้งค่า" })
+    .getByRole("button", { name: "สต๊อก", exact: true })
+    .click();
+  await expect(popup(page)).toContainText("「รายการสินค้าสำเร็จรูป」");
+  await popup(page).getByRole("button", { name: "ยกเลิก" }).click();
+  await pressIn(list, "บันทึก");
+  await expect(list.getByRole("row", { name: /^PD-0001/ })).toContainText(
+    "65.00",
+  );
+
+  await signInAs(page, "saladaeng");
+  await jotSaleOf(page);
+  await form(page).getByRole("button", { name: "เพิ่มรายการ" }).click();
+  await fill(
+    page,
+    [/^กล่องมาตรฐาน/, "2"],
+    [/^น้ำพริกกล่อง/, "3"],
+    [/^ยอดขาย LINE MAN/, "877"],
+  );
+  await save(page);
+  await expect(rows(page, "sale")).toContainText("น้ำพริกกล่อง 3");
+  await jot(page, "กล่องแจก");
+  await fill(page, [/^ชื่ออินฟลูเอนเซอร์/, "@a"], [/^น้ำพริกกล่อง/, "1"]);
+  await save(page);
+  await expect(rows(page, "influencerBox")).toContainText("น้ำพริกกล่อง 1");
 });

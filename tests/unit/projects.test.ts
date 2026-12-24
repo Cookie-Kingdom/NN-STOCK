@@ -195,7 +195,7 @@ describe("the menu", () => {
         "Inventory",
         "Settings",
       ]);
-    expect(barFor(owner)).toEqual(["overview", "lots", "stock", "log"]);
+    expect(barFor(owner)).toEqual(["overview", "lots", "meatStock", "stock"]);
   });
   test("the Manager's: no Overview, no central Settings, Settings of the shop's alone", () => {
     expect(central(manager)).toEqual([

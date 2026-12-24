@@ -212,7 +212,12 @@ describe("what a Manager may write", () => {
       "projectStock",
       "projectSettings",
     ]);
-    expect(barFor(manager)).toEqual(["accounting", "lots", "stock", "log"]);
+    expect(barFor(manager)).toEqual([
+      "accounting",
+      "lots",
+      "meatStock",
+      "stock",
+    ]);
   });
 
   test("a note is the shop's, says the Manager wrote it, and the server takes it as mutate stamps it", () => {
@@ -555,7 +560,7 @@ describe("what a Manager may write", () => {
     const { payload, revision } = readState(db);
     expect(
       payload.entries.slice(state.entries.length).map((e) => e.id),
-    ).toEqual("a1,a2,a3,a4,a5,a6,e1,e2,v1,v2,v3,k1,k2,k3".split(","));
+    ).toEqual("a1,a2,a3,a4,a5,a6,e1,e2,v1,v2,v3,k1,k2,k4,k3".split(","));
     const lists = tagged(sqlTest, "lists");
     for (const key of ["materialList", "ingredientList"])
       expect(JSON.parse(payload.config[key])).toEqual(lists[key]);

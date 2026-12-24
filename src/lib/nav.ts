@@ -58,7 +58,7 @@ export const pages: Record<
   },
   lots: {
     label: "Lots & Documents",
-    short: "Lots",
+    short: "Lots & Docs",
     icon: Factory,
   },
   // The key `stock` is the Inventory page below.
@@ -183,8 +183,8 @@ export const barFor = (account: Pick<Account, "role">): Tab[] => {
   return all.length <= 5
     ? all
     : account.role === "manager"
-      ? ["accounting", "lots", "stock", "log"]
-      : ["overview", "lots", "stock", "log"];
+      ? ["accounting", "lots", "meatStock", "stock"]
+      : ["overview", "lots", "meatStock", "stock"];
 };
 
 /** A page's address under an account's route: the menu name in lowercase with dashes, behind

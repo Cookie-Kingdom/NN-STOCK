@@ -123,6 +123,17 @@ export function StockTable({
   );
 }
 
+/** An item's code under its name. */
+export const ItemCode = ({ className, ...props }: ComponentProps<"span">) => (
+  <span
+    className={cn(
+      "block font-mono text-caption font-normal whitespace-nowrap text-accent",
+      className,
+    )}
+    {...props}
+  />
+);
+
 /** What is left: red below zero. */
 export const Left = ({ n }: { n: Quantity }) => (
   <Cell right tone={n.isNegative() ? "danger" : undefined}>
@@ -195,9 +206,7 @@ function PendingTransfers({ ws, rows }: { ws: Workspace; rows: Entry[] }) {
               {e.values.itemName}
               {/* An old ledger code names nothing: only an item's code shows. */}
               {isItemCode(ws.db, e.values.sku) && (
-                <span className="block font-mono text-caption font-normal text-accent">
-                  {e.values.sku}
-                </span>
+                <ItemCode>{e.values.sku}</ItemCode>
               )}
             </Cell>
             <Cell right>{sentQty(e).format()}</Cell>

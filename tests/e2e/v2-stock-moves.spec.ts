@@ -4,6 +4,7 @@ import {
   jot,
   openPage,
   openProjectSettings,
+  press,
   paragon,
   region,
   save,
@@ -86,31 +87,16 @@ test("stock adjustments keep same-name material and ingredient balances separate
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  // The ingredients are listed on a project's Settings: the shop's Settings, then Nerdnuea x
-  // Delivery's.
-  await openProjectSettings(page);
-  await region(page, "รายชื่อวัตถุดิบ")
-    .getByRole("button", { name: "เปิดรายการ" })
-    .click();
-  const list = page.getByRole("dialog", {
-    name: "รายชื่อวัตถุดิบ",
-    exact: true,
-  });
-  await list
-    .getByRole("button", { name: "เพิ่มวัตถุดิบ", exact: true })
-    .click();
-  await list
-    .getByRole("textbox", { name: "ชื่อวัตถุดิบ ใหม่", exact: true })
-    .fill("กล่องบรรจุ");
-  await list.getByLabel("หน่วยนับ วัตถุดิบใหม่", { exact: true }).fill("กล่อง");
-  await list
-    .getByRole("button", { name: "บันทึก กล่องบรรจุ", exact: true })
-    .click();
-  await expect(toast(page, "บันทึกแล้ว: กล่องบรรจุ")).toBeVisible();
+  await openProjectSettings(page, "สต๊อก");
+  const list = region(page, "รายการวัตถุดิบ");
+  await press(list, "เพิ่มวัตถุดิบ");
+  await list.getByLabel("ชื่อวัตถุดิบ ใหม่").fill("กล่องบรรจุ");
+  await list.getByLabel("หน่วยนับ ใหม่").fill("กล่อง");
+  await press(list, "บันทึก");
+  await expect(toast(page, "บันทึกแล้ว: รายการวัตถุดิบ")).toBeVisible();
   await expect(
     list.getByRole("row").filter({ hasText: "ING-0001" }),
   ).toContainText("กล่องบรรจุ");
-  await list.getByRole("button", { name: "ปิด", exact: true }).last().click();
 
   await openPage(page, "Inventory");
   await page.getByRole("main").getByRole("searchbox").fill("MAT-0001");

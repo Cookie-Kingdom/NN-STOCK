@@ -80,7 +80,7 @@ test("1 · V2-ACC-09 Owner has 17 pages, Branch 4, all named in English", async 
   await openPage(page, "Overview", delivery);
   await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/overview$/);
   // The catalogue lists such as the sales channels are on the shop's Settings, outside every
-  // project; the numbers on Nerdnuea x Delivery's Settings (`ProjectSettingsPage`).
+  // project; the numbers on Nerdnuea x Delivery's Settings (「ทั่วไป」).
   await openPage(page, "Settings");
   await expect(page).toHaveURL(/\/owner\/settings$/);
   await expect(region(page, "ช่องทางขาย")).toBeVisible();

@@ -20,10 +20,11 @@ export function usePagination(total: number, resetKey = "") {
     page,
     pageSize,
     totalPages,
+    // One past the last lands on the last, as the rows stand once drawn: a row may be on its way in.
     setPage: (next: number) =>
       setState({
         key: resetKey,
-        page: Math.max(1, Math.min(totalPages, next)),
+        page: Math.max(1, next),
         pageSize,
       }),
     setPageSize: (next: number) =>

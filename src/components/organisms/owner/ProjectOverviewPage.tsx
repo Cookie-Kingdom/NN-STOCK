@@ -13,7 +13,7 @@ import {
   monthPl,
   plBetween,
   pieceUnit,
-  products,
+  soldItems,
   legacySale,
   noBranch,
   salesChannels,
@@ -81,7 +81,7 @@ export function ProjectOverviewPage({
     (c) => !c.removed || !sold(c.key).isZero(),
   );
   // Pieces of every product; they are boxes while the box is the only one.
-  const piece = pieceUnit(products(db.config));
+  const piece = pieceUnit(soldItems(db.config));
   const several = piece !== "กล่อง";
   const gifts = giftBoxes(db, key);
   const perDay = Money.of(now.sales.baht / period.days).format();

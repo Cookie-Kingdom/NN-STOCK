@@ -13,7 +13,7 @@ import {
   giftBoxes,
   plBetween,
   pieceUnit,
-  products,
+  soldItems,
   visibleNotes,
 } from "@/lib/store";
 import { Money } from "@/lib/units";
@@ -41,7 +41,7 @@ export function BranchSales({ ws }: { ws: Workspace }) {
   const sold = plBetween(db, today, today);
   const sales = sold.byBranch[account.branch ?? ""] ?? Money.zero;
   // Pieces of every product; they are boxes while the box is the only one.
-  const unit = pieceUnit(products(db.config));
+  const unit = pieceUnit(soldItems(db.config));
   const boxes = unit === "กล่อง";
   return (
     <div className="flex flex-col gap-4">

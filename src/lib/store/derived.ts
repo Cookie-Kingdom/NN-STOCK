@@ -9,6 +9,7 @@ import {
   centralPlace,
   firstVendors,
   foodivaPlace,
+  isFinishedItem,
   changeKinds,
   companyPayer,
   coreLotKinds,
@@ -32,6 +33,7 @@ import {
   pieceUnit,
   productMoney,
   productQty,
+  soldItems,
   products,
   sheets,
   type Material,
@@ -553,7 +555,7 @@ export function plBetween(
 ): Pl {
   const within = (date: string) => date >= from && date <= to;
   const byBranch: Record<string, Money> = {};
-  const sold = products(db.config);
+  const sold = soldItems(db.config);
   let boxes = Quantity.zero(pieceUnit(sold));
   const shops = project === undefined || project === shopProject;
   for (const sale of shops ? entries(db, "sale") : [])
@@ -641,7 +643,7 @@ export function branchSalesSummary(
   period: string,
   by: "day" | "month",
 ) {
-  const list = products(db.config);
+  const list = soldItems(db.config);
   const rows = new Map<string, SalesSummaryRow>();
   const total: SalesSummaryRow = {
     key: "",
@@ -1282,7 +1284,7 @@ export function boxCost(db: Database) {
       }
     : null;
 }
-/** V2-CAL-06 per product of 「รายการสินค้า」: its price, and the cost of one piece: its meat
+/** V2-CAL-06 per product and finished good (`soldItems`): its price, and the cost of one piece: its meat
  *  (`productMeatKg`), each kind at the cost per kg of the newest PO รมควัน line of that kind
  *  that has one (`lotId`: the first kind's lot), and its own other cost (0 while none is set).
  *  `meat` and `other` are rates (unrounded: a count multiplies them), `total` the two as money.
@@ -1293,9 +1295,10 @@ export function productCosts(db: Database) {
     lines.findLast(
       ({ line }) => line.costPerKg !== null && line.outputMeatType === type,
     );
-  return products(db.config).map((product) => {
+  return soldItems(db.config).map((product) => {
     const { price, cost } = productMoney(db.config, product.id);
-    let meat: number | null = 0;
+    // What a finished good cost is not known: never a cost of 0.
+    let meat: number | null = isFinishedItem(product.id) ? null : 0;
     let lotId: string | null = null;
     for (const type of meatTypes(db.config)) {
       const kg = productMeatKg(db.config, product, type.id);
@@ -2295,7 +2298,7 @@ export function giftBoxes(db: Database, month: string) {
   const gifts = entries(db, "influencerBox").filter((e) =>
     e.date.startsWith(month),
   );
-  const list = products(db.config);
+  const list = soldItems(db.config);
   const costs = productCosts(db);
   let boxes = Quantity.zero(pieceUnit(list));
   // In baht, unrounded until every product is in.

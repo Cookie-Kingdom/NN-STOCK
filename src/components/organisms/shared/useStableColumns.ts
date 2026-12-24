@@ -16,7 +16,8 @@ const sizeOf = (el: Element) => {
  *
  * While no row is open it measures the head's cells and the body's rows (on each render
  * and on a resize); when one opens, before the paint, it sets those widths with
- * `table-layout: fixed` and the row's height (a floor: a taller field still shows).
+ * `table-layout: fixed` and the row's height (a floor: a taller field still shows). A screen
+ * of another width lets go of them until the row closes.
  */
 export function useStableColumns<T extends HTMLTableElement>() {
   const ref = useRef<T>(null);
@@ -63,7 +64,26 @@ export function useStableColumns<T extends HTMLTableElement>() {
       widths.current = [table, ...cells].map((el) => sizeOf(el).width);
     });
     observer.observe(table);
-    return () => observer.disconnect();
+    // The screen turned or resized while a row is open: the widths held are another screen's.
+    // Its width only: a phone's keyboard changes the height.
+    let screen = window.innerWidth;
+    const onResize = () => {
+      if (window.innerWidth === screen) return;
+      screen = window.innerWidth;
+      if (table.style.tableLayout !== "fixed") return;
+      widths.current = null;
+      table.style.removeProperty("table-layout");
+      table.style.removeProperty("width");
+      for (const cell of table.tHead?.rows[0]?.cells ?? [])
+        cell.style.removeProperty("width");
+      for (const row of table.tBodies[0]?.rows ?? [])
+        row.style.removeProperty("height");
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
   }, []);
 
   return ref;

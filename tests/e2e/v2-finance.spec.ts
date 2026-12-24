@@ -11,6 +11,7 @@ import {
   openPage,
   paragon,
   popup,
+  press,
   popupTitle,
   region,
   rows,
@@ -272,24 +273,15 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Settings is a money field of 
   await start(page, "seed");
   await signInAs(page, "owner");
   await openPage(page, "Settings");
-  await region(page, "ช่องทางขาย")
-    .getByRole("button", { name: "เปิดรายการ" })
-    .click();
-  const channels = popup(page);
-  await channels.getByRole("button", { name: "เพิ่มช่องทาง" }).click();
-  // The row's inputs are named after what is typed in it: take them by place.
-  const inputs = channels.getByRole("textbox");
-  await expect(inputs).toHaveCount(2);
-  await inputs.nth(0).fill("Grab");
-  await inputs.nth(1).fill("30");
-  await channels
-    .getByRole("button", { name: "บันทึก Grab", exact: true })
-    .click();
+  const channels = region(page, "ช่องทางขาย");
+  await press(channels, "เพิ่มช่องทาง");
+  await channels.getByLabel("ชื่อช่องทาง ใหม่").fill("Grab");
+  await channels.getByLabel("GP % ใหม่").fill("30");
+  await press(channels, "บันทึก");
   await expect(toast(page, "บันทึกแล้ว: ช่องทางขาย")).toBeVisible();
   await expect(channels.getByRole("row", { name: /^Grab/ })).toContainText(
     "30",
   );
-  await channels.getByRole("button", { name: "ปิด", exact: true }).click();
 
   // A note of the branch today with no sale: its sale is due. It is the branch's to jot: to
   // the Owner its line in the bell is a status, not a button.

@@ -87,6 +87,8 @@ export function EditCell({
       className={cn(
         "grid items-center [&>*]:col-start-1 [&>*]:row-start-1",
         !editing && floors[type],
+        // An empty value still holds its line, or the field spills over the row's top.
+        editing && "min-h-[1lh]",
       )}
     >
       <span className={cn(editing && "invisible")} aria-hidden={editing}>

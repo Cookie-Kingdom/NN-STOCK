@@ -1450,7 +1450,7 @@ describe("figures (V2-CAL)", () => {
         "",
         day,
       ).entries.at(-1)!.values.missing,
-    ).toBe("boxes");
+    ).toBeUndefined();
   });
 
   it("CAL-10: the old box recipe stands as the box's components until a product list is saved: a sale and a gift box take boxes × it, beside what the sheet says was used, and the next day opens without it", () => {

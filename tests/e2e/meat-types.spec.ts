@@ -7,6 +7,8 @@ import {
   jot,
   openPage,
   openProjectSettings,
+  popup,
+  press,
   pick,
   popupTitle,
   region,
@@ -34,28 +36,16 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   await page.keyboard.press("Escape");
 
   // รายการเนื้อ is on the project's Settings.
-  await openProjectSettings(page);
-  const meats = region(page, "รายการเนื้อ");
-  await meats.getByRole("button", { name: "เปิดรายการ" }).click();
-  const catalogue = page.getByRole("dialog", {
-    name: "รายการเนื้อ",
-    exact: true,
-  });
-  await expect(
-    catalogue.getByRole("button", { name: "ลบ เนื้อ", exact: true }),
-  ).toBeVisible();
+  await openProjectSettings(page, "สต๊อก");
+  const catalogue = region(page, "รายการเนื้อ");
   for (const stage of ["เนื้อดิบ (RM)", "เนื้อปรุงสุก (CM)"]) {
-    await catalogue
-      .getByRole("button", { name: "เพิ่มชนิดเนื้อ", exact: true })
-      .click();
+    await press(catalogue, "เพิ่มชนิดเนื้อ");
+    // The new row alone is open.
     await expect(catalogue.getByRole("textbox")).toHaveCount(1);
     await catalogue.getByRole("textbox").fill("วากิว");
     await pick(catalogue.getByLabel("ประเภทเนื้อใหม่"), stage);
-    await catalogue
-      .getByRole("button", { name: "บันทึก วากิว", exact: true })
-      .click();
-    await page
-      .getByRole("dialog", { name: "เพิ่มชนิดเนื้อ", exact: true })
+    await press(catalogue, "บันทึก");
+    await popup(page)
       .getByRole("button", { name: "ยืนยัน", exact: true })
       .click();
     await expect(catalogue.getByRole("textbox")).toHaveCount(0);
@@ -67,8 +57,6 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   await expect(
     catalogue.getByRole("row").filter({ hasText: "CM-0002" }),
   ).toContainText("วากิว");
-  await page.keyboard.press("Escape");
-  await expect(catalogue).toHaveCount(0);
 
   // A PO เนื้อ of each kind; the first kind is the default.
   await openPage(page, "Lots & Documents");
