@@ -72,7 +72,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: บนสุดคือการ์ดแบ่งสี นับรายการที่พร้อมใช้ หมด ติดลบ และระหว่างส่ง · ถัดมาคือช่องค้นหากับตัวกรอง
+/** Owner: บนสุดคือการ์ดแบ่งสี นับรายการที่พร้อมใช้ หมด และระหว่างส่ง · ถัดมาคือช่องค้นหากับตัวกรอง
  *  สถานะ · ที่เก็บ แล้วตารางเดียว แถวละรายการ (SKU): SKU · รายการ · รายละเอียด / สเปก ·
  *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · โปรเจกต์อื่นช่องละโปรเจกต์ · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · แก้ไข ·
  *  หัวตารางมีป้ายสถานะของแต่ละสาขา (บันทึกวันนี้แล้ว · <ผู้บันทึก> / รอบันทึกวันนี้) ·
@@ -278,7 +278,7 @@ export const WasteWithReason: Story = {
   },
 };
 
-/** ข้อมูลเก่าที่ใช้ไปมากกว่าที่มี: ช่องกล่องบรรจุของมีนบุรีเป็น 0 สีแดง ตัวกรองสถานะ「ติดลบ」เหลือแถวนี้ */
+/** ข้อมูลเก่าที่ใช้ไปมากกว่าที่มี: ช่องกล่องบรรจุของมีนบุรีเป็น 0 สีแดง */
 export const NegativeRemaining: Story = {
   parameters: {
     // Old data: such a sheet is refused now.
@@ -345,7 +345,7 @@ export const Paragon: Story = {
   play: async ({ canvas }) => {
     await expect(
       canvas.getByRole("region", { name: "สถานะของในคลัง" }),
-    ).toHaveTextContent(/^พร้อมใช้\d+ รายการหมด0 รายการติดลบ0 รายการ$/);
+    ).toHaveTextContent(/^พร้อมใช้\d+ รายการหมด0 รายการ$/);
     // Only what it holds or bought, not the whole list of materials.
     await expect(canvas.getByText("2 จาก 2 รายการ")).toBeVisible();
     await expect(

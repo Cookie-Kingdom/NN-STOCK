@@ -54,11 +54,9 @@ const what = ["SKU", "รายการ", "รายละเอียด / ส
 const cost = ["ผู้ขาย / ผู้ให้บริการ", "วันที่ซื้อล่าสุด", "จำนวนซื้อ"];
 const action = "แก้ไข";
 const all = { value: "", label: "ทั้งหมด" };
-/** The สถานะ filter: whether a material is left anywhere (or was never set), and a balance
- *  below zero. */
-const negative = "ติดลบ";
+/** What the สถานะ filter offers. */
 const unset = "ยังไม่ตั้งยอด";
-const statuses = ["พร้อมใช้", "หมด", unset, negative];
+const statuses = ["พร้อมใช้", "หมด", unset];
 const none = <Muted as="span">—</Muted>;
 const blank = <Cell right>{none}</Cell>;
 /** What was sent and waits for the branch to confirm: a dash with nothing on its way. */
@@ -233,17 +231,10 @@ export function OwnerStock({
         : totalOf(row).isPositive()
           ? "พร้อมใช้"
           : "หมด";
-  /** Whether `row` is of a status of the filter: a balance below zero anywhere is 「ติดลบ」
-   *  whatever its status. */
-  const isOf = (row: Row, of: string) =>
-    of === negative
-      ? Object.values(row.held).some((n) => n.isNegative())
-      : statusOf(row) === of;
   /** The page's head: how many items are of each status, and on their way to a branch. */
   const figures = [
     { label: "พร้อมใช้", tone: "bg-success-subtle text-success" },
-    { label: "หมด", tone: "bg-warning-subtle text-warning" },
-    { label: negative, tone: "bg-danger-subtle text-danger" },
+    { label: "หมด", tone: "bg-danger-subtle text-danger" },
     ...(branched
       ? [{ label: transit, tone: "bg-accent-subtle text-accent" }]
       : []),
@@ -252,13 +243,13 @@ export function OwnerStock({
     count: rows.filter((row) =>
       figure.label === transit
         ? !row.held[transit].isZero()
-        : isOf(row, figure.label),
+        : statusOf(row) === figure.label,
     ).length,
   }));
   const word = search.trim().toLowerCase();
   const shown = rows.filter(
     (row) =>
-      (!status || isOf(row, status)) &&
+      (!status || statusOf(row) === status) &&
       filter.shows(row.held) &&
       (!word ||
         [row.item, row.sku, row.detail, row.vendor].some((text) =>

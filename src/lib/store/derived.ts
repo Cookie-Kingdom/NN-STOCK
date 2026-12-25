@@ -10,6 +10,7 @@ import {
   firstVendors,
   foodivaPlace,
   isFinishedItem,
+  finishedType,
   changeKinds,
   companyPayer,
   coreLotKinds,
@@ -510,6 +511,8 @@ type Pl = {
 const expenseTypes: Record<string, string> = {
   วัสดุบรรจุภัณฑ์: "packaging",
   วัตถุดิบ: "ingredient",
+  // Goods bought ready to sell: a cost of goods, as an ingredient is.
+  [finishedType]: "ingredient",
   สินทรัพย์: capexCategory,
   อื่นๆ: "other",
 };

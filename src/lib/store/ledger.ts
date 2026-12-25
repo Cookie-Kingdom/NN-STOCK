@@ -7,8 +7,10 @@ import { importedAccounting } from "./imported-accounting";
 import {
   centralPlace,
   codeText,
+  finishedType,
   incomeTypes,
   ingredientList,
+  ingredientType,
   isFinishedItem,
   lastCode,
   meatTypes,
@@ -76,10 +78,11 @@ const categoryTypes: Record<string, string> = {
   capex: "สินทรัพย์",
   other: "อื่นๆ",
 };
-/** The suggested types: those four, then every other pay category Settings holds now (one
+/** The suggested types: those four, the finished goods, then every other pay category Settings holds now (one
  *  deleted there is left out). */
 export const ledgerTypes = (db: Pick<Database, "config">) => [
   ...Object.values(categoryTypes),
+  finishedType,
   ...payCategories(db.config)
     .filter((c) => !c.removed && !categoryTypes[c.id])
     .map((c) => c.name),
@@ -204,6 +207,9 @@ export const isItemCode = (db: Database, sku = "") =>
  *  ponytail: builds the catalogue per call; pass a Map around if a long ledger gets slow. */
 export const skuName = (db: Database, sku: string | undefined, typed = "") =>
   (sku && skuCatalogue(db).find((item) => item.sku === sku)?.name) || typed;
+/** Whether what is bought as `itemType` is a row of `ingredientList`. */
+export const isListedType = (itemType = "") =>
+  itemType === ingredientType || itemType === finishedType;
 /** The catalogue item a `transfer` of `name` moves: the one it already had (`kept`, an edit
  *  that kept the name, renamed since or not), else the one that goes by that name. */
 export function skuItem(db: Database, name: string, kept: Values = {}) {
@@ -219,24 +225,32 @@ const sortLive = <T extends { removed?: string }>(rows: T[]) =>
   rows.toSorted((a, b) => Number(!!a.removed) - Number(!!b.removed));
 /** The code an `expense` note of item `name` gets: the one it already had (`kept`, an edit that
  *  kept the name of a catalogue item renamed since), else the one of the item in the catalogue
- *  that goes by that name (a material included), else none: a ledger item has no code. An `ingredient` (ประเภท วัตถุดิบ) gets the ING code
- *  of the ingredient of that name, or the next ING code (`mutate` adds it to the list first). */
+ *  that goes by that name (a material included), else none: a ledger item has no code. One bought as an
+ *  ingredient or a finished good (`isListedType`) gets the code of the row of that name, or the
+ *  next ING or PD code (`mutate` adds it to the list first). */
 export function skuFor(
   db: Database,
   name: string,
   kept: Values = {},
-  ingredient = false,
+  itemType = "",
 ) {
   const key = norm(name);
   if (!key) return { sku: "", isNew: false };
-  if (ingredient) {
+  if (isListedType(itemType)) {
     const same = sortLive(ingredientList(db.config)).find(
       (i) => norm(i.name) === key,
     );
     return same
       ? { sku: same.sku, isNew: false }
       : {
-          sku: codeText("ING", lastCode(db, "ingredientList", "ING") + 1),
+          sku: codeText(
+            itemType === finishedType ? "PD" : "ING",
+            lastCode(
+              db,
+              "ingredientList",
+              itemType === finishedType ? "PD" : "ING",
+            ) + 1,
+          ),
           isNew: true,
         };
   }

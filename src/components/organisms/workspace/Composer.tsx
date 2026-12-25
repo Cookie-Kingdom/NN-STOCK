@@ -86,7 +86,6 @@ import {
   productQty,
   soldItems,
   skuFor,
-  ingredientType,
   kindInfo,
   lotLines,
   meatTypeName,
@@ -438,7 +437,7 @@ function NoteForm({
         db,
         values.item,
         target?.values,
-        values.itemType === ingredientType,
+        values.itemType,
       );
       return sku ? { ...f, hint: isNew ? `ใหม่: ${sku}` : sku } : f;
     })
@@ -1239,12 +1238,7 @@ function noteFigures(
     };
   }
   if (kind === "expense") {
-    const { sku, isNew } = skuFor(
-      db,
-      v.item ?? "",
-      target?.values,
-      v.itemType === ingredientType,
-    );
+    const { sku, isNew } = skuFor(db, v.item ?? "", target?.values, v.itemType);
     const amount = Money.of(Number(v.amount));
     // As the ledger reads a row: a status typed, else paid once it has an amount.
     const status = (v.status ||

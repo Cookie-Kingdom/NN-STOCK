@@ -20,6 +20,7 @@ import {
   type Remembered,
   type Values,
 } from "@/lib/store";
+import { cn } from "@/lib/utils";
 
 /** The day of a note edited in place: `toDate` of its `entryEdit`. */
 const dateField: Field = { key: "toDate", label: "วันที่", type: "date" };
@@ -105,6 +106,8 @@ function NoteEditCell({
       editing
       label={f.label}
       autoFocus={autoFocus}
+      // As wide as its column, and a figure starts under its label.
+      className="w-full max-w-none min-w-0 text-left [td_&]:min-h-10"
       value={value}
       onChange={(next) => edit.set(f.key, next)}
       max={f.key === "toDate" ? today() : undefined}
@@ -149,7 +152,7 @@ function NoteEditCell({
 }
 
 /** A note's fields being edited in place (`inlineFields`; those the draft shows), each under its
- *  label, laid out as `NoteValues`. */
+ *  label in a framed panel; several lines of text take a row of their own. */
 export function NoteEditGrid({
   db,
   kind,
@@ -165,9 +168,19 @@ export function NoteEditGrid({
   onForget?: (group: Remembered, name: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-5 gap-y-3">
+    <div
+      // Not a table's cells: the fields stand in the flow, under their labels (`EditCell`).
+      data-panel=""
+      className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4 rounded-lg border border-border bg-surface p-4 max-md:p-3"
+    >
       {shownFields(list, edit.draft).map((f, index) => (
-        <div key={f.key} className="flex min-w-0 flex-col gap-1">
+        <div
+          key={f.key}
+          className={cn(
+            "flex min-w-0 flex-col gap-1.5",
+            f.type === "textarea" && "col-span-full",
+          )}
+        >
           <span className="text-caption text-text-secondary">
             {f.label}
             {f.unit && ` (${f.unit})`}

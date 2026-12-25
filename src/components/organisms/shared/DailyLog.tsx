@@ -11,6 +11,7 @@ import { ScrollX } from "@/components/atoms/ScrollX";
 import { Select } from "@/components/atoms/Select";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { EmptyState } from "@/components/molecules/EmptyState";
+import { FormError } from "@/components/molecules/FormError";
 import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import {
   TablePagination,
@@ -227,7 +228,7 @@ function Row({
       </tr>
       {open && (
         <tr className="bg-surface-sunken" {...edit.rowProps(e.id)}>
-          <td colSpan={columns} className={cn(td, "pt-1 pb-5")}>
+          <td colSpan={columns} className={cn(td, "pt-3 pb-5")}>
             <div className="flex animate-fade-in flex-col gap-3">
               {diff.length > 0 && (
                 <div>
@@ -249,63 +250,66 @@ function Row({
                   <NoteValues entry={note} ws={ws} />
                 )
               )}
-              <Caption>
-                {row.label}โดย {entryWho(e)} · {jottedAt(e.at)}
-              </Caption>
-              {editing && current ? (
-                <NoteEditActions entry={current} ws={ws} edit={edit} />
-              ) : (
-                (canEdit || canDelete || canUndo) && (
-                  // Not the row's press: a button here acts, it does not close the row.
-                  <div
-                    className="flex flex-wrap gap-2"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {canEdit && (
-                      <Button
-                        size="sm"
-                        className="max-xl:min-h-11"
-                        disabled={!!edit.id || edit.saving}
-                        onClick={() =>
-                          inline
-                            ? edit.start(
-                                current.id,
-                                noteDraft(db, current, inline),
-                              )
-                            : ws.edit(e.id)
-                        }
-                      >
-                        แก้ไข
-                      </Button>
-                    )}
-                    {canUndo && (
-                      <Button
-                        size="sm"
-                        className="max-xl:min-h-11"
-                        onClick={() => undo(e, title)}
-                      >
-                        เลิกทำ
-                      </Button>
-                    )}
-                    {canDelete && (
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        className="max-xl:min-h-11"
-                        // An archive's delete is its Unarchive: no confirm, like the Archive.
-                        onClick={() =>
-                          current &&
-                          (current.kind === "archive"
-                            ? confirmRemove(current)
-                            : remove(current))
-                        }
-                      >
-                        {current?.kind === "archive" ? "Unarchive" : "ลบ"}
-                      </Button>
-                    )}
-                  </div>
-                )
-              )}
+              {editing && <FormError error={edit.error} />}
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <Caption>
+                  {row.label}โดย {entryWho(e)} · {jottedAt(e.at)}
+                </Caption>
+                {editing && current ? (
+                  <NoteEditActions entry={current} ws={ws} edit={edit} />
+                ) : (
+                  (canEdit || canDelete || canUndo) && (
+                    // Not the row's press: a button here acts, it does not close the row.
+                    <div
+                      className="ml-auto flex flex-wrap justify-end gap-2"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          className="max-xl:min-h-11"
+                          disabled={!!edit.id || edit.saving}
+                          onClick={() =>
+                            inline
+                              ? edit.start(
+                                  current.id,
+                                  noteDraft(db, current, inline),
+                                )
+                              : ws.edit(e.id)
+                          }
+                        >
+                          แก้ไข
+                        </Button>
+                      )}
+                      {canUndo && (
+                        <Button
+                          size="sm"
+                          className="max-xl:min-h-11"
+                          onClick={() => undo(e, title)}
+                        >
+                          เลิกทำ
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          className="max-xl:min-h-11"
+                          // An archive's delete is its Unarchive: no confirm, like the Archive.
+                          onClick={() =>
+                            current &&
+                            (current.kind === "archive"
+                              ? confirmRemove(current)
+                              : remove(current))
+                          }
+                        >
+                          {current?.kind === "archive" ? "Unarchive" : "ลบ"}
+                        </Button>
+                      )}
+                    </div>
+                  )
+                )}
+              </div>
             </div>
           </td>
         </tr>

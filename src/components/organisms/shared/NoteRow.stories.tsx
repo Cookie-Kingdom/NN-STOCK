@@ -113,7 +113,7 @@ const editPay = async (canvasElement: HTMLElement) => {
 };
 
 /** กดแถวจ่ายเงินแล้ว 「แก้ไข」: ทุกค่าเป็นช่องกรอกในที่เดิม (วันที่ หมวด ยอด รายละเอียด …)
- *  พร้อม 「✓ บันทึก」 「✕ ยกเลิก」 และ 「แก้ในฟอร์ม」 (ไฟล์ใบเสร็จอยู่ในฟอร์ม) · พิมพ์รายละเอียดแล้ว
+ *  พร้อมปุ่ม 「แก้ในฟอร์ม」 「ยกเลิก」 「บันทึก」 ทางขวา (ไฟล์ใบเสร็จอยู่ในฟอร์ม) · พิมพ์รายละเอียดแล้ว
  *  บันทึก: ค่าใหม่ขึ้นในแถว */
 export const EditInPlace: Story = {
   play: async ({ canvasElement }) => {
@@ -126,7 +126,7 @@ export const EditInPlace: Story = {
   },
 };
 
-/** พิมพ์แล้ว 「✕ ยกเลิก」: กลับเป็นค่าเดิม ไม่บันทึก */
+/** พิมพ์แล้ว 「ยกเลิก」: กลับเป็นค่าเดิม ไม่บันทึก */
 export const CancelEdit: Story = {
   play: async ({ canvasElement }) => {
     const row = await editPay(canvasElement);
@@ -139,7 +139,7 @@ export const CancelEdit: Story = {
   },
 };
 
-/** ยอดที่ไม่ใช่ตัวเลขแล้วบันทึก: ข้อความสีแดงของเว็บขึ้นใต้ปุ่ม ช่องยังเปิดอยู่ */
+/** ยอดที่ไม่ใช่ตัวเลขแล้วบันทึก: กล่องข้อความสีแดงขึ้นเหนือปุ่ม ช่องยังเปิดอยู่ */
 export const RefusedEdit: Story = {
   play: async ({ canvasElement }) => {
     const row = await editPay(canvasElement);

@@ -20,7 +20,6 @@ import {
   lastCode,
   stampedCodes,
   ingredientList,
-  ingredientType,
   placeLabel,
   isIngredientItem,
   products,
@@ -70,6 +69,8 @@ import {
   type Values,
   foodivaPlace,
   ingredientCode,
+  finishedPrefix,
+  finishedType,
   centralPlace,
 } from "./model";
 import {
@@ -113,7 +114,13 @@ import {
   shipments,
   smokeServiceRate,
 } from "./derived";
-import { skuCatalogue, skuFor, skuItem, stockLines } from "./ledger";
+import {
+  isListedType,
+  skuCatalogue,
+  skuFor,
+  skuItem,
+  stockLines,
+} from "./ledger";
 import { editBlock, voidBlock } from "./visibility";
 const forbidden = "บัญชีนี้ไม่มีสิทธิ์จดรายการนี้";
 function assert(ok: unknown, message: string): asserts ok {
@@ -650,7 +657,7 @@ function noteValues(
   // V2-LED-03: an item of the catalogue (a material) has its code, any other item typed none;
   // an ingredient (วัตถุดิบ, added to its list by `mutate` first) its code.
   if (kind === "expense") {
-    v.sku = skuFor(db, v.item, kept, v.itemType === ingredientType).sku;
+    v.sku = skuFor(db, v.item, kept, v.itemType).sku;
     // The shop's goods go into a branch; what goes into คลังกลาง is the company's (`ownerOf`).
     if (
       v.purpose === "project" &&
@@ -1477,8 +1484,8 @@ export function mutate(
       "",
       date,
     );
-  /* An ingredient bought on Accounting (2026-10-14): 「รายชื่อวัตถุดิบ」 gets it first, under the
-   * next ING code, so the expense takes that code as its SKU (noteValues) and the branches'
+  /* An ingredient or a finished good bought on Accounting (2026-10-14): its list gets it first,
+   * under the next ING or PD code, so the expense takes that code as its SKU (noteValues) and the branches'
    * Stock sheets list it. An edit counts too: the Owner retypes old notes into วัตถุดิบ.
    * shortcut: deleting the expense leaves the ingredient in the list; remove it in Settings. */
   const edited =
@@ -1493,7 +1500,7 @@ export function mutate(
   const ingredient = typed?.item?.trim();
   if (
     by.role !== "branch" &&
-    typed?.itemType === ingredientType &&
+    isListedType(typed?.itemType) &&
     ingredient &&
     !live(ingredientList(db.config)).some(
       (i) => norm(i.name) === norm(ingredient),
@@ -1506,7 +1513,13 @@ export function mutate(
       {
         ingredientList: JSON.stringify([
           ...ingredientList(db.config),
-          { id: "ing-" + newId(), name: ingredient, unit: "ชิ้น" },
+          {
+            id:
+              (typed?.itemType === finishedType ? finishedPrefix : "ing-") +
+              newId(),
+            name: ingredient,
+            unit: "ชิ้น",
+          },
         ]),
       },
       "",

@@ -103,8 +103,7 @@ export function AddItemDialog({
   onAdded: (item: { item: string; itemType: string }) => void;
   onClose: () => void;
 }) {
-  // A finished good is added in Settings.
-  const names: ListName[] = ["materials", "ingredients"];
+  const names = Object.keys(stockLists) as ListName[];
   const taken = (list: ListName, name: string) =>
     nameTaken(stockLists[list].all(latestDatabase()), "", name);
   const [name, setName] = useState(() =>

@@ -4,7 +4,8 @@ import { useState, type ReactNode } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
-import { RowEditActions } from "@/components/molecules/RowEditActions";
+import { Spinner } from "@/components/atoms/Spinner";
+import { FormError } from "@/components/molecules/FormError";
 import {
   NoteEditGrid,
   inlineFields,
@@ -52,7 +53,7 @@ import { cn } from "@/lib/utils";
  *  a branch, which reads its own), its PO or Lot, and the amount at the right. Second line:
  *  the one-line summary, cut where the row ends, then its yellow tags. Pressing it opens every
  *  value of the note, with 「แก้ไข」 and 「ลบ」 for an account that may change it: 「แก้ไข」 turns
- *  the values into fields in place (`NoteEditFields`, ✓ บันทึก / ✕ ยกเลิก), or opens the form
+ *  the values into fields in place (`NoteEditFields`, บันทึก / ยกเลิก), or opens the form
  *  for a kind edited there. A row with a tag is yellow. `entry` is a live note with its edits laid over
  *  (`visibleNotes`, `entries`). */
 export function NoteRow({
@@ -157,47 +158,51 @@ export function NoteRow({
           ) : (
             <NoteValues entry={e} ws={ws} />
           )}
-          <p className="text-caption text-text-secondary">
-            จดโดย {entryWho(e)} · {jottedAt(e.at)}
-          </p>
-          {editing ? (
-            <NoteEditActions entry={e} ws={ws} edit={edit} />
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {!editBlock(db, e, account) && (
-                <Button
-                  size="sm"
-                  className="max-md:min-h-11"
-                  disabled={!!edit.id || edit.saving}
-                  onClick={() =>
-                    inline
-                      ? edit.start(e.id, noteDraft(db, e, inline))
-                      : ws.edit(e.id)
-                  }
-                >
-                  แก้ไข
-                </Button>
-              )}
-              {!voidBlock(db, e, account) && (
-                <Button
-                  size="sm"
-                  variant="danger"
-                  className="max-md:min-h-11"
-                  onClick={() => remove(e)}
-                >
-                  ลบ
-                </Button>
-              )}
-            </div>
-          )}
+          {editing && <FormError error={edit.error} />}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <p className="m-0 text-caption text-text-secondary">
+              จดโดย {entryWho(e)} · {jottedAt(e.at)}
+            </p>
+            {editing ? (
+              <NoteEditActions entry={e} ws={ws} edit={edit} />
+            ) : (
+              <div className="ml-auto flex flex-wrap justify-end gap-2">
+                {!editBlock(db, e, account) && (
+                  <Button
+                    size="sm"
+                    className="max-md:min-h-11"
+                    disabled={!!edit.id || edit.saving}
+                    onClick={() =>
+                      inline
+                        ? edit.start(e.id, noteDraft(db, e, inline))
+                        : ws.edit(e.id)
+                    }
+                  >
+                    แก้ไข
+                  </Button>
+                )}
+                {!voidBlock(db, e, account) && (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    className="max-md:min-h-11"
+                    onClick={() => remove(e)}
+                  >
+                    ลบ
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-/** The end of a note edited in place: ✓ บันทึก / ✕ ยกเลิก with the refusal under them, and
- *  「แก้ในฟอร์ม」 for what stays on the form (an attachment, the lot); it drops what was typed. */
+/** The end of a note edited in place, at the right: 「แก้ในฟอร์ม」 for what stays on the form (an
+ *  attachment, the lot; it drops what was typed), ยกเลิก and บันทึก. The refusal is above it
+ *  (`FormError`). */
 export function NoteEditActions({
   entry: e,
   ws,
@@ -207,19 +212,12 @@ export function NoteEditActions({
   ws: Workspace;
   edit: RowEdit;
 }) {
+  const title = noteTitle(e.kind, e.values);
   return (
-    <div className="flex flex-wrap items-start gap-2">
-      <RowEditActions
-        name={noteTitle(e.kind, e.values)}
-        editing
-        saving={edit.saving}
-        error={edit.error}
-        onSave={edit.save}
-        onCancel={edit.cancel}
-      />
+    <div className="ml-auto flex flex-wrap justify-end gap-2">
       <Button
-        variant="link"
         size="sm"
+        className="max-xl:min-h-11"
         disabled={edit.saving}
         onClick={() => {
           edit.cancel();
@@ -227,6 +225,28 @@ export function NoteEditActions({
         }}
       >
         แก้ในฟอร์ม
+      </Button>
+      <Button
+        size="sm"
+        variant="danger"
+        className="max-xl:min-h-11"
+        aria-label={`ยกเลิก ${title}`}
+        disabled={edit.saving}
+        onClick={edit.cancel}
+      >
+        ยกเลิก
+      </Button>
+      <Button
+        size="sm"
+        variant="primary"
+        tone="success"
+        className="max-xl:min-h-11"
+        aria-label={`บันทึก ${title}`}
+        icon={edit.saving ? <Spinner /> : undefined}
+        disabled={edit.saving}
+        onClick={edit.save}
+      >
+        บันทึก
       </Button>
     </div>
   );

@@ -99,8 +99,8 @@ const editExpense = async (canvasElement: HTMLElement) => {
   return canvas;
 };
 
-/** กดแถวค่าใช้จ่ายแล้ว 「แก้ไข」: ค่าของบันทึกใต้แถวเป็นช่องกรอกในที่เดิม พร้อม 「✓ บันทึก」
- *  「✕ ยกเลิก」 「แก้ในฟอร์ม」 · พิมพ์รายละเอียดแล้วบันทึก: แถว 「แก้ไข」 ใหม่ขึ้นบนสุด */
+/** กดแถวค่าใช้จ่ายแล้ว 「แก้ไข」: ค่าของบันทึกใต้แถวเป็นช่องกรอกในที่เดิม พร้อม 「บันทึก」
+ *  「ยกเลิก」 「แก้ในฟอร์ม」 · พิมพ์รายละเอียดแล้วบันทึก: แถว 「แก้ไข」 ใหม่ขึ้นบนสุด */
 export const EditInPlace: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await editExpense(canvasElement);
@@ -120,7 +120,7 @@ export const EditInPlace: Story = {
   },
 };
 
-/** พิมพ์แล้ว 「✕ ยกเลิก」: กลับเป็นค่าเดิม ไม่มีแถวแก้ไขใหม่ */
+/** พิมพ์แล้ว 「ยกเลิก」: กลับเป็นค่าเดิม ไม่มีแถวแก้ไขใหม่ */
 export const CancelEdit: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await editExpense(canvasElement);

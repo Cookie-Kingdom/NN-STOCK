@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { scopeDatabase } from "@/lib/role-scope";
 import {
+  adjustStock,
   branchSalesSummary,
+  entries,
   finishedPrefix,
   giftBoxes,
   ingredientList,
+  ledgerRows,
   mutate,
   pieces,
   plBetween,
@@ -16,6 +19,7 @@ import {
   type Database,
   type Values,
 } from "@/lib/store";
+import { skuBalance } from "@/lib/store/derived";
 import { Quantity } from "@/lib/units";
 
 /* Finished goods (PD-): rows of `ingredientList` under codes of their own, sold and given away
@@ -103,5 +107,113 @@ describe("finished goods", () => {
     expect(productCosts(given).find((p) => p.id === jar)).toMatchObject({
       meat: null,
     });
+  });
+
+  it("bought on Accounting go into คลังกลาง under their PD code, a new name under the next one", () => {
+    const buy = (db: Database, by: Actor, item: string) =>
+      mutate(
+        db,
+        by,
+        "expense",
+        {
+          itemType: "สินค้าสำเร็จรูป",
+          item,
+          qty: "10",
+          amount: "590",
+          purpose: "company",
+          warehouse: "central",
+        },
+        "",
+        day,
+      );
+    const known = buy(stocked, owner, "น้ำพริกกล่อง");
+    expect(last(known).sku).toBe("PD-0001");
+    expect(ingredientList(known.config)).toHaveLength(3);
+    const held = (db: Database, sku: string) =>
+      skuBalance(db, sku, "central", day);
+    expect(held(known, "PD-0001")).toEqual(Quantity.of(10, "กล่อง"));
+    // The Manager may add the row a purchase needs.
+    const added = buy(known, { role: "manager" }, "ซอส");
+    expect(last(added).sku).toBe("PD-0003");
+    const row = ingredientList(added.config).at(-1)!;
+    expect(row).toMatchObject({ sku: "PD-0003", name: "ซอส" });
+    expect(row.id.startsWith(finishedPrefix)).toBe(true);
+    expect(held(added, "PD-0003")).toEqual(Quantity.of(10, "ชิ้น"));
+    // It costs the month as goods do.
+    expect(plBetween(added, day, day)).toEqual(
+      plBetween(
+        ["น้ำพริกกล่อง", "ซอส"].reduce(
+          (db, item) =>
+            mutate(
+              db,
+              owner,
+              "expense",
+              {
+                itemType: "วัตถุดิบ",
+                item,
+                qty: "10",
+                amount: "590",
+                purpose: "company",
+                warehouse: "central",
+              },
+              "",
+              day,
+            ),
+          stocked,
+        ),
+        day,
+        day,
+      ),
+    );
+  });
+
+  it("follow a balance set, a move, its edit and its delete, none of which is money", () => {
+    const at = (db: Database) =>
+      ["central", "nn-x-prg"].map(
+        (place) => skuBalance(db, "PD-0001", place, day).value,
+      );
+    const move = (db: Database, from: string, to: string, qty: string) =>
+      mutate(
+        db,
+        owner,
+        "transfer",
+        { from, to, item: "น้ำพริกกล่อง", qty },
+        "",
+        day,
+      );
+    const set = adjustStock(
+      stocked,
+      owner,
+      { sku: "PD-0001", place: "central", qty: "1000", note: "นับจริง" },
+      day,
+    );
+    const sent = move(set, "central", "nn-x-prg", "100");
+    const back = move(sent, "nn-x-prg", "central", "5");
+    expect(at(back)).toEqual([905, 95]);
+    const targetId = entries(back, "transfer").at(-1)!.id;
+    const edited = mutate(
+      back,
+      owner,
+      "entryEdit",
+      { targetId, values: JSON.stringify({ qty: "10" }) },
+      "",
+      day,
+    );
+    expect(at(edited)).toEqual([910, 90]);
+    expect(at(mutate(edited, owner, "void", { targetId }, "", day))).toEqual([
+      900, 100,
+    ]);
+    // More back than the project holds is refused.
+    expect(() =>
+      mutate(
+        back,
+        owner,
+        "entryEdit",
+        { targetId, values: JSON.stringify({ qty: "101" }) },
+        "",
+        day,
+      ),
+    ).toThrow("ไม่พอ");
+    expect(ledgerRows(edited)).toEqual(ledgerRows(stocked));
   });
 });
