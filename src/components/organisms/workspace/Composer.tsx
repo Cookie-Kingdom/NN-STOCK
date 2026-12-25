@@ -406,7 +406,19 @@ function NoteForm({
   /** What each note saved lays over the form's shared values: one per person typed. */
   const notes = multi && typedPeople.length ? typedPeople : [{}];
 
-  const allFields = fields(kind, db, by, lotId, target?.values);
+  const allFields = fields(
+    kind,
+    db,
+    by,
+    lotId,
+    target?.values,
+    // จัดสรร offers the goods of the page it is pressed on.
+    ws.tab === "stock" || ws.tab === "projectStock"
+      ? "materials"
+      : ws.tab === "meatStock" || ws.tab === "projectMeatStock"
+        ? "meat"
+        : undefined,
+  );
   const visible = allFields
     .filter((f) => !f.hidden && (!f.when || f.when(values)))
     .map((f) => {

@@ -72,9 +72,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: บนสุดคือมูลค่าและจำนวนวัสดุบรรจุภัณฑ์ที่ซื้อเข้าทั้งหมด ช่องที่สามของแถวเดียวกันคือปุ่ม
- *  「จัดสรร」 · ถัดมาคือช่องค้นหากับตัวกรอง
- *  ประเภท · สถานะ · ที่เก็บ แล้วตารางเดียว แถวละรายการ (SKU): SKU · รายการ · รายละเอียด / สเปก ·
+/** Owner: บนสุดคือการ์ดแบ่งสี นับรายการที่พร้อมใช้ หมด ติดลบ และระหว่างส่ง · ถัดมาคือช่องค้นหากับตัวกรอง
+ *  สถานะ · ที่เก็บ แล้วตารางเดียว แถวละรายการ (SKU): SKU · รายการ · รายละเอียด / สเปก ·
  *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · โปรเจกต์อื่นช่องละโปรเจกต์ · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · แก้ไข ·
  *  หัวตารางมีป้ายสถานะของแต่ละสาขา (บันทึกวันนี้แล้ว · <ผู้บันทึก> / รอบันทึกวันนี้) ·
  *  วัสดุของรายชื่อวัสดุขึ้นก่อน: ช่องของสาขาคือคงเหลือตามใบสต๊อกรายวัน พร้อมหน่วยของวัสดุนั้น ติดลบเป็นสีแดง
@@ -138,20 +137,6 @@ const choose = async (
       name: option,
     }),
   );
-};
-
-/** ตัวกรองประเภท「วัสดุบรรจุภัณฑ์」: เฉพาะรายการซื้อบรรจุภัณฑ์ ไม่รวมสินทรัพย์ */
-export const ByType: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByLabelText("ประเภท"));
-    await userEvent.click(
-      within(canvasElement.ownerDocument.body).getByRole("option", {
-        name: "วัสดุบรรจุภัณฑ์",
-      }),
-    );
-    await expect(canvas.getByText("รวม 2 รายการ")).toBeVisible();
-  },
 };
 
 /** ค่าใช้จ่ายและสินทรัพย์ยังอยู่ใน Accounting แต่ไม่ขึ้นใน Inventory ทั้งสองธีม */
@@ -312,7 +297,7 @@ export const NegativeRemaining: Story = {
 export const Phone: Story = { ...phone };
 
 /** Inventory ของ Nerdnuea x Delivery: ช่องของสองสาขา ระหว่างส่ง และรวมของสองสาขา ไม่มีคลังกลางและ
- *  โปรเจกต์อื่น · มูลค่าที่ซื้อเข้าเป็นของโปรเจกต์นี้ */
+ *  โปรเจกต์อื่น */
 export const Delivery: Story = {
   args: { project: "nn-x-delivery" },
   play: async ({ canvas }) => {
@@ -358,7 +343,9 @@ export const Paragon: Story = {
   args: { project: "nn-x-prg" },
   parameters: { db: paragonDb },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText("฿900.00")).toBeVisible();
+    await expect(
+      canvas.getByRole("region", { name: "สถานะของในคลัง" }),
+    ).toHaveTextContent(/^พร้อมใช้\d+ รายการหมด0 รายการติดลบ0 รายการ$/);
     // Only what it holds or bought, not the whole list of materials.
     await expect(canvas.getByText("2 จาก 2 รายการ")).toBeVisible();
     await expect(

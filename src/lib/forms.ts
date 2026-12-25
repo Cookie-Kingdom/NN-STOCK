@@ -32,6 +32,7 @@ import {
   type NoteKind,
   type Product,
   type Remembered,
+  type Sheet,
   type Values,
 } from "./store/model";
 import { addressText } from "./address";
@@ -183,6 +184,7 @@ const productFields = (db: Database, kept: Values): Field[] => {
       }),
     );
 };
+const packagingType = "วัสดุบรรจุภัณฑ์";
 /** The catalogue's items as the choices of an `item` field: one deleted in Settings only on a
  *  note of it. */
 const skuOptions = (db: Database, kept: Values) =>
@@ -197,7 +199,7 @@ const skuOptions = (db: Database, kept: Values) =>
           ? finishedType
           : item.ingredient
             ? ingredientType
-            : "วัสดุบรรจุภัณฑ์",
+            : packagingType,
       ],
     }));
 /** The cooked kinds of meat a `transfer` may move, picked in its รายการ beside the goods: `label`
@@ -671,13 +673,16 @@ const roundField = (db: Database, lotId?: string): Field => ({
 /** The fields of `kind`'s form, in order, for the account `by`. The entry date is not among
  *  them: every form has it (always set, today at most). `lotId`: the PO รมควัน a round step
  *  is jotted on, which narrows its rounds. `kept`: the values of the note the form is of (an
- *  edit, a saved note read), which keep its stopped products' fields. */
+ *  edit, a saved note read), which keep its stopped products' fields. `sheet`: the page a
+ *  `transfer` is jotted on, Inventory (`materials`) or Stock (`meat`), whose goods alone it
+ *  offers; none: all. */
 export function fields(
   kind: NoteKind,
   db: Database,
   by: Actor,
   lotId?: string,
   kept: Values = {},
+  sheet?: Sheet,
 ): Field[] {
   switch (kind) {
     case "meatStock":
@@ -1239,7 +1244,16 @@ export function fields(
               groups: ["เนื้อ"],
             }))),
         ...skuOptions(db, kept),
-      ].sort((a, b) => rank(a) - rank(b));
+      ]
+        .filter(
+          ({ value, groups: [type] }) =>
+            !sheet ||
+            (type === packagingType) === (sheet === "materials") ||
+            // An edit keeps the item its note names.
+            value === kept.item,
+        )
+        .sort((a, b) => rank(a) - rank(b));
+      const types = [...new Set(items.flatMap((item) => item.groups))];
       return [
         // One รายการ for the meat and the goods: `dropFiltered` keeps the kind it names here.
         {
@@ -1254,10 +1268,9 @@ export function fields(
           key: "itemType",
           label: "ประเภท",
           type: "select",
-          options: [
-            { value: "", label: "ทั้งหมด" },
-            ...choices([...new Set(items.flatMap((item) => item.groups))]),
-          ],
+          // One type leaves nothing to narrow.
+          hidden: types.length < 2,
+          options: [{ value: "", label: "ทั้งหมด" }, ...choices(types)],
         },
         core(
           text("item", "รายการ", {

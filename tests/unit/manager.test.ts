@@ -656,6 +656,20 @@ test("จัดสรร takes meat and goods in one รายการ, narrowe
     "วัตถุดิบ",
     "วัสดุบรรจุภัณฑ์",
   ]);
+  // Stock has no packaging to pick; Inventory has nothing else, so no ประเภท to narrow by.
+  const on = (sheet: "meat" | "materials") => {
+    const list = fields("transfer", stocked, owner, "", {}, sheet);
+    const find = (key: string) => list.find((field) => field.key === key)!;
+    return {
+      types: [...new Set(find("item").options!.flatMap((o) => o.groups))],
+      hidden: find("itemType").hidden,
+    };
+  };
+  expect(on("meat")).toEqual({
+    types: ["เนื้อ", "สินค้าสำเร็จรูป", "วัตถุดิบ"],
+    hidden: false,
+  });
+  expect(on("materials")).toEqual({ types: ["วัสดุบรรจุภัณฑ์"], hidden: true });
   const meat = pick(pick({}, "itemType", "เนื้อ"), "item", "เนื้อรมควัน");
   expect(meat.meatType).toBe("meat-cooked");
   expect(fieldOptions(item, meat).map((option) => option.value)).toEqual([

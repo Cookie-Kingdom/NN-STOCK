@@ -1,9 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Badge } from "@/components/atoms/Badge";
 import { Input } from "@/components/atoms/Input";
-import { Panel } from "@/components/atoms/Panel";
 import { Select } from "@/components/atoms/Select";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption, Muted } from "@/components/atoms/Text";
@@ -77,13 +75,12 @@ const neverBought = {
   times: 0,
 };
 
-/** A row of the table: what was bought under its SKU (`times` 0: never), its ประเภทสินค้า,
+/** A row of the table: what was bought under its SKU (`times` 0: never),
  *  for a row of the material list the `material` (a branch's cell is then its daily sheet's),
  *  and what it holds at every place and on its way (`held`, by the place or `transit`). `unset`: a
  *  material no branch ever set or moved (`branchItem`'s `set`), with none in the central
  *  warehouse or on its way: its 0 is no figure yet. */
 type Row = ProjectAsset & {
-  type: string;
   material?: Material;
   held: Record<string, Quantity>;
   /** A material's daily sheet at each branch (`branchItem`); none for anything else. */
@@ -97,7 +94,7 @@ type Row = ProjectAsset & {
  *  packaging Accounting bought, for the company or a project
  *  (`projectAssets`), its SKU's balance at every place
  *  (`stockLines`); a material that was also bought is one row with both. A search and the
- *  ประเภท, สถานะ, Project and ที่เก็บ filters over it, the totals of the rows shown at its foot. A
+ *  สถานะ, Project and ที่เก็บ filters over it, the totals of the rows shown at its foot. A
  *  purchase is jotted on Accounting, a move between places or a return with the
  *  button in the page's head, and a branch saves its sheet on its own Inventory page. The Owner sets a
  *  row's balances in the row itself (「แก้ไข」: a field per place, the day and a reason,
@@ -124,7 +121,6 @@ export function OwnerStock({
   // One place alone, with nothing on its way, is its own total.
   const where = [...heads, ...(branched ? [transit, "รวม"] : []), "สถานะ"];
   const [search, setSearch] = useState("");
-  const [type, setType] = useState("");
   const [status, setStatus] = useState("");
   const filter = usePlaceFilter(ws, project);
   const edit = useRowEdit(
@@ -132,33 +128,23 @@ export function OwnerStock({
     () => ws.setToast("บันทึกแล้ว: ตั้งยอด"),
   );
   // The whole log is read here: worked out once per db and day, not per keystroke.
-  const { lines, bought, ingredients, rows } = useMemo(() => {
+  const { lines, ingredients, rows } = useMemo(() => {
     const lines = new Map(
       stockLines(db, today).map((line) => [line.sku, line]),
     );
     // An ingredient's row is on the Stock page, with the meat; its money still counts here.
     const ingredients = new Set(ingredientList(db.config).map((i) => i.sku));
-    const boughtBy = (owner?: string) => {
-      const bought = new Map<string, Omit<Row, "held" | "sheets" | "unset">>();
-      for (const group of projectAssets(db, owner))
-        for (const asset of group.rows) {
-          const row = bought.get(asset.key);
-          // One row per item: bought under a second ประเภท, it adds to the first.
-          if (row) {
-            row.paid = row.paid.plus(asset.paid);
-            row.times += asset.times;
-            if (asset.qty) row.qty = row.qty?.plus(asset.qty) ?? asset.qty;
-          } else
-            bought.set(asset.key, {
-              ...asset,
-              type: group.type || "ไม่ระบุประเภท",
-            });
-        }
-      return bought;
-    };
+    const boughtBy = (owner?: string) =>
+      new Map(
+        projectAssets(db, owner)
+          .flatMap((group) => group.rows)
+          .map((asset) => [asset.key, asset]),
+      );
     const bought = boughtBy(project);
     // A project's page also lists what another owner bought and moved here, with no purchase.
-    const listed = new Map(bought);
+    const listed = new Map<string, ProjectAsset & { material?: Material }>(
+      bought,
+    );
     if (project)
       for (const [key, row] of boughtBy())
         if (!listed.has(key)) listed.set(key, { ...row, ...neverBought });
@@ -172,7 +158,6 @@ export function OwnerStock({
           sku: m.sku,
           detail: "",
           ...neverBought,
-          type: "วัสดุ",
         }),
         item: m.name,
         material: m,
@@ -230,7 +215,7 @@ export function OwnerStock({
           row.times ||
           Object.values(row.held).some((n) => !n.isZero()),
       );
-    return { lines, bought, ingredients, rows };
+    return { lines, ingredients, rows };
   }, [db, today, project, branched, spots]);
   /** The moves of a SKU the Stock page does not list (an ingredient's are there). */
   const fedBy = (e: Entry) =>
@@ -248,15 +233,32 @@ export function OwnerStock({
         : totalOf(row).isPositive()
           ? "พร้อมใช้"
           : "หมด";
-  const types = [...new Set(rows.map((row) => row.type))];
+  /** Whether `row` is of a status of the filter: a balance below zero anywhere is 「ติดลบ」
+   *  whatever its status. */
+  const isOf = (row: Row, of: string) =>
+    of === negative
+      ? Object.values(row.held).some((n) => n.isNegative())
+      : statusOf(row) === of;
+  /** The page's head: how many items are of each status, and on their way to a branch. */
+  const figures = [
+    { label: "พร้อมใช้", tone: "bg-success-subtle text-success" },
+    { label: "หมด", tone: "bg-warning-subtle text-warning" },
+    { label: negative, tone: "bg-danger-subtle text-danger" },
+    ...(branched
+      ? [{ label: transit, tone: "bg-accent-subtle text-accent" }]
+      : []),
+  ].map((figure) => ({
+    ...figure,
+    count: rows.filter((row) =>
+      figure.label === transit
+        ? !row.held[transit].isZero()
+        : isOf(row, figure.label),
+    ).length,
+  }));
   const word = search.trim().toLowerCase();
   const shown = rows.filter(
     (row) =>
-      (!type || row.type === type) &&
-      (!status ||
-        (status === negative
-          ? Object.values(row.held).some((n) => n.isNegative())
-          : statusOf(row) === status)) &&
+      (!status || isOf(row, status)) &&
       filter.shows(row.held) &&
       (!word ||
         [row.item, row.sku, row.detail, row.vendor].some((text) =>
@@ -265,7 +267,7 @@ export function OwnerStock({
   );
   const pagination = usePagination(
     shown.length,
-    [type, status, filter.key, word].join("|"),
+    [status, filter.key, word].join("|"),
   );
   const columns = [...what, ...where, ...cost, action];
   // A phone keeps the name and where it is.
@@ -274,26 +276,22 @@ export function OwnerStock({
 
   return (
     <div className="flex flex-col gap-4">
-      <Panel className={figureGrid} aria-label="สรุปวัสดุบรรจุภัณฑ์">
-        <Stat
-          label="มูลค่าวัสดุบรรจุภัณฑ์ที่ซื้อเข้า"
-          value={Money.sum(
-            [...bought.values()].map((row) => row.paid),
-          ).format()}
-        />
-        <Stat
-          label="วัสดุบรรจุภัณฑ์ที่ซื้อ"
-          value={`${plainNumber(bought.size)} รายการ`}
-          note={
-            <Badge>
-              {plainNumber(
-                new Set([...bought.values()].map((row) => row.type)).size,
-              )}{" "}
-              ประเภท
-            </Badge>
-          }
-        />
-      </Panel>
+      {rows.length > 0 && (
+        <section className={figureGrid} aria-label="สถานะของในคลัง">
+          {figures.map(({ label, tone, count }) => (
+            <Stat
+              key={label}
+              className={cn("border-transparent", tone)}
+              label={<b className={tone}>{label}</b>}
+              value={
+                <span className="text-text-primary">
+                  {plainNumber(count)} รายการ
+                </span>
+              }
+            />
+          ))}
+        </section>
+      )}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <Input
           type="search"
@@ -306,15 +304,6 @@ export function OwnerStock({
         />
         {/* A phone: a label column and full-width selects. A tablet: two by two. Wider: in a row. */}
         <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 max-xl:basis-full md:grid-cols-2 md:gap-x-5 xl:flex">
-          <TableFilter label="ประเภท" className="max-md:contents">
-            <Select
-              variant="filter"
-              className="max-xl:flex-1"
-              value={type}
-              onChange={setType}
-              options={[all, ...types.map((value) => ({ value }))]}
-            />
-          </TableFilter>
           <TableFilter label="สถานะ" className="max-md:contents">
             <Select
               variant="filter"

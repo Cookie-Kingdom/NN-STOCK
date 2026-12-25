@@ -142,7 +142,6 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   await jot(page, "จัดสรร");
   await fill(
     page,
-    [/^ประเภท/, "เนื้อ"],
     [/^รายการ/, "วากิว"],
     [/^ปลายทาง/, "สาขามีนบุรี"],
     [/^น้ำหนัก/, "20"],
