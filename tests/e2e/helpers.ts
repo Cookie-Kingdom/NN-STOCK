@@ -114,8 +114,9 @@ export const jotButtons = (page: Page) =>
 
 /** Presses the page's button of a kind, by its title: its form opens as a popup. */
 export async function jot(page: Page, kind: string) {
-  await jotButtons(page)
-    .filter({ hasText: new RegExp(`^${kind}$`) })
+  await page
+    .getByRole("group", { name: "จดบันทึก" })
+    .getByRole("button", { name: kind, exact: true })
     .click();
   await expect(popupTitle(page)).toHaveText(kind);
 }

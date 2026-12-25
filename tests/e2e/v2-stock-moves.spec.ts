@@ -14,7 +14,7 @@ import {
   toast,
 } from "./helpers";
 
-/* จัดสรรสินค้า (`transfer`) of a material, not meat: from the central warehouse to a
+/* จัดสรร (`transfer`) of a material, not meat: from the central warehouse to a
  * branch that must confirm it (`transferReceive`); on its way it is in neither place. */
 
 const item = "ถุงหิ้วพลาสติกใส 12x20";
@@ -47,11 +47,11 @@ test("V2-CAL-10 the Owner sends a material from the central warehouse to a branc
   );
   await save(page);
   await expect((await ownerRow(page)).nth(3)).toHaveText("5");
-  await jot(page, "จัดสรรสินค้า");
+  await jot(page, "จัดสรร");
   await fill(
     page,
     [/^รายการ/, item],
-    [/^คลังปลายทาง/, "สาขาศาลาแดง"],
+    [/^ปลายทาง/, "สาขาศาลาแดง"],
     [/^จำนวน/, "5"],
     [/^การรับของ/, "รอสาขายืนยันรับ"],
   );
@@ -143,28 +143,18 @@ test("stock adjustments keep same-name material and ingredient balances separate
   await expect(material.getByRole("cell").nth(5)).toHaveText(/^0 กล่อง/);
 });
 
-test("a project's Inventory lists only what it was sent, and no meat is allocated before a cooked kind exists", async ({
-  page,
-}) => {
+test("a project's Inventory lists only what it was sent", async ({ page }) => {
   await start(page, "sample");
   await signInAs(page, "owner");
   const main = page.getByRole("main");
   await openPage(page, "Inventory", paragon);
   await expect(main).toContainText("ยังไม่มีวัสดุบรรจุภัณฑ์ของโปรเจกต์นี้");
   // It opens on this project as the destination.
-  await jot(page, "จัดสรรสินค้า");
+  await jot(page, "จัดสรร");
   await fill(page, [/^รายการ/, "ถุงกระดาษ"], [/^จำนวน/, "5"]);
   await save(page);
   await expect(main).toContainText("1 จาก 1 รายการ");
   await expect(
     region(page, "รายการทั้งหมด").getByRole("row", { name: /ถุงกระดาษ/ }),
   ).toContainText("5 ถุง");
-
-  // The sample data has no cooked meat: the button says so instead of opening the materials.
-  await openPage(page, "Stock");
-  await main.getByRole("button", { name: "จัดสรรเนื้อ", exact: true }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: /^ยังไม่มีเนื้อปรุงสุก \(CM\)/ }),
-  ).toBeVisible();
-  await expect(page.locator("dialog[open]")).toHaveCount(0);
 });

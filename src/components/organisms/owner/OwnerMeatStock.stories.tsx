@@ -83,14 +83,14 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: สามกล่องเรียงลงมา ·「เนื้อ (กก.)」: เนื้อที่ฝากไว้กับผู้ขาย และเนื้อรมควันที่ Foodiva ของแต่ละ PO รมควัน แถวละปุ่ม「จัดสรร」(เปิดฟอร์มจัดสรรสินค้าของ PO นั้น) ·
+/** Owner: สามกล่องเรียงลงมา ·「เนื้อ (กก.)」: เนื้อที่ฝากไว้กับผู้ขาย และเนื้อรมควันที่ Foodiva ของแต่ละ PO รมควัน แถวละปุ่ม「จัดสรร」(เปิดฟอร์มจัดสรรของ PO นั้น) ·
  *  「สต๊อกของสาขา」: เนื้อ แล้ววัตถุดิบ (ข้าวเหนียวดิบ น้ำพริก) สองสาขาเคียงกัน สาขาละสองคอลัมน์ (คงเหลือ · Waste วันนี้)
  *  ตัวเลขมีหน่วยของรายการนั้น ป้ายที่หัวกล่องบอกสถานะของแต่ละสาขา ·
  *  ข้อมูลตัวอย่าง: สองสาขายังไม่บันทึกวันนี้ ป้ายเหลือง「รอบันทึกวันนี้」ช่องคงเหลือเป็นยอดล่าสุด
  *  ไม่มีข้อความใต้ตัวเลข ช่อง Waste วันนี้เป็น「—」·
  *  「Waste ย้อนหลัง 7 วัน」: แต่ละรายการมียอดรวม แล้วบรรทัดละ วันที่ · สาขา · จำนวนและหน่วย · สาเหตุ
  *  (น้ำพริกของมีนบุรีไม่มีสาเหตุ ขึ้นป้ายเหลือง) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ ·
- *  ปุ่มเพิ่มเนื้อ ปรับยอด และจัดการชนิดเนื้อเปิดฟอร์มโดยตรง */
+ *  บนสุดมีปุ่ม「จัดสรร」ปุ่มเดียว ใช้ได้ทั้งเนื้อและสินค้า */
 export const Owner: Story = {};
 
 /** สองสาขาบันทึกวันนี้แล้ว: ป้ายเขียว「บันทึกวันนี้แล้ว · <ผู้บันทึก>」ช่องคงเหลือไม่มีบรรทัดเตือน
@@ -161,15 +161,30 @@ export const Phone: Story = { ...phone };
 /** จอ 1920px: กล่องเรียงลงมา เต็มความกว้างของหน้า ไม่วางเคียงกัน */
 export const Wide: Story = { ...wide };
 
-/** Stock ของ Nerdnuea x Delivery: ยอดของสองสาขา ไม่มีเนื้อดิบ PO คลังกลาง และ「เพิ่มเนื้อ」 */
+/** ตัวกรอง Project: เหลือเฉพาะรายการที่มีของที่โปรเจกต์นั้น ตารางเนื้อดิบซ่อน เพราะฝากอยู่กับผู้ขาย */
+export const ByProject: Story = {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByLabelText("Project"));
+    await userEvent.click(
+      await within(canvasElement.ownerDocument.body).findByRole("option", {
+        name: "Nerdnuea x Paragon",
+      }),
+    );
+    await expect(
+      canvas.queryByRole("region", { name: "เนื้อดิบ (กก.)" }),
+    ).toBeNull();
+    await expect(
+      canvas.getAllByText("ไม่พบรายการที่กรอง").length,
+    ).toBeGreaterThan(0);
+  },
+};
+
+/** Stock ของ Nerdnuea x Delivery: ยอดของสองสาขา ไม่มีเนื้อดิบ PO และคลังกลาง */
 export const Delivery: Story = {
   args: { project: "nn-x-delivery" },
   play: async ({ canvas }) => {
     await expect(
       canvas.queryByRole("region", { name: "เนื้อดิบ (กก.)" }),
-    ).toBeNull();
-    await expect(
-      canvas.queryByRole("button", { name: "เพิ่มเนื้อ" }),
     ).toBeNull();
     await expect(
       canvas.queryByRole("columnheader", { name: /คลังกลาง|Paragon/ }),
@@ -210,15 +225,6 @@ export const Paragon: Story = {
     await expect(cooked.getAllByRole("textbox")).toHaveLength(1);
   },
 };
-/** ยังไม่มีเนื้อปรุงสุก (CM): 「จัดสรรเนื้อ」 ไม่เปิดฟอร์ม (ข้อความสีแดงอยู่ที่ shell) */
-export const NoCookedMeat: Story = {
-  play: async ({ canvas, canvasElement }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "จัดสรรเนื้อ" }));
-    await expect(
-      within(canvasElement.ownerDocument.body).queryByRole("dialog"),
-    ).toBeNull();
-  },
-};
 export const ParagonPhone: Story = {
   ...phone,
   args: { project: "nn-x-prg" },
@@ -236,7 +242,7 @@ export const RawAndCooked: Story = {
     const cooked = within(
       canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
     );
-    const codes = cooked.getAllByText("CM-0001", { exact: true });
+    const codes = cooked.getAllByText("CM-0001", { selector: "td" });
     await expect(codes).toHaveLength(1);
     const row = within(codes[0].closest("tr")!);
     const cells = row.getAllByRole("cell", { hidden: true });
@@ -281,7 +287,7 @@ export const RawAndCookedPendingTransfer: Story = {
       within(canvasElement).getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
     );
     const row = within(
-      cooked.getByText("CM-0001", { exact: true }).closest("tr")!,
+      cooked.getByText("CM-0001", { selector: "td" }).closest("tr")!,
     );
     const cells = row.getAllByRole("cell", { hidden: true });
     await expect(cells[2]).toHaveTextContent(/^165 กก\.$/);
@@ -452,16 +458,18 @@ export const NoDetailsDark: Story = {
   globals: { theme: "dark" },
 };
 
-/** Manager: แถวเนื้อดูได้อย่างเดียว (Owner จัดสรร) แถววัตถุดิบตั้งยอดได้ และย้ายได้จาก 「จัดสรรสินค้า」 */
+/** Manager: แถวเนื้อดูได้อย่างเดียว (Owner จัดสรร) แถววัตถุดิบตั้งยอดได้ และย้ายได้จาก 「จัดสรร」 */
 export const Manager: Story = {
   args: { account: "manager" },
   parameters: { db: dbFor("manager") },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "จัดสรร" }));
+    const item = await within(canvasElement.ownerDocument.body).findByLabelText(
+      /^รายการ/,
+    );
+    await userEvent.type(item, "CM-");
     await expect(
-      canvas.queryByRole("button", { name: "เพิ่มเนื้อ" }),
-    ).toBeNull();
-    await expect(
-      canvas.queryByRole("button", { name: "จัดสรรเนื้อ" }),
+      within(canvasElement.ownerDocument.body).queryByRole("option"),
     ).toBeNull();
   },
 };

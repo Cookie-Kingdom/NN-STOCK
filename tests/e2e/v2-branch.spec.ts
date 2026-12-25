@@ -94,7 +94,8 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
   // cooked meat (CM-), never the raw.
   await expect(stockRow(shelves, "เนื้อรมควัน")).toHaveText([
     "CM-0001",
-    "เนื้อรมควัน",
+    // The code again under the name, which only a phone shows.
+    "เนื้อรมควันCM-0001",
     "0 กก.",
     "0 กก.",
     "0 กก.",
@@ -104,8 +105,8 @@ test("8 · V2-PAY-05 a packaging payment with a quantity is in the branch's stoc
     "ยังไม่ตั้งยอด",
     "",
   ]);
-  // Its head offers the allocation and the added meat alone (Stock, 2026-12-18); no input.
-  await expect(jotButtons(page)).toHaveText(["จัดสรรเนื้อ", "เพิ่มเนื้อ"]);
+  // Its head offers one button, for meat and goods alike; no input.
+  await expect(jotButtons(page)).toHaveText(["จัดสรร"]);
   await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
   // Inventory: one table, a row per item and a column per place.
   await openPage(page, "Inventory");
@@ -853,20 +854,26 @@ test("Stock: the Owner allocates smoked meat from the central warehouse to a bra
   await signInAs(page, "owner");
   await openPage(page, "Stock");
   // Cooked meat is held at คลังกลาง by its kind and allocated from there, no longer by SO
-  // (Stock 2026-12-18): 10 kg of it there first, through 「เพิ่มเนื้อ」.
+  // (Stock 2026-12-18): 10 kg of it there first, set in its row.
   const smoked = region(page, "เนื้อปรุงสุก (กก.)")
     .getByRole("row")
     .filter({ hasText: "CM-0001" })
     .getByRole("cell");
-  await jotButtons(page)
-    .filter({ hasText: /^เพิ่มเนื้อ$/ })
+  const cooked = region(page, "เนื้อปรุงสุก (กก.)");
+  await cooked
+    .getByRole("button", { name: "แก้ไข เนื้อรมควัน", exact: true })
     .click();
-  await fill(page, [/^จำนวนรับเข้า/, "10"], [/^เหตุผล/, "รับจากรมควัน"]);
-  await save(page);
+  await cooked
+    .getByLabel("ยอดคงเหลือ (กก.) เนื้อรมควัน", { exact: true })
+    .fill("10");
+  await cooked
+    .getByRole("button", { name: "บันทึก เนื้อรมควัน", exact: true })
+    .click();
   await expect(smoked.nth(2)).toHaveText("10 กก.");
-  await jot(page, "จัดสรรเนื้อ");
+  await jot(page, "จัดสรร");
   await fill(
     page,
+    [/^รายการ/, "เนื้อรมควัน"],
     [/^ปลายทาง/, "สาขามีนบุรี"],
     [/^น้ำหนัก/, "4"],
     [/^การรับของ/, "รอสาขายืนยันรับ"],

@@ -2064,7 +2064,7 @@ describe("figures (V2-CAL)", () => {
       items: [
         {
           id: "meat",
-          sku: "",
+          sku: "RM-0001",
           name: "เนื้อ",
           unit: "กก.",
           total: Weight.of(0.3),

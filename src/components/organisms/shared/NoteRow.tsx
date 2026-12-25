@@ -41,9 +41,9 @@ import {
   noBranch,
   isItemCode,
   skuName,
-  titles,
   voidBlock,
   type Entry,
+  noteTitle,
 } from "@/lib/store";
 import { thaiDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -111,7 +111,7 @@ export function NoteRow({
         <span className="min-w-0">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <strong className="font-semibold transition-colors duration-(--motion-fast) ease-(--ease-standard) group-hover:text-accent">
-              {titles[e.kind]}
+              {noteTitle(e.kind, e.values)}
             </strong>
             {branch && <Badge className="py-0 font-medium">{branch}</Badge>}
             {e.lotId && (
@@ -210,7 +210,7 @@ export function NoteEditActions({
   return (
     <div className="flex flex-wrap items-start gap-2">
       <RowEditActions
-        name={titles[e.kind]}
+        name={noteTitle(e.kind, e.values)}
         editing
         saving={edit.saving}
         error={edit.error}

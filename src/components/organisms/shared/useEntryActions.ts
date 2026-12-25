@@ -19,6 +19,7 @@ import {
   type Entry,
   type Remembered,
   type Values,
+  noteTitle,
 } from "@/lib/store";
 
 /** An edit of a note as `by` saves it: `values` laid over the note's (`toDate` its new day),
@@ -87,7 +88,7 @@ export function useEntryActions(
     save((db) => mutate(db, ws.account, "void", { targetId }, "", today()));
   /** Deletes an entry; its toast offers the undo. */
   const confirmRemove = async (entry: Entry) => {
-    const title = titles[entry.kind];
+    const title = noteTitle(entry.kind, entry.values);
     // An archive's delete is its Unarchive.
     const [done, back] =
       entry.kind === "archive"

@@ -3,11 +3,16 @@
 import { EditCell } from "@/components/molecules/EditCell";
 import type { RowEdit } from "@/components/organisms/shared/useRowEdit";
 import { today } from "@/lib/format";
-import { dropFiltered, fieldOptions, fields, type Field } from "@/lib/forms";
+import {
+  dropFiltered,
+  fieldOptions,
+  fields,
+  openedItem,
+  type Field,
+} from "@/lib/forms";
 import {
   fillRemembered,
   isNoteKind,
-  skuName,
   type Actor,
   type Database,
   type Entry,
@@ -71,14 +76,15 @@ export const noteDraft = (db: Database, e: Entry, list: Field[]): Values =>
       f.key === "toDate"
         ? e.date
         : f.key === "item" && (e.kind === "expense" || e.kind === "transfer")
-          ? skuName(db, e.values.sku, e.values.item)
+          ? openedItem(db, e.values)
           : (e.values[f.key] ?? ""),
     ]),
   );
 
-/** The fields shown for the draft typed: a field whose `when` is false is not saved. */
+/** The fields shown for the draft typed: a field whose `when` is false is not saved, a `hidden`
+ *  one is. */
 const shownFields = (list: Field[], draft: Values) =>
-  list.filter((f) => !f.when || f.when(draft));
+  list.filter((f) => !f.hidden && (!f.when || f.when(draft)));
 
 /** One field of a note being edited in place, as its form's control would be. */
 function NoteEditCell({

@@ -73,7 +73,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** Owner: บนสุดคือมูลค่าและจำนวนวัสดุบรรจุภัณฑ์ที่ซื้อเข้าทั้งหมด ช่องที่สามของแถวเดียวกันคือปุ่ม
- *  「จัดสรรสินค้า」(สูงและกว้างเท่าการ์ดตัวเลข สี accent) เปิดฟอร์มจัดสรร · ถัดมาคือช่องค้นหากับตัวกรอง
+ *  「จัดสรร」 · ถัดมาคือช่องค้นหากับตัวกรอง
  *  ประเภท · สถานะ · ที่เก็บ แล้วตารางเดียว แถวละรายการ (SKU): SKU · รายการ · รายละเอียด / สเปก ·
  *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · โปรเจกต์อื่นช่องละโปรเจกต์ · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · แก้ไข ·
  *  หัวตารางมีป้ายสถานะของแต่ละสาขา (บันทึกวันนี้แล้ว · <ผู้บันทึก> / รอบันทึกวันนี้) ·
@@ -226,15 +226,15 @@ export const ByStatusUnset: Story = {
   },
 };
 
-/** ปุ่ม「จัดสรรสินค้า」ในแถวการ์ดตัวเลข: ปุ่มเดียวของกลุ่ม「จดบันทึก」 */
+/** ปุ่มในแถวการ์ดตัวเลข: จัดสรร ปุ่มเดียว */
 export const TransferButton: Story = {
   play: async ({ canvasElement }) => {
     const group = within(canvasElement).getByRole("group", {
       name: "จดบันทึก",
     });
-    await expect(
-      within(group).getByRole("button", { name: "จัดสรรสินค้า" }),
-    ).toBeVisible();
+    await expect(within(group).getByRole("button")).toHaveAccessibleName(
+      "จัดสรร",
+    );
   },
 };
 
@@ -366,7 +366,7 @@ const paragonDb = mutate(
   today(),
 );
 /** Inventory ของโปรเจกต์ที่ไม่มีสาขา: ช่องเดียวคือที่เก็บของโปรเจกต์ ไม่มีสถานะใบสต๊อก ระหว่างส่ง และ Waste ·
- *  「จัดสรรสินค้า」เปิดฟอร์มที่ปลายทางเป็นโปรเจกต์นี้ */
+ *  「จัดสรร」เปิดฟอร์มที่ปลายทางเป็นโปรเจกต์นี้ */
 export const Paragon: Story = {
   args: { project: "nn-x-prg" },
   parameters: { db: paragonDb },
@@ -378,10 +378,10 @@ export const Paragon: Story = {
       canvas.queryByRole("columnheader", { name: /คลังกลาง|สาขา|ระหว่างส่ง/ }),
     ).toBeNull();
     await expect(canvas.queryByText(/^Waste/)).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "จัดสรรสินค้า" }));
+    await userEvent.click(canvas.getByRole("button", { name: "จัดสรร" }));
     await expect(
       await within(canvasElement.ownerDocument.body).findByLabelText(
-        /คลังปลายทาง/,
+        /^ปลายทาง/,
       ),
     ).toHaveTextContent("Nerdnuea x Paragon");
   },

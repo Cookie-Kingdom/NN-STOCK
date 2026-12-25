@@ -1,9 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
-import { Button } from "@/components/atoms/Button";
 import { Input } from "@/components/atoms/Input";
 import { Panel } from "@/components/atoms/Panel";
 import { Select } from "@/components/atoms/Select";
@@ -17,6 +15,7 @@ import {
 import { TableFilter } from "@/components/molecules/TableFilter";
 import {
   Cell,
+  ItemCode,
   Left,
   StockTable,
 } from "@/components/organisms/branch/BranchStock";
@@ -35,7 +34,6 @@ import {
   projectAssets,
   shopProject,
   stockLines,
-  titles,
   type Entry,
   type Material,
   type ProjectAsset,
@@ -44,6 +42,7 @@ import { Money, Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { SheetCells, SheetStatus, WasteWeekCard } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
+import { GoodsButtons, transit, usePlaceFilter } from "./StockControls";
 import { StockNotes, notedAt } from "./StockNotes";
 import {
   BalanceInput,
@@ -52,7 +51,6 @@ import {
   setBalances,
 } from "./StockRowEdit";
 
-const transit = "ระหว่างส่ง";
 // What it is, where it is, its purchase details.
 const what = ["SKU", "รายการ", "รายละเอียด / สเปก"];
 const cost = ["ผู้ขาย / ผู้ให้บริการ", "วันที่ซื้อล่าสุด", "จำนวนซื้อ"];
@@ -99,9 +97,9 @@ type Row = ProjectAsset & {
  *  packaging Accounting bought, for the company or a project
  *  (`projectAssets`), its SKU's balance at every place
  *  (`stockLines`); a material that was also bought is one row with both. A search and the
- *  ประเภท, สถานะ and ที่เก็บ filters over it, the totals of the rows shown at its foot. A
- *  purchase is jotted on Accounting, a move between places with 「จัดสรรสินค้า」 (`transfer`)
- *  beside the figures, and a branch saves its sheet on its own Inventory page. The Owner sets a
+ *  ประเภท, สถานะ, Project and ที่เก็บ filters over it, the totals of the rows shown at its foot. A
+ *  purchase is jotted on Accounting, a move between places or a return with the
+ *  buttons beside the figures (`GoodsButtons`), and a branch saves its sheet on its own Inventory page. The Owner sets a
  *  row's balances in the row itself (「แก้ไข」: a field per place, the day and a reason,
  *  `adjustStock`) and edits or deletes the moves in the
  *  notes under the table (`StockNotes`). The meat and the ingredients are on the Stock page
@@ -128,9 +126,7 @@ export function OwnerStock({
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
   const [status, setStatus] = useState("");
-  const [picked, setPlace] = useState("");
-  // A place whose project was deleted since it was picked reads as ทั้งหมด.
-  const place = [...spots, transit].includes(picked) ? picked : "";
+  const filter = usePlaceFilter(ws, project);
   const edit = useRowEdit(
     (sku, draft) => setBalances(ws, sku, draft),
     () => ws.setToast("บันทึกแล้ว: ตั้งยอด"),
@@ -261,7 +257,7 @@ export function OwnerStock({
         (status === negative
           ? Object.values(row.held).some((n) => n.isNegative())
           : statusOf(row) === status)) &&
-      (!place || !row.held[place].isZero()) &&
+      filter.shows(row.held) &&
       (!word ||
         [row.item, row.sku, row.detail, row.vendor].some((text) =>
           text.toLowerCase().includes(word),
@@ -269,7 +265,7 @@ export function OwnerStock({
   );
   const pagination = usePagination(
     shown.length,
-    [type, status, place, word].join("|"),
+    [type, status, filter.key, word].join("|"),
   );
   const columns = [...what, ...where, ...cost, action];
   // A phone keeps the name and where it is.
@@ -297,27 +293,17 @@ export function OwnerStock({
             </Badge>
           }
         />
-        {/* The page's jot button (the shell draws none here): a tile of the row, so it is
+        {/* The page's jot buttons (the shell draws none here): a tile of the row, so they are
             as easy to find as the figures. */}
         <div
           role="group"
           aria-label="จดบันทึก"
-          className="grid max-md:col-span-2"
+          className={cn(
+            "grid gap-3 max-md:col-span-2",
+            project && "grid-cols-2 md:max-xl:grid-cols-1",
+          )}
         >
-          <Button
-            variant="primary"
-            icon={<Plus />}
-            className="h-full"
-            onClick={() =>
-              ws.jot({
-                kind: "transfer",
-                // A project of one place sends to it, until another is picked.
-                values: branched ? undefined : { to: project! },
-              })
-            }
-          >
-            {titles.transfer}
-          </Button>
+          <GoodsButtons ws={ws} project={project} />
         </div>
       </Panel>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -330,12 +316,12 @@ export function OwnerStock({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        {/* A phone: a label column and full-width selects. Wider: the three on one row. */}
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 max-md:basis-full md:flex md:gap-x-5">
+        {/* A phone: a label column and full-width selects. A tablet: two by two. Wider: in a row. */}
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 max-xl:basis-full md:grid-cols-2 md:gap-x-5 xl:flex">
           <TableFilter label="ประเภท" className="max-md:contents">
             <Select
               variant="filter"
-              className="max-md:flex-1"
+              className="max-xl:flex-1"
               value={type}
               onChange={setType}
               options={[all, ...types.map((value) => ({ value }))]}
@@ -344,26 +330,13 @@ export function OwnerStock({
           <TableFilter label="สถานะ" className="max-md:contents">
             <Select
               variant="filter"
-              className="max-md:flex-1"
+              className="max-xl:flex-1"
               value={status}
               onChange={setStatus}
               options={[all, ...statuses.map((value) => ({ value }))]}
             />
           </TableFilter>
-          {/* The rows that hold something there (a balance that is not zero). */}
-          <TableFilter label="ที่เก็บ" className="max-md:contents">
-            <Select
-              variant="filter"
-              className="max-md:flex-1"
-              value={place}
-              onChange={setPlace}
-              options={[
-                all,
-                ...spots.map((value, i) => ({ value, label: heads[i] })),
-                ...(branched ? [{ value: transit }] : []),
-              ]}
-            />
-          </TableFilter>
+          {filter.controls}
         </div>
       </div>
       <DayCard
@@ -427,6 +400,9 @@ export function OwnerStock({
                 </Cell>
                 <Cell className="min-w-28 font-semibold md:min-w-32">
                   {row.item || none}
+                  {row.sku && (
+                    <ItemCode className="xl:hidden">{row.sku}</ItemCode>
+                  )}
                 </Cell>
                 <Cell className="min-w-24 max-xl:hidden">
                   {row.detail || none}

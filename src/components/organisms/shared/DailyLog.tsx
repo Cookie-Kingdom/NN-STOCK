@@ -52,10 +52,10 @@ import {
   logRows,
   noBranch,
   projects,
-  titles,
   voidBlock,
   type LogGroup,
   type LogRow,
+  noteTitle,
 } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useStableColumns } from "@/components/organisms/shared/useStableColumns";
@@ -95,7 +95,7 @@ function Row({
   const { remove, confirmRemove, undo, forget } = useEntryActions(ws);
   const { entry: e, note, action } = row;
   const own = account.role === "branch";
-  const title = titles[note.kind] || note.kind;
+  const title = noteTitle(note.kind, note.values) || note.kind;
   const amount = noteAmount(db, note);
   const diff = action === "edit" ? editDiff(db, e, account) : [];
   const detail =

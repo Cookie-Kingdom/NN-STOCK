@@ -1,7 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { Fragment, useMemo } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
@@ -10,7 +9,11 @@ import { Stat } from "@/components/atoms/Stat";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
 import { EditCell } from "@/components/molecules/EditCell";
-import { Cell, StockTable } from "@/components/organisms/branch/BranchStock";
+import {
+  Cell,
+  ItemCode,
+  StockTable,
+} from "@/components/organisms/branch/BranchStock";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { thaiDay } from "@/lib/format";
@@ -26,6 +29,8 @@ import {
   entries,
   ingredientList,
   isMeatItem,
+  isFinishedItem,
+  finishedType,
   lotMeatType,
   meatStock,
   meatTypes,
@@ -42,7 +47,6 @@ import {
   shopProject,
   smokerOf,
   stockLines,
-  titles,
   sheetItems,
   sheetNote,
   sheetOf,
@@ -54,8 +58,12 @@ import {
   type Values,
 } from "@/lib/store";
 
-import { MeatStockDialog } from "./MeatStockDialog";
 import { figureGrid } from "./PlTable";
+import {
+  GoodsButtons,
+  transit as onItsWay,
+  usePlaceFilter,
+} from "./StockControls";
 import { StockNotes, notedAt } from "./StockNotes";
 import {
   BalanceInput,
@@ -178,7 +186,10 @@ export function WasteWeekCard({
           {[...items.values()].map((item) => (
             <Fragment key={item.id}>
               <tr>
-                <Cell className="font-semibold">{item.name}</Cell>
+                <Cell className="font-semibold">
+                  {item.name}
+                  {item.sku && <ItemCode>{item.sku}</ItemCode>}
+                </Cell>
                 <Cell colSpan={2} className="text-text-secondary">
                   รวม 7 วัน
                 </Cell>
@@ -236,7 +247,7 @@ export function OwnerMeatStock({
   const { db, today } = ws;
   /** Whether a branch is shown: only one saves sheets, wastes and waits for a transfer. */
   const branched = !project || project === shopProject;
-  const [adding, setAdding] = useState(false);
+  const filter = usePlaceFilter(ws, project);
   /** A Manager reads the meat and sets or moves the ingredients: the Owner allocates meat. */
   const manager = ws.account.role === "manager";
   /** The one row edited in place, as `scope:id`: a kind of meat's name and balance, added
@@ -379,6 +390,12 @@ export function OwnerMeatStock({
         legacy: true,
       },
       {
+        title: finishedType,
+        types: null,
+        finished: true,
+        legacy: false,
+      },
+      {
         title: branched ? "วัตถุดิบของสาขา" : "วัตถุดิบ",
         types: null,
         legacy: false,
@@ -395,7 +412,11 @@ export function OwnerMeatStock({
               unit: kgUnit,
               removed: type.removed,
             }))
-          : sheetItems(db, "meat").filter((item) => !isMeatItem(item.id))
+          : sheetItems(db, "meat").filter(
+              (item) =>
+                !isMeatItem(item.id) &&
+                isFinishedItem(item.id) === !!group.finished,
+            )
         ).map((item) => ({
           item,
           ...whereOf(item),
@@ -404,6 +425,17 @@ export function OwnerMeatStock({
       }));
     return { waiting, held, groups, heldKg, centralKg };
   }, [db, today, project, branched, sites]);
+  /** The rows the filters leave. */
+  const shownRows = (rows: (typeof groups)[number]["rows"]) =>
+    rows.filter(({ central, transit, sheets }) =>
+      filter.shows({
+        [centralPlace]: central,
+        [onItsWay]: transit,
+        ...Object.fromEntries(
+          sites.map((place, i) => [place, sheets[i].remaining]),
+        ),
+      }),
+    );
   /** A kind of meat's row: its name and its balance (`kg`) in place. */
   const meatEdit = (
     id: string,
@@ -471,14 +503,10 @@ export function OwnerMeatStock({
   return (
     <div className="flex flex-col gap-4">
       <Panel
-        // Two figures and two button cards: four even tracks, so the row never wraps.
+        // Even tracks, a figure or the buttons each, so the row never wraps.
         className={cn(
           figureGrid,
-          project
-            ? "md:grid-cols-2"
-            : manager
-              ? "md:grid-cols-3"
-              : "md:grid-cols-4",
+          project ? "md:grid-cols-2" : "md:grid-cols-3",
         )}
         aria-label="สรุปเนื้อ"
       >
@@ -501,55 +529,23 @@ export function OwnerMeatStock({
             <Stat label="เนื้อรมควันที่คลังกลาง" value={centralKg.format()} />
           </>
         )}
-        {/* The page's jot buttons, a tile each: two tracks of the row, the row's gap between. */}
+        {/* The page's jot buttons, as tall as the figures. */}
         <div
           role="group"
           aria-label="จดบันทึก"
-          className={
-            manager || project
-              ? "grid max-md:col-span-2"
-              : "col-span-2 grid grid-cols-2 gap-4 max-md:gap-3"
-          }
-        >
-          <Button
-            variant="primary"
-            icon={<Plus />}
-            className="h-full"
-            // A meat type picked opens the meat layout of the form.
-            onClick={() => {
-              const first = manager
-                ? undefined
-                : cookedMeatTypes(db.config).find((type) => !type.removed);
-              // Without one the form would open on the materials.
-              if (!manager && !first)
-                return ws.fail(
-                  `ยังไม่มีเนื้อปรุงสุก (CM) ให้จัดสรร เพิ่มใน Settings ของ ${projectName(db.config, shopProject)} ที่ 「รายการเนื้อ」 ก่อน`,
-                );
-              ws.jot({
-                kind: "transfer",
-                values: {
-                  ...(first && { meatType: first.id, from: centralPlace }),
-                  // A project of one place sends to it, until another is picked.
-                  ...(!branched && { to: project }),
-                },
-              });
-            }}
-          >
-            {manager ? titles.transfer : "จัดสรรเนื้อ"}
-          </Button>
-          {!manager && !project && (
-            <Button
-              variant="secondary"
-              className="h-full"
-              onClick={() => setAdding(true)}
-            >
-              เพิ่มเนื้อ
-            </Button>
+          className={cn(
+            "grid gap-3 max-md:col-span-2",
+            project && "grid-cols-2",
           )}
+        >
+          <GoodsButtons ws={ws} project={project} />
         </div>
       </Panel>
-      {adding && <MeatStockDialog ws={ws} onClose={() => setAdding(false)} />}
-      {!project && (
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 md:flex md:gap-x-5">
+        {filter.controls}
+      </div>
+      {/* Raw meat is kept at the seller, at no place a filter names. */}
+      {!project && !filter.active && (
         <DayCard aria-label="เนื้อดิบ (กก.)" title="เนื้อดิบ (กก.)">
           <StockTable
             columns={[
@@ -579,7 +575,10 @@ export function OwnerMeatStock({
                   <Cell className="font-mono whitespace-nowrap text-accent max-md:hidden">
                     {type.code}
                   </Cell>
-                  <Cell className="min-w-28 font-semibold">{type.name}</Cell>
+                  <Cell className="min-w-28 font-semibold">
+                    {type.name}
+                    <ItemCode className="md:hidden">{type.code}</ItemCode>
+                  </Cell>
                   <Cell right tone={kg.isNegative() ? "danger" : undefined}>
                     {kg.format()}
                   </Cell>
@@ -661,115 +660,132 @@ export function OwnerMeatStock({
             right={[...where.slice(0, -1), "แก้ไข"]}
             wideOnly={["รหัส"]}
           >
-            {group.rows.map(({ item, code, central, transit, sheets }) => {
-              if (
-                group.legacy &&
-                central.isZero() &&
-                transit.isZero() &&
-                sheets.every((sheet) => sheet.remaining.isZero())
-              )
-                return null;
-              const total = Quantity.sum([
-                central,
-                transit,
-                ...sheets.map((sheet) => sheet.remaining),
-              ]);
-              // Never set at any place and nothing anywhere: no figure yet, grey (as Inventory).
-              const unset =
-                sheets.every((sheet) => !sheet.set) && total.isZero();
-              // A row deleted in Settings only while it has a figure.
-              if (item.removed && unset) return null;
-              // A kind of meat: its name and central balance. An ingredient: its balances.
-              const meat = isMeatItem(item.id)
-                ? meatEdit(item.id, item.name, central, "central")
-                : null;
-              const key = meat ? `central:${item.id}` : `sku:${item.sku}`;
-              const open = edit.editing(key);
-              const input = (place: string) => (
-                <BalanceInput
-                  key={place}
-                  db={db}
-                  edit={edit}
-                  place={place}
-                  name={item.name}
-                />
-              );
-              return (
-                <tr key={item.id} {...edit.rowProps(key)}>
-                  <Cell className="font-mono whitespace-nowrap text-accent max-md:hidden">
-                    {code || none}
-                  </Cell>
-                  <Cell className="min-w-28 font-semibold">
-                    {meat?.name ?? item.name}
-                  </Cell>
-                  {project ? null : open ? (
-                    (meat?.kg ?? input(centralPlace))
-                  ) : (
-                    <Cell
-                      right
-                      tone={central.isNegative() ? "danger" : undefined}
-                    >
-                      {central.format()}
+            {shownRows(group.rows).map(
+              ({ item, code, central, transit, sheets }) => {
+                if (
+                  group.legacy &&
+                  central.isZero() &&
+                  transit.isZero() &&
+                  sheets.every((sheet) => sheet.remaining.isZero())
+                )
+                  return null;
+                const total = Quantity.sum([
+                  central,
+                  transit,
+                  ...sheets.map((sheet) => sheet.remaining),
+                ]);
+                // Never set at any place and nothing anywhere: no figure yet, grey (as Inventory).
+                const unset =
+                  sheets.every((sheet) => !sheet.set) && total.isZero();
+                // A row deleted in Settings only while it has a figure.
+                if (item.removed && unset) return null;
+                // A kind of meat: its name and central balance. An ingredient: its balances.
+                const meat = isMeatItem(item.id)
+                  ? meatEdit(item.id, item.name, central, "central")
+                  : null;
+                const key = meat ? `central:${item.id}` : `sku:${item.sku}`;
+                const open = edit.editing(key);
+                const input = (place: string) => (
+                  <BalanceInput
+                    key={place}
+                    db={db}
+                    edit={edit}
+                    place={place}
+                    name={item.name}
+                  />
+                );
+                return (
+                  <tr key={item.id} {...edit.rowProps(key)}>
+                    <Cell className="font-mono whitespace-nowrap text-accent max-md:hidden">
+                      {code || none}
                     </Cell>
-                  )}
-                  {sites.map((place, i) =>
-                    open ? (
-                      input(place)
+                    <Cell className="min-w-28 font-semibold">
+                      {meat?.name ?? item.name}
+                      {code && (
+                        <ItemCode className="md:hidden">{code}</ItemCode>
+                      )}
+                    </Cell>
+                    {project ? null : open ? (
+                      (meat?.kg ?? input(centralPlace))
                     ) : (
-                      <SheetCells key={place} sheet={sheets[i]} stacked />
-                    ),
-                  )}
-                  {branched && (
-                    <>
-                      <Cell right>
-                        {transit.isZero() ? none : transit.digits()}
-                      </Cell>
                       <Cell
                         right
-                        tone={total.isNegative() ? "danger" : undefined}
+                        tone={central.isNegative() ? "danger" : undefined}
                       >
-                        {total.format()}
+                        {central.format()}
                       </Cell>
-                    </>
-                  )}
-                  <Cell
-                    tone={
-                      unset
-                        ? undefined
-                        : total.isPositive()
-                          ? "success"
-                          : "danger"
-                    }
-                    className={cn(
-                      "whitespace-nowrap",
-                      unset && "text-text-secondary",
                     )}
-                  >
-                    {unset
-                      ? "ยังไม่ตั้งยอด"
-                      : total.isPositive()
-                        ? "พร้อมใช้"
-                        : "หมด"}
-                  </Cell>
-                  {!(manager && group.types) && (
-                    <Cell right className="py-1.5">
-                      {group.legacy ? null : meat ? (
-                        meat.actions
-                      ) : item.sku ? (
-                        <StockRowActions
-                          ws={ws}
-                          edit={edit}
-                          id={key}
-                          name={item.name}
-                          disabled={!!item.removed}
-                          start={() => balancesOf(ws, item.sku)}
-                        />
-                      ) : null}
+                    {sites.map((place, i) =>
+                      open ? (
+                        input(place)
+                      ) : (
+                        <SheetCells key={place} sheet={sheets[i]} stacked />
+                      ),
+                    )}
+                    {branched && (
+                      <>
+                        <Cell right>
+                          {transit.isZero() ? none : transit.digits()}
+                        </Cell>
+                        <Cell
+                          right
+                          tone={total.isNegative() ? "danger" : undefined}
+                        >
+                          {total.format()}
+                        </Cell>
+                      </>
+                    )}
+                    <Cell
+                      tone={
+                        unset
+                          ? undefined
+                          : total.isPositive()
+                            ? "success"
+                            : "danger"
+                      }
+                      className={cn(
+                        "whitespace-nowrap",
+                        unset && "text-text-secondary",
+                      )}
+                    >
+                      {unset
+                        ? "ยังไม่ตั้งยอด"
+                        : total.isPositive()
+                          ? "พร้อมใช้"
+                          : "หมด"}
                     </Cell>
-                  )}
-                </tr>
-              );
-            })}
+                    {!(manager && group.types) && (
+                      <Cell right className="py-1.5">
+                        {group.legacy ? null : meat ? (
+                          meat.actions
+                        ) : item.sku ? (
+                          <StockRowActions
+                            ws={ws}
+                            edit={edit}
+                            id={key}
+                            name={item.name}
+                            disabled={!!item.removed}
+                            start={() => balancesOf(ws, item.sku)}
+                          />
+                        ) : null}
+                      </Cell>
+                    )}
+                  </tr>
+                );
+              },
+            )}
+            {shownRows(group.rows).length === 0 && (
+              <tr>
+                <Cell
+                  colSpan={where.length + 3}
+                  className="py-6 text-center text-text-secondary"
+                >
+                  {group.rows.length
+                    ? "ไม่พบรายการที่กรอง"
+                    : `ยังไม่มีรายการ เพิ่มใน Settings ของ ${projectName(db.config, shopProject)}`}
+                </Cell>
+              </tr>
+            )}
           </StockTable>
         </DayCard>
       ))}

@@ -631,6 +631,11 @@ function noteValues(
   // A sales receipt goes by its channel (ledgerRows): its item may stay empty.
   if (kind === "income" && v.channel && missing.includes("item"))
     missing.splice(missing.indexOf("item"), 1);
+  // Only what its form narrows the รายการ by.
+  if (kind === "transfer") delete v.itemType;
+  // Meat moved is named by its kind (below).
+  if (kind === "transfer" && v.meatType && missing.includes("item"))
+    missing.splice(missing.indexOf("item"), 1);
   if (missing.length) v.missing = missing.join(",");
   // The numbers the web issues itself; an edit keeps the one it has.
   if (kind === "smokeOrder")
@@ -1308,11 +1313,11 @@ function balancesOf(
     for (const row of dispatchLines(v))
       held(db, row.poLotId, row.poLineId || "L1", out);
   if (e.kind === "meatStock") central(v.meatType);
-  if (e.kind === "transfer" && !e.lotId && v.meatType)
+  if (e.kind === "transfer" && !e.lotId && v.meatType) {
     for (const place of [v.from || centralPlace, v.to])
       if (place === centralPlace || place === foodivaPlace) central(v.meatType);
       else atBranch(place, v.meatType);
-  else if (e.kind === "transfer" && e.lotId)
+  } else if (e.kind === "transfer" && e.lotId)
     atBranch(v.to, lotMeatType(db, e.lotId, v.lineId));
   else if (e.kind === "transfer")
     for (const place of [v.from, v.to]) at(place, v.sku);
@@ -1610,7 +1615,7 @@ export function mutate(
       (note !== "expense" && note !== "stockAdjust") ||
         !branches.includes(values.warehouse) ||
         values.warehouse === target.branch,
-      'แก้เป็นคลังของสาขาอื่นไม่ได้ ให้ใช้ "จัดสรรสินค้า" หรือลบแล้วจดใหม่',
+      'แก้เป็นคลังของสาขาอื่นไม่ได้ ให้ใช้ "จัดสรร" หรือลบแล้วจดใหม่',
     );
     // A payroll payment keeps its receipt in its own folder (Composer): it stays one.
     assert(

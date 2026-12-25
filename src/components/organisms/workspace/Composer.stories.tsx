@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { rawCookedDb, rawCookedStockDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, waitFor, within } from "storybook/test";
+import { expect, waitFor, userEvent, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import { accountById, type AccountId } from "@/lib/accounts";
@@ -464,7 +464,7 @@ export const MeatTransfer: Story = {
   },
 };
 
-/** จัดสรรเนื้อ (การ์ด「จัดสรรเนื้อ」ในหน้า Stock ของ Owner): ชนิดเนื้อ · ต้นทาง · ปลายทาง · น้ำหนัก ·
+/** จัดสรรเนื้อ (「จัดสรร」ในหน้า Stock ของ Owner): รายการ · ต้นทาง · ปลายทาง · น้ำหนัก ·
  *  แถบขวาบอกคงเหลือตอนนี้และหลังจัดสรรของต้นทางและปลายทาง (ติดลบเป็นสีเหลือง) */
 export const PooledMeatTransfer: Story = {
   args: {
@@ -472,6 +472,7 @@ export const PooledMeatTransfer: Story = {
       kind: "transfer",
       values: {
         meatType: "meat-cooked",
+        item: "เนื้อรมควัน",
         from: "central",
         to: "ศาลาแดง",
         qty: "10",
@@ -479,6 +480,26 @@ export const PooledMeatTransfer: Story = {
     },
   },
   parameters: { db: rawCookedStockDb(today()) },
+};
+
+/** จัดสรร กรองด้วยประเภท: เลือก「เนื้อ」แล้วช่องรายการเหลือแต่เนื้อ เปลี่ยนประเภทแล้วรายการที่เลือกไว้ถูกล้าง */
+export const TransferByType: Story = {
+  args: {
+    open: {
+      kind: "transfer",
+      values: { meatType: "meat-cooked", item: "เนื้อรมควัน" },
+    },
+  },
+  parameters: { db: rawCookedStockDb(today()) },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByLabelText(/^ประเภท/));
+    await userEvent.click(
+      await body.findByRole("option", { name: "วัสดุบรรจุภัณฑ์" }),
+    );
+    await expect(body.getByLabelText(/^รายการ/)).toHaveValue("");
+    await expect(body.getByLabelText(/^จำนวน/)).toBeVisible();
+  },
 };
 
 /** ช่องหลักว่างทุกช่อง: Invoice เนื้อ ยังไม่ได้จดอะไร บันทึกได้ และนับไว้ท้าย popup */
@@ -835,7 +856,7 @@ export const ExpenseAddItemPhone: Story = {
   },
 };
 
-/** Manager จัดสรรสินค้า: ไม่มีชนิดเนื้อให้เลือก */
+/** Manager จัดสรร: ไม่มีเนื้อให้เลือก */
 export const TransferManager: Story = {
   args: { account: "manager", open: { kind: "transfer" } },
   parameters: { db: dbFor("manager") },

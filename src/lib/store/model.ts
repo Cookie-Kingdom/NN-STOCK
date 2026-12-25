@@ -300,6 +300,11 @@ export const places = (config: Values) => [
  *  meat's seller, with the waste meat (the value names the first one). A meat transfer's
  *  `from`; no SKU is ever kept there. */
 export const foodivaPlace = "foodiva";
+/** What a note goes by: its kind's title, but a move to คลังกลาง is a return. */
+export const noteTitle = (kind: EntryKind, values: Values) =>
+  kind === "transfer" && values.to === centralPlace
+    ? "คืนเข้าคลังกลาง"
+    : titles[kind];
 /** Label of a place: "คลังกลาง", "ผู้ขายเนื้อ", `สาขา${branch}` or the project's name. */
 export const placeLabel = (config: Values, place: string) =>
   place === centralPlace
@@ -339,7 +344,7 @@ export const titles: Record<EntryKind, string> = {
   sale: "ยอดขาย",
   receive: "รับเนื้อเข้าสาขา",
   influencerBox: "กล่องแจก",
-  transfer: "จัดสรรสินค้า",
+  transfer: "จัดสรร",
   transferReceive: "ยืนยันรับสินค้า",
   daily: "ใบสต๊อกรายวัน",
   stockItem: "รายการสินค้า",

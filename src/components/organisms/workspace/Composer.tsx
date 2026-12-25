@@ -58,6 +58,7 @@ import {
   attachmentFolder,
   defaults,
   dropFiltered,
+  openedItem,
   fields,
   type Field,
 } from "@/lib/forms";
@@ -70,6 +71,10 @@ import {
   centralMeatStock,
   centralPlace,
   foodivaPlace,
+  noteTitle,
+  skuItem,
+  skuUnit,
+  stockLines,
   placeLabel,
   defaultRound,
   dispatchLines,
@@ -81,7 +86,6 @@ import {
   soldItems,
   skuFor,
   ingredientType,
-  skuName,
   kindInfo,
   lotLines,
   meatTypeName,
@@ -99,7 +103,6 @@ import {
   shipments,
   smokerOf,
   supplierBalances,
-  titles,
   visibleNotes,
   type Actor,
   type Database,
@@ -193,7 +196,7 @@ function ConfirmDelete({ ws, entry }: { ws: Workspace; entry: Entry }) {
   const close = () => ws.setDeleting(null);
   const amount = noteAmount(db, entry);
   const rows = [
-    ["บันทึก", titles[entry.kind]],
+    ["บันทึก", noteTitle(entry.kind, entry.values)],
     ["รายละเอียด", noteLine(db, entry) || "—"],
     [
       "วันที่",
@@ -350,8 +353,7 @@ function NoteForm({
       };
     const v = { ...target.values };
     // A catalogue item opens under the name it goes by now (it may have been renamed).
-    if (kind === "expense" || kind === "transfer")
-      v.item = skuName(db, v.sku, v.item);
+    if (kind === "expense" || kind === "transfer") v.item = openedItem(db, v);
     // A dispatch saved with one PO เนื้อ (poLotId) opens as one line.
     if (kind === "dispatch" && !v.poLines && v.poLotId)
       v.poLines = JSON.stringify(
@@ -405,8 +407,17 @@ function NoteForm({
 
   const allFields = fields(kind, db, by, lotId, target?.values);
   const visible = allFields
-    .filter((f) => !f.when || f.when(values))
+    .filter((f) => !f.hidden && (!f.when || f.when(values)))
     .map((f) => {
+      // What a move counts the item in.
+      if (kind === "transfer" && f.key === "qty" && !lotId && !values.meatType)
+        return {
+          ...f,
+          unit: skuUnit(
+            db,
+            skuItem(db, values.item, target?.values)?.sku ?? "",
+          ),
+        };
       // The code the name typed gets (V2-LED-03): a catalogue item's; a ledger item has none.
       if (kind !== "expense" || f.key !== "item" || !values.item?.trim())
         return f;
@@ -532,7 +543,7 @@ function NoteForm({
       0,
     );
     ws.setToast(
-      `${target ? "แก้แล้ว" : "จดแล้ว"}: ${titles[kind]}${notes.length > 1 ? ` ${notes.length} รายการ` : ""}${missing ? ` · ${missingText} ${missing} ช่อง` : ""}`,
+      `${target ? "แก้แล้ว" : "จดแล้ว"}: ${noteTitle(kind, values)}${notes.length > 1 ? ` ${notes.length} รายการ` : ""}${missing ? ` · ${missingText} ${missing} ช่อง` : ""}`,
     );
     ws.closeDraft();
   };
@@ -543,11 +554,7 @@ function NoteForm({
         size={size}
         // Not while saving: the save closes the form itself when it lands.
         onClose={saving ? () => {} : ws.closeDraft}
-        title={`${target ? "แก้ไข: " : ""}${
-          kind === "transfer" && (lotId || values.meatType)
-            ? "จัดสรรเนื้อ"
-            : titles[kind]
-        }${
+        title={`${target ? "แก้ไข: " : ""}${noteTitle(kind, values)}${
           // A meat transfer has no lot picker: the title says which PO รมควัน.
           kind === "transfer" && lotId
             ? ` · เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`
@@ -725,7 +732,7 @@ function NoteForm({
           itemType={values.itemType}
           onAdded={({ item, itemType }) => {
             set("item", item);
-            set("itemType", itemType);
+            if (kind === "expense") set("itemType", itemType);
             setAdding(null);
           }}
           onClose={() => setAdding(null)}
@@ -1060,30 +1067,47 @@ function noteFigures(
   target?: Entry,
 ): Figures | null {
   const typed = (key: string) => v[key] && Number.isFinite(Number(v[key]));
-  if (kind === "transfer" && !lotId && v.meatType) {
-    // What each place holds of the meat now (without the note being edited) and after this.
-    const typedKg = Weight.parse(v.qty ?? "");
-    const kg = typeof typedKg === "string" ? null : typedKg;
+  if (kind === "transfer" && !lotId) {
+    const sku = v.meatType
+      ? ""
+      : (skuItem(db, v.item, target?.values)?.sku ?? "");
+    const stock = sku
+      ? stockLines(rest, date).find((line) => line.sku === sku)?.at
+      : undefined;
+    // What each place holds of the item now (without the note being edited) and after this.
+    const typedQty = v.meatType
+      ? Weight.parse(v.qty ?? "")
+      : Quantity.parse(v.qty ?? "", { unit: skuUnit(db, sku) });
+    const qty = typeof typedQty === "string" ? null : typedQty;
     const place = (at: string | undefined, sign: 1 | -1): Figures["rows"] => {
-      if (!at)
+      const name = at
+        ? placeLabel(db.config, at)
+        : sign > 0
+          ? "ปลายทาง"
+          : "ต้นทาง";
+      if (!at || (!v.meatType && !stock?.[at]))
         return [
-          { label: "คงเหลือตอนนี้", value: "—" },
-          { label: "หลังจัดสรร", value: "—" },
+          { label: `${name} คงเหลือตอนนี้`, value: "—" },
+          {
+            label: `${name} หลังจัดสรร`,
+            value: "—",
+          },
         ];
-      const now =
-        at === centralPlace
+      const now = !v.meatType
+        ? stock![at]
+        : at === centralPlace
           ? centralMeatStock(rest, v.meatType)
           : branchItem(rest, at, v.meatType, date).remaining;
-      const after = kg && (sign > 0 ? now.plus(kg) : now.minus(kg));
+      const after = qty && (sign > 0 ? now.plus(qty) : now.minus(qty));
       return [
         // Blue for what is held now; red where it drops, green where it grows.
         {
-          label: `${placeLabel(db.config, at)} คงเหลือตอนนี้`,
+          label: `${name} คงเหลือตอนนี้`,
           value: now.format(),
           tone: "primary",
         },
         {
-          label: `${placeLabel(db.config, at)} หลังจัดสรร`,
+          label: `${name} หลังจัดสรร`,
           // Below zero is refused on save (balanceBlock): say how much is missing.
           value: !after
             ? "—"

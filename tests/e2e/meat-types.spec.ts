@@ -138,11 +138,12 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   ).toHaveText("0 กก.");
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("120 กก.");
   // Cooked meat is allocated by its kind from the central warehouse, not by Lot
-  // (Stock 2026-12-18): 「จัดสรรเนื้อ」 opens from คลังกลาง.
-  await jot(page, "จัดสรรเนื้อ");
+  // (Stock 2026-12-18): 「จัดสรร」 opens from คลังกลาง.
+  await jot(page, "จัดสรร");
   await fill(
     page,
-    [/^ชนิดเนื้อ/, "CM-0002 · วากิว"],
+    [/^ประเภท/, "เนื้อ"],
+    [/^รายการ/, "วากิว"],
     [/^ปลายทาง/, "สาขามีนบุรี"],
     [/^น้ำหนัก/, "20"],
   );

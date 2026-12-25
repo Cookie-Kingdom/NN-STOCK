@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { noteTags } from "@/components/organisms/shared/noteText";
 import { accountById } from "@/lib/accounts";
-import { fields } from "@/lib/forms";
+import { dropFiltered, fieldOptions, fields } from "@/lib/forms";
 import { today } from "@/lib/format";
 import {
   appendManagerState,
@@ -624,18 +624,62 @@ test("the Manager's bell: the month's rent and the gaps of its own notes", () =>
 
 test("a Manager's stock forms offer no meat, the Owner's do", () => {
   const db = structuredClone(seed);
-  const transfer = (by: typeof owner) =>
-    fields("transfer", db, by)
-      .filter((field) => !field.when || field.when({}))
-      .map((field) => field.key);
-  expect(transfer(manager)).not.toContain("meatType");
-  expect(transfer(owner)).toContain("meatType");
-  const codes = (by: typeof owner) =>
-    fields("stockAdjust", db, by)
-      .find((field) => field.key === "item")!
-      .options!.map((option) => option.label);
-  expect(codes(manager).some((code) => /^(RM|CM)-/.test(code))).toBe(false);
-  expect(codes(owner).some((code) => code.startsWith("CM-"))).toBe(true);
+  for (const kind of ["transfer", "stockAdjust"] as const) {
+    const codes = (by: typeof owner) =>
+      fields(kind, db, by)
+        .find((field) => field.key === "item")!
+        .options!.map((option) => option.label);
+    expect(codes(manager).some((code) => /^(RM|CM)-/.test(code))).toBe(false);
+    expect(codes(owner).some((code) => code.startsWith("CM-"))).toBe(true);
+  }
+});
+test("จัดสรร takes meat and goods in one รายการ, narrowed by a ประเภท that is not saved", () => {
+  let db = structuredClone(seed);
+  const list = fields("transfer", db, owner);
+  const pick = (values: Values, key: string, value: string) =>
+    dropFiltered(list, { ...values, [key]: value }, key);
+  const item = list.find((field) => field.key === "item")!;
+  // In the order of the Stock page's tables, Inventory's materials last.
+  const stocked = structuredClone(seed);
+  stocked.config.ingredientList = JSON.stringify([
+    { id: "ing-a", code: "ING-0001", name: "พริก", unit: "กก." },
+    { id: "ing-pd-a", code: "PD-0001", name: "น้ำพริก", unit: "ขวด" },
+  ]);
+  expect(
+    fields("transfer", stocked, owner)
+      .find((field) => field.key === "itemType")!
+      .options!.map((option) => option.label ?? option.value),
+  ).toEqual([
+    "ทั้งหมด",
+    "เนื้อ",
+    "สินค้าสำเร็จรูป",
+    "วัตถุดิบ",
+    "วัสดุบรรจุภัณฑ์",
+  ]);
+  const meat = pick(pick({}, "itemType", "เนื้อ"), "item", "เนื้อรมควัน");
+  expect(meat.meatType).toBe("meat-cooked");
+  expect(fieldOptions(item, meat).map((option) => option.value)).toEqual([
+    "เนื้อรมควัน",
+  ]);
+  // Another ประเภท drops the item, and the kind of meat with it.
+  const other = pick(meat, "itemType", "วัสดุบรรจุภัณฑ์");
+  expect([other.item, other.meatType]).toEqual(["", ""]);
+  db = mutate(
+    db,
+    owner,
+    "meatStock",
+    { meatType: "meat-cooked", qty: "10", note: "ตั้งยอด" },
+    "",
+    day,
+  );
+  const sent = { ...meat, from: "central", to: "ศาลาแดง", receive: "now" };
+  expect(() =>
+    mutate(db, owner, "transfer", { ...sent, qty: "11" }, "", day),
+  ).toThrow("ไม่พอ");
+  db = mutate(db, owner, "transfer", { ...sent, qty: "4" }, "", day);
+  expect(last(db).values).not.toHaveProperty("itemType");
+  expect(last(db).values.missing).toBeUndefined();
+  expect(branchItem(db, "ศาลาแดง", "meat-cooked", day).remaining.value).toBe(4);
 });
 test("a Manager's row of a sale does not call the withheld money not jotted", () => {
   const entry = {

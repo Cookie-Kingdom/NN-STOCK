@@ -152,11 +152,11 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
     .getByRole("button", { name: "บันทึก กล่องบรรจุ", exact: true })
     .click();
   await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
-  await jot(page, "จัดสรรสินค้า");
+  await jot(page, "จัดสรร");
   await fill(
     page,
     [/^รายการ/, "กล่องบรรจุ"],
-    [/^คลังปลายทาง/, "สาขาศาลาแดง"],
+    [/^ปลายทาง/, "สาขาศาลาแดง"],
     [/^จำนวน/, "5"],
   );
   await save(page);

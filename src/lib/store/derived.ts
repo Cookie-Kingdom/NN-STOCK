@@ -1760,12 +1760,15 @@ export function sheetItems(db: Database, sheet: Sheet): Material[] {
       .filter((type) => type.stage === "cooked" || referenced.has(type.id))
       .map((type) => ({
         id: type.id,
-        sku: "",
+        sku: type.code,
         name: type.name,
         unit: kgUnit,
         removed: type.removed,
       })),
-    ...ingredientList(db.config),
+    // The finished goods (PD-) after the ingredients, each in their list's order.
+    ...ingredientList(db.config).toSorted(
+      (a, b) => Number(isFinishedItem(a.id)) - Number(isFinishedItem(b.id)),
+    ),
   ];
 }
 /** The live `daily` note of `branch` for `sheet` on `date`: the one a sheet saved again for

@@ -9,6 +9,7 @@ import {
   codeText,
   incomeTypes,
   ingredientList,
+  isFinishedItem,
   lastCode,
   meatTypes,
   payCategories,
@@ -167,6 +168,8 @@ export function skuCatalogue(db: Database) {
       name: string;
       material: boolean;
       ingredient?: true;
+      /** An `ingredient` that is a finished good (PD-). */
+      finished?: true;
       /** A material or an ingredient deleted in Settings: still named, offered nowhere new. */
       removed?: string;
     }
@@ -186,6 +189,7 @@ export function skuCatalogue(db: Database) {
         name: i.name,
         material: false,
         ingredient: true,
+        ...(isFinishedItem(i.id) && { finished: true }),
         ...(i.removed && { removed: i.removed }),
       });
   return [...items.values()];

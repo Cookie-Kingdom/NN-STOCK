@@ -34,6 +34,7 @@ import {
   payCategories,
   placeLabel,
   foodivaPlace,
+  skuUnit,
   poLines,
   receiptLines,
   receiptTotals,
@@ -67,6 +68,12 @@ const meatLabel = (db: Database, meatType = "") =>
   meatTypes(db.config).length > 1 && meatType
     ? meatTypeName(db.config, meatType)
     : "";
+/** An item by the name it goes by now and its code (`typed` alone when it has none). */
+const itemText = (db: Database, sku = "", typed = "") =>
+  isItemCode(db, sku) ? `${skuName(db, sku, typed)} (${sku})` : typed;
+/** The code of a kind of meat. */
+const meatCode = (db: Database, id = "") =>
+  meatTypes(db.config).find((type) => type.id === id)?.code;
 /** Names of kinds of meat (`meatLabel`), each once, joined. */
 const meatLabels = (db: Database, ids: string[]) =>
   [...new Set(ids)]
@@ -436,13 +443,16 @@ export function noteLine(db: Database, e: Entry): string {
     case "pay": {
       const item = [...materialList(db), ...ingredientList(db.config)].find(
         (m) => m.id === v.item,
-      )?.name;
+      );
       return join(
         payCategories(db.config).find((c) => c.id === v.category)?.name ??
           v.category,
         v.detail,
         v.employee,
-        item && has("qty") ? `${item} ${n("qty")} เข้าสาขา${e.branch}` : item,
+        item &&
+          `${item.name}${item.sku ? ` (${item.sku})` : ""}${
+            has("qty") ? ` ${n("qty", item.unit)} เข้าสาขา${e.branch}` : ""
+          }`,
         v.supplier,
         has("payer") && `จ่ายโดย ${v.payer}`,
         has("fullAmount") && `ชำระบางส่วน ${money(v.fullAmount).format()}`,
@@ -464,19 +474,19 @@ export function noteLine(db: Database, e: Entry): string {
       return join(
         v.itemType,
         // A catalogue item by the name it goes by now and its code; any other as typed.
-        v.item &&
-          (isItemCode(db, v.sku)
-            ? `${skuName(db, v.sku, v.item)} (${v.sku})`
-            : v.item),
+        v.item && itemText(db, v.sku, v.item),
         v.vendor,
         v.reference,
       );
     case "transfer":
       return join(
-        skuName(db, v.sku, v.itemName),
-        // Smoked meat goes by kg; a SKU by its own count.
+        itemText(db, v.sku || meatCode(db, v.meatType), v.itemName),
+        // Smoked meat goes by kg; a SKU by its own unit.
         has("qty") &&
-          n("qty", v.from === foodivaPlace || v.meatType ? kgUnit : ""),
+          n(
+            "qty",
+            v.from === foodivaPlace || v.meatType ? kgUnit : skuUnit(db, v.sku),
+          ),
         has("from") &&
           has("to") &&
           `${placeLabel(db.config, v.from)} → ${placeLabel(db.config, v.to)}`,
@@ -485,13 +495,18 @@ export function noteLine(db: Database, e: Entry): string {
     case "transferReceive": {
       const sent = entries(db, "transfer").find((t) => t.id === v.transferId);
       return join(
-        sent && skuName(db, sent.values.sku, sent.values.itemName),
+        sent &&
+          itemText(
+            db,
+            sent.values.sku || meatCode(db, sent.values.meatType),
+            sent.values.itemName,
+          ),
         sent?.values.qty &&
           Quantity.of(
             Number(sent.values.qty),
             sent.values.from === foodivaPlace || sent.values.meatType
               ? kgUnit
-              : "",
+              : skuUnit(db, sent.values.sku),
           ).format(),
       );
     }
@@ -527,12 +542,19 @@ export function noteLine(db: Database, e: Entry): string {
         has("expense") && `ค่าใช้จ่ายสาขา ${money(v.expense).format()}`,
       );
     case "meatStock":
-      return join(meatTypeName(db.config, v.meatType), v.note);
+      return join(
+        itemText(
+          db,
+          meatCode(db, v.meatType),
+          meatTypeName(db.config, v.meatType),
+        ),
+        v.note,
+      );
     case "stockAdjust":
       return join(
-        v.itemName || v.item,
+        itemText(db, v.sku, v.itemName || v.item),
         placeLabel(db.config, v.warehouse || "central"),
-        has("qty") && `ตั้งยอด ${n("qty")}`,
+        has("qty") && `ตั้งยอด ${n("qty", skuUnit(db, v.sku))}`,
         v.note,
       );
     case "lotEdit":

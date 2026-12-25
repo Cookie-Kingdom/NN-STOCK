@@ -7,6 +7,7 @@ import {
   incomeTypes,
   ingredientList,
   ingredientType,
+  finishedType,
   live,
   meatItem,
   meatTypeName,
@@ -57,6 +58,7 @@ import {
   ledgerTypes,
   ledgerChoices,
   skuCatalogue,
+  skuName,
   ledgerPurposes,
   jotSources,
   ledgerStatuses,
@@ -121,6 +123,8 @@ export type Field = {
   integer?: boolean;
   signed?: boolean;
   accept?: string;
+  /** Never shown, but saved: the web fills it in. */
+  hidden?: boolean;
   /** Hidden, and not saved, when false. */
   when?: (values: Values) => boolean;
 };
@@ -188,8 +192,36 @@ const skuOptions = (db: Database, kept: Values) =>
       value: item.name,
       label: item.sku,
       // The ประเภทสินค้า its list is bought as (AddItemDialog's lists).
-      groups: [item.ingredient ? ingredientType : "วัสดุบรรจุภัณฑ์"],
+      groups: [
+        item.finished
+          ? finishedType
+          : item.ingredient
+            ? ingredientType
+            : "วัสดุบรรจุภัณฑ์",
+      ],
     }));
+/** The cooked kinds of meat a `transfer` may move, picked in its รายการ beside the goods: `label`
+ *  is the name it is picked by, with its code when a good goes by the same name. */
+const meatChoices = (db: Database, kept: Values = {}) => {
+  const goods = new Set(
+    skuCatalogue(db).map((item) => item.name.trim().toLowerCase()),
+  );
+  return meatTypes(db.config)
+    .filter(
+      (type) =>
+        type.id === kept.meatType || (type.stage === "cooked" && !type.removed),
+    )
+    .map(({ id, code, name }) => ({
+      value: id,
+      label: goods.has(name.trim().toLowerCase()) ? `${name} (${code})` : name,
+      code,
+    }));
+};
+/** The รายการ a saved expense or transfer opens under: the name it goes by now. */
+export const openedItem = (db: Database, v: Values) =>
+  (v.meatType &&
+    meatChoices(db, v).find((type) => type.value === v.meatType)?.label) ||
+  skuName(db, v.sku, v.item);
 /** Each item name typed on an expense with the ประเภทสินค้า it was saved with, once per log. */
 const expenseItemTypes = perLog((db: Database) => {
   const typesOf = new Map<string, string[]>();
@@ -246,6 +278,11 @@ export const dropFiltered = (list: Field[], values: Values, key: string) => {
     )
       next[f.key] = "";
   }
+  // A transfer's รายการ is a kind of meat or a good: the kind it names, else none.
+  const meat = list.find((f) => f.key === "meatType" && f.hidden);
+  if (meat && (key === "item" || key === "itemType"))
+    next.meatType =
+      meat.options?.find((o) => o.label === next.item)?.value ?? "";
   // Another purpose or project keeps its goods elsewhere: the one place it has, else one to pick.
   const place =
     (key === "purpose" || key === "project") &&
@@ -967,7 +1004,12 @@ export function fields(
             { value: "", label: "ไม่ระบุ" },
             ...[...materialList(db), ...ingredientList(db.config)]
               .filter((m) => !m.removed || m.id === kept.item)
-              .map((m) => ({ value: m.id, label: m.name })),
+              .map((m) => ({
+                value: m.id,
+                // The code beside the name, so the name alone, typed, still finds it.
+                label: m.name,
+                hint: m.sku,
+              })),
           ],
         },
         number("qty", "จำนวน", undefined, {
@@ -1148,7 +1190,7 @@ export function fields(
         file("เอกสารแนบ"),
         ...more(linkField, note),
       ];
-    case "transfer":
+    case "transfer": {
       // Smoked meat (jotted on its PO รมควัน): from where it is kept at the seller to a branch or a
       // project.
       if (lotId)
@@ -1169,70 +1211,65 @@ export function fields(
           receiveField,
           note,
         ];
+      // As the Stock page's tables run, then Inventory's materials.
+      const order = ["เนื้อ", finishedType, ingredientType];
+      const rank = ({ groups: [type] }: { groups: string[] }) =>
+        order.includes(type) ? order.indexOf(type) : order.length;
+      // The Owner alone moves meat.
+      const items = [
+        ...(by.role === "manager"
+          ? []
+          : meatChoices(db, kept).map(({ label, code }) => ({
+              value: label,
+              label: code,
+              groups: ["เนื้อ"],
+            }))),
+        ...skuOptions(db, kept),
+      ].sort((a, b) => rank(a) - rank(b));
       return [
-        select(
-          "meatType",
-          "ชนิดเนื้อ",
-          Object.fromEntries(
-            meatTypes(db.config)
-              .filter(
-                (type) =>
-                  type.id === kept.meatType ||
-                  (!type.removed &&
-                    cookedMeatTypes(db.config).some(
-                      (row) => row.id === type.id,
-                    )),
-              )
-              .map((type) => [type.id, `${type.code} · ${type.name}`]),
-          ),
-          // The Owner alone moves meat: not asked of a Manager, still read if sent, to refuse it.
-          by.role === "manager"
-            ? { when: (values) => !!values.meatType }
-            : undefined,
-        ),
+        // One รายการ for the meat and the goods: `dropFiltered` keeps the kind it names here.
+        {
+          key: "meatType",
+          label: "ชนิดเนื้อ",
+          type: "select",
+          hidden: true,
+          options: meatChoices(db, kept),
+        },
+        // Only narrows the รายการ: `mutate` does not save it.
+        {
+          key: "itemType",
+          label: "ประเภท",
+          type: "select",
+          options: [
+            { value: "", label: "ทั้งหมด" },
+            ...choices([...new Set(items.flatMap((item) => item.groups))]),
+          ],
+        },
         core(
           text("item", "รายการ", {
-            when: (values) => !values.meatType,
-            // Searched by name or SKU; only an item of the catalogue stands (`mutate` checks).
+            // Searched by name or code; only an item of the lists stands (`mutate` checks).
             strict: true,
-            options: skuOptions(db, kept),
+            filterBy: "itemType",
+            options: items,
           }),
         ),
-        core(
-          placeField(db.config, "from", "คลังต้นทาง", kept, {
-            when: (values) => !values.meatType,
-          }),
-        ),
-        core(
-          placeField(db.config, "to", "คลังปลายทาง", kept, {
-            when: (values) => !values.meatType,
-          }),
-        ),
+        core(placeField(db.config, "from", "ต้นทาง", kept)),
+        core(placeField(db.config, "to", "ปลายทาง", kept)),
         core(
           number("qty", "จำนวน", undefined, {
             when: (values) => !values.meatType,
           }),
         ),
-        /* A meat type picked (as 「จัดสรรเนื้อ」 opens it): kg from one place to another.
-           After the item pair, so a label read without `when` (`fieldLabel`) stays theirs. */
+        // After the goods' own, so a label read without `when` (`fieldLabel`) stays theirs.
         core(
           number("qty", "น้ำหนัก", "กก.", {
-            when: (values) => !!values.meatType,
-          }),
-        ),
-        core(
-          placeField(db.config, "from", "ต้นทาง", kept, {
-            when: (values) => !!values.meatType,
-          }),
-        ),
-        core(
-          placeField(db.config, "to", "ปลายทาง", kept, {
             when: (values) => !!values.meatType,
           }),
         ),
         receiveField,
         note,
       ];
+    }
     case "transferReceive":
       return [
         {
