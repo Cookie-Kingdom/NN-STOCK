@@ -224,10 +224,13 @@ export const kindsFor = (by: Actor): NoteKind[] =>
  *  Settings and any other page: none. */
 export const kindsForPage = (by: Actor, page: string): NoteKind[] => {
   // The Owner's `pay` is jotted from Finance, not from the Stock and Inventory it only looks
-  // at; on Inventory it moves stock between the warehouses. A branch's receipt of a transfer
+  // at; on both it moves stock between the places. A branch's receipt of a transfer
   // (`transferReceive`) is on no page's buttons: the pending transfer has its own.
-  if (page === "meatStock" && by.role !== "branch") return [];
-  if (page === "stock" && by.role !== "branch") return ["transfer"];
+  if (
+    ["meatStock", "stock", "projectMeatStock", "projectStock"].includes(page) &&
+    by.role !== "branch"
+  )
+    return ["transfer"];
   const may = kindsFor(by);
   return (pageNoteKinds[page as NotePage] ?? []).filter((kind) =>
     may.includes(kind),

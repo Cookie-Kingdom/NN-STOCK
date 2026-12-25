@@ -266,8 +266,13 @@ export const fieldOptions = (f: Field, values: Values) => {
 };
 /** `values` once its `key` has changed: each field of `list` narrowed by it (`filterBy`) is
  *  emptied when it holds one of its options that the new value no longer offers. A typed
- *  name none of its options goes by stays. */
-export const dropFiltered = (list: Field[], values: Values, key: string) => {
+ *  name none of its options goes by stays. `was`: what `key` held before. */
+export const dropFiltered = (
+  list: Field[],
+  values: Values,
+  key: string,
+  was = "",
+) => {
   const next = { ...values };
   for (const f of list) {
     const has = (o: { value: string }) => o.value === next[f.key];
@@ -283,6 +288,15 @@ export const dropFiltered = (list: Field[], values: Values, key: string) => {
   if (meat && (key === "item" || key === "itemType"))
     next.meatType =
       meat.options?.find((o) => o.label === next.item)?.value ?? "";
+  // A transfer's two places are never the same: picking the other one swaps them.
+  const other = { from: "to", to: "from" }[key];
+  if (
+    other &&
+    next[key] &&
+    next[key] === next[other] &&
+    list.some((f) => f.key === other)
+  )
+    next[other] = was;
   // Another purpose or project keeps its goods elsewhere: the one place it has, else one to pick.
   const place =
     (key === "purpose" || key === "project") &&

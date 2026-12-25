@@ -78,7 +78,14 @@ export function useWorkspace(account: Account) {
           ? { purpose: "project", project, ...preset.values }
           : tab === "finance" && preset.kind === "income"
             ? { purpose: "project", project: shopProject, ...preset.values }
-            : preset.values,
+            : // จัดสรร sends from the page's own place: คลังกลาง, or the project's (Nerdnuea x
+              // Delivery's has two branches to pick from).
+              preset.kind === "transfer" && !preset.lotId && project
+              ? {
+                  from: project === shopProject ? "" : project,
+                  ...preset.values,
+                }
+              : preset.values,
       seq: (last?.seq ?? 0) + 1,
     }));
   /** Goes to page `next`, of project `nextProject` when it takes one (`takesProject`). */

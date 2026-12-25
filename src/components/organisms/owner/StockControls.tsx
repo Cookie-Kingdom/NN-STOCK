@@ -1,22 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRightLeft, Undo2 } from "lucide-react";
-import { Button } from "@/components/atoms/Button";
 import { Select } from "@/components/atoms/Select";
 import { TableFilter } from "@/components/molecules/TableFilter";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import {
-  centralPlace,
   live,
-  noteTitle,
   placeLabel,
   places,
   placesOf,
   projects,
   shopProject,
-  titles,
-  type Values,
 } from "@/lib/store";
 import type { Quantity } from "@/lib/units";
 
@@ -83,40 +77,4 @@ export function usePlaceFilter(ws: Workspace, project?: string) {
       </>
     ),
   };
-}
-
-/** The jot buttons of a stock page: 「จัดสรร」 between any two places, meat and goods alike, after
- *  a project's 「คืนเข้าคลังกลาง」. Both are the one `transfer` form. What comes in is a purchase
- *  (Accounting) or a balance set in the table. */
-export function GoodsButtons({
-  ws,
-  project,
-}: {
-  ws: Workspace;
-  project?: string;
-}) {
-  // A project of one place sends to it and returns from it, until another is picked.
-  const own = project && project !== shopProject ? project : "";
-  const jot = (values: Values) => ws.jot({ kind: "transfer", values });
-  return (
-    <>
-      {project && (
-        <Button
-          icon={<Undo2 />}
-          className="h-full"
-          onClick={() => jot({ from: own, to: centralPlace })}
-        >
-          {noteTitle("transfer", { to: centralPlace })}
-        </Button>
-      )}
-      <Button
-        variant="primary"
-        icon={<ArrowRightLeft />}
-        className="h-full"
-        onClick={() => jot(own ? { to: own } : {})}
-      >
-        {titles.transfer}
-      </Button>
-    </>
-  );
 }

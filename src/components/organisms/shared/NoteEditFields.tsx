@@ -182,6 +182,7 @@ export function NoteEditGrid({
                   list,
                   fillRemembered(db, kind, edit.draft, key, value, true),
                   key,
+                  edit.draft[key],
                 );
                 for (const [k, v] of Object.entries(next))
                   if (k === key || v !== edit.draft[k]) edit.set(k, v);

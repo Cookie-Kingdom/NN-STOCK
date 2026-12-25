@@ -72,6 +72,7 @@ import {
   centralPlace,
   foodivaPlace,
   noteTitle,
+  titles,
   skuItem,
   skuUnit,
   stockLines,
@@ -450,6 +451,7 @@ function NoteForm({
         allFields,
         fillRemembered(db, kind, last, key, value, !!target),
         key,
+        last[key],
       );
       if (kind !== "dispatch" || key !== "lineId") return v;
       // Another line of the PO รมควัน: the kg it has left, and PO เนื้อ of its raw kind.
@@ -554,7 +556,7 @@ function NoteForm({
         size={size}
         // Not while saving: the save closes the form itself when it lands.
         onClose={saving ? () => {} : ws.closeDraft}
-        title={`${target ? "แก้ไข: " : ""}${noteTitle(kind, values)}${
+        title={`${target ? "แก้ไข: " : ""}${titles[kind]}${
           // A meat transfer has no lot picker: the title says which PO รมควัน.
           kind === "transfer" && lotId
             ? ` · เนื้อรมควัน ${db.lots.find((lot) => lot.id === lotId)?.poId ?? ""}`

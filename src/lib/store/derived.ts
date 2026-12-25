@@ -1558,7 +1558,7 @@ type StockMove = {
   qty: Quantity;
   date: string;
   at: string;
-  /** A `stockAdjust`: `qty` is the balance the place holds at the end of `date`, not a change. */
+  /** A `stockAdjust`: `qty` is the balance the place holds on `date` once it is typed, not a change. */
   set?: boolean;
 };
 /** Every move of SKU stock in the log: what an `expense` bought goes into its place
@@ -1582,10 +1582,11 @@ export function stockMoves(db: Database) {
   stockMovesOf.set(db.entries, { length: db.entries.length, walked });
   return walked;
 }
-/** In date order, a day's set balance (`stockAdjust`) after its other moves, then as typed:
- *  the order every reader walks the moves in (`stockLines`, `skuBalance`). */
+/** In date order, then as typed: a set balance (`stockAdjust`) holds over what was typed before
+ *  it, and a move typed after it the same day counts on top. The order every reader walks the
+ *  moves in (`stockLines`, `skuBalance`). */
 export const byMoveOrder = (a: StockMove, b: StockMove) => {
-  const order = (m: StockMove) => `${m.date}${m.set ? 1 : 0}${m.at}`;
+  const order = (m: StockMove) => `${m.date}${m.at}${m.set ? 1 : 0}`;
   return order(a).localeCompare(order(b));
 };
 function walkStockMoves(db: Database) {
@@ -1896,8 +1897,11 @@ function branchWalk(db: Database, branch: string, itemId: string) {
   const unit = item?.unit ?? "";
   const zero = Quantity.zero(unit);
   const auto = new Map<string, Quantity>();
-  const add = (day: string, qty: Quantity) =>
+  const moves: { day: string; qty: Quantity; at: string }[] = [];
+  const add = (day: string, qty: Quantity, at: string) => {
     auto.set(day, (auto.get(day) ?? zero).plus(qty));
+    moves.push({ day, qty, at });
+  };
   /** The Owner's set balance of a day at the branch (`stockAdjust`), the latest saved. */
   const sets = new Map<string, { qty: Quantity; at: string }>();
   if (isMeatItem(itemId)) {
@@ -1910,7 +1914,7 @@ function branchWalk(db: Database, branch: string, itemId: string) {
         ? lotMeatType(db, e.lotId, e.values.lineId)
         : e.values.meatType || meatItem) === itemId;
     for (const e of entries(db, "receive", undefined, branch))
-      if (!old(e.lotId) && ofKind(e)) add(e.date, kgOf(e.values, "kg"));
+      if (!old(e.lotId) && ofKind(e)) add(e.date, kgOf(e.values, "kg"), e.at);
     // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the day it arrived.
     for (const e of entries(db, "transfer"))
       if (
@@ -1920,7 +1924,7 @@ function branchWalk(db: Database, branch: string, itemId: string) {
         ofKind(e)
       ) {
         const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
-        if (arrived) add(arrived.date, kgOf(e.values, "qty"));
+        if (arrived) add(arrived.date, kgOf(e.values, "qty"), arrived.at);
       }
     // Meat the Owner sent from the branch elsewhere leaves on the day it was sent.
     for (const e of entries(db, "transfer"))
@@ -1930,15 +1934,15 @@ function branchWalk(db: Database, branch: string, itemId: string) {
         e.values.from === branch &&
         ofKind(e)
       )
-        add(e.date, Weight.of(-num(e.values, "qty")));
+        add(e.date, Weight.of(-num(e.values, "qty")), e.at);
   }
   for (const e of entries(db, "pay", undefined, branch))
     if (e.values.item === itemId)
-      add(e.date, Quantity.of(num(e.values, "qty")));
+      add(e.date, Quantity.of(num(e.values, "qty")), e.at);
   if (item?.sku)
     for (const move of stockMoves(db).moves)
       if (move.sku !== item.sku || move.place !== branch) continue;
-      else if (!move.set) add(move.date, move.qty);
+      else if (!move.set) add(move.date, move.qty, move.at);
       else if ((sets.get(move.date)?.at ?? "") <= move.at)
         sets.set(move.date, move);
   // Meat (every kind) is weighed and never comes out as the recipe says: the branch types what it used.
@@ -1959,8 +1963,8 @@ function branchWalk(db: Database, branch: string, itemId: string) {
     ...sets.keys(),
   ]);
   /** A day's own figures after `opening`: in by itself, typed in, typed out, taken by the
-   *  boxes, and what the Owner's set balance of the day changed (`adjusted`: it is what the
-   *  day ends with, whatever else the day holds). */
+   *  boxes, and what the Owner's set balance of the day changed (`adjusted`: the day
+   *  ends on it, and on what came in or went out by itself after it was set). */
   const figures = (day: string, opening: Quantity) => {
     const noted = daily.get(day) ?? {};
     const moved = {
@@ -1975,9 +1979,16 @@ function branchWalk(db: Database, branch: string, itemId: string) {
       .minus(moved.used)
       .minus(moved.sold);
     const target = sets.get(day);
+    const later = target
+      ? moves.filter((m) => m.day === day && m.at > target.at)
+      : [];
     return {
       ...moved,
-      adjusted: target ? zero.plus(target.qty).minus(left) : zero,
+      adjusted: target
+        ? later
+            .reduce((sum, m) => sum.plus(m.qty), zero.plus(target.qty))
+            .minus(left)
+        : zero,
       left,
     };
   };

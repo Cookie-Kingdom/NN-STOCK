@@ -90,7 +90,7 @@ type Story = StoryObj<typeof meta>;
  *  ไม่มีข้อความใต้ตัวเลข ช่อง Waste วันนี้เป็น「—」·
  *  「Waste ย้อนหลัง 7 วัน」: แต่ละรายการมียอดรวม แล้วบรรทัดละ วันที่ · สาขา · จำนวนและหน่วย · สาเหตุ
  *  (น้ำพริกของมีนบุรีไม่มีสาเหตุ ขึ้นป้ายเหลือง) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ ·
- *  บนสุดมีปุ่ม「จัดสรร」ปุ่มเดียว ใช้ได้ทั้งเนื้อและสินค้า */
+ *  บนสุดเป็นการ์ดยอดรวมแบ่งกลุ่มตามสี: เนื้อดิบ เนื้อปรุงสุก สินค้าสำเร็จรูป */
 export const Owner: Story = {};
 
 /** สองสาขาบันทึกวันนี้แล้ว: ป้ายเขียว「บันทึกวันนี้แล้ว · <ผู้บันทึก>」ช่องคงเหลือไม่มีบรรทัดเตือน
@@ -458,20 +458,10 @@ export const NoDetailsDark: Story = {
   globals: { theme: "dark" },
 };
 
-/** Manager: แถวเนื้อดูได้อย่างเดียว (Owner จัดสรร) แถววัตถุดิบตั้งยอดได้ และย้ายได้จาก 「จัดสรร」 */
+/** Manager: แถวเนื้อดูได้อย่างเดียว (Owner จัดสรร) แถววัตถุดิบตั้งยอดได้ */
 export const Manager: Story = {
   args: { account: "manager" },
   parameters: { db: dbFor("manager") },
-  play: async ({ canvas, canvasElement }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "จัดสรร" }));
-    const item = await within(canvasElement.ownerDocument.body).findByLabelText(
-      /^รายการ/,
-    );
-    await userEvent.type(item, "CM-");
-    await expect(
-      within(canvasElement.ownerDocument.body).queryByRole("option"),
-    ).toBeNull();
-  },
 };
 
 export const ManagerPhone: Story = {

@@ -4,7 +4,6 @@ import { Fragment, useMemo } from "react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
 import { MissingMark } from "@/components/atoms/MissingMark";
-import { Panel } from "@/components/atoms/Panel";
 import { Stat } from "@/components/atoms/Stat";
 import { Caption, Muted } from "@/components/atoms/Text";
 import { DayCard } from "@/components/molecules/DayCard";
@@ -58,12 +57,7 @@ import {
   type Values,
 } from "@/lib/store";
 
-import { figureGrid } from "./PlTable";
-import {
-  GoodsButtons,
-  transit as onItsWay,
-  usePlaceFilter,
-} from "./StockControls";
+import { transit as onItsWay, usePlaceFilter } from "./StockControls";
 import { StockNotes, notedAt } from "./StockNotes";
 import {
   BalanceInput,
@@ -302,7 +296,7 @@ export function OwnerMeatStock({
     "สถานะ",
   ];
   // Each reads the whole log: worked out once per db and day, not on every keystroke of a row edit.
-  const { waiting, held, groups, heldKg, centralKg } = useMemo(() => {
+  const { waiting, held, groups } = useMemo(() => {
     const { waiting } = meatStock(db);
     // Each PO line apart, one sent past what it held (old data) too.
     const held = purchaseLots(db)
@@ -367,16 +361,6 @@ export function OwnerMeatStock({
         )
       );
     });
-    // The head's figures: the เนื้อดิบ table's ฝากผู้ขาย / ผู้ให้บริการ and the cooked table's คลังกลาง, summed.
-    const raw = new Set(rawMeatTypes(db.config).map((type) => type.id));
-    const heldKg = Quantity.sum(
-      held.filter((po) => raw.has(po.meatType)).map((po) => po.kg),
-      kgUnit,
-    );
-    const centralKg = Quantity.sum(
-      cookedMeatTypes(db.config).map((type) => centralMeatStock(db, type.id)),
-      kgUnit,
-    );
     /** Each table's rows, an item each with where it is and its `sites`' figures. */
     const groups = [
       {
@@ -423,8 +407,61 @@ export function OwnerMeatStock({
           sheets: sites.map((place) => branchItem(db, place, item.id, today)),
         })),
       }));
-    return { waiting, held, groups, heldKg, centralKg };
+    return { waiting, held, groups };
   }, [db, today, project, branched, sites]);
+  /** The page's head: a coloured group of cards per kind of goods.
+   *  The goods the shop sells or makes them from, a card each: raw meat at its sellers, cooked
+   *  meat and finished goods at every place and on their way (the tables' รวม). A project's page
+   *  has only what it holds; a row deleted in Settings shows only while it has a figure. */
+  const cards = (group?: (typeof groups)[number]) =>
+    (group?.rows ?? []).map(({ item, central, transit, sheets }) => ({
+      id: item.id,
+      name: item.name,
+      removed: item.removed,
+      total: Quantity.sum([
+        central,
+        transit,
+        ...sheets.map((sheet) => sheet.remaining),
+      ]),
+      note: project
+        ? undefined
+        : `${placeLabel(db.config, centralPlace)} ${central.format()}`,
+    }));
+  const mainGoods = [
+    {
+      title: "เนื้อดิบ",
+      tone: "bg-meat-raw-subtle text-meat-raw",
+      cards: project
+        ? []
+        : rawMeatTypes(db.config).map((type) => ({
+            id: type.id,
+            name: type.name,
+            removed: type.removed,
+            total: Quantity.sum(
+              held.filter((po) => po.meatType === type.id).map((po) => po.kg),
+              kgUnit,
+            ),
+            note: "ฝากผู้ขาย / ผู้ให้บริการ",
+          })),
+    },
+    {
+      title: "เนื้อปรุงสุก",
+      tone: "bg-meat-cooked-subtle text-meat-cooked",
+      cards: cards(groups.find((group) => group.types && !group.legacy)),
+    },
+    {
+      title: finishedType,
+      tone: "bg-accent-subtle text-accent",
+      cards: cards(groups.find((group) => group.finished)),
+    },
+  ]
+    .map((group) => ({
+      ...group,
+      cards: group.cards.filter(
+        ({ removed, total }) => !total.isZero() || (!removed && !project),
+      ),
+    }))
+    .filter((group) => group.cards.length > 0);
   /** The rows the filters leave. */
   const shownRows = (rows: (typeof groups)[number]["rows"]) =>
     rows.filter(({ central, transit, sheets }) =>
@@ -502,45 +539,36 @@ export function OwnerMeatStock({
   };
   return (
     <div className="flex flex-col gap-4">
-      <Panel
-        // Even tracks, a figure or the buttons each, so the row never wraps.
-        className={cn(
-          figureGrid,
-          project ? "md:grid-cols-2" : "md:grid-cols-3",
-        )}
-        aria-label="สรุปเนื้อ"
-      >
-        {project ? (
-          <Stat
-            label="เนื้อปรุงสุกคงเหลือ"
-            value={Quantity.sum(
-              groups[0].rows.flatMap((row) =>
-                row.sheets.map((sheet) => sheet.remaining),
-              ),
-              kgUnit,
-            ).format()}
-          />
-        ) : (
-          <>
-            <Stat
-              label="เนื้อดิบฝากผู้ขาย / ผู้ให้บริการ"
-              value={heldKg.format()}
-            />
-            <Stat label="เนื้อรมควันที่คลังกลาง" value={centralKg.format()} />
-          </>
-        )}
-        {/* The page's jot buttons, as tall as the figures. */}
-        <div
-          role="group"
-          aria-label="จดบันทึก"
-          className={cn(
-            "grid gap-3 max-md:col-span-2",
-            project && "grid-cols-2",
-          )}
-        >
-          <GoodsButtons ws={ws} project={project} />
+      {mainGoods.length > 0 && (
+        <div className="flex flex-wrap gap-4 max-md:gap-3">
+          {mainGoods.map(({ title, tone, cards }) => (
+            <section
+              key={title}
+              aria-label={`ยอดรวม${title}`}
+              className={cn("min-w-0 rounded-lg p-4 max-md:p-3", tone)}
+              // As wide as its number of cards.
+              style={{ flex: `${cards.length} 1 ${cards.length * 150}px` }}
+            >
+              <h2 className="m-0 mb-3 text-body font-semibold">{title}</h2>
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-3">
+                {cards.map(({ id, name, total, note }) => (
+                  <Stat
+                    key={id}
+                    className="border-transparent bg-surface text-text-primary"
+                    label={name}
+                    value={
+                      <span className={cn(total.isNegative() && "text-danger")}>
+                        {total.format()}
+                      </span>
+                    }
+                    note={note}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
         </div>
-      </Panel>
+      )}
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 md:flex md:gap-x-5">
         {filter.controls}
       </div>

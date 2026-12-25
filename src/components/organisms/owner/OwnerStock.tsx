@@ -42,7 +42,7 @@ import { Money, Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { SheetCells, SheetStatus, WasteWeekCard } from "./OwnerMeatStock";
 import { figureGrid } from "./PlTable";
-import { GoodsButtons, transit, usePlaceFilter } from "./StockControls";
+import { transit, usePlaceFilter } from "./StockControls";
 import { StockNotes, notedAt } from "./StockNotes";
 import {
   BalanceInput,
@@ -99,7 +99,7 @@ type Row = ProjectAsset & {
  *  (`stockLines`); a material that was also bought is one row with both. A search and the
  *  ประเภท, สถานะ, Project and ที่เก็บ filters over it, the totals of the rows shown at its foot. A
  *  purchase is jotted on Accounting, a move between places or a return with the
- *  buttons beside the figures (`GoodsButtons`), and a branch saves its sheet on its own Inventory page. The Owner sets a
+ *  button in the page's head, and a branch saves its sheet on its own Inventory page. The Owner sets a
  *  row's balances in the row itself (「แก้ไข」: a field per place, the day and a reason,
  *  `adjustStock`) and edits or deletes the moves in the
  *  notes under the table (`StockNotes`). The meat and the ingredients are on the Stock page
@@ -293,18 +293,6 @@ export function OwnerStock({
             </Badge>
           }
         />
-        {/* The page's jot buttons (the shell draws none here): a tile of the row, so they are
-            as easy to find as the figures. */}
-        <div
-          role="group"
-          aria-label="จดบันทึก"
-          className={cn(
-            "grid gap-3 max-md:col-span-2",
-            project && "grid-cols-2 md:max-xl:grid-cols-1",
-          )}
-        >
-          <GoodsButtons ws={ws} project={project} />
-        </div>
       </Panel>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <Input

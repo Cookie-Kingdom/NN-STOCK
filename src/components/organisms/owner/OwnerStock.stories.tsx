@@ -226,18 +226,6 @@ export const ByStatusUnset: Story = {
   },
 };
 
-/** ปุ่มในแถวการ์ดตัวเลข: จัดสรร ปุ่มเดียว */
-export const TransferButton: Story = {
-  play: async ({ canvasElement }) => {
-    const group = within(canvasElement).getByRole("group", {
-      name: "จดบันทึก",
-    });
-    await expect(within(group).getByRole("button")).toHaveAccessibleName(
-      "จัดสรร",
-    );
-  },
-};
-
 /** ฐานข้อมูลเปล่า: สองสาขาป้ายเหลือง「รอบันทึกวันนี้」ช่องของสาขาทุกแถว 0 ทุกแถว「ยังไม่ตั้งยอด」·
  *  「Waste ย้อนหลัง 7 วัน」บอก「ยังไม่มี waste ที่บันทึกในช่วงนี้」และ「บันทึกแล้ว 0 จาก 14 ใบ」 */
 export const Empty: Story = { parameters: { db: emptyDb } };
@@ -320,7 +308,7 @@ export const NegativeRemaining: Story = {
 };
 
 /** จอ 390px: ตารางเหลือ รายการ ยอดของแต่ละที่ ระหว่างส่ง รวม และสถานะ (ไม่มี SKU ประเภท รายละเอียด
- *  และคอลัมน์การซื้อ) · ปุ่มจัดสรรเต็มความกว้างใต้การ์ดตัวเลข · ตารางเลื่อนในกรอบของตัวเอง หน้าไม่เลื่อนข้าง */
+ *  และคอลัมน์การซื้อ) · ตารางเลื่อนในกรอบของตัวเอง หน้าไม่เลื่อนข้าง */
 export const Phone: Story = { ...phone };
 
 /** Inventory ของ Nerdnuea x Delivery: ช่องของสองสาขา ระหว่างส่ง และรวมของสองสาขา ไม่มีคลังกลางและ
@@ -365,12 +353,11 @@ const paragonDb = mutate(
   "",
   today(),
 );
-/** Inventory ของโปรเจกต์ที่ไม่มีสาขา: ช่องเดียวคือที่เก็บของโปรเจกต์ ไม่มีสถานะใบสต๊อก ระหว่างส่ง และ Waste ·
- *  「จัดสรร」เปิดฟอร์มที่ปลายทางเป็นโปรเจกต์นี้ */
+/** Inventory ของโปรเจกต์ที่ไม่มีสาขา: ช่องเดียวคือที่เก็บของโปรเจกต์ ไม่มีสถานะใบสต๊อก ระหว่างส่ง และ Waste */
 export const Paragon: Story = {
   args: { project: "nn-x-prg" },
   parameters: { db: paragonDb },
-  play: async ({ canvas, canvasElement }) => {
+  play: async ({ canvas }) => {
     await expect(canvas.getByText("฿900.00")).toBeVisible();
     // Only what it holds or bought, not the whole list of materials.
     await expect(canvas.getByText("2 จาก 2 รายการ")).toBeVisible();
@@ -378,12 +365,6 @@ export const Paragon: Story = {
       canvas.queryByRole("columnheader", { name: /คลังกลาง|สาขา|ระหว่างส่ง/ }),
     ).toBeNull();
     await expect(canvas.queryByText(/^Waste/)).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: "จัดสรร" }));
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByLabelText(
-        /^ปลายทาง/,
-      ),
-    ).toHaveTextContent("Nerdnuea x Paragon");
   },
 };
 /** โปรเจกต์ที่ยังไม่มีของ: ไม่ขึ้นรายชื่อวัสดุที่เป็น 0 บอกให้จัดสรรหรือบันทึกซื้อ */

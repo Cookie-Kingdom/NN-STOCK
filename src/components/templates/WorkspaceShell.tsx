@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { ArrowRightLeft, Plus } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { LoadingPanel } from "@/components/molecules/LoadingState";
 import { PageHeading } from "@/components/molecules/PageHeading";
@@ -45,10 +45,9 @@ export function WorkspaceShell({
             </>
           }
           action={
-            // Lots & Documents and the Owner's Inventory draw their own jot buttons on the page;
+            // Lots & Documents draws its own jot buttons on the page;
             // Overview, Daily Log and Settings have none.
             ws.tab !== "lots" &&
-            !(ws.tab === "stock" && ws.account.role !== "branch") &&
             kinds.length > 0 && (
               <div
                 role="group"
@@ -58,7 +57,7 @@ export function WorkspaceShell({
                 {kinds.map((kind) => (
                   <Button
                     key={kind}
-                    icon={<Plus />}
+                    icon={kind === "transfer" ? <ArrowRightLeft /> : <Plus />}
                     variant="primary"
                     // Not while the seed stands in for the server payload: a form would read it.
                     disabled={!ws.loaded}

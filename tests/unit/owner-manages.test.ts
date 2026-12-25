@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   adjustStock,
   branchItem,
@@ -275,10 +275,47 @@ describe("a set balance", () => {
     expect(central(set(d, "central", "3", "2026-09-09"))).toEqual(
       Quantity.of(3, "กล่อง"),
     );
-    // A move after the last set balance counts on it; one on its day is in it.
+    // A move typed after the last set balance counts on it, on its day too.
     expect(central(buy(d, "10", "2026-09-09"))).toEqual(
-      Quantity.of(5000, "กล่อง"),
+      Quantity.of(5010, "กล่อง"),
     );
+  });
+
+  it("gives what is sent the same day, and no more than it holds", () => {
+    vi.useFakeTimers({ now: new Date("2026-09-09T03:00:00Z") });
+    try {
+      const later = () => vi.advanceTimersByTime(60_000);
+      const send = (db: Database, from: string, to: string, qty: string) =>
+        mutate(
+          db,
+          owner,
+          "transfer",
+          { item: "กล่องบรรจุ", from, to, qty, receive: "now" },
+          "",
+          "2026-09-09",
+        );
+      let d = set(structuredClone(seed), "central", "1000", "2026-09-09");
+      later();
+      expect(() => send(d, "central", "nn-x-prg", "2000")).toThrow(
+        "ไม่พอ (มี 1,000 กล่อง)",
+      );
+      d = send(d, "central", "nn-x-prg", "100");
+      const at = () =>
+        stockLines(d, "2026-09-09").find((line) => line.sku === sku)!.at;
+      expect(at().central).toEqual(Quantity.of(900, "กล่อง"));
+      expect(at()["nn-x-prg"]).toEqual(Quantity.of(100, "กล่อง"));
+      // A place read by its items' sheet (a branch, a project) goes the same way.
+      later();
+      d = set(d, "ศาลาแดง", "50", "2026-09-09");
+      later();
+      d = send(d, "ศาลาแดง", "central", "20");
+      expect(branchItem(d, "ศาลาแดง", "m1", "2026-09-09").remaining).toEqual(
+        Quantity.of(30, "กล่อง"),
+      );
+      expect(at().central).toEqual(Quantity.of(920, "กล่อง"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("holds on a branch's sheet, shown as its own figure", () => {

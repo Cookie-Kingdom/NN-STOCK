@@ -627,9 +627,10 @@ it("kindsForPage: the jot buttons of each page, per account", () => {
   // The receipt of a transfer is on no page's buttons; nor are the daily sheet and a list
   // item, which the sheet on the page saves.
   expect(kindsForPage(saladaeng, "stock")).toEqual(["pay"]);
-  expect(kindsForPage(owner, "meatStock")).toEqual([]);
-  // Inventory: stock moves between the warehouses.
-  expect(kindsForPage(owner, "stock")).toEqual(["transfer"]);
+  // Stock and Inventory: goods move between the places.
+  expect(kindsForPage(owner, "meatStock")).toEqual(["transfer"]);
+  for (const page of ["stock", "projectMeatStock", "projectStock"])
+    expect(kindsForPage(owner, page)).toEqual(["transfer"]);
   expect(kindsForPage(owner, "finance")).toEqual([
     "pay",
     "reimburse",

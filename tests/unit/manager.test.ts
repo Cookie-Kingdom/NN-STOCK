@@ -197,7 +197,7 @@ describe("what a Manager may write", () => {
       ["expense"],
       ["transfer"],
       [],
-      [],
+      ["transfer"],
       [],
     ]);
     expect(navFor(manager)).toEqual([
@@ -672,6 +672,17 @@ test("จัดสรร takes meat and goods in one รายการ, narrowe
     "",
     day,
   );
+  // The same place at both ends swaps them; with none before, the other is left to pick.
+  const ends = { from: "central", to: "nn-x-prg" };
+  expect(
+    dropFiltered(list, { ...ends, to: "central" }, "to", "nn-x-prg"),
+  ).toMatchObject({ from: "nn-x-prg", to: "central" });
+  expect(
+    dropFiltered(list, { ...ends, from: "nn-x-prg" }, "from", "central"),
+  ).toMatchObject({ from: "nn-x-prg", to: "central" });
+  expect(
+    dropFiltered(list, { from: "central", to: "central" }, "to"),
+  ).toMatchObject({ from: "", to: "central" });
   const sent = { ...meat, from: "central", to: "ศาลาแดง", receive: "now" };
   expect(() =>
     mutate(db, owner, "transfer", { ...sent, qty: "11" }, "", day),
