@@ -8,30 +8,15 @@ import {
 
 /* The Supabase path of the saved accounts. A user's id is its email; its tokens are
  * `access-<id>` / `refresh-<id>`. session.ts reads `window` at import, so the stand-ins for it
- * are made in the hoisted block. */
+ * are made in the hoisted block. The Owner's are kept as the others' (2026-12-27). */
 const mocks = vi.hoisted(() => {
-  // Stored by a build that kept the Owner's tokens: session.ts must drop them on load.
-  const storage = new Map<string, string>([
-    [
-      "saved-accounts",
-      JSON.stringify([
-        {
-          id: "owner",
-          name: "Owner",
-          access_token: "access-owner",
-          refresh_token: "refresh-owner",
-        },
-      ]),
-    ],
-  ]);
-  const written: string[] = [];
+  const storage = new Map<string, string>();
   Object.assign(globalThis, {
     window: {
       addEventListener() {},
       localStorage: {
         getItem: (key: string) => storage.get(key) ?? null,
         setItem: (key: string, value: string) => {
-          written.push(value);
           storage.set(key, value);
         },
       },
@@ -39,7 +24,6 @@ const mocks = vi.hoisted(() => {
   });
   return {
     storage,
-    written,
     user: null as string | null,
     getUser: vi.fn(),
     setSession: vi.fn(),
@@ -125,20 +109,19 @@ beforeEach(async () => {
   await signIn("minburi", "");
 });
 
-test("Owner tokens stored before are dropped on load", () => {
-  expect(JSON.parse(mocks.written[0])).toEqual([
-    { id: "owner", name: "Owner" },
-  ]);
-});
-
-test("each account that signs in is saved with its own tokens, the Owner with none", () => {
+test("each account that signs in is saved with its own tokens, the Owner too", () => {
   expect(saved()).toEqual([
-    { id: "owner", name: "Owner", userId: "owner", email: "owner@x" },
+    {
+      id: "owner",
+      name: "Owner",
+      userId: "owner",
+      access_token: "access-owner",
+      refresh_token: "refresh-owner",
+    },
     {
       id: "minburi",
       name: "สาขามีนบุรี",
       userId: "minburi",
-      email: "minburi@x",
       access_token: "access-minburi",
       refresh_token: "refresh-minburi",
     },
@@ -165,14 +148,13 @@ test("switching opens the saved session of the target and signs nobody out", asy
   expect(saved().map((a) => a.id)).toEqual(["owner", "minburi", "manager"]);
 });
 
-test("an auth event with a new session rotates that user's saved tokens, never the Owner's", () => {
+test("an auth event with a new session rotates that user's saved tokens alone", () => {
   mocks.authEvent("TOKEN_REFRESHED", {
     user: { id: "minburi" },
     access_token: "access-2",
     refresh_token: "refresh-2",
   });
-  mocks.authEvent("TOKEN_REFRESHED", sessionOf("owner"));
-  expect(saved()[0]).not.toHaveProperty("access_token");
+  expect(saved()[0]).toMatchObject({ access_token: "access-owner" });
   expect(saved()[1]).toMatchObject({
     access_token: "access-2",
     refresh_token: "refresh-2",

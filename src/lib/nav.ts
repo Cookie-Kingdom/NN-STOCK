@@ -130,7 +130,7 @@ export const groupOf = (account: Pick<Account, "path">, tab: Tab) =>
 
 /** The pages an account has, in menu order: the company's, then a project's (the sidebar draws
  *  them once per project). The Owner's central Settings comes last of the company's. A Manager
- *  has no Overview (it reads the sales) and Settings of Nerdnuea x Delivery only. A branch has
+ *  has no Overview (it reads the sales) and no project's Settings. A branch has
  *  four, Sales first (it is a branch's only, and what a branch jots most). */
 export const navFor = (account: Pick<Account, "role">): Tab[] =>
   account.role === "branch"
@@ -142,11 +142,11 @@ export const navFor = (account: Pick<Account, "role">): Tab[] =>
           "meatStock",
           "stock",
           "log",
+          "settings",
           "finance",
           "projectFinance",
           "projectMeatStock",
           "projectStock",
-          "projectSettings",
         ]
       : [
           "overview",

@@ -80,7 +80,8 @@ export type EntryKind = (typeof entryKinds)[number];
  *  opening stock (`opening`, retired 2026-10-14): a branch starts empty, and everything it
  *  holds comes in by a transfer, a receipt or its own payment. And the Packing List and the
  *  receipt into Foodiva's freezer (`packingList`, `foodivaReturnReceive`, retired 2026-10-20):
- *  a PO รมควัน that has a Packing List keeps its document. */
+ *  a PO รมควัน that has a Packing List keeps its document. And a branch's receipt of a transfer
+ *  (`transferReceive`, retired 2026-12-25): what is sent is there at once. */
 export const noteKinds = [
   "meatStock",
   "stockAdjust",
@@ -101,7 +102,6 @@ export const noteKinds = [
   "sale",
   "receive",
   "influencerBox",
-  "transferReceive",
   "daily",
   "stockItem",
   "expense",
@@ -159,7 +159,6 @@ export const kindInfo: Record<
   sale: { group: "branch" },
   receive: { group: "branch", lot: "optional" },
   influencerBox: { group: "branch" },
-  transferReceive: { group: "branch" },
   daily: { group: "branch" },
   stockItem: { group: "branch" },
   expense: { group: "ledger" },
@@ -189,7 +188,7 @@ const pageNoteKinds: Record<NotePage, NoteKind[]> = {
   ],
   // A branch's Stock and Inventory. It has no Finance, so `pay` stands on both. The Owner's
   // two pages have none. The daily sheet and a list item (`daily`, `stockItem`) are saved by
-  // the sheet on the page, like `transferReceive`.
+  // the sheet on the page.
   meatStock: ["receive", "pay"],
   stock: ["pay"],
   // A branch's Sales (the Owner has no such page, and may jot neither).
@@ -223,14 +222,13 @@ export const kindsFor = (by: Actor): NoteKind[] =>
 /** The kinds the picker of `page` offers `by`, in the page's order. Overview, Daily Log,
  *  Settings and any other page: none. */
 export const kindsForPage = (by: Actor, page: string): NoteKind[] => {
-  // The Owner's `pay` is jotted from Finance, not from the Stock and Inventory it only looks
-  // at; on both it moves stock between the places. A branch's receipt of a transfer
-  // (`transferReceive`) is on no page's buttons: the pending transfer has its own.
+  // The Owner's `pay` is jotted from Finance, not from Stock and Inventory: there a row's own
+  // 「จัดสรร」 moves its item between the places.
   if (
     ["meatStock", "stock", "projectMeatStock", "projectStock"].includes(page) &&
     by.role !== "branch"
   )
-    return ["transfer"];
+    return [];
   const may = kindsFor(by);
   return (pageNoteKinds[page as NotePage] ?? []).filter((kind) =>
     may.includes(kind),
@@ -874,8 +872,8 @@ export const ingredientList = (config: Values): Material[] =>
     }));
 /** The components typed in grams a piece (each kind of meat); a sheet counts them in kg. */
 export const isGramItem = isMeatItem;
-/** A product of 「รายการสินค้า」: `items` is what one piece sold or given away takes from a
- *  branch's stock (V2-CAL-10), by item id (`meat`, `rice`, `chili`, a material's): grams for
+/** A product of 「รายการสินค้า」: `items` is what one piece is made of,
+ *  for its cost (no sale takes it from the stock: the branch types what it used), by item id (`meat`, `rice`, `chili`, a material's): grams for
  *  `gramItems`, tubes for the chili, a material's own unit. A component left empty or at 0 is
  *  not in it. `code` is the code people read, issued by `mutate` when the list is saved (""
  *  until then). `off` (หยุดขาย): no new sale or gift is offered it; what was jotted of it still

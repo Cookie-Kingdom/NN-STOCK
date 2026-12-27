@@ -32,9 +32,9 @@ import {
   editDiff,
   entryWho,
   jottedAt,
+  logDetail,
   lotLabel,
   noteAmount,
-  noteLine,
   noteSub,
   timeOf,
 } from "@/components/organisms/shared/noteText";
@@ -69,6 +69,22 @@ const laterText = {
   edited: "แก้ไขภายหลัง",
   undone: "ย้อนกลับแล้ว",
 };
+/** The การกระทำ filter: what was done, whatever the note. A PO renumbered is an edit, and an
+ *  archive goes with its Unarchive. */
+const actionFilters = [
+  { value: "", label: "ทั้งหมด" },
+  { value: "jot", label: "จด" },
+  { value: "edit", label: "แก้ไข" },
+  { value: "void", label: "ลบ" },
+  { value: "undo", label: "กู้คืน / ย้อนกลับ" },
+  { value: "archive", label: "Archive / Unarchive" },
+];
+const actionOf = ({ action, note }: LogRow) =>
+  note.kind === "archive"
+    ? "archive"
+    : action === "jot" && note.kind === "lotEdit"
+      ? "edit"
+      : action;
 /** 「ทั้งหมด」 of the project filter: "" is the company, and no slug holds a "*". */
 const everyProject = "*";
 const tones = { in: "text-success", out: "text-danger" };
@@ -99,10 +115,7 @@ function Row({
   const title = noteTitle(note.kind, note.values) || note.kind;
   const amount = noteAmount(db, note);
   const diff = action === "edit" ? editDiff(db, e, account) : [];
-  const detail =
-    action === "edit"
-      ? diff.map(([label, text]) => `${label}: ${text}`).join(" · ")
-      : noteLine(db, note);
+  const detail = logDetail(db, row, account);
   const later = laterText[row.later];
   // A note jotted for another day than the one it was saved on.
   const backdated = note.date !== row.day;
@@ -322,14 +335,15 @@ function Row({
  *  saved (`logRows`): a note jotted, an edit, a delete and an undo are each a row.
  *  วันที่รายการ is the day the note is about, so one jotted for
  *  an earlier day reads as such. A page for looking: nothing here opens a new note, only a
- *  row its edit, delete or undo, and nothing here reminds (the bell does). The Owner
- *  and the Manager filter by group and by project (`projectsOf`), every account by the days of
- *  saving. */
+ *  row its edit, delete or undo, and what others did is in the bell too. The Owner
+ *  and the Manager filter by group and by project (`projectsOf`), every account by what was done
+ *  (`actionOf`) and by the days of saving. */
 export function DailyLog({ ws }: { ws: Workspace }) {
   const { db, account, today } = ws;
   const table = useStableColumns();
   const [group, setGroup] = useState<LogGroup>("all");
   const [project, setProject] = useState(everyProject);
+  const [action, setAction] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const own = account.role === "branch";
@@ -344,20 +358,24 @@ export function DailyLog({ ws }: { ws: Workspace }) {
     [db, account, group, project],
   );
   const rows = all.filter(
-    (row) => (!from || row.day >= from) && (!to || row.day <= to),
+    (row) =>
+      (!action || actionOf(row) === action) &&
+      (!from || row.day >= from) &&
+      (!to || row.day <= to),
   );
   const pagination = usePagination(
     rows.length,
-    `${group}|${project}|${from}|${to}`,
+    `${group}|${project}|${action}|${from}|${to}`,
   );
   const columns = own ? 7 : 8;
   const edit = useNoteEdit(ws);
   const filtered =
-    group !== "all" || project !== everyProject || !!from || !!to;
+    group !== "all" || project !== everyProject || !!action || !!from || !!to;
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+      {/* A phone lines the controls up in a column beside their names. */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:gap-x-3 max-md:[&_[role=radiogroup]]:col-span-2">
         {!own && (
           <>
             <SegmentedChoice
@@ -371,9 +389,10 @@ export function DailyLog({ ws }: { ws: Workspace }) {
                 { value: "branch", label: "สาขา" },
               ]}
             />
-            <TableFilter label="โปรเจกต์">
+            <TableFilter label="โปรเจกต์" className="max-md:contents">
               <Select
                 variant="filter"
+                className="max-md:w-full"
                 value={project}
                 onChange={setProject}
                 options={[
@@ -388,29 +407,44 @@ export function DailyLog({ ws }: { ws: Workspace }) {
             </TableFilter>
           </>
         )}
-        <TableFilter label="บันทึกตั้งแต่">
-          <DatePicker
+        <TableFilter label="การกระทำ" className="max-md:contents">
+          <Select
             variant="filter"
-            title="บันทึกตั้งแต่"
-            placeholder="วันแรก"
-            value={from}
-            onChange={setFrom}
-            max={to || today}
-            clearable
+            className="max-md:w-full"
+            value={action}
+            onChange={setAction}
+            // A branch archives nothing.
+            options={actionFilters.filter(
+              ({ value }) => !own || value !== "archive",
+            )}
           />
         </TableFilter>
-        <TableFilter label="ถึง">
-          <DatePicker
-            variant="filter"
-            title="บันทึกถึง"
-            placeholder="วันนี้"
-            value={to}
-            onChange={setTo}
-            min={from}
-            max={today}
-            clearable
-          />
-        </TableFilter>
+        {/* The two ends of one range wrap together. */}
+        <div className="flex items-center gap-x-5 max-md:contents">
+          <TableFilter label="บันทึกตั้งแต่" className="max-md:contents">
+            <DatePicker
+              variant="filter"
+              title="บันทึกตั้งแต่"
+              placeholder="วันแรก"
+              value={from}
+              onChange={setFrom}
+              max={to || today}
+              clearable
+            />
+          </TableFilter>
+          <TableFilter label="ถึง" className="max-md:contents">
+            <DatePicker
+              variant="filter"
+              title="บันทึกถึง"
+              placeholder="วันนี้"
+              value={to}
+              onChange={setTo}
+              min={from}
+              max={today}
+              clearable
+            />
+          </TableFilter>
+        </div>
       </div>
       {rows.length ? (
         <Panel flush className="overflow-hidden">

@@ -45,3 +45,16 @@ export const Default: StoryObj<
   },
   args: { narrow: false },
 };
+
+/** `tabs`: แถบแท็บเหนือตาราง (ประเภทของหน้า Stock) */
+export const Tabs: StoryObj<typeof meta> = {
+  args: {
+    tabs: true,
+    label: "ประเภท",
+    value: "",
+    options: ["เนื้อปรุงสุก", "วัตถุดิบ", "สินค้าสำเร็จรูป"].reduce(
+      (list, label) => [...list, { value: label, label }],
+      [{ value: "", label: "ทั้งหมด" }],
+    ),
+  },
+};

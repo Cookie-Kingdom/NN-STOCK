@@ -23,7 +23,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async () => {
     const body = within(document.body);
-    const cancel = body.getByRole("button", { name: "ยกเลิก" });
+    const cancel = await body.findByRole("button", { name: "ยกเลิก" });
     const confirm = body.getByRole("button", { name: "ยืนยัน" });
     await expect(cancel).toHaveFocus();
     await expect(
@@ -39,7 +39,7 @@ export const Saving: Story = { args: { saving: true } };
 
 /** The save was refused: the reason in place of the message, the confirm off. */
 export const Error: Story = {
-  args: { error: "รายการเนื้อ: 「เนื้อ」ลบไม่ได้" },
+  args: { error: "รายการเนื้อดิบ: 「เนื้อ」ลบไม่ได้" },
 };
 
 export const AddMeat: Story = {

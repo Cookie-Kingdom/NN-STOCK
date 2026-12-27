@@ -197,19 +197,19 @@ describe("the menu", () => {
       ]);
     expect(barFor(owner)).toEqual(["overview", "lots", "meatStock", "stock"]);
   });
-  test("the Manager's: no Overview, no central Settings, Settings of the shop's alone", () => {
+  test("the Manager's: no Overview and no project's Settings", () => {
     expect(central(manager)).toEqual([
       "Accounting",
       "Lots & Documents",
       "Stock",
       "Inventory",
       "Daily Log",
+      "Settings",
     ]);
     expect(names(projectNav(manager, shopProject))).toEqual([
       "Finance",
       "Stock",
       "Inventory",
-      "Settings",
     ]);
     expect(names(projectNav(manager, slug))).toEqual([
       "Finance",

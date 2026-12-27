@@ -1,16 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   bangkokDate,
-  bell,
   fill,
   form,
   jot,
   jotButtons,
-  openBell,
   delivery,
   openPage,
   paragon,
-  popup,
   press,
   popupTitle,
   region,
@@ -163,9 +160,9 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   // the smoking, each while it is this month's.
   await openPage(page, "Overview", delivery);
   await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/overview$/);
-  const gifts = figure(page, "กล่องแจกเดือนนี้");
+  const gifts = figure(page, "สินค้าแจกเดือนนี้");
   const profit = figure(page, "กำไรจากการดำเนินงาน");
-  const before = Number((await gifts.innerText()).match(/^([\d,]+) กล่อง/)![1]);
+  const before = Number((await gifts.innerText()).match(/^([\d,]+) ชิ้น/)![1]);
   const ownBefore = await profit.innerText();
   const lineBefore = await line(page, /^กำไรจากการดำเนินงาน/).allInnerTexts();
   const baht = (text: string) =>
@@ -191,7 +188,7 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
 
   // A gift box is the branch's to jot: the Owner's Inventory has no button for it.
   await openPage(page, "Inventory");
-  await expect(jotButtons(page)).toHaveText(["จัดสรร"]);
+  await expect(jotButtons(page)).toHaveCount(0);
   await signInAs(page, "minburi");
   await openPage(page, "Sales");
   await jot(page, "กล่องแจก");
@@ -211,7 +208,7 @@ test("16 · V2-CAL-14 gift boxes are a figure of their own and do not change the
   // The sample's complete PO รมควัน: (140,000 + 24,000 + 6,000 of its round trip) ÷ 104 กก.
   // × 0.12 + ฿25.00 a box.
   const value = (before + 4) * ((170000 / 104) * 0.12 + 25);
-  await expect(gifts).toContainText(`${before + 4} กล่อง`);
+  await expect(gifts).toContainText(`${before + 4} ชิ้น`);
   // The cost is the capsule under the figure, in the same card.
   await expect(gifts.locator("..")).toContainText(
     `ต้นทุนประมาณ ฿${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
@@ -226,14 +223,6 @@ test("17 · V2-PAY-04 a month with no ค่าเช่า/น้ำไฟ jott
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  // The Overview shows revenue only: the reminder is in the bell.
-  await expect(region(page, "ยังไม่ได้จด")).toHaveCount(0);
-  const reminder = region(page, "การแจ้งเตือน").getByRole("button", {
-    name: `ค่าเช่า/น้ำไฟ ของ${thisMonth.name}`,
-  });
-  await bell(page).click();
-  await expect(reminder).toBeVisible();
-  await page.keyboard.press("Escape");
   // The P&L line is on the project's Overview: the shop's has no P&L.
   await expect(region(page, "P&L รายเดือน")).toHaveCount(0);
   await openPage(page, "Overview", delivery);
@@ -248,16 +237,9 @@ test("17 · V2-PAY-04 a month with no ค่าเช่า/น้ำไฟ jott
   await expect(rent).toHaveText(["ยังไม่ได้จด", "—", "−฿18,000.00"]);
   await expect(rent.first()).toHaveAttribute("data-tone", "warning");
 
-  // The reminder opens the payment form on that category.
-  await bell(page).click();
-  await reminder.click();
-  await expect(form(page).getByLabel(/^หมวด/)).toHaveAttribute(
-    "data-value",
-    "rent",
-  );
-  await fill(page, [/^ยอดค้างชำระ \(บาท\)/, "20500"]);
-  await save(page);
-  await expect(reminder).toHaveCount(0);
+  await openPage(page, "Finance", delivery);
+  await pay(page, "ค่าเช่า/น้ำไฟ", "20500");
+  await openPage(page, "Overview", delivery);
   await expect(rent).toHaveText(["−฿20,500.00", "—", "−฿18,000.00"]);
   await expect(rent.first()).not.toHaveAttribute("data-tone", "warning");
   await openPage(page, "Finance", delivery);
@@ -282,28 +264,6 @@ test("18 · Q28 V2-CAL-01 a sales channel added in Settings is a money field of 
   await expect(channels.getByRole("row", { name: /^Grab/ })).toContainText(
     "30",
   );
-
-  // A note of the branch today with no sale: its sale is due. It is the branch's to jot: to
-  // the Owner its line in the bell is a status, not a button.
-  await signInAs(page, "saladaeng");
-  await openPage(page, "Sales");
-  await jot(page, "กล่องแจก");
-  await fill(
-    page,
-    [/^ชื่ออินฟลูเอนเซอร์/, "@kinkubnong"],
-    [/^กล่องมาตรฐาน/, "2"],
-  );
-  await save(page);
-  await signInAs(page, "owner");
-  const reminders = await openBell(page);
-  const due = reminders.getByText("ศาลาแดง: ยอดขาย วันนี้", { exact: true });
-  await expect(due).toBeVisible();
-  await expect(reminders.getByRole("button", { name: /ยอดขาย/ })).toHaveCount(
-    0,
-  );
-  await due.click();
-  await expect(popup(page)).toHaveCount(0);
-  await page.keyboard.press("Escape");
 
   // The branch jots its sale with both channels: its form has the new field.
   await signInAs(page, "saladaeng");

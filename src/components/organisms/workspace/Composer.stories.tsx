@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { rawCookedDb, rawCookedStockDb } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, waitFor, userEvent, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import { Button } from "@/components/atoms/Button";
 import { useEntryActions } from "@/components/organisms/shared/useEntryActions";
 import { accountById, type AccountId } from "@/lib/accounts";
@@ -23,13 +23,7 @@ import {
 } from "@/lib/store";
 import { multiLineDb } from "@/components/organisms/owner/LotsPage.fixtures";
 import { Composer } from "./Composer";
-import {
-  WithWorkspace,
-  dbFor,
-  phone,
-  sampleDb,
-  stockedSample,
-} from "./storyWorkspace";
+import { WithWorkspace, dbFor, phone, sampleDb } from "./storyWorkspace";
 import type { Draft, Workspace } from "./useWorkspace";
 
 /** A row's 「ลบ」 on the first live note of `kind` the account jotted, pressed once on load. */
@@ -137,7 +131,7 @@ const productsDb = (() => {
   const items = (...rows: [string, string][]) =>
     rows.map(([id, qty]) => ({ id, qty }));
   const db = mutate(
-    stockedSample("minburi", { [`received.${bag}`]: "2500" }),
+    sampleDb,
     accountById("owner")!,
     "config",
     {
@@ -145,9 +139,13 @@ const productsDb = (() => {
         {
           id: "box",
           name: "กล่องมาตรฐาน",
-          items: items(["meat", "120"], ["ing-chili", "1"], [bag, "2"]),
+          items: items(["meat", "120"], ["ing-pd-chili", "1"], [bag, "2"]),
         },
-        { id: "tube", name: "น้ำพริกหลอด", items: items(["ing-chili", "1"]) },
+        {
+          id: "tube",
+          name: "น้ำพริกหลอด",
+          items: items(["ing-pd-chili", "1"]),
+        },
       ]),
       ingredientList: JSON.stringify([
         ...JSON.parse(sampleDb.config.ingredientList),
@@ -452,21 +450,9 @@ export const ShortNote: Story = {
   parameters: { db: dbFor("saladaeng") },
 };
 
-/** จัดสรรเนื้อรมควัน (ปุ่ม「จัดสรร」ของแถว Foodiva ในหน้า Stock ของ Owner): หัว popup บอกเลข PO รมควัน ·
- *  ปลายทาง (สาขาหรือโปรเจกต์) · น้ำหนัก (กก.) เริ่มที่คงเหลือที่ Foodiva · การรับของ (เข้าสต๊อกสาขาทันที / รอสาขายืนยันรับ) */
-export const MeatTransfer: Story = {
-  args: {
-    open: {
-      kind: "transfer",
-      lotId: shipments(sampleDb)[0].id,
-      values: { qty: "14" },
-    },
-  },
-};
-
-/** จัดสรรเนื้อ (「จัดสรร」ในหน้า Stock ของ Owner): รายการ · ต้นทาง · ปลายทาง · น้ำหนัก ·
- *  แถบขวาบอกคงเหลือตอนนี้และหลังจัดสรรของต้นทางและปลายทาง (ติดลบเป็นสีเหลือง) */
-export const PooledMeatTransfer: Story = {
+/** 「จัดสรร」ของแถวในหน้า Stock และ Inventory: แถบสีเทาบอกรหัส รายการ และประเภท แก้ไม่ได้ ·
+ *  กรอกแค่ ต้นทาง ปลายทาง และจำนวน · บอกคงเหลือตอนนี้และหลังจัดสรร */
+export const Transfer: Story = {
   args: {
     open: {
       kind: "transfer",
@@ -482,24 +468,10 @@ export const PooledMeatTransfer: Story = {
   parameters: { db: rawCookedStockDb(today()) },
 };
 
-/** จัดสรร กรองด้วยประเภท: เลือก「เนื้อ」แล้วช่องรายการเหลือแต่เนื้อ เปลี่ยนประเภทแล้วรายการที่เลือกไว้ถูกล้าง */
-export const TransferByType: Story = {
-  args: {
-    open: {
-      kind: "transfer",
-      values: { meatType: "meat-cooked", item: "เนื้อรมควัน" },
-    },
-  },
-  parameters: { db: rawCookedStockDb(today()) },
-  play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await body.findByLabelText(/^ประเภท/));
-    await userEvent.click(
-      await body.findByRole("option", { name: "วัสดุบรรจุภัณฑ์" }),
-    );
-    await expect(body.getByLabelText(/^รายการ/)).toHaveValue("");
-    await expect(body.getByLabelText(/^จำนวน/)).toBeVisible();
-  },
+export const PhoneTransfer: Story = {
+  ...Transfer,
+  ...phone,
+  parameters: { ...Transfer.parameters, ...phone.parameters },
 };
 
 /** ช่องหลักว่างทุกช่อง: Invoice เนื้อ ยังไม่ได้จดอะไร บันทึกได้ และนับไว้ท้าย popup */
@@ -576,14 +548,13 @@ export const SaleBranch: Story = {
 
 /** ยอดขายเมื่อ「รายการสินค้า」มีหลายสินค้า: เริ่มที่บรรทัดเดียว เลือกสินค้าแรกไว้ให้ ·
  *  「เพิ่มรายการ」เพิ่มบรรทัด (หายไปเมื่อทุกสินค้ามีบรรทัดแล้ว) สินค้าหนึ่งอยู่ได้บรรทัดเดียว ·
- *  บรรทัดเดียวลบไม่ได้ · พิมพ์จำนวนแล้วกล่อง「สต๊อกหลังบันทึก」ขึ้นใต้บรรทัด · มีช่อง「หลักฐานยอดขาย」 */
+ *  บรรทัดเดียวลบไม่ได้ · มีช่อง「หลักฐานยอดขาย」 */
 export const SaleProducts: Story = {
   args: { account: "minburi", open: { kind: "sale" } },
   parameters: productsStory,
 };
 
-/** ยอดขายหลายสินค้า: สองบรรทัด กล่อง「สต๊อกหลังบันทึก」บอกว่าตัดและเหลือเท่าไรต่อรายการ ณ วันที่ของฟอร์ม ·
- *  เนื้อไม่มีตัวเลข ขึ้นว่า「ไม่ตัดอัตโนมัติ」 */
+/** ยอดขายหลายสินค้า: สองบรรทัด บรรทัดละสินค้า ยอดขายไม่ตัดสต๊อก */
 export const SaleSeveral: Story = {
   args: {
     account: "minburi",
@@ -632,23 +603,13 @@ export const SaleProductRemovedDark: Story = {
   globals: { theme: "dark" },
 };
 
-/** แก้ไขยอดขายที่จดไว้: เปิดมาบรรทัดละสินค้าที่บันทึกมีจำนวน · 「เหลือ」ไม่นับยอดขายนี้ซ้ำ
- *  (ยังไม่แก้อะไร ตัวเลขเหลือเท่ากับในหน้า Stock) */
+/** แก้ไขยอดขายที่จดไว้: เปิดมาบรรทัดละสินค้าที่บันทึกมีจำนวน */
 export const SaleEdit: Story = {
   args: {
     account: "minburi",
     open: {
       editId: liveEntries(productsDb).findLast((e) => e.kind === "sale")!.id,
     },
-  },
-  parameters: productsStory,
-};
-
-/** ขายเกินสต๊อก: 「เหลือ」ติดลบเป็นสีแดง บันทึกได้ตามปกติ ไม่มีคำเตือน (V2-RUL-05) */
-export const SaleBelowZero: Story = {
-  args: {
-    account: "minburi",
-    open: { kind: "sale", values: { boxes: "1000", "product.tube": "400" } },
   },
   parameters: productsStory,
 };
@@ -682,7 +643,7 @@ export const GiftBoxes: Story = {
           canvas.getByRole("button", { name: "เพิ่มอีกคน" }),
         );
       await userEvent.type(
-        canvas.getAllByLabelText(/^ชื่ออินฟลูเอนเซอร์/)[index],
+        (await canvas.findAllByLabelText(/^ชื่ออินฟลูเอนเซอร์/))[index],
         name,
       );
       await userEvent.type(
@@ -793,11 +754,11 @@ export const PhoneDispatch: Story = {
   parameters: { ...DispatchShort.parameters, ...phone.parameters },
 };
 
-/** จอ 390px: บรรทัดสินค้าของยอดขายและกล่อง「สต๊อกหลังบันทึก」 ไม่มีการเลื่อนแนวนอน */
+/** จอ 390px: บรรทัดสินค้าของยอดขาย ไม่มีการเลื่อนแนวนอน */
 export const PhoneSale: Story = {
-  ...SaleBelowZero,
+  ...SaleSeveral,
   ...phone,
-  parameters: { ...SaleBelowZero.parameters, ...phone.parameters },
+  parameters: { ...SaleSeveral.parameters, ...phone.parameters },
 };
 
 /** จอ 390px: ถามก่อนลบเป็น bottom sheet ชิดล่างจอ ไม่เต็มจอ ปุ่มกว้างเท่ากัน */
@@ -854,10 +815,4 @@ export const ExpenseAddItemPhone: Story = {
       canvas.getByRole("option", { name: "+ เพิ่มสินค้า" }),
     );
   },
-};
-
-/** Manager จัดสรร: ไม่มีเนื้อให้เลือก */
-export const TransferManager: Story = {
-  args: { account: "manager", open: { kind: "transfer" } },
-  parameters: { db: dbFor("manager") },
 };

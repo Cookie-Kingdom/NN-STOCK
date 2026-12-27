@@ -4,13 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
 import { scopeDatabase, scopeManager } from "@/lib/role-scope";
-import {
-  liveEntries,
-  mutate,
-  seed,
-  type Database,
-  type Values,
-} from "@/lib/store";
+import { liveEntries, mutate, seed, type Database } from "@/lib/store";
 import { sampleData } from "@/lib/store/demo";
 import { useWorkspace, type Draft, type Workspace } from "./useWorkspace";
 
@@ -30,29 +24,6 @@ export function dbFor(id: AccountId, db: Database = sampleDb): Database {
     ? scopeDatabase(db, [account.branch ?? ""])
     : db;
 }
-
-/** The sample with `materials` and 1,500 tubes of น้ำพริก taken in at a branch before its first
- *  sale: a recipe saved later takes the stock of every past sale too. */
-export const stockedSample = (id: AccountId, materials: Values) =>
-  (
-    [
-      { sheet: "meat", "received.ing-chili": "1500" },
-      { sheet: "materials", ...materials },
-    ] as Values[]
-  ).reduce(
-    (db, values) =>
-      mutate(
-        db,
-        accountById(id)!,
-        "daily",
-        { ...values, reporter: "น้องฝน" },
-        "",
-        new Date(Date.parse(today()) - 36 * 86400000)
-          .toISOString()
-          .slice(0, 10),
-      ),
-    sampleDb,
-  );
 
 const owner = accountById("owner")!;
 /** The sample with a note jotted today for five days ago, an edit, a delete, and a delete

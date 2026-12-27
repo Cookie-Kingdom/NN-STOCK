@@ -63,23 +63,21 @@ type ListName = keyof typeof stockLists;
 /** The rows of `list` as they stand in `db`. */
 const listRows = (db: Database, list: ListName) =>
   stockLists[list].all(db).filter(stockLists[list].own);
-/** `list` as it stands now, changed by `change`, saved as one `config` note. */
-const savedList = (
+/** `row` put first in `list` as it stands now, saved as one `config` note. The other rows keep
+ *  their order: a Manager may only add (`addedRows`). */
+const withRow = (
   { account, today }: Workspace,
   list: ListName,
-  change: (now: Values[]) => Values[],
+  row: Values,
 ) => {
-  const { key, all, own } = stockLists[list];
+  const { key, all } = stockLists[list];
   const latest = latestDatabase();
   return mutate(
     latest,
     account,
     "config",
     {
-      [key]: JSON.stringify([
-        ...change(listRows(latest, list)),
-        ...all(latest).filter((row) => !own(row)),
-      ]),
+      [key]: JSON.stringify([row, ...all(latest)]),
     },
     "",
     today,
@@ -124,10 +122,7 @@ export function AddItemDialog({
     if (!list || !name.trim() || refused) return;
     const row = { name: name.trim(), unit: unit.trim() };
     const next = await run(() =>
-      savedList(ws, list, (now) => [
-        { id: stockLists[list].newId(), ...row },
-        ...now,
-      ]),
+      withRow(ws, list, { id: stockLists[list].newId(), ...row }),
     );
     if (!next) return;
     ws.setToast(`เพิ่มแล้ว: ${row.name}`);

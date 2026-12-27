@@ -72,17 +72,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: บนสุดคือการ์ดแบ่งสี นับรายการที่พร้อมใช้ หมด และระหว่างส่ง · ถัดมาคือช่องค้นหากับตัวกรอง
- *  สถานะ · ที่เก็บ แล้วตารางเดียว แถวละรายการ (SKU): SKU · รายการ · รายละเอียด / สเปก ·
- *  คลังกลาง · สาขาศาลาแดง · สาขามีนบุรี · โปรเจกต์อื่นช่องละโปรเจกต์ · ระหว่างส่ง · รวม · สถานะ · ผู้ขาย · วันที่ซื้อล่าสุด · จำนวนซื้อ · แก้ไข ·
- *  หัวตารางมีป้ายสถานะของแต่ละสาขา (บันทึกวันนี้แล้ว · <ผู้บันทึก> / รอบันทึกวันนี้) ·
- *  วัสดุของรายชื่อวัสดุขึ้นก่อน: ช่องของสาขาคือคงเหลือตามใบสต๊อกรายวัน พร้อมหน่วยของวัสดุนั้น ติดลบเป็นสีแดง
- *  ใต้ตัวเลขคือ Waste วันนี้กับสาเหตุ · ยอดล่าสุดที่ยกมาไม่มีข้อความใต้ตัวเลข ป้ายหัวตารางบอกแทน ·
- *  สถานะ: หมด / พร้อมใช้ / ยังไม่ตั้งยอด (สีเทา: ยังไม่มีสาขาใดตั้งยอดและยังไม่เคยมีรับเข้าหรือใช้ไป) · วัสดุที่ซื้อผ่าน Accounting ด้วยเป็นแถวเดียว มีทั้งคงเหลือและข้อมูลการซื้อ
- *  วัสดุที่ไม่เคยซื้อ ช่องการซื้อเป็น「—」· บรรจุภัณฑ์อื่นที่ซื้อเข้า: ยอดของแต่ละที่เป็นตัวเลขธรรมดา
- *  ติดลบเป็นสีแดง สถานะเป็น「—」· รายการที่ยกเลิกไม่ขึ้น ·
- *  ท้ายตาราง: จำนวนแถวที่แสดง · ใต้ตารางคือ「Waste ย้อนหลัง 7 วัน」ของวัสดุ
- *  (ถุงกระดาษ ศาลาแดง 4 ถุง「ถุงเปียกน้ำ」) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ */
+/** Owner: การ์ดนับรายการที่พร้อมใช้และหมด · ช่องค้นหากับตัวกรอง · ตารางเดียว แถวละรายการ: รหัส · รายการ · คลังกลาง ·
+ *  ศาลาแดง · มีนบุรี · โปรเจกต์รวม · รวม · สถานะ · แก้ไข · จัดสรร (「—」= ยอดเป็นศูนย์) · ป้ายสถานะใบสต๊อกของแต่ละสาขา ·
+ *  ใต้ตารางคือ「Waste ย้อนหลัง 7 วัน」ของวัสดุ */
 export const Owner: Story = {
   play: async ({ canvasElement }) => {
     const table = within(
@@ -95,8 +87,8 @@ export const Owner: Story = {
       table.queryByRole("columnheader", { name: /^มูลค่า$/ }),
     ).not.toBeInTheDocument();
     await expect(
-      table.getByRole("columnheader", { name: /^จำนวนซื้อ$/ }),
-    ).toBeVisible();
+      table.queryByRole("columnheader", { name: /ซื้อ|ผู้ขาย/ }),
+    ).not.toBeInTheDocument();
   },
 };
 
@@ -105,10 +97,10 @@ export const Filtered: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.type(canvas.getByLabelText("ค้นหา"), "mat-000");
-    // Without the head and the foot.
+    // Without the head.
     const rows = within(canvas.getByRole("region", { name: "รายการทั้งหมด" }))
       .getAllByRole("row")
-      .slice(1, -1);
+      .slice(1);
     await expect(rows).toHaveLength(9);
     await expect(
       canvas.getByText(new RegExp(`^${rows.length} จาก`)),
@@ -172,17 +164,8 @@ export const PackagingOnly: Story = {
     await userEvent.clear(search);
     await userEvent.type(search, "ถุงสูญญากาศ");
     await expect(
-      canvas.getByText("ถุงสูญญากาศ", { selector: "td" }),
+      canvas.getByText("ถุงสูญญากาศ", { selector: "td *, td" }),
     ).toBeVisible();
-  },
-};
-
-/** ตัวกรองที่เก็บ「ระหว่างส่ง」: เหลือเฉพาะถุงสูญญากาศ (300 รอศาลาแดงยืนยันรับ) */
-export const ByPlace: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await choose(canvasElement, "ที่เก็บ", "ระหว่างส่ง");
-    await expect(canvas.getByText("รวม 1 รายการ")).toBeVisible();
   },
 };
 
@@ -191,22 +174,24 @@ export const ByStatus: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await choose(canvasElement, "สถานะ", "หมด");
-    await expect(canvas.queryByText("พร้อมใช้", { selector: "td" })).toBeNull();
     await expect(
-      canvas.queryByText("ยังไม่ตั้งยอด", { selector: "td" }),
+      canvas.queryByText("พร้อมใช้", { selector: "td *" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByText("ยังไม่ตั้งยอด", { selector: "td *" }),
     ).toBeNull();
   },
 };
 
-/** ตัวกรองสถานะ「ยังไม่ตั้งยอด」: เฉพาะวัสดุที่ยังไม่เคยมีรับเข้า ใช้ไป
- *  หรือตัดจากยอดขาย ป้ายสีเทา ไม่ใช่สีแดง */
+/** ตัวกรองสถานะ「ยังไม่ตั้งยอด」: เฉพาะวัสดุที่ยังไม่เคยมีรับเข้าหรือใช้ไป
+ *  ป้ายสีเทา ไม่ใช่สีแดง */
 export const ByStatusUnset: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await choose(canvasElement, "สถานะ", "ยังไม่ตั้งยอด");
-    await expect(canvas.queryByText("หมด", { selector: "td" })).toBeNull();
+    await expect(canvas.queryByText("หมด", { selector: "td *" })).toBeNull();
     await expect(
-      canvas.getAllByText("ยังไม่ตั้งยอด", { selector: "td" })[0],
+      canvas.getAllByText("ยังไม่ตั้งยอด", { selector: "td *" })[0],
     ).toBeVisible();
   },
 };
@@ -292,17 +277,16 @@ export const NegativeRemaining: Story = {
   },
 };
 
-/** จอ 390px: ตารางเหลือ รายการ ยอดของแต่ละที่ ระหว่างส่ง รวม และสถานะ (ไม่มี SKU ประเภท รายละเอียด
- *  และคอลัมน์การซื้อ) · ตารางเลื่อนในกรอบของตัวเอง หน้าไม่เลื่อนข้าง */
+/** จอ 390px: ตารางเหลือ รายการ ยอดของแต่ละที่ รวม และสถานะ รหัสอยู่ใต้ชื่อ · ตารางเลื่อนในกรอบของตัวเอง หน้าไม่เลื่อนข้าง */
 export const Phone: Story = { ...phone };
 
-/** Inventory ของ Nerdnuea x Delivery: ช่องของสองสาขา ระหว่างส่ง และรวมของสองสาขา ไม่มีคลังกลางและ
+/** Inventory ของ Nerdnuea x Delivery: ช่องของสองสาขาและรวมของสองสาขา ไม่มีคลังกลางและ
  *  โปรเจกต์อื่น */
 export const Delivery: Story = {
   args: { project: "nn-x-delivery" },
   play: async ({ canvas }) => {
     await expect(
-      canvas.getByRole("columnheader", { name: "สาขาศาลาแดง" }),
+      canvas.getByRole("columnheader", { name: "ศาลาแดง" }),
     ).toBeVisible();
     await expect(
       canvas.queryByRole("columnheader", { name: /คลังกลาง|Paragon/ }),
@@ -338,7 +322,7 @@ const paragonDb = mutate(
   "",
   today(),
 );
-/** Inventory ของโปรเจกต์ที่ไม่มีสาขา: ช่องเดียวคือที่เก็บของโปรเจกต์ ไม่มีสถานะใบสต๊อก ระหว่างส่ง และ Waste */
+/** Inventory ของโปรเจกต์ที่ไม่มีสาขา: ช่องเดียวคือที่เก็บของโปรเจกต์ ไม่มีสถานะใบสต๊อกและ Waste */
 export const Paragon: Story = {
   args: { project: "nn-x-prg" },
   parameters: { db: paragonDb },
@@ -349,7 +333,9 @@ export const Paragon: Story = {
     // Only what it holds or bought, not the whole list of materials.
     await expect(canvas.getByText("2 จาก 2 รายการ")).toBeVisible();
     await expect(
-      canvas.queryByRole("columnheader", { name: /คลังกลาง|สาขา|ระหว่างส่ง/ }),
+      canvas.queryByRole("columnheader", {
+        name: /คลังกลาง|ศาลาแดง|มีนบุรี|รวม/,
+      }),
     ).toBeNull();
     await expect(canvas.queryByText(/^Waste/)).toBeNull();
   },
@@ -367,6 +353,25 @@ export const ParagonPhone: Story = {
   ...phone,
   args: { project: "nn-x-prg" },
   parameters: { ...phone.parameters, db: paragonDb },
+};
+
+/** แก้ยอดของโปรเจกต์ในแผงด้านขวา: ช่องกรอกของทุกโปรเจกต์ บันทึกด้วย ✓ ของแถว */
+export const EditInDrawer: Story = {
+  parameters: { db: paragonDb },
+  play: async ({ canvas, canvasElement }) => {
+    const { name } = materialList(sampleDb).find((m) => m.sku)!;
+    await userEvent.click(
+      canvas.getByRole("button", { name: `แก้ไข ${name}` }),
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: `ยอดแยกตามโปรเจกต์ ${name}` }),
+    );
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByRole("textbox", {
+        name: `ยอดคงเหลือNerdnuea x Paragon ${name}`,
+      }),
+    ).toHaveValue("40");
+  },
 };
 
 /** จอ 1920px: ตารางเต็มความกว้างของหน้า */

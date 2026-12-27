@@ -17,6 +17,7 @@ import {
   meatTypes,
   mutate,
   projects,
+  seed,
   shopProject,
 } from "@/lib/store";
 import { denseSettingsDb, rawCookedDb } from "../../../../.storybook/fixtures";
@@ -98,7 +99,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** Settings ของ Nerdnuea x Delivery ในกรอบแอปจริง: กดปุ่มกลุ่มเพื่อสลับกลุ่ม แต่ละส่วนเรียงจากบนลงล่าง */
-export const Project: Story = { args: { start: "finished" } };
+export const Project: Story = {};
 /** ค่าที่ตั้งไว้ บรรทัดละค่า จัดกลุ่มตามเรื่อง */
 export const Numbers: Story = { args: { start: "numbers" } };
 export const Products: Story = { args: { start: "products" } };
@@ -115,11 +116,14 @@ export const AddProduct: Story = {
 };
 /** ชื่อยาวและรายการเยอะทุกส่วน */
 export const Dense: Story = {
-  args: { start: "meats" },
-  parameters: { db: denseSettingsDb(today()) },
+  args: { project: "", start: "cookedMeats" },
+  parameters: { db: denseSettingsDb(today()), ...at("") },
 };
 /** รายการยาว: มีช่องค้นหา */
-export const Materials: Story = { args: { start: "materials" } };
+export const Materials: Story = {
+  args: { project: "", start: "materials" },
+  parameters: at(""),
+};
 /** The section a story is about: the others of its group are on the page too. */
 const part = async (canvas: Canvas, name: string) =>
   within(await canvas.findByRole("region", { name }));
@@ -131,8 +135,8 @@ const openFirst: Story["play"] = async ({ canvas, userEvent }) => {
 const names: Partial<Record<SettingsSection, string>> = {
   products: "รายการสินค้า",
   finished: "รายการสินค้าสำเร็จรูป",
-  meats: "รายการเนื้อ",
-  materials: "รายการวัสดุ",
+  cookedMeats: "รายการเนื้อปรุงสุก",
+  materials: "รายการวัสดุบรรจุภัณฑ์",
   header: "ข้อมูลเอกสาร",
 };
 const openTable: Story["play"] = async ({ canvas, userEvent, args }) =>
@@ -143,11 +147,13 @@ const openTable: Story["play"] = async ({ canvas, userEvent, args }) =>
   );
 /** กด「แก้ไข」: ทุกแถวแก้ได้พร้อมกัน ปุ่มลบอยู่ท้ายแถว และหัวตารางเหลือ「ยกเลิก」「บันทึก」 */
 export const EditingRow: Story = {
-  args: { start: "finished" },
+  args: { project: "", start: "finished" },
+  parameters: at(""),
   play: openTable,
 };
 export const EditingMeats: Story = {
-  args: { start: "meats" },
+  args: { project: "", start: "cookedMeats" },
+  parameters: at(""),
   play: openTable,
 };
 /** รายการสินค้าในโหมดแก้ไข: แก้เฉพาะที่ตารางแสดง ส่วนที่เหลืออยู่ในหน้ารายละเอียด */
@@ -157,19 +163,24 @@ export const EditingProducts: Story = {
 };
 /** แถวที่กดลบ: ยังอยู่จนกว่าจะบันทึก และเลิกลบได้ */
 export const MarkedToDelete: Story = {
-  args: { start: "materials" },
+  args: { project: "", start: "materials" },
+  parameters: at(""),
   play: async (context) => {
     await openTable!(context);
     await context.userEvent.click(
-      (await part(context.canvas, "รายการวัสดุ")).getAllByRole("button", {
-        name: /^ลบ /,
-      })[1],
+      (await part(context.canvas, "รายการวัสดุบรรจุภัณฑ์")).getAllByRole(
+        "button",
+        {
+          name: /^ลบ /,
+        },
+      )[1],
     );
   },
 };
 /** ชื่อซ้ำ: บอกทันทีตอนพิมพ์ */
 export const DuplicateName: Story = {
-  args: { start: "finished" },
+  args: { project: "", start: "finished" },
+  parameters: at(""),
   play: async (context) => {
     await openTable!(context);
     const input = await context.canvas.findByDisplayValue("น้ำพริกกล่อง");
@@ -177,20 +188,22 @@ export const DuplicateName: Story = {
     await context.userEvent.type(input, "น้ำพริกขวด");
   },
 };
-/** เพิ่มชนิดเนื้อ: แถวใหม่เปิดท้ายรายการ */
+/** เพิ่มเนื้อปรุงสุก: แถวใหม่เปิดท้ายรายการ */
 export const AddingRow: Story = {
-  args: { start: "meats" },
+  args: { project: "", start: "cookedMeats" },
+  parameters: at(""),
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      await canvas.findByRole("button", { name: "เพิ่มชนิดเนื้อ" }),
+      await canvas.findByRole("button", { name: "เพิ่มเนื้อปรุงสุก" }),
     ),
 };
 /** จัดลำดับ: ทุกแถวเป็นปุ่มเลื่อน */
 export const Ordering: Story = {
-  args: { start: "meats" },
+  args: { project: "", start: "rawMeats" },
+  parameters: at(""),
   play: async ({ canvas, userEvent }) =>
     userEvent.click(
-      (await part(canvas, "รายการเนื้อ")).getByRole("button", {
+      (await part(canvas, "รายการเนื้อดิบ")).getByRole("button", {
         name: "จัดลำดับ",
       }),
     ),
@@ -218,23 +231,23 @@ export const OtherProject: Story = {
   parameters: at("nn-x-prg"),
 };
 /** Manager: เห็นเฉพาะรายการที่เพิ่มได้ ไม่มีแก้หรือลบ */
-export const Manager: Story = {
-  args: { account: "manager", start: "finished" },
-  parameters: { db: dbFor("manager", db), ...at(shopProject, "manager") },
+export const ManagerCompany: Story = {
+  args: { account: "manager", project: "" },
+  parameters: { db: dbFor("manager", db), ...at("", "manager") },
 };
 /** ข้อมูลตัวอย่างเดิม ยังไม่มีสินค้าสำเร็จรูป */
 export const EmptyList: Story = {
-  args: { start: "finished" },
-  parameters: { db: sampleDb },
+  args: { project: "", start: "finished" },
+  parameters: { db: seed, ...at("") },
 };
 export const Dark: Story = {
   args: { start: "products" },
   globals: { theme: "dark" },
 };
 export const Wide: Story = {
-  args: { start: "materials" },
+  args: { project: "", start: "materials" },
   globals: wide.globals,
-  parameters: wide.parameters,
+  parameters: { ...wide.parameters, ...at("") },
 };
 /** มือถือ: ปุ่มกลุ่มอยู่บนสุด */
 export const PhoneIndex: Story = {
@@ -243,9 +256,14 @@ export const PhoneIndex: Story = {
 };
 export const PhoneSection: Story = {
   ...PhoneIndex,
-  args: { start: "finished" },
+  parameters: { ...phone.parameters, ...at("") },
+  args: { project: "", start: "finished" },
 };
-export const PhoneEditing: Story = { ...PhoneIndex, ...EditingRow };
+export const PhoneEditing: Story = {
+  ...EditingRow,
+  ...PhoneIndex,
+  parameters: { ...phone.parameters, ...at("") },
+};
 export const PhoneNumbers: Story = {
   ...PhoneIndex,
   args: { start: "numbers" },

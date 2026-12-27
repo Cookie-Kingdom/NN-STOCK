@@ -39,7 +39,7 @@ const formKinds = [
 /** The fields of `e` edited in place (its form's, as `mutate` checks the edit: by the
  *  account that recorded it), its day first; null when its edit stays on the form (a kind
  *  above, or one with PO เนื้อ lines or an invoice's per-line terms). An attachment and the lot stay on the form
- *  (「แก้ในฟอร์ม」). The Owner changes only the day and the note of a branch's receipt. */
+ *  (「แก้ในฟอร์ม」).  */
 export function inlineFields(
   db: Database,
   e: Entry,
@@ -59,13 +59,7 @@ export function inlineFields(
     list.some((f) => f.type === "poLines" || f.type === "lineTerms")
   )
     return null;
-  return [
-    dateField,
-    ...list.filter(
-      (f) =>
-        f.type !== "file" && (e.kind !== "transferReceive" || f.key === "note"),
-    ),
-  ];
+  return [dateField, ...list.filter((f) => f.type !== "file")];
 }
 
 /** What `useRowEdit.start` takes for `e`: its day and every field's value as saved (a ledger

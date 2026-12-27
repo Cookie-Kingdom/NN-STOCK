@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   allRows,
   choices,
@@ -47,9 +47,6 @@ const accounts = Object.keys(pagesOf) as (keyof typeof pagesOf)[];
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const optionsOf = (page: Page, label: RegExp) =>
   choices(form(page).getByLabel(label));
-/** 「ยืนยันรับ」 on a branch's Inventory: one per transfer sent to it, not yet confirmed. */
-const confirmButtons = (page: Page) =>
-  page.getByRole("main").getByRole("button", { name: /^ยืนยันรับ / });
 const serverCopy = async (page: Page) =>
   (await (await page.request.get("/api/local-db")).json()).payload;
 
@@ -115,7 +112,6 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   await expect(jotButtons(page)).toHaveText(["รับเนื้อเข้าสาขา", "จ่ายเงิน"]);
   await openPage(page, "Inventory");
   await expect(jotButtons(page)).toHaveText(["จ่ายเงิน"]);
-  await expect(confirmButtons(page).first()).toBeVisible();
   await jot(page, "จ่ายเงิน");
   await expect(form(page).getByLabel(/^หมวด/)).toHaveAttribute(
     "placeholder",
@@ -157,9 +153,6 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   }
   await openPage(page, "Daily Log");
   await expect(rows(page, "pay")).toHaveCount(0);
-  // The Owner's transfers to ศาลาแดง wait on ศาลาแดง's Inventory alone.
-  await openPage(page, "Inventory");
-  await expect(confirmButtons(page)).toHaveCount(0);
   const copy = await serverCopy(page);
   expect(JSON.stringify(copy)).not.toMatch(/ศาลาแดง|วินส่งของทดสอบ/);
   // Of the branches that count raw rice it is told its own alone: here, that it does not.
@@ -183,20 +176,7 @@ test("4 · V2-ACC-07 Branch pays in 4 categories and sees nothing of the other b
   );
 });
 
-/** Presses the Owner in a saved-accounts list: unlike any other account it asks for its
- * password, under the list, its email filled in and fixed. */
-async function openOwner(page: Page, list: Locator) {
-  await list.getByRole("button", { name: /^Owner/ }).click();
-  const password = page.getByLabel("รหัสผ่านของ Owner");
-  await expect(password).toBeFocused();
-  const step = page.locator("form").filter({ has: password });
-  await expect(step.getByLabel("อีเมล")).toHaveValue("owner@local.test");
-  await expect(step.getByLabel("อีเมล")).not.toBeEditable();
-  await password.fill("local-test");
-  await step.getByRole("button", { name: "เข้าสู่ระบบ", exact: true }).click();
-}
-
-test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญชี, switch to it with no password and back to the Owner with its password", async ({
+test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญชี, switch between the two with no password", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -219,9 +199,9 @@ test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญช
   await expect(page).toHaveURL(/\/branch/);
   await expect(h1(page)).toHaveText("Stock");
 
-  // Back to the Owner asks for its password; to the branch, never.
+  // Neither asks for a password.
   await openPanel();
-  await openOwner(page, panel);
+  await panel.getByRole("button", { name: /^Owner/ }).click();
   await expect(page).toHaveURL(/\/owner/);
   await expect(h1(page)).toHaveText("Overview");
   await expect(page.getByLabel("รหัสผ่าน")).toHaveCount(0);
@@ -236,7 +216,7 @@ test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญช
   );
   await page.keyboard.press("Escape");
 
-  // Signing out forgets that account alone: the Owner is still listed, behind its password.
+  // Signing out forgets that account alone: the Owner is still listed.
   await page.getByRole("button", { name: "ออกจากระบบ" }).click();
   await page.getByRole("alertdialog").getByRole("button").last().click();
   await expect(
@@ -245,7 +225,10 @@ test("V2-ACC sign in the Owner, add a branch through เพิ่มบัญช
   await expect(page.getByRole("button", { name: /^สาขาศาลาแดง/ })).toHaveCount(
     0,
   );
-  await openOwner(page, page.getByRole("list"));
+  await page
+    .getByRole("list")
+    .getByRole("button", { name: /^Owner/ })
+    .click();
   await expect(h1(page)).toHaveText("Overview");
 });
 
@@ -257,9 +240,7 @@ test("V2-ACC a delayed Owner load cannot replace the branch cache after switchin
   const panel = region(page, "สลับบัญชี");
   const switchTo = async (name: string) => {
     await page.getByRole("button", { name: "สลับบัญชี", exact: true }).click();
-    if (name === "Owner") await openOwner(page, panel);
-    else
-      await panel.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await panel.getByRole("button", { name: new RegExp(`^${name}`) }).click();
   };
   await page.getByRole("button", { name: "สลับบัญชี", exact: true }).click();
   await panel.getByRole("button", { name: "เพิ่มบัญชี" }).click();
@@ -349,10 +330,8 @@ test("19 · V2-LOT-05 V2-PG-02 no close-day, unlock-day, close-Lot, accept-PO or
   page,
 }) => {
   await start(page, "sample");
-  // 「ยืนยันรับ」 alone is back since the central warehouse: a branch confirms a transfer sent
-  // to it (`transferReceive`). The retired accepts stay out.
   const retired =
-    /ปิดวัน|ปิดยอด|ปลดล็อก|ล็อก|ปิด Lot|ยืนยันรับ PO|ยืนยันรับที่|ยืนยันรับวัสดุ|ยืนยันปิด|ตรวจยอด|จับคู่|อนุมัติ/;
+    /ปิดวัน|ปิดยอด|ปลดล็อก|ล็อก|ปิด Lot|ยืนยันรับ|ยืนยันปิด|ตรวจยอด|จับคู่|อนุมัติ/;
   for (const account of accounts) {
     await signInAs(page, account);
     for (const [index, name] of pagesOf[account].entries()) {

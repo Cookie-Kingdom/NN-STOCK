@@ -22,7 +22,8 @@ const widths: Record<Size, string> = {
  * the other sizes are full-screen. `children` fill the rest as a flex column, so a form can
  * scroll its body (`min-h-0 overflow-y-auto`) and keep its action row in view; content that
  * does not, such as a confirm on a short landscape phone, scrolls with the whole dialog.
- * Mount to open, unmount to close. React's `autoFocus` runs while the dialog is still
+ * `side` puts it on the right edge at full height, over the page it details; a press on the
+ * backdrop closes it. Mount to open, unmount to close. React's `autoFocus` runs while the dialog is still
  * closed, so a control marked `data-autofocus` takes focus once it opens; on a touch
  * screen a text field does not keep it, so the keyboard waits for a tap.
  */
@@ -30,6 +31,7 @@ export function Dialog({
   title,
   subtitle,
   size = "md",
+  side,
   alert,
   onClose,
   children,
@@ -38,6 +40,7 @@ export function Dialog({
   /** Under the title, e.g. the PO and the date of the note. */
   subtitle?: ReactNode;
   size?: Size;
+  side?: boolean;
   /** A confirm: `role="alertdialog"`, described by the element of this id, and no close
    *  button. */
   alert?: { describedBy: string };
@@ -80,7 +83,15 @@ export function Dialog({
           ? "max-md:mt-auto max-md:mb-0 max-md:rounded-b-none"
           : // A short screen (a landscape phone) is wider than md but has no room for a centred card.
             "max-md:m-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none [@media(max-height:500px)]:m-0 [@media(max-height:500px)]:h-dvh [@media(max-height:500px)]:max-h-dvh [@media(max-height:500px)]:w-full [@media(max-height:500px)]:max-w-full [@media(max-height:500px)]:rounded-none",
+        side &&
+          "mr-0 h-dvh max-h-dvh max-w-full rounded-none open:animate-slide-in",
       )}
+      onClick={
+        // Its content fills it, so a press on the element itself is on the backdrop.
+        side
+          ? (event) => event.target === event.currentTarget && onClose()
+          : undefined
+      }
       onCancel={(event) => {
         // Escape: keep the element open and let the parent unmount it.
         event.preventDefault();

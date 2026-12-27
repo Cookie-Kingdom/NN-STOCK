@@ -5,8 +5,10 @@ import {
   subscribeNotificationsRead,
   unreadNotifications,
 } from "../../src/lib/notification-read";
+import type { LogRow } from "../../src/lib/store";
 
-const list = [{ text: "first" }, { text: "second" }];
+const row = (id: string) => ({ entry: { id } }) as LogRow;
+const list = [row("first"), row("second")];
 
 beforeEach(() => {
   const storage = new Map<string, string>();
@@ -18,17 +20,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-test("reading clears the count, preserves reminders and counts only new ones", () => {
+test("reading clears the count, keeps the list and counts only new ones", () => {
   expect(unreadNotifications(list, readNotifications("owner"))).toBe(2);
   markNotificationsRead("owner", list);
   const saved = readNotifications("owner");
   expect(unreadNotifications(list, saved)).toBe(0);
   expect(list).toHaveLength(2);
-  expect(unreadNotifications([...list, { text: "new" }], saved)).toBe(1);
+  expect(unreadNotifications([...list, row("new")], saved)).toBe(1);
   expect(unreadNotifications([list[1]], saved)).toBe(0);
-  expect(
-    unreadNotifications([{ ...list[0], lotId: "regenerated" }], saved),
-  ).toBe(0);
   expect(unreadNotifications(list, readNotifications("saladaeng"))).toBe(2);
 });
 

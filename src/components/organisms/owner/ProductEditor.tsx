@@ -422,9 +422,7 @@ export function ProductEditor({
         </div>
         <section aria-label="ส่วนประกอบ" className="flex flex-col gap-2">
           <h3 className="m-0 text-h3">ส่วนประกอบต่อ 1 {unit}</h3>
-          <Caption>
-            ขายหรือแจกแล้วตัดสต๊อกสาขาตามนี้ เนื้อไม่ตัด สาขาจดน้ำหนักที่ใช้เอง
-          </Caption>
+          <Caption>ใช้คิดต้นทุน ไม่ตัดสต๊อก สาขาจดจำนวนที่ใช้จริงเอง</Caption>
           {draft.items.length === 0 && <Caption>ยังไม่ตั้งส่วนประกอบ</Caption>}
           {draft.items.map((item) => {
             // A material since removed from the list still reads by its id.

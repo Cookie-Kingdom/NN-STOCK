@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Count of things not recorded yet, in red so it stands out. It uses the `destructive`
+ * Count of unread notifications, in red so it stands out. It uses the `destructive`
  * pair (light: red-600 on white, 4.8:1; dark: coral on charcoal-950), whose text colour is
  * made for that fill, and the number still carries the meaning. It sits on the corner of a
  * (relatively positioned) icon button. Render it only when the count is above zero; a pill

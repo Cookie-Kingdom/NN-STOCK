@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Panel } from "@/components/atoms/Panel";
 import {
   WithWorkspace,
@@ -75,9 +75,10 @@ export const LongContent: Story = {
     const summary = row.querySelector<HTMLElement>(".line-clamp-2")!;
     await expect(getComputedStyle(summary).webkitLineClamp).toBe("2");
     await userEvent.click(within(row).getAllByRole("button")[0]);
-    await expect(
-      within(row).getByRole("button", { name: "แก้ไข" }),
-    ).toBeVisible();
+    // The row's detail fades in.
+    await waitFor(() =>
+      expect(within(row).getByRole("button", { name: "แก้ไข" })).toBeVisible(),
+    );
   },
 };
 export const DarkLongContent: Story = {

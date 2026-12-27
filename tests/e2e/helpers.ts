@@ -76,19 +76,38 @@ export async function openPage(page: Page, name: string, project?: string) {
   );
 }
 
-/** The Owner opens Nerdnuea x Delivery's Settings at a group: 「ทั่วไป」 (its name and numbers),
- *  「ขาย」 (products, finished goods) or 「สต๊อก」 (meat, ingredients, materials). Each section
- *  of the group is a region of the page. */
+const settingsGroup = (page: Page, name: string) =>
+  page
+    .getByRole("navigation", { name: "หมวดการตั้งค่า" })
+    .getByRole("button", { name, exact: true })
+    .click();
+/** The Owner opens Nerdnuea x Delivery's Settings at a group: 「ทั่วไป」 (its name and numbers)
+ *  or 「ขาย」 (products). Each section of the group is a region of the page. */
 export async function openProjectSettings(
   page: Page,
-  group: "ทั่วไป" | "ขาย" | "สต๊อก" = "ทั่วไป",
+  group: "ทั่วไป" | "ขาย" = "ทั่วไป",
 ) {
   await openPage(page, "Settings", delivery);
   await expect(page).toHaveURL(/\/owner\/nn-x-delivery\/settings$/);
+  await settingsGroup(page, group);
+}
+/** The Owner opens the company's Settings at 「สต๊อก」, on the tab of one list, and gets its region. */
+export async function openStockSettings(
+  page: Page,
+  tab:
+    | "เนื้อดิบ"
+    | "เนื้อปรุงสุก"
+    | "วัตถุดิบ"
+    | "สินค้าสำเร็จรูป"
+    | "วัสดุบรรจุภัณฑ์",
+) {
+  await openPage(page, "Settings");
+  await settingsGroup(page, "สต๊อก");
   await page
-    .getByRole("navigation", { name: "หมวดการตั้งค่า" })
-    .getByRole("button", { name: group, exact: true })
+    .getByRole("radiogroup", { name: "ประเภท" })
+    .getByRole("radio", { name: tab, exact: true })
     .click();
+  return region(page, `รายการ${tab}`);
 }
 
 /** A button of a section of Settings: 「แก้ไข」 (the whole table), 「บันทึก」, 「เพิ่ม…」. */
@@ -119,6 +138,15 @@ export async function jot(page: Page, kind: string) {
     .getByRole("button", { name: kind, exact: true })
     .click();
   await expect(popupTitle(page)).toHaveText(kind);
+}
+
+/** Presses the 「จัดสรร」 of an item's row and fills its form: only the two places and the
+ *  quantity are to fill, the item is the row's. */
+export async function allocate(row: Locator, ...pairs: [RegExp, string][]) {
+  const page = row.page();
+  await row.getByRole("button", { name: /^จัดสรร / }).click();
+  await expect(popupTitle(page)).toHaveText("จัดสรร");
+  await fill(page, ...pairs);
 }
 
 /** 「ลบ」 on a note asks first: confirms it. */
@@ -208,14 +236,14 @@ export const savePo = save;
 export const toast = (page: Page, message: string | RegExp) =>
   page.locator("main").getByRole("status").filter({ hasText: message });
 
-/** The bell (the sidebar's, or the top bar's on a phone): its name counts unread reminders.
- *  The reminders are here alone; no page lists them. */
+/** The bell (the sidebar's, or the top bar's on a phone): its name counts what the other
+ *  accounts did in the last 7 days and is unread. */
 export const bell = (page: Page) =>
   page
     .getByRole("button", { name: /^การแจ้งเตือนที่ยังไม่ได้อ่าน \d+ รายการ$/ })
     .filter({ visible: true });
 
-/** Opens the bell and gives its list: a line per thing not jotted yet. Escape closes it. */
+/** Opens the bell and gives its list: a line per action. Escape closes it. */
 export async function openBell(page: Page) {
   await bell(page).click();
   return region(page, "การแจ้งเตือน");

@@ -55,6 +55,20 @@ const saladaengSaved: [AccountId, "daily", Values] = [
   },
 ];
 
+const paragonDb = mutate(
+  rawCookedStockDb(today()),
+  { role: "owner" },
+  "transfer",
+  {
+    meatType: cookedMeatTypes(rawCookedStockDb(today()).config)[0].id,
+    from: "central",
+    to: "nn-x-prg",
+    qty: "10",
+  },
+  "",
+  today(),
+);
+
 const Stock = ({
   account,
   project,
@@ -83,14 +97,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: สามกล่องเรียงลงมา ·「เนื้อ (กก.)」: เนื้อที่ฝากไว้กับผู้ขาย และเนื้อรมควันที่ Foodiva ของแต่ละ PO รมควัน แถวละปุ่ม「จัดสรร」(เปิดฟอร์มจัดสรรของ PO นั้น) ·
- *  「สต๊อกของสาขา」: เนื้อ แล้ววัตถุดิบ (ข้าวเหนียวดิบ น้ำพริก) สองสาขาเคียงกัน สาขาละสองคอลัมน์ (คงเหลือ · Waste วันนี้)
- *  ตัวเลขมีหน่วยของรายการนั้น ป้ายที่หัวกล่องบอกสถานะของแต่ละสาขา ·
- *  ข้อมูลตัวอย่าง: สองสาขายังไม่บันทึกวันนี้ ป้ายเหลือง「รอบันทึกวันนี้」ช่องคงเหลือเป็นยอดล่าสุด
- *  ไม่มีข้อความใต้ตัวเลข ช่อง Waste วันนี้เป็น「—」·
- *  「Waste ย้อนหลัง 7 วัน」: แต่ละรายการมียอดรวม แล้วบรรทัดละ วันที่ · สาขา · จำนวนและหน่วย · สาเหตุ
- *  (น้ำพริกของมีนบุรีไม่มีสาเหตุ ขึ้นป้ายเหลือง) หัวกล่องบอกจำนวนใบที่บันทึกแล้วจาก 14 ใบ ·
- *  บนสุดเป็นการ์ดยอดรวมแบ่งกลุ่มตามสี: เนื้อดิบ เนื้อปรุงสุก สินค้าสำเร็จรูป */
+/** Owner: การ์ดยอดรวมแบ่งกลุ่มตามสี · ตาราง「เนื้อดิบ (กก.)」ที่ฝากไว้กับผู้ขาย · กล่อง「สินค้าคงเหลือ」แท็บประเภท
+ *  ช่องค้นหา ตัวกรอง สลับ List / Matrix แถวละรายการ: รหัส · สินค้า · คลังกลาง · สาขา · โปรเจกต์รวม · รวม · สถานะ ·
+ *  แก้ไข · จัดสรร (「—」= ยอดเป็นศูนย์) · ท้ายหน้ามี「Waste ย้อนหลัง 7 วัน」และข้อมูลจากระบบเดิม ปิดอยู่ กดเพื่อเปิด */
 export const Owner: Story = {};
 
 /** สองสาขาบันทึกวันนี้แล้ว: ป้ายเขียว「บันทึกวันนี้แล้ว · <ผู้บันทึก>」ช่องคงเหลือไม่มีบรรทัดเตือน
@@ -161,8 +170,9 @@ export const Phone: Story = { ...phone };
 /** จอ 1920px: กล่องเรียงลงมา เต็มความกว้างของหน้า ไม่วางเคียงกัน */
 export const Wide: Story = { ...wide };
 
-/** ตัวกรอง Project: เหลือเฉพาะรายการที่มีของที่โปรเจกต์นั้น ตารางเนื้อดิบซ่อน เพราะฝากอยู่กับผู้ขาย */
+/** ตัวกรอง Project: เหลือเฉพาะรายการที่มีของที่โปรเจกต์นั้น และยอดของโปรเจกต์นั้นขึ้นแทน「โปรเจกต์รวม」 */
 export const ByProject: Story = {
+  parameters: { db: paragonDb },
   play: async ({ canvas, canvasElement }) => {
     await userEvent.click(canvas.getByLabelText("Project"));
     await userEvent.click(
@@ -171,11 +181,11 @@ export const ByProject: Story = {
       }),
     );
     await expect(
-      canvas.queryByRole("region", { name: "เนื้อดิบ (กก.)" }),
-    ).toBeNull();
+      canvas.getByRole("columnheader", { name: "Nerdnuea x Paragon" }),
+    ).toBeVisible();
     await expect(
-      canvas.getAllByText("ไม่พบรายการที่กรอง").length,
-    ).toBeGreaterThan(0);
+      canvas.queryByRole("columnheader", { name: /^โปรเจกต์รวม/ }),
+    ).toBeNull();
   },
 };
 
@@ -189,33 +199,21 @@ export const Delivery: Story = {
     await expect(
       canvas.queryByRole("columnheader", { name: /คลังกลาง|Paragon/ }),
     ).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: /^Waste/ }));
     await expect(
       canvas.getByRole("region", { name: "Waste ย้อนหลัง 7 วัน" }),
     ).toBeVisible();
   },
 };
 
-const paragonDb = mutate(
-  rawCookedStockDb(today()),
-  { role: "owner" },
-  "transfer",
-  {
-    meatType: cookedMeatTypes(rawCookedStockDb(today()).config)[0].id,
-    from: "central",
-    to: "nn-x-prg",
-    qty: "10",
-  },
-  "",
-  today(),
-);
-/** Stock ของโปรเจกต์ที่ไม่มีสาขา: เนื้อ 10 กก. ที่โอนมา ไม่มีสถานะใบสต๊อก ระหว่างส่ง และ Waste ·
+/** Stock ของโปรเจกต์ที่ไม่มีสาขา: เนื้อ 10 กก. ที่โอนมา ไม่มีสถานะใบสต๊อกและ Waste ·
  *  ดินสอเปิดช่องยอดของโปรเจกต์ช่องเดียว */
 export const Paragon: Story = {
   args: { project: "nn-x-prg" },
   parameters: { db: paragonDb },
   play: async ({ canvas }) => {
     const cooked = within(
-      canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+      canvas.getByRole("region", { name: "สินค้าคงเหลือ" }),
     );
     await expect(cooked.getByRole("cell", { name: "10 กก." })).toBeVisible();
     await expect(canvas.queryByText(/^Waste|รอบันทึกวันนี้/)).toBeNull();
@@ -240,7 +238,7 @@ export const RawAndCooked: Story = {
       canvas.getByRole("region", { name: "เนื้อดิบ (กก.)" }),
     ).toBeVisible();
     const cooked = within(
-      canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+      canvas.getByRole("region", { name: "สินค้าคงเหลือ" }),
     );
     const codes = cooked.getAllByText("CM-0001", { selector: "td" });
     await expect(codes).toHaveLength(1);
@@ -248,7 +246,7 @@ export const RawAndCooked: Story = {
     const cells = row.getAllByRole("cell", { hidden: true });
     // 70 kg + 80 kg from two SOs + 25 kg direct, counted once.
     await expect(cells[2]).toHaveTextContent(/^175 กก\.$/);
-    await expect(cells[7]).toHaveTextContent(/^175 กก\.$/);
+    await expect(cells[6]).toHaveTextContent(/^175 กก\.$/);
     const raw = within(canvas.getByRole("region", { name: "เนื้อดิบ (กก.)" }));
     await expect(raw.getByText("100 กก.", { exact: true })).toBeVisible();
   },
@@ -264,35 +262,24 @@ export const RawAndCookedPhone: Story = {
   parameters: { ...phone.parameters, db: rawCookedStockDb(today()) },
 };
 
-export const RawAndCookedPendingTransfer: Story = {
-  parameters: {
-    db: (() => {
-      const db = rawCookedStockDb(today());
-      return mutate(
-        db,
-        { role: "owner" },
-        "transfer",
-        {
-          to: "ศาลาแดง",
-          qty: "10",
-          receive: "confirm",
-        },
-        shipments(db)[0].id,
-        today(),
-      );
-    })(),
-  },
-  play: async ({ canvasElement }) => {
-    const cooked = within(
-      within(canvasElement).getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+/** กดยอด「โปรเจกต์รวม」: แผงด้านขวาบอกยอดของแต่ละโปรเจกต์ พร้อมปุ่ม「จัดสรร」 */
+export const ProjectsDrawer: Story = {
+  parameters: { db: paragonDb },
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: "ยอดแยกตามโปรเจกต์ เนื้อรมควัน" }),
     );
-    const row = within(
-      cooked.getByText("CM-0001", { selector: "td" }).closest("tr")!,
+    const drawer = within(
+      await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+        name: "เนื้อรมควัน",
+      }),
     );
-    const cells = row.getAllByRole("cell", { hidden: true });
-    await expect(cells[2]).toHaveTextContent(/^165 กก\.$/);
-    await expect(cells[6]).toHaveTextContent(/^10$/);
-    await expect(cells[7]).toHaveTextContent(/^175 กก\.$/);
+    await expect(drawer.getByRole("listitem")).toHaveTextContent("10 กก.");
+    await expect(
+      drawer.getByRole("button", {
+        name: "จัดสรร เนื้อรมควัน ไป Nerdnuea x Paragon",
+      }),
+    ).toBeInTheDocument();
   },
 };
 
@@ -376,9 +363,7 @@ export const AdjustBranchMeat: Story = {
   parameters: { db: rawCookedStockDb(today()) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const table = within(
-      canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
-    );
+    const table = within(canvas.getByRole("region", { name: "สินค้าคงเหลือ" }));
     await userEvent.click(
       table.getByRole("button", { name: "แก้ไข เนื้อรมควัน" }),
     );
@@ -444,13 +429,11 @@ export const NoDetails: Story = {
         /^-$/,
       );
     const cooked = within(
-      canvas.getByRole("region", { name: "เนื้อปรุงสุก (กก.)" }),
+      canvas.getByRole("region", { name: "สินค้าคงเหลือ" }),
     );
     await expect(
       cooked.queryByText("รายละเอียด Lot และจัดสรร"),
     ).not.toBeInTheDocument();
-    // Nothing on its way to a branch.
-    await expect(cooked.getByText("—", { exact: true })).toBeVisible();
   },
 };
 export const NoDetailsDark: Story = {

@@ -195,12 +195,9 @@ describe("raw/cooked form boundaries", () => {
   });
 
   it("shared fixtures use cooked direct stock and keep two traced SOs", () => {
-    expect(
-      entries(directMeatDb(day, true), "meatStock")[0].values.meatType,
-    ).toBe("meat-cooked");
-    expect(
-      entries(directMeatDb(day, true), "transfer")[0].values.meatType,
-    ).toBe("meat-cooked");
+    expect(entries(directMeatDb(day), "meatStock")[0].values.meatType).toBe(
+      "meat-cooked",
+    );
     const db = rawCookedStockDb(day);
     expect(shipments(db)).toHaveLength(2);
     expect(

@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/atoms/Button";
 import { EditCell } from "@/components/molecules/EditCell";
 import { RowEditActions } from "@/components/molecules/RowEditActions";
 import { Cell } from "@/components/organisms/branch/BranchStock";
@@ -17,6 +18,7 @@ import {
   type Database,
   type Values,
 } from "@/lib/store";
+import type { Quantity } from "@/lib/units";
 
 /** The places whose typed balance changed. */
 const changedPlaces = (db: Database, draft: Values) =>
@@ -115,6 +117,59 @@ export function BalanceInput({
         onChange={(value) => edit.set(place, value)}
       />
     </Cell>
+  );
+}
+
+/** The 「จัดสรร」 of a row: the transfer form on that item (`sku`: a good's or a kind of meat's
+ *  code; `meatType`: that kind). It starts from คลังกลาง when it holds some, else from the one
+ *  place of the page (`held`) that does; `to`: where it goes, already picked. */
+export function AllocateButton({
+  ws,
+  name,
+  sku,
+  meatType,
+  held,
+  to,
+  disabled,
+}: {
+  ws: Workspace;
+  name: string;
+  sku: string;
+  meatType?: string;
+  held: Record<string, Quantity>;
+  to?: string;
+  disabled?: boolean;
+}) {
+  const holders = Object.keys(held).filter(
+    (place) => place !== to && held[place].isPositive(),
+  );
+  const from = holders.includes(centralPlace)
+    ? centralPlace
+    : holders.length === 1
+      ? holders[0]
+      : "";
+  return (
+    <Button
+      variant="primary"
+      size="sm"
+      className="px-2.5 py-1 text-body-sm"
+      aria-label={`จัดสรร ${name}${to ? ` ไป ${placeLabel(ws.db.config, to)}` : ""}`}
+      disabled={disabled}
+      onClick={() =>
+        ws.jot({
+          kind: "transfer",
+          values: {
+            item: name,
+            sku,
+            from,
+            ...(to && { to }),
+            ...(meatType && { meatType }),
+          },
+        })
+      }
+    >
+      จัดสรร
+    </Button>
   );
 }
 

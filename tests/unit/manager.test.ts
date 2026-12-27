@@ -14,7 +14,7 @@ import {
   saveState,
 } from "@/lib/local-db.server";
 import { barFor, navFor } from "@/lib/nav";
-import { managerScope, scopeDatabase, scopeManager } from "@/lib/role-scope";
+import { managerScope, scopeManager } from "@/lib/role-scope";
 import {
   adjustStock,
   advances,
@@ -39,7 +39,7 @@ import {
   sheetItems,
   stockLines,
   supplierBalances,
-  todos,
+  news,
   voidBlock,
   type Database,
   type Entry,
@@ -195,9 +195,9 @@ describe("what a Manager may write", () => {
       ["expense", "pay"],
       ["pay", "reimburse"],
       ["expense"],
-      ["transfer"],
       [],
-      ["transfer"],
+      [],
+      [],
       [],
     ]);
     expect(navFor(manager)).toEqual([
@@ -206,11 +206,11 @@ describe("what a Manager may write", () => {
       "meatStock",
       "stock",
       "log",
+      "settings",
       "finance",
       "projectFinance",
       "projectMeatStock",
       "projectStock",
-      "projectSettings",
     ]);
     expect(barFor(manager)).toEqual([
       "accounting",
@@ -608,18 +608,15 @@ describe("what a Manager may write", () => {
   });
 });
 
-test("the Manager's bell: the month's rent and the gaps of its own notes", () => {
-  let db = structuredClone(seed);
-  db = mutate(db, owner, "smokeOrder", { rawKg: "10" }, "", day);
-  db = mutate(db, owner, "expense", { itemType: "" }, "", day);
-  expect(todos(db, manager, day).map((t) => [t.kind, t.category])).toEqual([
-    ["pay", "rent"],
-  ]);
-  db = mutate(db, manager, "pay", { category: "rent" }, "", day);
-  const mine = last(db).id;
-  db = mutate(db, owner, "pay", { category: "rent", amount: "5" }, "", day);
-  expect(todos(db, manager, day).map((t) => t.editId)).toEqual([mine]);
-  expect(scopeDatabase(db, ["มีนบุรี"]).entries).toEqual([]);
+test("the Manager's bell: the others' stock and money out, never money in, the POs or its own", () => {
+  const now = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  let db = mutate(structuredClone(seed), owner, "smokeOrder", {}, "", now);
+  db = mutate(db, owner, "income", { amount: "5" }, "", now);
+  db = mutate(db, manager, "pay", { category: "rent" }, "", now);
+  expect(news(db, manager, now)).toEqual([]);
+  expect(news(db, owner, now).map((row) => row.note.kind)).toEqual(["pay"]);
+  db = mutate(db, owner, "pay", { category: "rent", amount: "5" }, "", now);
+  expect(news(db, manager, now).map((row) => row.note.kind)).toEqual(["pay"]);
 });
 
 test("a Manager's stock forms offer no meat, the Owner's do", () => {

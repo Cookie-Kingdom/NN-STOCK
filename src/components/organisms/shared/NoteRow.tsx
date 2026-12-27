@@ -279,7 +279,9 @@ export function NoteValues({ entry: e, ws }: { entry: Entry; ws: Workspace }) {
           // A product's count is not jotted only where the note lists it: a sale with
           // another product's count lacks none.
           if (!value)
+            // The price of what the Owner bought into a branch never reaches it: not missing.
             return f.core &&
+              !(account.role === "branch" && e.role !== "branch") &&
               !(isProductKey(f.key) && !missingKeys(v).includes(f.key))
               ? [[label, <MissingMark key="none" />]]
               : [];

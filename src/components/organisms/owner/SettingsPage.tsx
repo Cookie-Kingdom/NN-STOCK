@@ -63,6 +63,7 @@ import {
 } from "@/lib/store";
 import { Money } from "@/lib/units";
 import { cn } from "@/lib/utils";
+import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import { stockLists } from "./AddItemDialog";
 import {
   ProductEditor,
@@ -75,7 +76,8 @@ import {
 } from "./ProductEditor";
 
 type ListId =
-  | "meats"
+  | "rawMeats"
+  | "cookedMeats"
   | "ingredients"
   | "finished"
   | "materials"
@@ -91,6 +93,18 @@ const stockRow = {
   code: (row: Values) => row.sku,
   unit: true,
 } as const;
+/** The kinds of meat of one stage: a new row gets the stage of its table. */
+const meatList = (stage: "raw" | "cooked", what: string) => ({
+  key: "meatTypes" as const,
+  id: "id" as const,
+  what,
+  all: (db: Database) => text(meatTypes(db.config)),
+  own: (row: Values) => meatStage(row) === stage,
+  // A kind of meat's id (isMeatItem).
+  newId: () => "meat-" + newId(),
+  code: (row: Values) => row.code,
+  stage,
+});
 /** Each list as one table: `all` is what its config key holds, `own` this list's rows. */
 const lists: Record<
   ListId,
@@ -106,19 +120,11 @@ const lists: Record<
     /** Sold by itself: a price the Owner alone sees (`productMoney`). */
     price?: true;
     gp?: true;
-    stage?: true;
+    stage?: "raw" | "cooked";
   }
 > = {
-  meats: {
-    key: "meatTypes",
-    id: "id",
-    what: "ชนิดเนื้อ",
-    all: (db) => text(meatTypes(db.config)),
-    // A kind of meat's id (isMeatItem).
-    newId: () => "meat-" + newId(),
-    code: (row) => row.code,
-    stage: true,
-  },
+  rawMeats: meatList("raw", "เนื้อดิบ"),
+  cookedMeats: meatList("cooked", "เนื้อปรุงสุก"),
   ingredients: { ...stockLists.ingredients, ...stockRow },
   finished: { ...stockLists.finished, ...stockRow, price: true },
   materials: { ...stockLists.materials, ...stockRow },
@@ -159,10 +165,11 @@ const titles: Record<SettingsSection, string> = {
   project: "ข้อมูลโปรเจกต์",
   numbers: "ตัวเลขสำหรับคำนวณ",
   products: productsTitle,
-  meats: "รายการเนื้อ",
+  rawMeats: "รายการเนื้อดิบ",
+  cookedMeats: "รายการเนื้อปรุงสุก",
   ingredients: "รายการวัตถุดิบ",
   finished: "รายการสินค้าสำเร็จรูป",
-  materials: "รายการวัสดุ",
+  materials: "รายการวัสดุบรรจุภัณฑ์",
   channels: "ช่องทางขาย",
   categories: "หมวดจ่ายเงิน",
   header: "ข้อมูลเอกสาร",
@@ -172,8 +179,10 @@ const notes: Record<SettingsSection, string> = {
   project: "ชื่อใหม่ขึ้นในเมนูและบันทึกเดิมทั้งหมด",
   numbers: "ตัวเลขในหน้าอื่นคิดใหม่ตามค่าที่แก้ในนี้",
   products:
-    "แต่ละสินค้าเป็นช่องจำนวนในฟอร์มยอดขายและกล่องแจก ขาย 1 ชิ้นตัดสต๊อกสาขาตามส่วนประกอบ",
-  meats: "ใช้ในกระบวนการรมควัน บันทึกแล้วเปลี่ยนรหัสและประเภทไม่ได้",
+    "แต่ละสินค้าเป็นช่องจำนวนในฟอร์มยอดขายและกล่องแจก ส่วนประกอบใช้คิดต้นทุน ไม่ตัดสต๊อก",
+  rawMeats: "เลือกใน PO เนื้อและ PO รมควัน บันทึกแล้วเปลี่ยนรหัสไม่ได้",
+  cookedMeats:
+    "ได้จากการรมควัน อยู่ในใบสต๊อกหน้า Stock ของสาขา บันทึกแล้วเปลี่ยนรหัสไม่ได้",
   ingredients: "อยู่ในใบสต๊อกหน้า Stock ของสาขา",
   finished:
     "สินค้าพร้อมขาย เช่น น้ำพริก เป็นช่องจำนวนในฟอร์มยอดขายและกล่องแจก และอยู่ในใบสต๊อกหน้า Stock ของสาขา",
@@ -183,7 +192,12 @@ const notes: Record<SettingsSection, string> = {
   header: "หัวของใบ PO เนื้อ, PO รมควัน, Packing List และใบขนส่ง",
   removed: "ลบถาวรได้เมื่อไม่มีบันทึกใดใช้โปรเจกต์นั้น",
 };
-type Group = { title: string; sections: SettingsSection[] };
+type Group = {
+  title: string;
+  sections: SettingsSection[];
+  /** One section at a time in one frame, picked by tab. */
+  tabs?: true;
+};
 const isList = (section: SettingsSection): section is ListId =>
   section in lists;
 /** The sections of one Settings page. `project`: "" is the company's. */
@@ -191,22 +205,21 @@ const groupsOf = (ws: Workspace, project: string): Group[] => {
   if (project && project !== shopProject)
     return [{ title: "ทั่วไป", sections: ["project"] }];
   if (project)
-    // A Manager adds what the shop buys, and is sent nothing else.
-    return ws.account.role === "manager"
-      ? [
-          { title: "ขาย", sections: ["finished"] },
-          { title: "สต๊อก", sections: ["ingredients", "materials"] },
-        ]
-      : [
-          { title: "ทั่วไป", sections: ["project", "numbers"] },
-          { title: "ขาย", sections: ["products", "finished"] },
-          {
-            title: "สต๊อก",
-            sections: ["meats", "ingredients", "materials"],
-          },
-        ];
+    return [
+      { title: "ทั่วไป", sections: ["project", "numbers"] },
+      { title: "ขาย", sections: ["products"] },
+    ];
+  // A Manager adds what the shop buys, and is sent nothing else.
+  const goods: SettingsSection[] = ["ingredients", "finished", "materials"];
+  if (ws.account.role === "manager")
+    return [{ title: "สต๊อก", sections: goods, tabs: true }];
   return [
     { title: "การเงิน", sections: ["channels", "categories"] },
+    {
+      title: "สต๊อก",
+      sections: ["rawMeats", "cookedMeats", ...goods],
+      tabs: true,
+    },
     {
       title: "บริษัท",
       sections: [
@@ -683,7 +696,7 @@ function ListSection({ ws, list, onDirty }: SectionProps & { list: ListId }) {
       ...(unit && { unit: "" }),
       ...(price && { price: "" }),
       ...(gp && { gp: "" }),
-      ...(stage && { stage: "raw" }),
+      ...(stage && { stage }),
     });
   };
 
@@ -709,15 +722,7 @@ function ListSection({ ws, list, onDirty }: SectionProps & { list: ListId }) {
     if (typed.name !== undefined && !typed.name.trim()) return "ใส่ชื่อ";
     return (
       (typed.name !== undefined &&
-        nameTaken(
-          named,
-          at,
-          typed.name,
-          false,
-          stage
-            ? meatStage(added ?? rows.find((row) => row[id] === at) ?? {})
-            : "",
-        )) ||
+        nameTaken(named, at, typed.name, false, stage ?? "")) ||
       amountError("ราคาขาย", typed.price) ||
       amountError("GP %", typed.gp, true)
     );
@@ -740,7 +745,7 @@ function ListSection({ ws, list, onDirty }: SectionProps & { list: ListId }) {
       );
       return edit.refuse();
     }
-    // The code and the stage of a new kind of meat are for good.
+    // The code of a new kind of meat is for good.
     if (stage && edit.added.length && !asked) return setConfirmStage(true);
     const stored = (row: Values): Values => {
       const kept = { ...row };
@@ -788,11 +793,6 @@ function ListSection({ ws, list, onDirty }: SectionProps & { list: ListId }) {
     edit.close();
   };
 
-  const stageBadge = (row: Values) => (
-    <Badge tone={meatStage(row) === "cooked" ? "meatCooked" : "meatRaw"}>
-      {meatStage(row) === "cooked" ? "เนื้อปรุงสุก" : "เนื้อดิบ"}
-    </Badge>
-  );
   const actions =
     ordering || (edit.on ? !adding : showRemoved && count < rows.length);
   const tr = (row: Values) => {
@@ -848,27 +848,6 @@ function ListSection({ ws, list, onDirty }: SectionProps & { list: ListId }) {
           )}
           {open && <RowError>{errorOf(at)}</RowError>}
         </Cell>
-        {stage && (
-          <Cell
-            className={cn("max-md:px-2 md:w-52", fresh && "max-md:min-w-40")}
-          >
-            {fresh ? (
-              <EditCell
-                editing
-                type="select"
-                label="ประเภทเนื้อใหม่"
-                value={now.stage}
-                options={[
-                  { value: "raw", label: "เนื้อดิบ (RM)" },
-                  { value: "cooked", label: "เนื้อปรุงสุก (CM)" },
-                ]}
-                onChange={set("stage")}
-              />
-            ) : (
-              stageBadge(row)
-            )}
-          </Cell>
-        )}
         {unit && (
           <Cell className="max-md:hidden md:w-44">{unitField("หน่วยนับ")}</Cell>
         )}
@@ -982,7 +961,6 @@ function ListSection({ ws, list, onDirty }: SectionProps & { list: ListId }) {
             columns={[
               ...(code ? ["รหัส"] : []),
               "ชื่อ",
-              ...(stage ? ["ประเภท"] : []),
               ...(unit ? ["หน่วยนับ"] : []),
               ...(price ? ["ราคาขาย (บาท)"] : []),
               ...(gp ? ["GP %"] : []),
@@ -1014,20 +992,15 @@ function ListSection({ ws, list, onDirty }: SectionProps & { list: ListId }) {
       )}
       {confirmStage && (
         <ConfirmDialog
-          title="เพิ่มชนิดเนื้อ"
+          title={`เพิ่ม${what}`}
           onClose={() => setConfirmStage(false)}
           onConfirm={() => {
             setConfirmStage(false);
             void save(true);
           }}
         >
-          เพิ่ม{" "}
-          {edit.added.map((row) => (
-            <span key={row[id]} className="mr-2 inline-block">
-              「{row.name.trim()}」{stageBadge(row)}
-            </span>
-          ))}
-          ? บันทึกแล้วเปลี่ยนประเภทและรหัสไม่ได้
+          เพิ่ม {edit.added.map((row) => `「${row.name.trim()}」`).join(" ")} ?
+          บันทึกแล้วเปลี่ยนประเภทและรหัสไม่ได้
         </ConfirmDialog>
       )}
     </>
@@ -1727,8 +1700,8 @@ function PlainSection({
 }
 
 /** The page: a button per group on top, and the sections of the one picked from top to bottom,
- *  each in a frame of its own with its own actions. A page of one group has no buttons. Going to
- *  another group with something typed asks first. */
+ *  each in a frame of its own with its own actions (「สต๊อก」: one frame, a tab per list). A page of
+ *  one group has no buttons. Going to another group or tab with something typed asks first. */
 export function SettingsPage({
   ws,
   project = "",
@@ -1745,8 +1718,12 @@ export function SettingsPage({
     groups.find((group) => start && group.sections.includes(start))?.title,
   );
   const group = groups.find(({ title }) => title === picked) ?? groups[0];
-  /** The group asked for with something typed. */
-  const [leaving, setLeaving] = useState<string | null>(null);
+  const [tab, setTab] = useState(start);
+  const sections = group.tabs
+    ? [group.sections.find((at) => at === tab) ?? group.sections[0]]
+    : group.sections;
+  /** The group or the tab asked for with something typed. */
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const [productOpen, setProductOpen] = useState(false);
   /** The sections with something typed, and what each says it with. */
   const [dirty] = useState(() => new Set<SettingsSection>());
@@ -1759,12 +1736,12 @@ export function SettingsPage({
         ]),
       ) as Record<SettingsSection, (now: boolean) => void>,
   );
-  const go = (title: string) => {
-    setLeaving(null);
-    setPicked(title);
+  const go = (open: () => void) => {
+    if (dirty.size) setLeaving(() => open);
+    else open();
   };
   return (
-    <div className="flex flex-col gap-5 [--app-bar:0px] max-lg:[--app-bar:3.8125rem]">
+    <div className="flex flex-col gap-5 [--app-bar:4rem] max-lg:[--app-bar:3.8125rem]">
       {groups.length > 1 && (
         <nav aria-label="หมวดการตั้งค่า" className="flex flex-wrap gap-2">
           {groups.map(({ title }) => {
@@ -1780,11 +1757,7 @@ export function SettingsPage({
                     ? "border-accent bg-accent text-accent-fg"
                     : "border-border-strong bg-surface-head text-text-primary hover:bg-surface-head/70",
                 )}
-                onClick={() => {
-                  if (current) return;
-                  if (dirty.size) setLeaving(title);
-                  else go(title);
-                }}
+                onClick={() => !current && go(() => setPicked(title))}
               >
                 {title}
               </button>
@@ -1792,21 +1765,35 @@ export function SettingsPage({
           })}
         </nav>
       )}
-      {group.sections.map((section) => {
+      {sections.map((section) => {
         const props = { ws, onDirty: reports[section] };
         return (
           <section
-            key={section}
+            // The frame of the tabs stays; what is in it is the list's own.
+            key={group.tabs ? group.title : section}
             aria-label={titles[section]}
             hidden={productOpen && section !== "products"}
             className="min-w-0 animate-fade-in overflow-clip rounded-lg border border-border bg-surface"
           >
+            {group.tabs && (
+              <SegmentedChoice
+                tabs
+                label="ประเภท"
+                className="px-6 pt-4 max-md:px-3"
+                value={section}
+                onChange={(at) => go(() => setTab(at))}
+                options={group.sections.map((at) => ({
+                  value: at,
+                  label: titles[at].replace(/^รายการ/, ""),
+                }))}
+              />
+            )}
             {section === "products" ? (
               <ProductSection {...props} onOpen={setProductOpen} />
             ) : section === "removed" ? (
               <RemovedSection {...props} />
             ) : isList(section) ? (
-              <ListSection {...props} list={section} />
+              <ListSection key={section} {...props} list={section} />
             ) : (
               <PlainSection {...props} section={section} project={project} />
             )}
@@ -1817,10 +1804,13 @@ export function SettingsPage({
         <ConfirmDialog
           title="ออกโดยไม่บันทึก"
           onClose={() => setLeaving(null)}
-          onConfirm={() => go(leaving)}
+          onConfirm={() => {
+            setLeaving(null);
+            leaving();
+          }}
         >
           ที่แก้ใน
-          {group.sections
+          {sections
             .filter((at) => dirty.has(at))
             .map((at) => `「${titles[at]}」`)
             .join("")}

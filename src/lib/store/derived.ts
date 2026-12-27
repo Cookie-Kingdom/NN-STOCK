@@ -21,7 +21,6 @@ import {
   isEditOverlay,
   configMaterials,
   boxProduct,
-  isGramItem,
   isMeatItem,
   isIngredientItem,
   ingredientList,
@@ -38,7 +37,6 @@ import {
   products,
   sheets,
   type Material,
-  type Product,
   type Sheet,
   payCategories,
   salesChannels,
@@ -1153,7 +1151,6 @@ export function lotInfo(db: Database, lotId: string): LotInfo {
       linked: sent.length > 0 && sent.every((e) => isLinked(pos, e)),
       yield:
         sentKg.isZero() || backKg.isZero() ? null : backKg.value / sentKg.value,
-      // A transfer leaves on its date, confirmed by the branch or not.
       centralKg: backKg
         .minus(sumKg(receives.filter(of), "kg"))
         .minus(sumKg(transfers.filter(of), "qty")),
@@ -1539,21 +1536,6 @@ export function nextNumberPreview(
   return null;
 }
 
-/** The live receipt of a `transfer` sent with "confirm": the destination branch's own. */
-const receiptOf = (db: Database, transfer: Entry) =>
-  entries(db, "transferReceive", undefined, transfer.values.to).find(
-    (e) => e.values.transferId === transfer.id,
-  );
-// Only a branch has an account to confirm with: what goes anywhere else is there at once.
-const awaitsReceipt = (e: Entry) =>
-  branches.includes(e.values.to) && e.values.receive === "confirm";
-/** The `transfer` entries still waiting for `branch` to confirm, oldest first. */
-export const pendingTransfers = (db: Database, branch: string) =>
-  entries(db, "transfer")
-    .filter(
-      (e) => e.values.to === branch && awaitsReceipt(e) && !receiptOf(db, e),
-    )
-    .sort(byDateAt);
 /** One SKU's quantity into (+) or out of (−) a place (`places`). */
 type StockMove = {
   sku: string;
@@ -1566,8 +1548,8 @@ type StockMove = {
 };
 /** Every move of SKU stock in the log: what an `expense` bought goes into its place
  *  (`expensePlace`; a cancelled row buys nothing), and
- *  a `transfer` leaves `from` on its date and arrives at `to`, at once or, sent with "confirm",
- *  when the branch's receipt says so. Until then it is in `transit`, in neither place. The
+ *  a `transfer` leaves `from` on its date and arrives at `to` on its date (one saved with the
+ *  retired `receive: "confirm"` too: its `transferReceive` is not read, 2026-12-25). The
  *  Owner's `stockAdjust` sets the balance at its `warehouse` to its `qty` (`set`): whoever
  *  reads the moves (`stockLines`, `branchItem`) walks them in date order and counts the
  *  difference from the balance before, so a set balance holds whatever is backdated. Only a
@@ -1594,7 +1576,6 @@ export const byMoveOrder = (a: StockMove, b: StockMove) => {
 };
 function walkStockMoves(db: Database) {
   const moves: StockMove[] = [];
-  const transit: Entry[] = [];
   const move = (
     v: Values,
     place: string,
@@ -1625,11 +1606,9 @@ function walkStockMoves(db: Database) {
     const v = e.values;
     if (!v.sku || !typed(v, "qty")) continue;
     move(v, v.from, -1, e);
-    const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
-    if (arrived) move(v, v.to, 1, arrived);
-    else transit.push(e);
+    move(v, v.to, 1, e);
   }
-  return { moves, transit };
+  return moves;
 }
 /** The balance of SKU `sku` at `place` at the end of `date`, as `stockLines` walks it
  *  (`byMoveOrder`). A branch's material reads its daily sheet (`branchItem`) instead. */
@@ -1666,7 +1645,7 @@ function skuDays(db: Database, sku: string, place: string) {
   const days: DayEnd[] = [];
   let at = Quantity.zero(skuUnit(db, sku));
   for (const m of stockMoves(db)
-    .moves.filter((m) => m.sku === sku && m.place === place)
+    .filter((m) => m.sku === sku && m.place === place)
     .sort(byMoveOrder)) {
     // A set balance is the difference that ends on it.
     at = at.plus(m.set ? m.qty.minus(at) : m.qty);
@@ -1796,54 +1775,25 @@ function sheetDays(db: Database, kind: "daily", branch: string, sheet: Sheet) {
       days.set(e.date, { ...days.get(e.date), ...e.values });
   return days;
 }
-/** What a `sale` or an `influencerBox` note of these `values` takes of an item by itself
- *  (V2-CAL-10): over every product, its count × the product's quantity of the item, and for
- *  the chili the `chiliAddons` of a note saved when tubes sold apart had their own field. In
- *  the item's `unit`, rounded once, over the whole note. */
-export const noteTakes = (
-  list: Product[],
-  itemId: string,
-  values: Values,
-  unit = "",
-) =>
-  Quantity.of(
-    // Divided last: 27 boxes of 120 g are 3.24 kg, not 27 × 0.12.
-    list.reduce(
-      (a, p) => a + productQty(p, values) * (p.items.get(itemId) ?? 0),
-      0,
-    ) /
-      (isGramItem(itemId) ? 1000 : 1) +
-      (itemId === "chili" ? Number(values.chiliAddons) || 0 : 0),
-    unit,
-  );
 /** One item of a branch's stock on `date`, as its daily sheet reads (V2-CAL-10), or of a
  *  project's place, which has no sheet, sale or receipt: only what was moved, bought and set.
- *  `remaining = opening + autoReceived + received − used − sold + adjusted`.
+ *  `remaining = opening + autoReceived + received − used + adjusted`. A sale or a gift box takes
+ *  nothing (2026-12-24): the branch types what it used.
  *  - `opening` ("ยกมา"): the balance at the start of the day, the day before's remaining
  *    carried forward. Every item starts from 0: a branch starts empty, and an `opening` note
  *    (retired 2026-10-14, it counted what had just come in twice) is not read.
  *  - `autoReceived`: what came in by itself that day: the meat a `receive` took in (not from
  *    an old lot, which holds no stock), a payment's `item` + `qty` stamped with the branch, and
  *    for a material or an ingredient what the warehouses moved in or out of it under its SKU
- *    (`stockMoves`: a transfer waiting for the branch counts on the day it confirmed).
+ *    (`stockMoves`).
  *  - `adjusted`: on a day the Owner set the branch's balance (`stockAdjust`, the latest of the
  *    day), the difference that makes the day end on it, worked out from everything before.
  *  - `received`, `used`, `waste`, `reason`: what the day's `daily` note says. Waste is part of
  *    `used`, never taken off again.
- *  - `sold`: what the branch's live `sale` and `influencerBox` notes of the day took by
- *    themselves, beside `used`: over every product (`products`), the note's count of it × the
- *    product's quantity of the item (grams read as kg for `isGramItem`), and for the chili the
- *    `chiliAddons` of a note saved when tubes sold apart had their own field, tube for tube.
- *    A day with such a note and no sheet counts all the same. Never the meat (2026-10-14):
- *    it is weighed and never as exact as the recipe, so the branch types it in `used`.
- *  - `weigh`: the meat, on a day whose sales and gift boxes held some: the sheet asks the
- *    branch to type the weight used.
  *  - `saved`: whether the day has a `daily` note of the item's sheet.
  *  - `set`: whether anything moved the item in or out by `date`. Until then its 0 is
  *    "ยังไม่ตั้งยอด", not "หมด".
  *  Nothing is refused: `remaining` may go below zero.
- *  shortcut: the products are read as they stand now, so a change of one works every past day
- *  out again; date the list (a list of `from` dates) when a past day's stock must stand.
  *  ponytail: walks the branch's notes per call; cache per log (as entryIndex) if a long one
  *  gets slow. */
 export function branchItem(
@@ -1852,7 +1802,7 @@ export function branchItem(
   itemId: string,
   date: string,
 ) {
-  const { unit, key, daily, taken, weighed, sets, figures, days } = branchWalk(
+  const { unit, key, daily, sets, figures, days } = branchWalk(
     db,
     branch,
     itemId,
@@ -1878,7 +1828,6 @@ export function branchItem(
     remaining: left.plus(today.adjusted),
     saved: !!now,
     set,
-    weigh: weighed && taken.has(date),
   };
 }
 /** What `branchItem` reads of one item at a branch: each day it moves (`days`, oldest first),
@@ -1918,17 +1867,15 @@ function branchWalk(db: Database, branch: string, itemId: string) {
         : e.values.meatType || meatItem) === itemId;
     for (const e of entries(db, "receive", undefined, branch))
       if (!old(e.lotId) && ofKind(e)) add(e.date, kgOf(e.values, "kg"), e.at);
-    // Smoked meat the Owner sent (a transfer on a PO รมควัน), on the day it arrived.
+    // Smoked meat the Owner sent (a transfer on a PO รมควัน), on its date.
     for (const e of entries(db, "transfer"))
       if (
         (e.lotId || e.values.meatType) &&
         e.values.to === branch &&
         !old(e.lotId) &&
         ofKind(e)
-      ) {
-        const arrived = awaitsReceipt(e) ? receiptOf(db, e) : e;
-        if (arrived) add(arrived.date, kgOf(e.values, "qty"), arrived.at);
-      }
+      )
+        add(e.date, kgOf(e.values, "qty"), e.at);
     // Meat the Owner sent from the branch elsewhere leaves on the day it was sent.
     for (const e of entries(db, "transfer"))
       if (
@@ -1943,30 +1890,14 @@ function branchWalk(db: Database, branch: string, itemId: string) {
     if (e.values.item === itemId)
       add(e.date, Quantity.of(num(e.values, "qty")), e.at);
   if (item?.sku)
-    for (const move of stockMoves(db).moves)
+    for (const move of stockMoves(db))
       if (move.sku !== item.sku || move.place !== branch) continue;
       else if (!move.set) add(move.date, move.qty, move.at);
       else if ((sets.get(move.date)?.at ?? "") <= move.at)
         sets.set(move.date, move);
-  // Meat (every kind) is weighed and never comes out as the recipe says: the branch types what it used.
-  const weighed = isMeatItem(itemId);
-  const list = products(db.config);
-  const taken = new Map<string, Quantity>();
-  for (const kind of ["sale", "influencerBox"] as const)
-    for (const e of entries(db, kind, undefined, branch)) {
-      const qty = noteTakes(list, itemId, e.values, unit);
-      // A few grams count too: they add up over the days.
-      if (qty.milli) taken.set(e.date, taken.get(e.date)?.plus(qty) ?? qty);
-    }
   const daily = sheetDays(db, "daily", branch, sheet);
-  const days = new Set([
-    ...auto.keys(),
-    ...taken.keys(),
-    ...daily.keys(),
-    ...sets.keys(),
-  ]);
-  /** A day's own figures after `opening`: in by itself, typed in, typed out, taken by the
-   *  boxes, and what the Owner's set balance of the day changed (`adjusted`: the day
+  const days = new Set([...auto.keys(), ...daily.keys(), ...sets.keys()]);
+  /** A day's own figures after `opening`: in by itself, typed in, typed out, and what the Owner's set balance of the day changed (`adjusted`: the day
    *  ends on it, and on what came in or went out by itself after it was set). */
   const figures = (day: string, opening: Quantity) => {
     const noted = daily.get(day) ?? {};
@@ -1974,13 +1905,11 @@ function branchWalk(db: Database, branch: string, itemId: string) {
       autoReceived: auto.get(day) ?? zero,
       received: Quantity.of(num(noted, key("received")), unit),
       used: Quantity.of(num(noted, key("used")), unit),
-      sold: weighed ? zero : (taken.get(day) ?? zero),
     };
     const left = opening
       .plus(moved.autoReceived)
       .plus(moved.received)
-      .minus(moved.used)
-      .minus(moved.sold);
+      .minus(moved.used);
     const target = sets.get(day);
     const later = target
       ? moves.filter((m) => m.day === day && m.at > target.at)
@@ -2007,44 +1936,11 @@ function branchWalk(db: Database, branch: string, itemId: string) {
     unit,
     key,
     daily,
-    taken,
-    weighed,
     sets,
     figures,
     days: sorted,
     ends,
   };
-}
-/** The sale form's preview (V2-BR-13): what a sale of these `values` takes from the branch's
- *  stock and what is left of each item on `date` once it is saved, a line per item of the
- *  branch's sheets that the typed products hold. `saved`: the note being edited, which the
- *  stock already counts when its date is not after `date`. `weigh`: the meat, which the sale
- *  does not take: the form asks for the weight on the sheet instead of a figure. */
-export function salePreview(
-  db: Database,
-  branch: string,
-  values: Values,
-  date: string,
-  saved?: Entry,
-) {
-  const list = products(db.config);
-  return sheets
-    .flatMap((sheet) => sheetItems(db, sheet))
-    .flatMap((item) => {
-      const take = noteTakes(list, item.id, values, item.unit);
-      // To the gram, as the save counts it.
-      if (!take.milli) return [];
-      const line = { id: item.id, name: item.name, take };
-      // The meat is not taken (branchItem): the branch weighs what it used.
-      if (isMeatItem(item.id))
-        return [{ ...line, left: Weight.zero, weigh: true }];
-      const now = branchItem(db, branch, item.id, date).remaining;
-      const before =
-        saved && saved.date <= date
-          ? now.plus(noteTakes(list, item.id, saved.values))
-          : now;
-      return [{ ...line, left: before.minus(take), weigh: false }];
-    });
 }
 /** For the Owner's Overview: a branch's waste over the 7 days ending on `date`. `saved`: how
  *  many of those days have a saved sheet, per sheet. `items`: every item with some waste, its
@@ -2330,13 +2226,3 @@ export function giftBoxes(db: Database, month: string) {
   }
   return { boxes, value: value === null ? null : Money.of(value) };
 }
-/** V2-PG-01: a day is green once the branch has a sale on it. */
-const hasSale = (db: Database, branch: string, date: string) =>
-  entries(db, "sale", undefined, branch, date).length > 0;
-/** V2-PG-01: a sale is due for a day the branch was open and jotted none: open is any other
- *  live note of its own on that date. A day with no note of the branch asks for nothing. */
-export const saleDue = (db: Database, branch: string, date: string) =>
-  !hasSale(db, branch, date) &&
-  liveEntries(db).some(
-    (e) => e.role === "branch" && e.branch === branch && e.date === date,
-  );

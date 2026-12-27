@@ -5,22 +5,23 @@ import { Select } from "@/components/atoms/Select";
 import { TableFilter } from "@/components/molecules/TableFilter";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import {
+  branches,
+  centralPlace,
   live,
   placeLabel,
   places,
   placesOf,
   projects,
-  shopProject,
 } from "@/lib/store";
 import type { Quantity } from "@/lib/units";
 
-export const transit = "ระหว่างส่ง";
 const all = { value: "", label: "ทั้งหมด" };
 
 /** The Project and ที่เก็บ filters of a stock page: `shows` keeps an item that holds something
- *  (a balance that is not zero) at one of the places picked, by what it holds at every place
- *  and on its way (`transit`). `project`: that project's page, with its own places alone and
- *  no Project filter. */
+ *  (a balance that is not zero) at one of the places picked, by what it holds at every place. `project`: that project's page, with its own places alone and
+ *  no Project filter. `grouped`: the projects whose balances share one column (`ProjectsCell`),
+ *  none on a project's page or once the filters pick a project; `apart`: whether a place has a
+ *  column of its own. */
 export function usePlaceFilter(ws: Workspace, project?: string) {
   const { config } = ws.db;
   const [pickedProject, setProject] = useState("");
@@ -30,14 +31,18 @@ export function usePlaceFilter(ws: Workspace, project?: string) {
   const of =
     project ??
     (list.some((p) => p.slug === pickedProject) ? pickedProject : "");
-  const spots = [
-    ...(of ? placesOf(of) : places(config)),
-    // Only a branch waits for a transfer.
-    ...(!of || of === shopProject ? [transit] : []),
-  ];
+  const spots = of ? placesOf(of) : places(config);
   const place = spots.includes(pickedPlace) ? pickedPlace : "";
   const active = !!place || (!project && !!of);
+  const own = project
+    ? []
+    : places(config).filter(
+        (at) => at !== centralPlace && !branches.some((b) => b === at),
+      );
+  const picked = own.find((at) => at === place || at === of);
   return {
+    grouped: picked ? [] : own,
+    apart: (at: string) => at === picked || !own.includes(at),
     active,
     key: `${of}|${place}`,
     shows: (held: Record<string, Quantity>) =>
@@ -69,7 +74,7 @@ export function usePlaceFilter(ws: Workspace, project?: string) {
               all,
               ...spots.map((value) => ({
                 value,
-                label: value === transit ? transit : placeLabel(config, value),
+                label: placeLabel(config, value),
               })),
             ]}
           />

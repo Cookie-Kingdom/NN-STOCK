@@ -6,7 +6,6 @@ import {
   fill,
   form,
   jot,
-  openBell,
   delivery,
   openPage,
   pick,
@@ -304,7 +303,6 @@ test("7 · V2-LOT-01 V2-LOT-02 a PO รมควัน with its round's steps an
   await expect(lot.locator("[data-entry]")).toHaveCount(core.length);
   for (const kind of core)
     await expect(lot.locator(`[data-kind="${kind}"]`)).toHaveCount(1);
-  await expect(await openBell(page)).not.toContainText("SO-");
 });
 
 test("9 · V2-CAL-13 a part payment to the meat seller takes that much off what is owed", async ({
@@ -421,9 +419,7 @@ test("PO เนื้อ: เนื้อสไลด์ is what there is to smo
     fact(detail, "เนื้อที่ฝากไว้กับผู้ขาย / ผู้ให้บริการ"),
   ).toHaveText("900 กก.");
 
-  // The meat waiting is on the bell and above the PO until the Owner says it was received.
-  await expect(await openBell(page)).toContainText(`เนื้อรอรับ ${PO} 100 กก.`);
-  await page.keyboard.press("Escape");
+  // The meat waiting is above the PO until the Owner says it was received.
   await detail
     .getByRole("button", { name: "รับเนื้อรอรับแล้ว", exact: true })
     .click();
@@ -438,7 +434,6 @@ test("PO เนื้อ: เนื้อสไลด์ is what there is to smo
     detail.getByRole("button", { name: "รับเนื้อรอรับแล้ว", exact: true }),
   ).toHaveCount(0);
   await expect(detail).toContainText("รับเนื้อรอรับแล้ว 95 กก.");
-  await expect(await openBell(page)).not.toContainText(`เนื้อรอรับ ${PO}`);
 });
 
 test("PO เนื้อ: a price above 1,000 ฿/kg asks once more; ยกเลิก keeps the form, ยืนยัน saves it", async ({

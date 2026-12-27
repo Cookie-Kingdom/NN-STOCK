@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ArrowRightLeft, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/atoms/Button";
 import { LoadingPanel } from "@/components/molecules/LoadingState";
 import { PageHeading } from "@/components/molecules/PageHeading";
@@ -12,8 +12,8 @@ import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
 import { groupOf, pages } from "@/lib/nav";
 import { kindsForPage, projectName, shopProject, titles } from "@/lib/store";
 
-/** The layout of every signed-in page: the sidebar (a top bar and bottom tabs on a phone)
- *  beside one column holding the page's head with a button per note kind of the page, and
+/** The layout of every signed-in page: the sidebar and the bar over the page (a top bar and bottom tabs on a
+ *  phone), and one column holding the page's head with a button per note kind of the page, and
  *  the page (`children`). The composer opens as a dialog over it; toasts float at the bottom
  *  of the screen. */
 export function WorkspaceShell({
@@ -34,7 +34,7 @@ export function WorkspaceShell({
   return (
     <div className="grid min-h-dvh grid-cols-[256px_minmax(0,1fr)] items-start bg-bg text-body text-text-primary tabular-nums max-lg:block">
       <AppSidebar ws={ws} />
-      <main className="mx-auto flex w-full min-w-0 flex-col gap-6 px-8 pt-7 pb-16 max-lg:gap-4 max-lg:px-4 max-lg:pt-5 max-lg:pb-24">
+      <main className="mx-auto flex w-full min-w-0 flex-col gap-6 px-8 pt-23 pb-16 max-lg:gap-4 max-lg:px-4 max-lg:pt-5 max-lg:pb-24">
         <PageHeading
           title={
             <>
@@ -57,7 +57,7 @@ export function WorkspaceShell({
                 {kinds.map((kind) => (
                   <Button
                     key={kind}
-                    icon={kind === "transfer" ? <ArrowRightLeft /> : <Plus />}
+                    icon={<Plus />}
                     variant="primary"
                     // Not while the seed stands in for the server payload: a form would read it.
                     disabled={!ws.loaded}

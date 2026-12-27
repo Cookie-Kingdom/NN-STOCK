@@ -12,7 +12,6 @@ import {
   mutate,
   poInfo,
   prefillLineKg,
-  salePreview,
   seed,
   undoGroup,
   type Actor,
@@ -619,13 +618,11 @@ describe("no weight or stock balance goes below zero", () => {
         qty: "10",
         from: "central",
         to: "ศาลาแดง",
-        receive: "confirm",
       },
       "",
       day,
     );
-    const sent = last(db).id;
-    // Two boxes bought into the branch; a box sold takes one.
+    // Two boxes bought into the branch.
     db = mutate(
       db,
       owner,
@@ -640,23 +637,8 @@ describe("no weight or stock balance goes below zero", () => {
       "",
       day,
     );
-    db = {
-      ...db,
-      config: {
-        ...db.config,
-        boxRecipe: JSON.stringify([{ id: "m1", qty: "1" }]),
-      },
-    };
     let copy = scopeDatabase(db, ["ศาลาแดง"]);
     copy = mutate(copy, branch, "receive", { kg: "20" }, so, day);
-    copy = mutate(
-      copy,
-      branch,
-      "transferReceive",
-      { transferId: sent },
-      "",
-      day,
-    );
     copy = mutate(
       copy,
       branch,
@@ -668,12 +650,23 @@ describe("no weight or stock balance goes below zero", () => {
     expect(branchItem(copy, "ศาลาแดง", "meat-cooked", day).remaining).toEqual(
       Weight.of(5),
     );
-    expect(() =>
-      mutate(copy, branch, "sale", { boxes: "2" }, "", day),
-    ).not.toThrow();
-    expect(() => mutate(copy, branch, "sale", { boxes: "3" }, "", day)).toThrow(
+    const use = (qty: string) => () =>
+      mutate(
+        copy,
+        branch,
+        "daily",
+        { sheet: "materials", "used.m1": qty },
+        "",
+        day,
+      );
+    expect(use("2")).not.toThrow();
+    expect(use("3")).toThrow(
       "สาขาศาลาแดงมี กล่องบรรจุ ไม่พอ (มี 2 กล่อง ณ 9 ก.ย. 2569)",
     );
+    // A sale takes no stock, so it is never short of it.
+    expect(() =>
+      mutate(copy, branch, "sale", { boxes: "3" }, "", day),
+    ).not.toThrow();
   });
 
   it("carries a legacy PO รมควัน line (no output kind) over under the kind it was counted as", () => {
@@ -995,46 +988,6 @@ describe("hidden thousandths", () => {
     expect(centralMeatStock(undoGroup(gone, owner, group, day), type)).toEqual(
       Weight.of(80.447),
     );
-  });
-
-  it("counts a sale's grams exactly, day after day", () => {
-    const branch: Actor = { role: "branch", branch: "ศาลาแดง" };
-    let db = mutate(
-      fresh(),
-      owner,
-      "config",
-      {
-        materialList: JSON.stringify([
-          { id: "oil", name: "น้ำมัน", unit: "ลิตร" },
-        ]),
-        products: JSON.stringify([
-          { id: "box", name: "กล่อง", items: [{ id: "oil", qty: "0.004" }] },
-        ]),
-      },
-      "",
-      day,
-    );
-    db = adjustStock(
-      db,
-      owner,
-      {
-        sku: JSON.parse(db.config.materialList)[0].code,
-        place: "ศาลาแดง",
-        qty: "1",
-        note: "นับจริง",
-      },
-      "2026-09-01",
-    );
-    for (const on of ["2026-09-02", "2026-09-03", "2026-09-04"])
-      db = mutate(db, branch, "sale", { boxes: "1" }, "", on);
-    expect(branchItem(db, "ศาลาแดง", "oil", day).remaining.value).toBe(0.988);
-    // The sale form lists what the save counts, even a take that prints as 0.
-    const line = salePreview(db, "ศาลาแดง", { boxes: "1" }, day).find(
-      (l) => l.id === "oil",
-    );
-    expect(line?.take.value).toBe(0.004);
-    expect(line?.take.format()).toBe("0 ลิตร");
-    expect(line?.left.value).toBe(0.984);
   });
 });
 

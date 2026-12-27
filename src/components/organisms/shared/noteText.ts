@@ -5,7 +5,6 @@ import { fields, type Field } from "@/lib/forms";
 import { dateLabel } from "@/lib/format";
 import { Money, Quantity, Weight, kgUnit } from "@/lib/units";
 import {
-  branches,
   dispatchLines,
   entries,
   entryBy,
@@ -48,6 +47,7 @@ import {
   type Actor,
   type Database,
   type Entry,
+  type LogRow,
   type EntryKind,
   type PoLine,
   type Values,
@@ -490,7 +490,6 @@ export function noteLine(db: Database, e: Entry): string {
         has("from") &&
           has("to") &&
           `${placeLabel(db.config, v.from)} → ${placeLabel(db.config, v.to)}`,
-        branches.includes(v.to) && v.receive === "confirm" && "รอสาขายืนยันรับ",
       );
     case "transferReceive": {
       const sent = entries(db, "transfer").find((t) => t.id === v.transferId);
@@ -693,3 +692,11 @@ export function noteAmount(
       { text: Weight.of(Number(v[key])).format({ signed: true }) }
     : null;
 }
+
+/** What a row of the Daily Log or the bell says: an edit's changes, else the note's line. */
+export const logDetail = (db: Database, row: LogRow, account: Actor) =>
+  row.action === "edit"
+    ? editDiff(db, row.entry, account)
+        .map(([label, text]) => `${label}: ${text}`)
+        .join(" · ")
+    : noteLine(db, row.note);

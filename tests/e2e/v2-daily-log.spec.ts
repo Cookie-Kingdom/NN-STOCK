@@ -1,13 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  allocate,
   bangkokDate,
   fill,
   jot,
   logRows,
-  openBell,
   delivery,
   openPage,
   openRow,
+  pick,
   pickDay,
   popupTitle,
   region,
@@ -21,7 +22,7 @@ import {
 } from "./helpers";
 
 /* The Daily Log: one table of everything saved, newest first by when it was saved. The Owner filters it by group, every account by the days of saving;
- * nothing on it reminds (the bell does). On a phone a row is one cell of two lines. */
+ * nothing on it reminds. On a phone a row is one cell of two lines. */
 
 /** A day as the cell of วันที่รายการ prints it, `offset` days from today. */
 const noteDate = (offset: number) =>
@@ -87,16 +88,11 @@ test("Daily Log: a note jotted today for an earlier day is the top row, the filt
     noteDate(0),
   );
 
-  // Today has a note and no sale: the sale is due, and only the bell says so.
+  // Today has a note and no sale: nothing asks for one.
   const main = page.getByRole("main");
   await expect(region(page, "ยังไม่ได้จด")).toHaveCount(0);
   await expect(main).not.toContainText("ยังไม่ได้จด");
   await expect(main).not.toContainText("ยอดขาย วันนี้");
-  const reminders = await openBell(page);
-  await expect(
-    reminders.getByRole("button", { name: "ยอดขาย วันนี้" }),
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
 
   // Saved up to yesterday: nothing was. 「ล้าง」 brings the rows back.
   const until = savedFilter(page, /^ถึง/);
@@ -152,13 +148,7 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
     .getByRole("button", { name: "บันทึก กล่องบรรจุ", exact: true })
     .click();
   await expect(toast(page, "บันทึกแล้ว: ตั้งยอด")).toBeVisible();
-  await jot(page, "จัดสรร");
-  await fill(
-    page,
-    [/^รายการ/, "กล่องบรรจุ"],
-    [/^ปลายทาง/, "สาขาศาลาแดง"],
-    [/^จำนวน/, "5"],
-  );
+  await allocate(boxes, [/^ปลายทาง/, "สาขาศาลาแดง"], [/^จำนวน/, "5"]);
   await save(page);
   await openPage(page, "Lots & Documents");
   await page.getByRole("button", { name: "+ สร้าง PO เนื้อ" }).click();
@@ -195,6 +185,12 @@ test("Daily Log: the Owner's filter puts a payment and an expense under เง�
   await group("ทั้งหมด").click();
   await shows(...all);
   await expect(logRows(page, "jot")).toHaveCount(6);
+  // By action: nothing was edited or deleted yet.
+  const action = page.getByRole("main").getByLabel("การกระทำ");
+  await pick(action, "ลบ");
+  await expect(entryRows(page)).toHaveCount(0);
+  await pick(action, "ทั้งหมด");
+  await shows(...all);
 
   // The filter by day of saving is the Owner's too, over the group picked.
   await group("เงิน").click();

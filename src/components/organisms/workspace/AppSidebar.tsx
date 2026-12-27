@@ -50,7 +50,8 @@ const openTabClass =
 /** The workspace's frame. From lg up a 256px column: brand, the account's pages (the company's on
  *  top, then under 「โปรเจกต์」 each live project as a page-sized header that expands and collapses,
  *  its pages (`projectNav`) indented behind a guide line; the Owner's last row,
- *  「สร้างโปรเจกต์」, opens `CreateProjectDialog`), then the bell, the theme
+ *  「สร้างโปรเจกต์」, opens `CreateProjectDialog`), which scroll under the brand, and a 64px bar
+ *  over the page (`WorkspaceShell` leaves its room) with, at the right, the bell, the theme
  *  switch, the account, "สลับบัญชี" and sign-out. "สลับบัญชี" opens the accounts saved on
  *  this device (`SavedAccounts`) and "เพิ่มบัญชี", in a panel hung on the button the way the
  *  bell's is. Sign-out asks first (a confirm): it sits beside "สลับบัญชี", and a slip there
@@ -166,8 +167,8 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
   };
 
   return (
-    <aside className="sticky top-0 z-10 flex h-dvh flex-col gap-6 border-r border-border bg-surface px-3 py-6 max-lg:h-auto max-lg:flex-row max-lg:items-center max-lg:gap-1 max-lg:border-r-0 max-lg:border-b max-lg:px-4 max-lg:py-2 lg:overflow-y-auto max-lg:[@media(max-height:500px)]:static">
-      <div className="px-2 max-lg:mr-auto max-lg:min-w-0 max-lg:px-0">
+    <aside className="sticky top-0 z-10 flex h-dvh flex-col border-r border-border bg-surface max-lg:h-auto max-lg:flex-row max-lg:items-center max-lg:gap-1 max-lg:border-r-0 max-lg:border-b max-lg:px-4 max-lg:py-2 lg:z-20 max-lg:[@media(max-height:500px)]:static">
+      <div className="max-lg:mr-auto max-lg:min-w-0 lg:flex lg:h-16 lg:flex-none lg:items-center lg:border-b lg:border-border lg:px-5">
         <AppBrand
           compact
           caption={
@@ -179,7 +180,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
       </div>
       <nav
         aria-label="หน้า"
-        className="flex flex-col gap-0.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:flex-row max-lg:gap-0 max-lg:border-t max-lg:border-border max-lg:bg-surface max-lg:pb-[env(safe-area-inset-bottom)]"
+        className="flex flex-col gap-0.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:flex-row max-lg:gap-0 max-lg:border-t max-lg:border-border max-lg:bg-surface max-lg:pb-[env(safe-area-inset-bottom)] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-3 lg:py-4"
       >
         {top.map((id) => pageButton(id))}
         {groups.length > 0 && (
@@ -352,20 +353,20 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
           </div>
         </div>
       )}
-      <div className="mt-auto flex flex-col gap-3 max-lg:mt-0 max-lg:flex-row max-lg:items-center max-lg:gap-1">
-        <div className="flex items-center gap-1 px-1 max-lg:px-0">
+      <div className="flex items-center gap-1 lg:fixed lg:top-0 lg:right-0 lg:left-64 lg:h-16 lg:justify-end lg:gap-3 lg:border-b lg:border-border lg:bg-surface lg:px-8">
+        <div className="flex items-center gap-1">
           <NotificationPopover ws={ws} />
           <ThemeToggle />
         </div>
-        <div className="flex items-center gap-2.5 border-t border-border px-1 pt-3 max-lg:border-0 max-lg:p-0">
+        <div className="flex items-center gap-2.5 lg:border-l lg:border-border lg:pl-4">
           <span className="grid size-8.5 flex-none place-items-center rounded-md bg-accent-subtle text-accent max-lg:hidden">
             <account.icon size={18} />
           </span>
-          <span className="min-w-0 flex-1 max-lg:hidden">
-            <strong className="block text-body-sm font-semibold [overflow-wrap:anywhere]">
+          <span className="max-lg:hidden">
+            <strong className="block text-body-sm font-semibold">
               {account.name}
             </strong>
-            <small className="block text-caption [overflow-wrap:anywhere] text-text-secondary">
+            <small className="block text-caption text-text-secondary">
               {account.title}
             </small>
           </span>
@@ -382,7 +383,7 @@ export function AppSidebar({ ws }: { ws: Workspace }) {
               id={accountsId}
               popover="auto"
               aria-label="สลับบัญชี"
-              className="inset-auto m-0 w-[min(300px,calc(100vw-32px))] scale-96 rounded-lg border border-border bg-surface p-2 text-text-primary opacity-0 shadow-lg transition-[opacity,scale,display,overlay] transition-discrete duration-(--motion-fast) ease-(--ease-exit) [position-anchor:--accounts] open:scale-100 open:opacity-100 open:duration-(--motion-base) open:ease-(--ease-enter) max-lg:[top:anchor(bottom)] max-lg:right-4 max-lg:mt-2.5 max-lg:origin-top-right lg:[bottom:anchor(top)] lg:[left:anchor(left)] lg:mb-2.5 lg:origin-bottom-left starting:open:scale-96 starting:open:opacity-0"
+              className="inset-auto [top:anchor(bottom)] m-0 mt-2.5 w-[min(300px,calc(100vw-32px))] origin-top-right scale-96 rounded-lg border border-border bg-surface p-2 text-text-primary opacity-0 shadow-lg transition-[opacity,scale,display,overlay] transition-discrete duration-(--motion-fast) ease-(--ease-exit) [position-anchor:--accounts] open:scale-100 open:opacity-100 open:duration-(--motion-base) open:ease-(--ease-enter) max-lg:right-4 lg:right-8 lg:mt-6 starting:open:scale-96 starting:open:opacity-0"
             >
               <div className="grid gap-2">
                 <SavedAccounts />

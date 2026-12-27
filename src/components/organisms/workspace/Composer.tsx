@@ -22,6 +22,7 @@ import {
   controlOnly,
   fieldClassName,
 } from "@/components/molecules/FormField";
+import { FormGrid } from "@/components/molecules/FormGrid";
 import { EntryFieldControl } from "@/components/organisms/shared/EntryFieldControl";
 import {
   FieldSections,
@@ -99,7 +100,6 @@ import {
   purchaseLots,
   remainingKg,
   roundsOf,
-  salePreview,
   shipments,
   smokerOf,
   supplierBalances,
@@ -418,8 +418,12 @@ function NoteForm({
         ? "meat"
         : undefined,
   );
+  /** จัดสรร, pressed on the row of one item: that item and the day are read-only, and only the
+   *  two places and the quantity are filled in. An edit has every field. */
+  const locked = kind === "transfer" && !target && !lotId;
   const visible = allFields
     .filter((f) => !f.hidden && (!f.when || f.when(values)))
+    .filter((f) => !locked || ["from", "to", "qty"].includes(f.key))
     .map((f) => {
       // What a move counts the item in.
       if (kind === "transfer" && f.key === "qty" && !lotId && !values.meatType)
@@ -427,7 +431,7 @@ function NoteForm({
           ...f,
           unit: skuUnit(
             db,
-            skuItem(db, values.item, target?.values)?.sku ?? "",
+            skuItem(db, values.item, target?.values ?? values)?.sku ?? "",
           ),
         };
       // The code the name typed gets (V2-LED-03): a catalogue item's; a ledger item has none.
@@ -502,11 +506,6 @@ function NoteForm({
   // No rail while there is nothing to show in it (e.g. no round picked yet).
   const rail = figures?.rows.length || figures?.note ? figures : null;
   const core = visible.filter((f) => f.core);
-  const branch = by.branch ?? target?.branch;
-  const preview =
-    counts.length && branch
-      ? salePreview(db, branch, values, date, target)
-      : [];
 
   const save = async () => {
     setError("");
@@ -561,6 +560,57 @@ function NoteForm({
     ws.closeDraft();
   };
 
+  const control = (f: Field, first: boolean) =>
+    f.type === "poLines" ? (
+      <PoLinesControl
+        key={f.key}
+        field={f}
+        db={db}
+        lotId={lotId}
+        values={values}
+        set={set}
+        exceptId={target?.id}
+      />
+    ) : f === counts[0] ? (
+      <SaleRowsControl
+        key={f.key}
+        fields={counts}
+        values={values}
+        set={set}
+        autoFocus={first}
+      />
+    ) : multi && f.key === "influencer" ? (
+      <GiftRowsControl
+        key={f.key}
+        fields={visible.filter((x) => isGiftKey(x.key))}
+        rows={people}
+        write={setPeople}
+      />
+    ) : (
+      <EntryFieldControl
+        key={f.key}
+        field={f}
+        autoFocus={first}
+        values={values}
+        set={set}
+        files={files[f.key]}
+        onFile={onFile}
+        onFileError={setError}
+        onForget={forget}
+        add={
+          kind === "expense" && f.key === "item"
+            ? {
+                label: "+ เพิ่มสินค้า",
+                onAdd: (typed, field) => {
+                  itemField.current = field;
+                  setAdding(typed);
+                },
+              }
+            : undefined
+        }
+      />
+    );
+
   return (
     <>
       <Dialog
@@ -600,103 +650,84 @@ function NoteForm({
             )}
           >
             <div className="flex flex-col gap-5 p-6.5 max-md:p-4 md:overflow-auto">
-              <FieldSections
-                whenTitle={info.lot ? "เมื่อไร และของ PO ไหน" : undefined}
-                shown={shown}
-                narrow={size === "md"}
-                when={
-                  <>
-                    <FormField label="วันที่">
-                      <DatePicker
-                        title="วันที่"
-                        max={today}
-                        value={date}
-                        onChange={setDate}
-                      />
-                    </FormField>
-                    {info.lot && (
-                      <FormField
-                        label={info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}
-                      >
-                        <SearchSelect
-                          value={lotId}
-                          onChange={pickLot}
-                          placeholder={
-                            !lots.length
-                              ? `ยังไม่มี ${info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}`
-                              : undefined
-                          }
-                          options={[
-                            // An edit moves a note to another lot; it never clears one.
-                            ...(info.lot === "optional" && !target?.lotId
-                              ? [{ value: "", label: "ไม่ระบุ PO รมควัน" }]
-                              : []),
-                            ...(lotId && !lots.some((lot) => lot.id === lotId)
-                              ? [{ value: lotId, label: lotLabel(db, lotId) }]
-                              : []),
-                            ...lots.map((lot) => ({
-                              value: lot.id,
-                              label: lot.poId,
-                            })),
-                          ]}
+              {locked ? (
+                <>
+                  {/* One grey strip, so the fields to fill in start near the top. The day is
+                      in the dialog's subtitle. */}
+                  <dl className="m-0 flex flex-wrap gap-x-6 gap-y-2 rounded-md border border-border bg-bg px-3 py-2">
+                    {[
+                      ["รหัส", values.sku],
+                      ["รายการ", values.item],
+                      [
+                        "ประเภท",
+                        allFields
+                          .find((f) => f.key === "item")
+                          ?.options?.find((o) => o.label === values.sku)
+                          ?.groups?.[0],
+                      ],
+                    ].map(([label, value]) => (
+                      <div key={label} className="min-w-0">
+                        <dt className="text-caption text-text-secondary">
+                          {label}
+                        </dt>
+                        <dd className="m-0 text-body-sm font-medium wrap-anywhere">
+                          {value || "—"}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <FormGrid className="my-0 items-start gap-4">
+                    {shown.map((f) => control(f, f === shown[0]))}
+                  </FormGrid>
+                </>
+              ) : (
+                <FieldSections
+                  whenTitle={info.lot ? "เมื่อไร และของ PO ไหน" : undefined}
+                  shown={shown}
+                  narrow={size === "md"}
+                  when={
+                    <>
+                      <FormField label="วันที่">
+                        <DatePicker
+                          title="วันที่"
+                          max={today}
+                          value={date}
+                          onChange={setDate}
                         />
                       </FormField>
-                    )}
-                  </>
-                }
-                render={(f, first) =>
-                  f.type === "poLines" ? (
-                    <PoLinesControl
-                      key={f.key}
-                      field={f}
-                      db={db}
-                      lotId={lotId}
-                      values={values}
-                      set={set}
-                      exceptId={target?.id}
-                    />
-                  ) : f === counts[0] ? (
-                    <SaleRowsControl
-                      key={f.key}
-                      fields={counts}
-                      values={values}
-                      set={set}
-                      autoFocus={first}
-                      preview={preview}
-                    />
-                  ) : multi && f.key === "influencer" ? (
-                    <GiftRowsControl
-                      key={f.key}
-                      fields={visible.filter((x) => isGiftKey(x.key))}
-                      rows={people}
-                      write={setPeople}
-                    />
-                  ) : (
-                    <EntryFieldControl
-                      key={f.key}
-                      field={f}
-                      autoFocus={first}
-                      values={values}
-                      set={set}
-                      files={files[f.key]}
-                      onFile={onFile}
-                      onFileError={setError}
-                      onForget={forget}
-                      add={
-                        kind === "expense" && f.key === "item"
-                          ? {
-                              label: "+ เพิ่มสินค้า",
-                              onAdd: (typed, field) => {
-                                itemField.current = field;
-                                setAdding(typed);
-                              },
+                      {info.lot && (
+                        <FormField
+                          label={info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}
+                        >
+                          <SearchSelect
+                            value={lotId}
+                            onChange={pickLot}
+                            placeholder={
+                              !lots.length
+                                ? `ยังไม่มี ${info.lot === "po" ? "PO เนื้อ" : "PO รมควัน"}`
+                                : undefined
                             }
-                          : undefined
-                      }
-                    />
-                  )
-                }
-              />
+                            options={[
+                              // An edit moves a note to another lot; it never clears one.
+                              ...(info.lot === "optional" && !target?.lotId
+                                ? [{ value: "", label: "ไม่ระบุ PO รมควัน" }]
+                                : []),
+                              ...(lotId && !lots.some((lot) => lot.id === lotId)
+                                ? [{ value: lotId, label: lotLabel(db, lotId) }]
+                                : []),
+                              ...lots.map((lot) => ({
+                                value: lot.id,
+                                label: lot.poId,
+                              })),
+                            ]}
+                          />
+                        </FormField>
+                      )}
+                    </>
+                  }
+                  render={control}
+                />
+              )}
             </div>
             {rail && (
               <FiguresPanel
@@ -895,22 +926,18 @@ function GiftRowsControl({
 
 /** A sale's products: rows of [product | count | remove], a product in one row only. The
  *  note keeps a count per product (`fields`): a row removed, or moved to another product,
- *  leaves its own empty. Under them, what the sale takes from the branch's stock and what
- *  is left (`salePreview`): told, never refused (V2-RUL-05). */
+ *  leaves its own empty. */
 function SaleRowsControl({
   fields: counts,
   values,
   set,
   autoFocus,
-  preview,
 }: {
   fields: Field[];
   values: Values;
   set: (key: string, value: string) => void;
   autoFocus: boolean;
-  preview: ReturnType<typeof salePreview>;
 }) {
-  const titleId = useId();
   /** The value key of each row's product: those the note has a count of, else the first. */
   const [keys, setKeys] = useState(() => {
     const held = counts.filter((f) => values[f.key]).map((f) => f.key);
@@ -985,47 +1012,6 @@ function SaleRowsControl({
           เพิ่มรายการ
         </Button>
       )}
-      {preview.length > 0 && (
-        <div className="mt-1 rounded-md border border-border bg-bg px-4 py-3 font-normal">
-          <p id={titleId} className="m-0 text-label text-text-secondary">
-            สต๊อกหลังบันทึก
-          </p>
-          <ul
-            aria-labelledby={titleId}
-            aria-live="polite"
-            className="m-0 mt-2 grid list-none grid-cols-[minmax(0,1fr)_auto_auto] gap-x-4 gap-y-1.5 p-0 tabular-nums"
-          >
-            {preview.map((line) => (
-              <li
-                key={line.id}
-                className="col-span-full grid grid-cols-subgrid items-baseline"
-              >
-                <span className="[overflow-wrap:anywhere]">{line.name}</span>
-                {line.weigh ? (
-                  <span className="col-span-2 text-right text-text-secondary">
-                    ไม่ตัดอัตโนมัติ
-                  </span>
-                ) : (
-                  <>
-                    <span className="text-right text-text-secondary">
-                      ตัด {line.take.format()}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-right font-medium",
-                        line.left.isNegative() && "text-danger",
-                      )}
-                    >
-                      เหลือ {line.left.isNegative() && "−"}
-                      {line.left.abs().format()}
-                    </span>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   );
 }
@@ -1083,7 +1069,7 @@ function noteFigures(
   if (kind === "transfer" && !lotId) {
     const sku = v.meatType
       ? ""
-      : (skuItem(db, v.item, target?.values)?.sku ?? "");
+      : (skuItem(db, v.item, target?.values ?? v)?.sku ?? "");
     const stock = sku
       ? stockLines(rest, date).find((line) => line.sku === sku)?.at
       : undefined;

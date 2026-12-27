@@ -125,7 +125,7 @@ test("a branch's copy holds its own entries and the cut-down stock lines, nothin
   ).toEqual([
     {
       category: "ingredient",
-      item: "ing-chili",
+      item: "ing-pd-chili",
       qty: "200",
       branch: "มีนบุรี",
     },

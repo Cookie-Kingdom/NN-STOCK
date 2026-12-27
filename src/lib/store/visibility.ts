@@ -1,15 +1,12 @@
-/** What each account may see and change of the log, and the list of everything yellow. */
+/** What each account may see and change of the log, and what its bell tells. */
 import {
-  branches,
   canChange,
   changeKinds,
   editableKinds,
   isEditOverlay,
   isNoteKind,
   kindInfo,
-  missingKeys,
-  payCategories,
-  rentCategory,
+  managerKinds,
   titles,
   unpack,
   voidableKinds,
@@ -17,23 +14,9 @@ import {
   type Database,
   type Entry,
   type EntryKind,
-  type NoteKind,
   type Role,
-  type Sheet,
 } from "./model";
-import {
-  byDateAt,
-  saleDue,
-  isVoided,
-  liveEntries,
-  lotInfo,
-  outflows,
-  archivedLots,
-  poInfo,
-  projectsOf,
-  purchaseLots,
-  shipments,
-} from "./derived";
+import { byDateAt, isVoided, liveEntries, projectsOf } from "./derived";
 /** The part of the raw log an account sees, changes included (the Daily Log reads it). The
  *  Owner: everything. A Manager: everything the server sent it (`managerScope`). A branch: the entries stamped with it, plus every change to one of them
  *  and every undo of such a change, whoever made it. A change comes after what it names in the
@@ -50,6 +33,19 @@ export function visibleEntries(db: Database, by: Actor): Entry[] {
       seen.add(e.id);
   return db.entries.filter((e) => seen.has(e.id));
 }
+/** Whether `e` is a move of stock in or out of `branch` that the Owner or the Manager jotted: a
+ *  transfer from or to it, goods bought straight into it, or a balance set at it. The branch reads it (Daily Log, the
+ *  bell) and changes nothing of it; a payment for the branch that buys no stock is not one. */
+const movesStockAt = (e: Entry, branch = "") =>
+  e.role !== "branch" &&
+  !!branch &&
+  (e.kind === "transfer"
+    ? [e.values.from, e.values.to].includes(branch)
+    : e.branch === branch &&
+      (e.kind === "stockAdjust" ||
+        ((e.kind === "expense" || e.kind === "pay") &&
+          !!e.values.qty &&
+          e.values.status !== "cancelled")));
 /** The notes of an account: live, with their edits laid over, newest first.
  *  Settings are not notes, and neither is an archive of a PO or its renumbering. */
 export function visibleNotes(db: Database, by: Actor): Entry[] {
@@ -111,8 +107,8 @@ const ledgerGroups: Partial<Record<EntryKind, LogGroup>> = {
   archive: "lot",
   lotEdit: "lot",
 };
-/** The Daily Log of an account: one row per entry it may see (`visibleEntries`; settings are
- *  not notes), newest first by when it was saved (`at`), never by the day a note is about.
+/** The Daily Log of an account: one row per entry it may see (`visibleEntries`, and for a
+ *  branch the stock moved in or out of it, `movesStockAt`; settings are not notes), newest first by when it was saved (`at`), never by the day a note is about.
  *  `group` keeps the notes of one group, and a change with the note it is about. `project` keeps
  *  the notes of one project (`projectsOf`; "" the company's), and an edit that moved a note
  *  between projects under both. */
@@ -123,6 +119,21 @@ export function logRows(
   project?: string,
 ): LogRow[] {
   const seen = new Set(visibleEntries(db, by).map((e) => e.id));
+  // A branch also reads what was moved in or out of it, with the changes of it.
+  if (by.role === "branch")
+    for (const e of db.entries)
+      if (
+        movesStockAt(e, by.branch) ||
+        (changeKinds.includes(e.kind) && seen.has(e.values.targetId))
+      )
+        seen.add(e.id);
+      // An edit that sent the goods to this branch (or took them from it) brings its note.
+      else if (
+        e.kind === "entryEdit" &&
+        !!by.branch &&
+        [e.values["to.from"], e.values["to.to"]].includes(by.branch)
+      )
+        seen.add(e.id).add(e.values.targetId);
   const byId = new Map(db.entries.map((e) => [e.id, e]));
   const edited = new Set(
     db.entries
@@ -227,15 +238,12 @@ export function logRows(
     .reverse();
 }
 /** Why `by` may not edit `target` ("" when it may): the Owner edits any note, a branch's
- *  included (2026-11-29), a Manager its own, a branch its own branch's. A transfer's receipt only the Owner
- *  (append_entries takes none from a branch): a branch deletes it and confirms again. */
+ *  included (2026-11-29), a Manager its own, a branch its own branch's. */
 export function editBlock(db: Database, target: Entry, by: Actor) {
   if (!editableKinds.includes(target.kind))
     return "รายการชนิดนี้แก้ไขย้อนหลังไม่ได้";
   if (isVoided(db, target.id)) return "รายการนี้ถูกลบแล้ว";
   if (!canChange(by, target)) return "แก้ไขได้เฉพาะรายการของบัญชีนี้";
-  if (target.kind === "transferReceive" && by.role !== "owner")
-    return "รายการชนิดนี้แก้ไขย้อนหลังไม่ได้";
   return "";
 }
 /** Edits applied to one entry, oldest first; a voided one no longer applies, so it is left out. */
@@ -289,132 +297,28 @@ export function voidBlock(db: Database, target: Entry, by: Actor) {
   }
   return "";
 }
-/** One thing that is yellow, and what selecting it opens: a form (`kind`, with the date, lot
- *  or category to start from), the edit of an entry (`editId`) or the Stock or Inventory page. One
- *  with none of the three opens nothing (`todoOpens`): a branch's note the Owner only watches. */
-export type Todo = {
-  text: string;
-  kind?: NoteKind;
-  date?: string;
-  lotId?: string;
-  /** A round step's form starts on this dispatch round. */
-  dispatchId?: string;
-  category?: string;
-  editId?: string;
-  page?: "stock" | "meatStock";
-};
-/** The page that holds each daily sheet, by the name the menu gives it. */
-const sheetPages = {
-  meat: { page: "meatStock", label: "Stock" },
-  materials: { page: "stock", label: "Inventory" },
-} as const;
-export const todoOpens = (todo: Todo) =>
-  !!(todo.kind || todo.editId || todo.page);
-const thaiDate = (date: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(`${date}T00:00:00Z`).toLocaleDateString("th-TH", {
-    ...options,
-    timeZone: "UTC",
-  });
-const shortDate = (date: string) =>
-  thaiDate(date, { day: "numeric", month: "short" });
-/** Spec section 7: everything yellow for an account, as one list for the bell. A branch lists its own branch; the Owner both, each
- *  line led by the branch name: the sale of each of the last 7 days the branch was open and
- *  jotted none (`saleDue`), never a daily sheet not saved. A lot flagged `old` or archived
- *  (V2-DOC-05) and the notes on it raise none. A Manager: only what it can jot, the month's rent
- *  and the gaps of its own notes. */
-export function todos(db: Database, by: Actor, today: string): Todo[] {
-  const list: Todo[] = [];
-  const old = new Set([
-    ...db.lots.filter((lot) => lot.old).map((lot) => lot.id),
-    ...archivedLots(db).keys(),
-  ]);
-  const own = by.role === "branch";
-  const manager = by.role === "manager";
-  for (const branch of own ? [by.branch ?? ""] : manager ? [] : branches) {
-    const lead = own ? "" : `${branch}: `;
-    for (let back = 0; back < 7; back++) {
-      const date = new Date(Date.parse(today) - back * 86400000)
-        .toISOString()
-        .slice(0, 10);
-      // Only the branch jots its sale: for the Owner the line is a status. A day the branch
-      // jotted nothing on (the shop was closed) raises none, and neither does a sheet not saved.
-      if (saleDue(db, branch, date))
-        list.push({
-          text: `${lead}ยอดขาย ${back ? shortDate(date) : "วันนี้"}`,
-          ...(own && { kind: "sale" as const, date }),
-        });
-    }
-  }
-  if (by.role === "owner") {
-    // A PO รมควัน: no round yet, each round's missing steps, no invoice (V2-LOT-01).
-    for (const lot of shipments(db).reverse()) {
-      if (old.has(lot.id)) continue;
-      const info = lotInfo(db, lot.id);
-      const lotTodo = (kind: NoteKind) =>
-        list.push({
-          text: `${lot.poId}: ยังไม่ได้จด ${titles[kind]}`,
-          kind,
-          lotId: lot.id,
-        });
-      if (!info.rounds.length) lotTodo("dispatch");
-      for (const round of info.rounds)
-        for (const kind of round.missing)
-          list.push({
-            text: `${lot.poId} รอบ ${round.number}: ยังไม่ได้จด ${titles[kind]}`,
-            kind,
-            lotId: lot.id,
-            dispatchId: round.dispatch.id,
-          });
-      if (info.missing.includes("smokingInvoice")) lotTodo("smokingInvoice");
-    }
-    // A PO เนื้อ: its waste to receive, and its invoice once meat was sent from it.
-    for (const lot of purchaseLots(db).reverse()) {
-      if (old.has(lot.id)) continue;
-      const po = poInfo(db, lot.id);
-      if (po.wastePending)
-        list.push({
-          text: `เนื้อรอรับ ${lot.poId} ${po.wasteKg.format()}`,
-          kind: "ownerWasteReceive",
-          lotId: lot.id,
-        });
-      if (po.sentKg.isPositive() && !po.invoice)
-        list.push({
-          text: `${lot.poId}: ยังไม่ได้จด Invoice เนื้อ`,
-          kind: "meatInvoice",
-          lotId: lot.id,
-        });
-    }
-  }
-  if (!own) {
-    const month = today.slice(0, 7);
-    const rent = payCategories(db.config).find((c) => c.id === rentCategory);
-    // A rent category deleted in Settings is not asked for: the pay form no longer offers it.
-    if (
-      !rent?.removed &&
-      !outflows(db).some(
-        (o) => o.category === rentCategory && o.date.startsWith(month),
-      )
-    )
-      list.push({
-        text: `${rent?.name ?? "ค่าเช่า/น้ำไฟ"} ของ${thaiDate(today, { month: "long", year: "numeric" })}`,
-        kind: "pay",
-        category: rentCategory,
-      });
-  }
-  for (const e of visibleNotes(db, by)) {
-    const missing = missingKeys(e.values, e.kind).length;
-    // A branch's gaps are the branch's bell alone (2026-11-25: the Owner's bell stays quiet).
-    if (!own && e.role === "branch") continue;
-    if (manager && e.actor !== "manager") continue;
-    if (missing && !old.has(e.lotId))
-      list.push({
-        text: `${titles[e.kind]} ${shortDate(e.date)}: ยังไม่ได้จด ${missing} ช่อง`,
-        // A note this account may not edit is a status line; a sheet is saved again from its page.
-        ...(!editBlock(db, e, by) &&
-          (e.kind === "daily"
-            ? { page: sheetPages[e.values.sheet as Sheet]?.page }
-            : { editId: e.id })),
-      });
-  }
-  return list;
+/** Whether `by` saved `e` itself. */
+const savedBy = (e: Entry, by: Actor) =>
+  by.role === "branch"
+    ? e.role === "branch" && e.branch === by.branch && !e.actor
+    : by.role === "manager"
+      ? e.actor === "manager"
+      : e.actor === "owner" || (e.role === "owner" && !e.actor);
+/** What a Manager works on: the money out and the stock, never the money in or the POs. */
+const managerNews: EntryKind[] = [...managerKinds, "daily", "stockItem"];
+/** The bell (2026-12-27): what the other accounts saved in the last 7 days that concerns `by`,
+ *  newest first, never its own doing and never something still to jot. The Owner: everything a
+ *  branch or the Manager did. A Manager: `managerNews`. A branch: the rows of its Daily Log, so
+ *  the stock moved in, out or set for it and the changes of its own notes; what the Owner buys
+ *  into คลังกลาง is nothing to it. */
+export function news(db: Database, by: Actor, today: string): LogRow[] {
+  const from = new Date(Date.parse(today) - 6 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  return logRows(db, by).filter(
+    (row) =>
+      row.day >= from &&
+      !savedBy(row.entry, by) &&
+      (by.role !== "manager" || managerNews.includes(row.note.kind)),
+  );
 }

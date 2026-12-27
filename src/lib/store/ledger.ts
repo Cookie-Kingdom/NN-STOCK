@@ -635,8 +635,6 @@ type StockLine = {
   materialId: string;
   /** Balance per place (`places`). */
   at: Record<string, Quantity>;
-  /** Sent with "confirm" and not yet received. */
-  inTransit: Quantity;
 };
 /** The stock of every SKU that an expense or a transfer ever moved, plus
  *  every Settings material and ingredient with a SKU: what came in less what went out, per
@@ -657,29 +655,20 @@ export function stockLines(db: Database, today: string): StockLine[] {
       name: names.get(sku) ?? "",
       materialId,
       at: Object.fromEntries(all.map((place) => [place, zero])),
-      inTransit: zero,
     };
     lines.set(sku, made);
     return made;
   };
   for (const m of [...materialList(db), ...ingredientList(db.config)])
     if (m.sku) line(m.sku, m.id);
-  const { moves: moved, transit: sent } = stockMoves(db);
   // A code an old ledger item still carries names nothing: no line of it.
-  const moves = moved.filter((move) => isItemCode(db, move.sku));
-  const transit = sent.filter((e) => isItemCode(db, e.values.sku));
+  const moves = stockMoves(db).filter((move) => isItemCode(db, move.sku));
   // In date order, a day's set balance (`stockAdjust`) after its other moves: it holds.
   for (const move of moves.sort(byMoveOrder)) {
-    const { at, inTransit } = line(move.sku);
+    const { at } = line(move.sku);
     // From a zero of the item's unit, which a move does not know.
-    const before = at[move.place] ?? Quantity.zero(inTransit.unit);
+    const before = at[move.place] ?? Quantity.zero(skuUnit(db, move.sku));
     at[move.place] = before.plus(move.set ? move.qty.minus(before) : move.qty);
-  }
-  for (const e of transit) {
-    const made = line(e.values.sku);
-    made.inTransit = made.inTransit.plus(
-      Quantity.of(Number(e.values.qty) || 0),
-    );
   }
   for (const made of lines.values())
     if (made.materialId)

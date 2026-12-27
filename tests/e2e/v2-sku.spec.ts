@@ -4,7 +4,7 @@ import {
   form,
   jot,
   openPage,
-  openProjectSettings,
+  openStockSettings,
   press,
   popup,
   region,
@@ -39,7 +39,7 @@ const stockRow = (card: Locator, item: string) =>
     .getByRole("cell");
 
 for (const [kind, title, name, code] of [
-  ["material", "รายการวัสดุ", "กล่องบรรจุ", "MAT-0001"],
+  ["material", "รายการวัสดุบรรจุภัณฑ์", "กล่องบรรจุ", "MAT-0001"],
   ["ingredient", "รายการวัตถุดิบ", "ข้าวเหนียวดิบ", "ING-0001"],
 ] as const) {
   test(`${title}: cancelling deletion keeps the row; confirming hides it after reload without purging its code`, async ({
@@ -60,7 +60,10 @@ for (const [kind, title, name, code] of [
       .getByRole("row")
       .filter({ has: page.getByRole("cell", { name: code, exact: true }) });
     const openList = async () => {
-      await openProjectSettings(page, "สต๊อก");
+      await openStockSettings(
+        page,
+        kind === "material" ? "วัสดุบรรจุภัณฑ์" : "วัตถุดิบ",
+      );
       // A short list has no search.
       if (kind === "material") await list.getByRole("searchbox").fill(code);
     };
@@ -128,8 +131,8 @@ test("V2-LED-03 V2-LED-04 a material renamed in Settings keeps its code, and its
   await save(page);
   await expect(ledgerRows(page)).toContainText(["กล่องบรรจุMAT-0001"]);
 
-  await openProjectSettings(page, "สต๊อก");
-  const list = region(page, "รายการวัสดุ");
+  await openStockSettings(page, "วัสดุบรรจุภัณฑ์");
+  const list = region(page, "รายการวัสดุบรรจุภัณฑ์");
   await list.getByRole("searchbox").fill("mat-0001");
   await press(list, "แก้ไข");
   const name = list.getByLabel("ชื่อวัสดุ กล่องบรรจุ", { exact: true });
@@ -139,7 +142,7 @@ test("V2-LED-03 V2-LED-04 a material renamed in Settings keeps its code, and its
   await expect(list).toContainText("มีรายการนี้อยู่แล้ว");
   await name.fill("กล่องพิมพ์ลายใหม่");
   await press(list, "บันทึก");
-  await expect(toast(page, "บันทึกแล้ว: รายการวัสดุ")).toBeVisible();
+  await expect(toast(page, "บันทึกแล้ว: รายการวัสดุบรรจุภัณฑ์")).toBeVisible();
 
   // The row jotted under the old name, and the form: the new name, the same code.
   await openPage(page, "Accounting");
@@ -157,9 +160,9 @@ test("V2-LED-03 a material added in Settings gets the next code when the list is
 }) => {
   await start(page, "seed");
   await signInAs(page, "owner");
-  await openProjectSettings(page, "สต๊อก");
+  await openStockSettings(page, "วัสดุบรรจุภัณฑ์");
   // Searched, ten rows a page (and the head).
-  const list = region(page, "รายการวัสดุ");
+  const list = region(page, "รายการวัสดุบรรจุภัณฑ์");
   const search = list.getByRole("searchbox");
   await expect(list.getByRole("row")).toHaveCount(11);
   await search.fill("mat-0023");
@@ -225,7 +228,7 @@ test("V2-LED-03 an expense of type วัตถุดิบ adds the item to 「
   await save(page);
 
   // Settings lists it, apart from the materials.
-  await openProjectSettings(page, "สต๊อก");
+  await openStockSettings(page, "วัตถุดิบ");
   await expect(
     region(page, "รายการวัตถุดิบ").getByRole("row", { name: /^ING-0001/ }),
   ).toContainText("ข้าวเหนียวดิบ");
@@ -241,7 +244,7 @@ test("V2-LED-03 an expense of type วัตถุดิบ adds the item to 「
   // The Owner's Stock reads it under มีนบุรี.
   await signInAs(page, "owner");
   await openPage(page, "Stock");
-  const row = stockRow(region(page, "วัตถุดิบของสาขา"), "ข้าวเหนียวดิบ");
+  const row = stockRow(region(page, "สินค้าคงเหลือ"), "ข้าวเหนียวดิบ");
   await expect(row.nth(0)).toHaveText("ING-0001");
   await expect(row.nth(4)).toContainText("7.5 ชิ้น");
   // Its row is on Stock, not Inventory.

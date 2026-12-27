@@ -9,7 +9,6 @@ import {
   deleteLot,
   mutate,
   ownerOf,
-  pendingTransfers,
   placeLabel,
   places,
   plBetween,
@@ -181,7 +180,6 @@ describe("every project is a place", () => {
     // One saved with it all the same.
     const stale = asOld(sent, { receive: "confirm" });
     expect(at(stale)).toMatchObject({ central: 6, [prg]: 4 });
-    expect(pendingTransfers(stale, prg)).toEqual([]);
   });
 
   test("another project's purchase lands at its own place, whatever warehouse is stored", () => {

@@ -320,10 +320,10 @@ export function removedProjectsDb(on = day): Database {
   );
 }
 
-/** Direct meat stock has no PO or cost; its transfer follows the usual branch receipt. */
-export function directMeatDb(on = day, pending = false): Database {
+/** Direct meat stock has no PO or cost. */
+export function directMeatDb(on = day): Database {
   const owner = accountById("owner")!;
-  let db = mutate(
+  return mutate(
     structuredClone(seed),
     owner,
     "meatStock",
@@ -335,16 +335,6 @@ export function directMeatDb(on = day, pending = false): Database {
     "",
     on,
   );
-  if (pending)
-    db = mutate(
-      db,
-      owner,
-      "transfer",
-      { meatType: "meat-cooked", qty: "20", to: "ศาลาแดง", receive: "confirm" },
-      "",
-      on,
-    );
-  return db;
 }
 
 /** `db` with a note saved before the guard of 2026-12-18 (`balanceBlock`), laid in as it

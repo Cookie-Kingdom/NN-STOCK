@@ -10,10 +10,9 @@ import {
   live,
   projects,
   shopProject,
-  todos,
+  news,
   type Entry,
   type NoteKind,
-  type Todo,
   type Values,
 } from "@/lib/store";
 
@@ -78,14 +77,7 @@ export function useWorkspace(account: Account) {
           ? { purpose: "project", project, ...preset.values }
           : tab === "finance" && preset.kind === "income"
             ? { purpose: "project", project: shopProject, ...preset.values }
-            : // จัดสรร sends from the page's own place: คลังกลาง, or the project's (Nerdnuea x
-              // Delivery's has two branches to pick from).
-              preset.kind === "transfer" && !preset.lotId && project
-              ? {
-                  from: project === shopProject ? "" : project,
-                  ...preset.values,
-                }
-              : preset.values,
+            : preset.values,
       seq: (last?.seq ?? 0) + 1,
     }));
   /** Goes to page `next`, of project `nextProject` when it takes one (`takesProject`). */
@@ -99,9 +91,9 @@ export function useWorkspace(account: Account) {
       router.push(pagePath(account, next, nextProject));
     });
   };
-  // Not while the seed stands in for the server payload: it would list a week of days.
+  // Not while the seed stands in for the server payload.
   const list = useMemo(
-    () => (loaded ? todos(db, account, today) : []),
+    () => (loaded ? news(db, account, today) : []),
     [db, account, today, loaded],
   );
 
@@ -134,24 +126,8 @@ export function useWorkspace(account: Account) {
     /** The note a 「ลบ」 is asking about: the composer shows its confirm. `null` closes it. */
     deleting,
     setDeleting,
-    /** Everything yellow for this account: the bell lists it. */
-    todos: list,
-    /** What selecting a todo does: the form it names, the edit of its entry, or the Stock or Inventory page. */
-    openTodo: (todo: Todo) => {
-      if (todo.page) setTab(todo.page);
-      else if (todo.editId) jot({ editId: todo.editId });
-      else
-        jot({
-          kind: todo.kind,
-          lotId: todo.lotId,
-          date: todo.date,
-          values: todo.category
-            ? { category: todo.category }
-            : todo.dispatchId
-              ? { dispatchId: todo.dispatchId }
-              : undefined,
-        });
-    },
+    /** What the other accounts did that concerns this one: the bell lists it. */
+    news: list,
   };
 }
 

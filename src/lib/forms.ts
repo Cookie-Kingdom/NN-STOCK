@@ -37,7 +37,7 @@ import {
 } from "./store/model";
 import { addressText } from "./address";
 import { dateLabel } from "./format";
-import { Money, Quantity, Weight } from "./units";
+import { Money, Weight } from "./units";
 import {
   advances,
   defaultVendor,
@@ -463,17 +463,6 @@ const placeField = (
   ].map((value) => ({ value, label: placeLabel(config, value) })),
   ...extra,
 });
-/** How a transfer to a branch arrives. What goes anywhere else is there at once. */
-const receiveField: Field = {
-  key: "receive",
-  label: "การรับของ",
-  type: "select",
-  when: (values) => branches.includes(values.to),
-  options: [
-    { value: "now", label: "เข้าสต๊อกสาขาทันที" },
-    { value: "confirm", label: "รอสาขายืนยันรับ" },
-  ],
-};
 /** Which sheet a `daily` note is of: the Stock page's or the Inventory page's. */
 const sheetField: Field = {
   key: "sheet",
@@ -1227,7 +1216,6 @@ export function fields(
             ),
           ),
           core(number("qty", "น้ำหนัก", "กก.")),
-          receiveField,
           note,
         ];
       // As the Stock page's tables run, then Inventory's materials.
@@ -1293,34 +1281,9 @@ export function fields(
             when: (values) => !!values.meatType,
           }),
         ),
-        receiveField,
         note,
       ];
     }
-    case "transferReceive":
-      return [
-        {
-          key: "transferId",
-          label: "รายการจัดสรร",
-          type: "select",
-          search: true,
-          // Every transfer sent to the branch (to any, for another reader), so a saved
-          // receipt still reads; `mutate` takes only one still waiting.
-          options: entries(db, "transfer")
-            .filter((e) => by.role !== "branch" || e.values.to === by.branch)
-            .map((e) => ({
-              value: e.id,
-              label: [
-                e.values.itemName,
-                e.values.qty && Quantity.of(Number(e.values.qty)).format(),
-                dateLabel(e.date),
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            })),
-        },
-        note,
-      ];
   }
 }
 /** The storage folder a file of a `kind` note goes to (attachment-store.ts): the kind, but a
@@ -1391,7 +1354,7 @@ export function defaults(kind: NoteKind, db?: Database): Values {
   if (kind === "expense")
     return { source: "transfer", purpose: "company", warehouse: "central" };
   if (kind === "income") return { incomeType: "other", purpose: "company" };
-  if (kind === "transfer") return { from: "central", receive: "now" };
+  if (kind === "transfer") return { from: "central" };
   if (kind === "dispatch")
     return { origin: "กรุงเทพฯ", destination: "เชียงใหม่" };
   if (kind === "return")

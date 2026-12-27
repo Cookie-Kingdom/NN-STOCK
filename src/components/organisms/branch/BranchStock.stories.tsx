@@ -1,13 +1,12 @@
-import { directMeatDb, withOldNote } from "../../../../.storybook/fixtures";
+import { withOldNote } from "../../../../.storybook/fixtures";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { Composer } from "@/components/organisms/workspace/Composer";
 import {
   WithWorkspace,
   dbFor,
   phone,
   sampleDb,
-  stockedSample,
 } from "@/components/organisms/workspace/storyWorkspace";
 import { accountById, type AccountId } from "@/lib/accounts";
 import { today } from "@/lib/format";
@@ -127,49 +126,6 @@ const unsigned = {
     ),
   },
 };
-/** The sample with two products (the box: เนื้อ 120 กรัม · น้ำพริก 1 หลอด · กล่องบรรจุ 1 ·
- *  ซองเนื้อ 2; น้ำพริกหลอด: 1 tube), as ศาลาแดง receives it, and a sale of 10 boxes and 3 tubes
- *  jotted today (the sample gives 2 boxes away today as well). */
-const soldDb = dbFor(
-  "saladaeng",
-  mutate(
-    mutate(
-      stockedSample("saladaeng", { "received.m2": "2500" }),
-      accountById("owner")!,
-      "config",
-      {
-        products: JSON.stringify([
-          {
-            id: "box",
-            name: "กล่องมาตรฐาน",
-            items: [
-              { id: "meat", qty: "120" },
-              { id: "ing-chili", qty: "1" },
-              { id: "m1", qty: "1" },
-              { id: "m2", qty: "2" },
-            ],
-          },
-          {
-            id: "p1",
-            name: "น้ำพริกหลอด",
-            items: [{ id: "ing-chili", qty: "1" }],
-          },
-        ]),
-      },
-      "",
-      today(),
-    ),
-    accountById("saladaeng")!,
-    "sale",
-    { boxes: "10", "product.p1": "3", lineMan: "3500" },
-    "",
-    today(),
-  ),
-);
-const sheetOf = async (canvasElement: HTMLElement) =>
-  within(
-    await within(canvasElement).findByRole("region", { name: "ใบสต๊อกรายวัน" }),
-  );
 const stock = { page: "stock" } as const;
 /** Today saved, at 390px. */
 const phoneSaved = {
@@ -197,7 +153,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Inventory ของมีนบุรี วันนี้ยังไม่บันทึก: ป้าย「ยังไม่บันทึกวันนี้」·
  *  รายการสินค้าเป็นตาราง มีเส้นแบ่งคอลัมน์และเส้นแบ่งแถว หัวตาราง สินค้า · คงเหลือ (คิดให้ทันที)
- *  · ตัดจากยอดขาย (เว็บคิดให้) · รับเพิ่ม · ใช้ไป · Waste / ทิ้ง · ไม่มีบรรทัด「ยกมา」ใต้ชื่อ ·
+ *  · รับเพิ่ม · ใช้ไป · Waste / ทิ้ง · ไม่มีบรรทัด「ยกมา」ใต้ชื่อ ·
  *  ปุ่ม「บันทึกการใช้วันนี้」อยู่หัวการ์ดข้าง「เพิ่มสินค้า」· ช่องเปิดให้พิมพ์ ไม่มีปุ่ม「แก้ไขบันทึก」·
  *  พิมพ์แล้วป้ายเป็น「ยังไม่บันทึก」· กด「บันทึกการใช้วันนี้」บันทึกได้แม้เว้นว่าง ·
  *  ช่องค้นหาซ่อนแถว แต่บันทึกครบทุกรายการ */
@@ -212,7 +168,7 @@ export const NewBranch: Story = {
  *  และหมายเหตุเป็นข้อความ พิมพ์ไม่ได้ · ปุ่มที่หัวการ์ดเป็น「แก้ไขบันทึก」·
  *  ถุงกระดาษมี Waste 4 พร้อมสาเหตุ (ถุงเปียกน้ำ) ในช่อง Waste · ถุงซีลรับเพิ่มเอง 50 ·
  *  「เพิ่มสินค้า」และ「แก้ชื่อ / หน่วย」ยังกดได้ · เปลี่ยนวันที่เป็นวันที่ยังไม่บันทึก ช่องเปิดให้พิมพ์ ·
- *  ด้านบนมีกล่อง「รอยืนยันรับสินค้า」ด้านล่างมี「สินทรัพย์อื่นของสาขา」 */
+ *  ด้านล่างมี「สินทรัพย์อื่นของสาขา」 */
 export const TodaySaved: Story = { ...saved };
 
 /** กด「แก้ไขบันทึก」: ช่องกลับมาพิมพ์ได้ พร้อมค่าที่บันทึกไว้ · ปุ่มที่หัวการ์ดเป็น「ยกเลิก」
@@ -259,81 +215,6 @@ export const NegativeRemaining: Story = { ...negative };
 /** บันทึกโดยไม่ใส่ผู้บันทึก และมี Waste ที่ไม่มีสาเหตุ: ทั้งสองช่องขึ้น「ยังไม่ได้จด」 */
 export const MissingReporter: Story = { ...unsigned };
 
-/** ตั้งส่วนประกอบของสินค้าแล้ว และวันนี้มียอดขายกับกล่องที่แจก: คอลัมน์「ตัดจากยอดขาย」ถัดจาก「ใช้ไป」
- *  บอกจำนวนของกล่องบรรจุและซองเนื้อ (พิมพ์ไม่ได้ เว็บคิดให้ แยกจากใช้ไปที่พิมพ์เอง) และคงเหลือถูกหักแล้ว ·
- *  รายการที่ไม่เป็นส่วนประกอบของสินค้าใดเป็น「—」 */
-export const SoldFromSales: Story = {
-  args: saladaeng,
-  parameters: { db: soldDb },
-  play: async ({ canvasElement }) => {
-    const sheet = await sheetOf(canvasElement);
-    // 10 boxes sold + 2 given away today, a box and two meat bags each.
-    await expect(
-      sheet.getByLabelText("ตัดจากยอดขาย กล่องบรรจุ"),
-    ).toHaveTextContent("12");
-    await expect(
-      sheet.getByLabelText("ตัดจากยอดขาย ซองเนื้อ"),
-    ).toHaveTextContent("24");
-    await expect(
-      sheet.getByLabelText("ตัดจากยอดขาย ถุงกระดาษ"),
-    ).toHaveTextContent("—");
-  },
-};
-
-/** Stock: เนื้อไม่ถูกตัดจากยอดขาย ใต้ช่องใช้ไปบอกให้ชั่งแล้วกรอกน้ำหนักเอง · น้ำพริกตัดตามกล่องและสินค้า
- *  「น้ำพริกหลอด」(12 + 3 = 15 หลอด) */
-export const StockSoldFromSales: Story = {
-  args: { ...saladaeng, ...stock },
-  parameters: { db: soldDb },
-  play: async ({ canvasElement }) => {
-    const sheet = await sheetOf(canvasElement);
-    await expect(sheet.getByLabelText("ตัดจากยอดขาย เนื้อ")).toHaveTextContent(
-      "มียอดขาย · ชั่งแล้วกรอกน้ำหนักที่ใช้ไปเอง",
-    );
-    await expect(
-      sheet.getByLabelText("ตัดจากยอดขาย น้ำพริก"),
-    ).toHaveTextContent("ตัดจากยอดขาย 15");
-  },
-};
-
-/** จอ 390px มีคอลัมน์「ตัดจากยอดขาย」: ตารางเลื่อนซ้ายขวาในการ์ด หน้าไม่เลื่อนตาม */
-export const PhoneSoldFromSales: Story = {
-  ...phone,
-  args: saladaeng,
-  parameters: { ...phone.parameters, db: soldDb },
-};
-
-/** Inventory ของศาลาแดง: บนสุดคือกล่องสีเหลือง「รอยืนยันรับสินค้า」แถวละรายการที่ส่งมาแบบ
- *  「สาขาต้องกดยืนยันรับ」(วันที่ · รายการพร้อม SKU · จำนวน · คลังต้นทาง · ปุ่ม「ยืนยันรับ」) ·
- *  ใต้ใบสต๊อกคือ「สินทรัพย์อื่นของสาขา」ดูได้อย่างเดียว: ของที่ไม่ใช่วัสดุในรายการและสาขามียอดไม่เป็น 0 */
-export const PendingReceipt: Story = {
-  args: saladaeng,
-  parameters: { db: dbFor("saladaeng") },
-};
-
-/** กด「ยืนยันรับ」: กล่องรอยืนยันรับหายไป (ไม่มีรายการค้างแล้ว) ถุงสูญญากาศ (วัสดุในใบสต๊อก)
- *  คงเหลือ 300 พร้อม「รับเข้าอัตโนมัติ 300」 และมีข้อความ「จดแล้ว: ยืนยันรับสินค้า」 */
-export const ConfirmReceipt: Story = {
-  ...PendingReceipt,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const others = () =>
-      within(canvas.getByRole("region", { name: "สินทรัพย์อื่นของสาขา" }));
-    await expect(others().queryByText("ถุงสูญญากาศ")).toBeNull();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "ยืนยันรับ ถุงสูญญากาศ" }),
-    );
-    await waitFor(() =>
-      expect(
-        canvas.queryByRole("region", { name: "รอยืนยันรับสินค้า" }),
-      ).toBeNull(),
-    );
-    await expect(
-      canvas.getByRole("row", { name: /^ถุงสูญญากาศ/ }),
-    ).toHaveTextContent("รับเข้าอัตโนมัติ 300");
-  },
-};
-
 /** กด「เพิ่มสินค้า」: 「เพิ่มรายการสินค้า」ชื่อสินค้า และหน่วยนับ (พิมพ์เองหรือเลือกจากรายการ) ·
  *  ชื่อว่างหรือซ้ำ ข้อความที่เว็บไม่รับอยู่ข้างปุ่ม */
 export const AddItem: Story = {
@@ -360,8 +241,8 @@ export const EditItem: Story = {
  *  รายการคงที่ ไม่มี「เพิ่มสินค้า」และ「แก้ชื่อ / หน่วย」 */
 export const StockTodayNotSaved: Story = { args: stock };
 
-/** Stock ของสาขาใหม่ ที่ Owner จัดสรรเนื้อรมควัน 5 กก. มาวันนี้: แถวเนื้อมี「รับเข้าอัตโนมัติ 5」
- *  คงเหลือ 5 */
+/** Stock ของสาขาใหม่ ที่ Owner จัดสรรเนื้อรมควัน 5 กก. มาวันนี้: เข้าสต๊อกทันที คงเหลือ 5
+ *  โดยไม่ต้องกดรับ */
 export const StockSentToNewBranch: Story = {
   args: stock,
   parameters: {
@@ -378,7 +259,7 @@ export const StockSentToNewBranch: Story = {
         },
         accountById("owner")!,
         "transfer",
-        { to: "มีนบุรี", qty: "5", receive: "now" },
+        { to: "มีนบุรี", qty: "5" },
         sampleDb.lots.find((lot) => lot.kind === "shipment")!.id,
         today(),
       ),
@@ -386,13 +267,13 @@ export const StockSentToNewBranch: Story = {
   },
   play: async ({ canvasElement }) =>
     expect(
-      await within(canvasElement).findByText(/รับเข้าอัตโนมัติ 5/),
-    ).toBeVisible(),
+      (await within(canvasElement).findAllByLabelText(/^คงเหลือ เนื้อ/))[0],
+    ).toHaveTextContent("5 กก."),
 };
 
 const adjusted = materialList(sampleDb).find((m) => m.sku)!;
 /** Inventory ของมีนบุรี ที่ Owner ตั้งยอดวัสดุแถวแรกวันนี้เป็น 3: คงเหลือ 3 และใต้ตัวเลขมี
- *  「ปรับยอดโดย Owner」กับส่วนต่างที่ปรับ (มีเครื่องหมาย) แยกจาก「รับเข้าอัตโนมัติ」 */
+ *  「ปรับยอดโดย Owner」กับส่วนต่างที่ปรับ (มีเครื่องหมาย) */
 export const AdjustedByOwner: Story = {
   parameters: {
     db: dbFor(
@@ -407,8 +288,8 @@ export const AdjustedByOwner: Story = {
   },
   play: async ({ canvasElement }) =>
     expect(
-      await within(canvasElement).findByText(/ปรับยอดโดย Owner/),
-    ).toBeVisible(),
+      (await within(canvasElement).findAllByText(/ปรับยอดโดย Owner/)).length,
+    ).toBeGreaterThan(0),
 };
 
 /** Stock ของศาลาแดง บันทึกวันนี้แล้ว: แถวเนื้อ ข้าวเหนียวดิบ และน้ำพริก ·
@@ -437,15 +318,8 @@ export const Phone: Story = { ...phone };
 /** จอ 390px กด「แก้ไขบันทึก」แล้ว: 「ยกเลิก」กับ「บันทึกการใช้วันนี้」อยู่แถวเดียวกัน */
 export const PhoneUnlockedForEdit: Story = { ...phoneSaved, play: unlock };
 
-/** จอ 390px ของศาลาแดง บันทึกวันนี้แล้ว (ล็อก): กล่องรอยืนยันรับเหลือ รายการ จำนวน และปุ่ม「ยืนยันรับ」·
- *  ตารางเป็นข้อความ แถวที่มี Waste มีสาเหตุใต้ตัวเลข · ปุ่ม「แก้ไขบันทึก」ที่หัวการ์ด */
-export const PhonePendingReceipt: Story = { ...phoneSaved };
+/** จอ 390px ของศาลาแดง บันทึกวันนี้แล้ว (ล็อก): ตารางเป็นข้อความ แถวที่มี Waste มีสาเหตุใต้ตัวเลข · ปุ่ม「แก้ไขบันทึก」ที่หัวการ์ด */
+export const PhoneSaved: Story = { ...phoneSaved };
 
 /** จอ 390px หน้า Stock */
 export const StockPhone: Story = { ...phone, args: stock };
-
-/** A direct meat transfer waits on Stock, away from the materials Inventory. */
-export const DirectMeatPending: Story = {
-  args: { account: "saladaeng", page: "stock" },
-  parameters: { db: dbFor("saladaeng", directMeatDb(today(), true)) },
-};

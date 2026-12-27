@@ -11,7 +11,7 @@ const meta = {
   args: {
     children: (
       <Button tone="success" variant="table">
-        ยืนยันรับ
+        บันทึก
       </Button>
     ),
   },

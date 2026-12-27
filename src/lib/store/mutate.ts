@@ -80,7 +80,6 @@ import {
   lineMeatType,
   lotInfo,
   lotMeatType,
-  noteTakes,
   skuBalance,
   skuEnds,
   branchEnds,
@@ -106,7 +105,6 @@ import {
   orderLineKeys,
   orderLines,
   type OrderKind,
-  pendingTransfers,
   poInfo,
   poLines,
   purchaseLots,
@@ -410,7 +408,6 @@ const selectError: Record<string, string> = {
   branch: "เลือกสาขา",
   from: "ไม่พบคลังต้นทางที่เลือก",
   to: "ไม่พบคลังปลายทางที่เลือก",
-  transferId: "ไม่พบรายการจัดสรรที่รอสาขานี้ยืนยันรับ",
 };
 /** A note's values as saved: one pass over the kind's fields for `by` (on `lotId`). A field
  *  whose `when` is false is dropped; a typed number, date, time or choice must be one; an
@@ -675,6 +672,11 @@ function noteValues(
     );
     assert(v.note, "ใส่เหตุผลการเพิ่มหรือปรับยอดเนื้อ");
   }
+  /** The good named, by its code when the form gives it: two lists may hold one name. */
+  const good = () =>
+    skuCatalogue(db).find(
+      (i) => i.sku === input.sku && norm(i.name) === norm(v.item),
+    ) ?? skuItem(db, v.item, kept);
   /** A place there is, or the one the note had, its project deleted since. */
   const isPlace = (key: string) =>
     places(db.config).includes(v[key]) ||
@@ -705,7 +707,7 @@ function noteValues(
     // An item of the catalogue goes under the name it goes by now, with its code; any other
     // (a ledger item) as typed, with none, so no warehouse moves it. `itemName`: a branch's
     // copy has no catalogue to look an item up in.
-    const item = skuItem(db, v.item, kept);
+    const item = good();
     v.item = v.itemName = item?.name ?? (v.item ?? "").trim();
     v.sku = item?.sku ?? "";
   }
@@ -720,12 +722,7 @@ function noteValues(
         : undefined);
     if (meat)
       checkStage(meat.id, "cooked", kept.sku === meat.code ? meat.id : "");
-    // `input.sku` (adjustStock) tells apart items of one name in different lists.
-    const item = meat
-      ? { name: meat.name, sku: meat.code }
-      : (skuCatalogue(db).find(
-          (i) => i.sku === input.sku && norm(i.name) === norm(v.item),
-        ) ?? skuItem(db, v.item, kept));
+    const item = meat ? { name: meat.name, sku: meat.code } : good();
     assert(item, "ไม่พบรายการนี้ ให้เลือกจากรายการที่มีอยู่");
     assert(v.qty?.trim(), "ใส่ยอดคงเหลือ");
     assert(v.note, "ใส่เหตุผลการปรับยอด");
@@ -1328,10 +1325,6 @@ function balancesOf(
     atBranch(v.to, lotMeatType(db, e.lotId, v.lineId));
   else if (e.kind === "transfer")
     for (const place of [v.from, v.to]) at(place, v.sku);
-  if (e.kind === "transferReceive") {
-    const sent = liveEntries(db).find((t) => t.id === v.transferId);
-    if (sent) balancesOf(db, sent, out, own);
-  }
   if (e.kind === "receive")
     atBranch(
       e.branch,
@@ -1346,13 +1339,6 @@ function balancesOf(
       const id = /^(received|used)\.(.+)$/.exec(key)?.[2];
       if (id && v[key]) atBranch(e.branch, id);
     }
-  if (e.kind === "sale" || e.kind === "influencerBox") {
-    const list = products(db.config);
-    const ids = new Set(list.flatMap((p) => [...p.items.keys()]));
-    if (v.chiliAddons) ids.add("chili");
-    for (const id of ids)
-      if (noteTakes(list, id, v).milli) atBranch(e.branch, id);
-  }
 }
 /** A PO เนื้อ line's meat held at the seller (`poInfo`; a line it no longer has is its first). */
 function held(
@@ -1402,13 +1388,6 @@ function balanceBlock(
     for (const e of liveEntries(db).filter((e) => ids.includes(e.id))) {
       touch(e.date);
       balancesOf(db, e, balances, own);
-      if (e.kind === "transfer") {
-        // A confirmed transfer arrives on its receipt's day.
-        const receipt = entries(db, "transferReceive").find(
-          (r) => r.values.transferId === e.id,
-        );
-        if (receipt) touch(receipt.date);
-      }
     }
 
   for (const balance of balances.values()) {
@@ -1617,13 +1596,7 @@ export function mutate(
         !values[key] || values[key] === target.branch,
         "แก้สาขาไม่ได้ ให้ลบแล้วจดใหม่",
       );
-    // A receipt stays the receipt of its transfer: another one is a delete and a new receipt.
-    assert(
-      note !== "transferReceive" ||
-        values.transferId === target.values.transferId,
-      "แก้รายการจัดสรรที่รับไม่ได้ ให้ลบแล้วยืนยันรับใหม่",
-    );
-    // So is the branch an expense (or an adjustment) is of: from there it moves by a `transfer`.
+    // Nor the branch an expense (or an adjustment) is of: from there it moves by a `transfer`.
     assert(
       (note !== "expense" && note !== "stockAdjust") ||
         !branches.includes(values.warehouse) ||
@@ -1866,16 +1839,6 @@ export function mutate(
       branches.includes(v.warehouse)
     )
       branch = v.warehouse;
-    // A receipt is all of one transfer still waiting for this branch, once.
-    if (kind === "transferReceive")
-      assert(
-        pendingTransfers(db, own).some((e) => e.id === v.transferId),
-        entries(db, "transferReceive", undefined, own).some(
-          (e) => e.values.transferId === v.transferId,
-        )
-          ? "รายการนี้ยืนยันรับแล้ว"
-          : selectError.transferId,
-      );
     const day = date.slice(2).replaceAll("-", "");
     if (kind === "purchase") {
       // V2-PO-01: a PO opens its own lot, `F<yymmdd>-NNN` with the next `PO-YYYY-NNNN`.
@@ -2106,13 +2069,7 @@ function carryOvers(db: Database, lot: Lot) {
         // PO meat counted on every day: so does this, from the first day there is.
         date: firstDay,
       });
-  const arrive = (
-    meatType: string,
-    kg: Quantity,
-    to: string,
-    date: string,
-    receive = "now",
-  ) => {
+  const arrive = (meatType: string, kg: Quantity, to: string, date: string) => {
     if (kg.milli <= 0) return;
     const qty = String(kg.value);
     notes.push(
@@ -2124,7 +2081,6 @@ function carryOvers(db: Database, lot: Lot) {
           qty,
           from: centralPlace,
           to,
-          receive,
           note,
         },
         date,
@@ -2138,19 +2094,13 @@ function carryOvers(db: Database, lot: Lot) {
       e.branch,
       e.date,
     );
-  for (const e of entries(db, "transfer", lot.id)) {
-    const confirm = e.values.receive === "confirm";
-    const receipt = entries(db, "transferReceive", undefined, e.values.to).find(
-      (r) => r.values.transferId === e.id,
-    );
+  for (const e of entries(db, "transfer", lot.id))
     arrive(
       lotMeatType(db, lot.id, e.values.lineId),
       Weight.of(Number(e.values.qty)),
       e.values.to,
-      receipt?.date ?? e.date,
-      confirm && !receipt ? "confirm" : "now",
+      e.date,
     );
-  }
   return notes;
 }
 

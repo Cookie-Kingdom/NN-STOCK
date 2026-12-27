@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
 import { Button } from "@/components/atoms/Button";
@@ -38,7 +38,13 @@ import {
 import { Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 // A cycle with the page that draws this sheet: both sides use the other at render only.
-import { Cell, StockTable } from "./BranchStock";
+import {
+  Cell,
+  CodeCell,
+  ItemCode,
+  StockTable,
+  codeColumn,
+} from "./BranchStock";
 
 /** How a sheet figure prints: below zero as it is: what is left moves as the branch
  *  types, so it says by how much it is short. */
@@ -71,7 +77,7 @@ function Figure({
   children?: ReactNode;
 }) {
   return (
-    <Cell right className={cn("w-28 max-md:w-24", className)}>
+    <Cell right className={cn("w-28 max-md:w-16", className)}>
       {locked ? (
         value ? (
           typedQty(value).digits(signed)
@@ -82,7 +88,7 @@ function Figure({
         <Input
           inputMode="decimal"
           aria-label={`${label} ${name}`}
-          className="mt-0 min-w-20 text-right"
+          className="mt-0 min-w-20 text-right max-md:min-w-13 max-md:px-1"
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
@@ -94,54 +100,10 @@ function Figure({
 
 const dateField = "mt-0 w-auto min-w-40";
 
-/** A sheet's save, in its card's head beside the heading. Locked (what it shows is saved):
- *  「แก้ไขบันทึก」, which opens the inputs again. Open: the save, beside 「ยกเลิก」 when there is
- *  a saved sheet to go back to. */
-function SaveActions({
-  save,
-  locked,
-  saving,
-  onEdit,
-  onCancel,
-}: {
-  /** What the save button says. */
-  save: string;
-  locked: boolean;
-  saving: boolean;
-  onEdit: () => void;
-  onCancel?: () => void;
-}) {
-  return locked ? (
-    <Button size="sm" onClick={onEdit}>
-      แก้ไขบันทึก
-    </Button>
-  ) : (
-    // Never the element 「แก้ไขบันทึก」 was: a button its own click turns into a submit submits.
-    <span className="flex gap-1.5">
-      {onCancel && (
-        <Button tone="danger" size="sm" onClick={onCancel}>
-          ยกเลิก
-        </Button>
-      )}
-      <Button
-        tone="success"
-        size="sm"
-        type="submit"
-        variant="primary"
-        disabled={saving}
-      >
-        {save}
-      </Button>
-    </span>
-  );
-}
-
 /** The day's sheet (V2-CAL-10): per row what is left, live, first (the page is mostly for
- *  reading it), then what the day's sales and gift boxes took by themselves (ตัดจากยอดขาย,
- *  never typed: a column of its own on the materials sheet, a line under ใช้ไป on the meat
- *  sheet), then what the branch types (รับเพิ่ม on top of what came in by itself, ใช้ไป, and
- *  of that the Waste). The balance carried forward feeds what is left and is not shown. The
- *  save stands in the card's head. Nothing is refused (V2-RUL-05): below zero is red, an
+ *  reading it), then what the branch types (รับเพิ่ม on top of what came in by itself, ใช้ไป, and
+ *  of that the Waste). A sale takes nothing by itself. The balance carried forward feeds what is left and is not shown. The
+ *  save stands at the foot alone: the sheet is filled in from top to bottom. Nothing is refused (V2-RUL-05): below zero is red, an
  *  empty reporter or a Waste with no reason is saved and marked ยังไม่ได้จด. The first save of a day is a `daily`
  *  note, a later one an edit of it. A day that has its note is locked, its figures read as
  *  text, until 「แก้ไขบันทึก」: the lock follows the note, so a save and a change of date set it. */
@@ -183,8 +145,6 @@ function DailyForm({
   };
   const dirty = Object.keys(edits).length > 0;
   const day = date === today ? "วันนี้" : "วันนั้น";
-  /** Inventory's sheet says what the sales took in a column; Stock's under ใช้ไป. */
-  const soldColumn = sheet === "materials";
   // Each row's figures once per change of the log or the day, not on every keystroke.
   const infos = useMemo(
     () => new Map(items.map((i) => [i.id, branchItem(db, branch, i.id, date)])),
@@ -271,7 +231,7 @@ function DailyForm({
       <DayCard
         aria-label="ใบสต๊อกรายวัน"
         title="รายการสินค้า"
-        className={lined}
+        className={cn(lined, "max-md:[&_:is(td,th)+:is(td,th)]:px-1.5")}
         aside={
           <>
             {shown.length < items.length && (
@@ -288,162 +248,150 @@ function DailyForm({
                 เพิ่มสินค้า
               </Button>
             )}
-            <SaveActions
-              save="บันทึกการใช้วันนี้"
-              locked={locked}
-              saving={saving}
-              onEdit={() => setEditing(true)}
-              onCancel={note && reset}
-            />
+            {locked && (
+              <Button size="sm" onClick={() => setEditing(true)}>
+                แก้ไขบันทึก
+              </Button>
+            )}
           </>
         }
       >
-        <FormError error={error} className="mx-5 my-3 max-md:mx-4" />
-        {/* A phone scrolls the table sideways inside the card, as the page's other tables do. */}
+        {/* A phone reads the balance under the name, so the three figures to type fit its width. */}
         <StockTable
           paginate={false}
           columns={[
+            codeColumn,
             "สินค้า",
             "คงเหลือ",
-            ...(soldColumn ? ["ตัดจากยอดขาย"] : []),
             "รับเพิ่ม",
             "ใช้ไป",
             "Waste / ทิ้ง",
           ]}
-          right={[
-            "คงเหลือ",
-            "ตัดจากยอดขาย",
-            "รับเพิ่ม",
-            "ใช้ไป",
-            "Waste / ทิ้ง",
-          ]}
+          right={["คงเหลือ", "รับเพิ่ม", "ใช้ไป", "Waste / ทิ้ง"]}
+          wideOnly={["คงเหลือ"]}
+          wrap={["Waste / ทิ้ง"]}
         >
           {shown.map((item) => {
-            const { id, name, unit } = item;
+            const { id, sku, name, unit } = item;
             // Every shown row is one of `items`.
             const info = infos.get(id)!;
             const left = info.opening
               .plus(info.autoReceived)
               .plus(typedQty(at(`received.${id}`), unit))
               .minus(typedQty(at(`used.${id}`), unit))
-              .minus(info.sold)
               .plus(info.adjusted);
             const reason = at(`reason.${id}`).trim();
-            return (
-              <tr key={id}>
-                <Cell className="min-w-28">
-                  <span className="flex items-center gap-1">
-                    <span className="font-semibold">{name}</span>
-                    {onItem && (
-                      <IconButton
-                        size="sm"
-                        label={`แก้ชื่อ / หน่วย ${name}`}
-                        icon={<Pencil size={16} aria-hidden />}
-                        className="-my-2"
-                        onClick={() => onItem(item)}
-                      />
-                    )}
-                  </span>
-                </Cell>
-                <Cell
-                  right
-                  aria-label={`คงเหลือ ${name}`}
-                  tone={left.isNegative() ? "danger" : undefined}
-                  className="text-num-md font-semibold"
-                >
-                  {left.digits(signed)} <Caption as="span">{unit}</Caption>
-                  {/* The Owner set the day's balance (stockAdjust): the change it made. */}
-                  {!info.adjusted.isZero() && (
-                    <Caption className="mt-1 block font-normal">
-                      ปรับยอดโดย Owner {info.adjusted.isPositive() ? "+" : ""}
-                      {info.adjusted.digits(signed)}
-                    </Caption>
-                  )}
-                </Cell>
-                {soldColumn && (
-                  <Cell right aria-label={`ตัดจากยอดขาย ${name}`}>
-                    {info.sold.isZero() ? (
-                      <Muted as="span">—</Muted>
-                    ) : (
-                      info.sold.digits(signed)
-                    )}
-                  </Cell>
+            const wasted = typedQty(at(`waste.${id}`)).isPositive();
+            const balance = (
+              <>
+                {left.digits(signed)} <Caption as="span">{unit}</Caption>
+                {/* The Owner set the day's balance (stockAdjust): the change it made. */}
+                {!info.adjusted.isZero() && (
+                  <Caption className="mt-1 block font-normal">
+                    ปรับยอดโดย Owner {info.adjusted.isPositive() ? "+" : ""}
+                    {info.adjusted.digits(signed)}
+                  </Caption>
                 )}
-                <Figure
-                  label="รับเพิ่ม"
-                  name={name}
-                  locked={locked}
-                  value={at(`received.${id}`)}
-                  onChange={set(`received.${id}`)}
-                >
-                  {/* A transfer, a payment with a quantity, the meat received: already in. */}
-                  {!info.autoReceived.isZero() && (
-                    <Caption className="mt-1 block font-normal">
-                      รับเข้าอัตโนมัติ {info.autoReceived.digits(signed)}
-                    </Caption>
-                  )}
-                </Figure>
-                <Figure
-                  label="ใช้ไป"
-                  name={name}
-                  locked={locked}
-                  value={at(`used.${id}`)}
-                  onChange={set(`used.${id}`)}
-                >
-                  {/* The day's sales and gift boxes: taken already, beside what is typed. */}
-                  {!soldColumn && !info.sold.isZero() && (
-                    <Caption
-                      aria-label={`ตัดจากยอดขาย ${name}`}
-                      className="mt-1 block font-normal"
-                    >
-                      ตัดจากยอดขาย {info.sold.digits(signed)}
-                    </Caption>
-                  )}
-                  {/* The meat the day's sales held is not taken: the branch weighs it. */}
-                  {info.weigh && (
-                    <Caption
-                      aria-label={`ตัดจากยอดขาย ${name}`}
-                      className="mt-1 block font-normal text-warning"
-                    >
-                      มียอดขาย · ชั่งแล้วกรอกน้ำหนักที่ใช้ไปเอง
-                    </Caption>
-                  )}
-                </Figure>
-                {/* Wide enough for the reason, so typing a Waste moves no column. */}
-                <Figure
-                  label="Waste / ทิ้ง"
-                  name={name}
-                  locked={locked}
-                  className="w-44"
-                  value={at(`waste.${id}`)}
-                  onChange={set(`waste.${id}`)}
-                >
-                  {typedQty(at(`waste.${id}`)).isPositive() && (
-                    <span className="mt-1.5 block font-normal whitespace-normal">
-                      {locked ? (
-                        reason && <Caption as="span">สาเหตุ: {reason}</Caption>
-                      ) : (
-                        <Input
-                          aria-label={`สาเหตุ waste ${name}`}
-                          placeholder="สาเหตุ เช่น ซองชำรุด / หก"
-                          className="mt-0 mb-1 min-w-36"
-                          value={at(`reason.${id}`)}
-                          onChange={(event) =>
-                            set(`reason.${id}`)(event.target.value)
-                          }
+              </>
+            );
+            const why = (label: string) => (
+              <>
+                {locked ? (
+                  reason && <Caption as="span">สาเหตุ: {reason}</Caption>
+                ) : (
+                  <Input
+                    aria-label={`${label} waste ${name}`}
+                    placeholder="สาเหตุ เช่น ซองชำรุด / หก"
+                    className="mt-0 mb-1 min-w-36"
+                    value={at(`reason.${id}`)}
+                    onChange={(event) =>
+                      set(`reason.${id}`)(event.target.value)
+                    }
+                  />
+                )}
+                {!reason && <MissingMark />}
+              </>
+            );
+            return (
+              <Fragment key={id}>
+                <tr className={cn(wasted && "max-md:[&>td]:border-b-0")}>
+                  <CodeCell>{sku}</CodeCell>
+                  <Cell className="min-w-28">
+                    <span className="flex items-center gap-1">
+                      <span className="font-semibold">{name}</span>
+                      {onItem && (
+                        <IconButton
+                          size="sm"
+                          label={`แก้ชื่อ / หน่วย ${name}`}
+                          icon={<Pencil size={16} aria-hidden />}
+                          className="-my-2"
+                          onClick={() => onItem(item)}
                         />
                       )}
-                      {!reason && <MissingMark />}
                     </span>
-                  )}
-                </Figure>
-              </tr>
+                    {sku && <ItemCode className="md:hidden">{sku}</ItemCode>}
+                    <span
+                      className={cn(
+                        "mt-1 block text-body-sm font-semibold tabular-nums md:hidden",
+                        left.isNegative() && "text-danger",
+                      )}
+                    >
+                      <Caption as="span">เหลือ</Caption> {balance}
+                    </span>
+                  </Cell>
+                  <Cell
+                    right
+                    aria-label={`คงเหลือ ${name}`}
+                    tone={left.isNegative() ? "danger" : undefined}
+                    className="text-num-md font-semibold max-md:hidden"
+                  >
+                    {balance}
+                  </Cell>
+                  <Figure
+                    label="รับเพิ่ม"
+                    name={name}
+                    locked={locked}
+                    value={at(`received.${id}`)}
+                    onChange={set(`received.${id}`)}
+                  />
+                  <Figure
+                    label="ใช้ไป"
+                    name={name}
+                    locked={locked}
+                    value={at(`used.${id}`)}
+                    onChange={set(`used.${id}`)}
+                  ></Figure>
+                  {/* Wide enough for the reason, so typing a Waste moves no column. */}
+                  <Figure
+                    label="Waste / ทิ้ง"
+                    name={name}
+                    locked={locked}
+                    className="md:w-44"
+                    value={at(`waste.${id}`)}
+                    onChange={set(`waste.${id}`)}
+                  >
+                    {wasted && (
+                      <span className="mt-1.5 block font-normal whitespace-normal max-md:hidden">
+                        {why("สาเหตุ")}
+                      </span>
+                    )}
+                  </Figure>
+                </tr>
+                {/* On a phone the reason takes a line of its own under the row. */}
+                {wasted && (
+                  <tr className="md:hidden">
+                    <Cell colSpan={5} className="pt-0">
+                      {why("เหตุผล")}
+                    </Cell>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
           {shown.length === 0 && (
             <tr>
               <Cell
-                colSpan={soldColumn ? 6 : 5}
+                colSpan={6}
                 className="py-8 text-center text-text-secondary"
               >
                 ไม่พบรายการที่ค้นหา
@@ -481,15 +429,18 @@ function DailyForm({
                 onChange={(event) => set("note")(event.target.value)}
               />
             </FormField>
-            {/* The head's save again where a long sheet ends: no scrolling back up. Its own
-                name, so the head's stays the one button of that exact name. */}
-            <div className="flex justify-end md:col-span-2">
+            <FormError error={error} className="md:col-span-2" />
+            <div className="flex justify-end gap-2 md:col-span-2">
+              {note && (
+                <Button tone="danger" onClick={reset}>
+                  ยกเลิก
+                </Button>
+              )}
               <Button
                 tone="success"
                 type="submit"
                 variant="primary"
-                aria-label="บันทึกการใช้วันนี้ (ท้ายใบ)"
-                className="max-md:w-full"
+                className="max-md:flex-1"
                 disabled={saving}
               >
                 บันทึกการใช้วันนี้

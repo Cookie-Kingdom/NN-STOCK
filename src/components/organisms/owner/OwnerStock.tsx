@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Badge } from "@/components/atoms/Badge";
 import { Input } from "@/components/atoms/Input";
 import { Select } from "@/components/atoms/Select";
 import { Stat } from "@/components/atoms/Stat";
@@ -13,14 +14,14 @@ import {
 import { TableFilter } from "@/components/molecules/TableFilter";
 import {
   Cell,
+  CodeCell,
   ItemCode,
-  Left,
+  codeColumn,
   StockTable,
 } from "@/components/organisms/branch/BranchStock";
-import { td, tf } from "@/components/organisms/shared/tableCell";
 import { useRowEdit } from "@/components/organisms/shared/useRowEdit";
 import type { Workspace } from "@/components/organisms/workspace/useWorkspace";
-import { dateLabel, plainNumber } from "@/lib/format";
+import { plainNumber } from "@/lib/format";
 import {
   branchItem,
   branches,
@@ -31,6 +32,7 @@ import {
   placesOf,
   projectAssets,
   shopProject,
+  skuCatalogue,
   stockLines,
   type Entry,
   type Material,
@@ -38,32 +40,31 @@ import {
 } from "@/lib/store";
 import { Money, Quantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
-import { SheetCells, SheetStatus, WasteWeekCard } from "./OwnerMeatStock";
-import { figureGrid } from "./PlTable";
-import { transit, usePlaceFilter } from "./StockControls";
-import { StockNotes, notedAt } from "./StockNotes";
 import {
+  SheetCells,
+  SheetStatus,
+  WasteWeekCard,
+  amount,
+} from "./OwnerMeatStock";
+import { figureGrid } from "./PlTable";
+import { usePlaceFilter } from "./StockControls";
+import { StockNotes, notedAt } from "./StockNotes";
+import { ProjectsCell } from "./ProjectsCell";
+import {
+  AllocateButton,
   BalanceInput,
   StockRowActions,
   balancesOf,
   setBalances,
 } from "./StockRowEdit";
 
-// What it is, where it is, its purchase details.
-const what = ["SKU", "รายการ", "รายละเอียด / สเปก"];
-const cost = ["ผู้ขาย / ผู้ให้บริการ", "วันที่ซื้อล่าสุด", "จำนวนซื้อ"];
-const action = "แก้ไข";
+const what = [codeColumn, "รายการ"];
+const buttons = ["แก้ไข", "จัดสรร"];
 const all = { value: "", label: "ทั้งหมด" };
 /** What the สถานะ filter offers. */
 const unset = "ยังไม่ตั้งยอด";
 const statuses = ["พร้อมใช้", "หมด", unset];
 const none = <Muted as="span">—</Muted>;
-const blank = <Cell right>{none}</Cell>;
-/** What was sent and waits for the branch to confirm: a dash with nothing on its way. */
-const Transit = ({ n }: { n: Quantity }) => (
-  <Cell right>{n.isZero() ? none : n.digits()}</Cell>
-);
-
 /** The purchase figures of an item nothing was bought of. */
 const neverBought = {
   vendor: "",
@@ -75,9 +76,9 @@ const neverBought = {
 
 /** A row of the table: what was bought under its SKU (`times` 0: never),
  *  for a row of the material list the `material` (a branch's cell is then its daily sheet's),
- *  and what it holds at every place and on its way (`held`, by the place or `transit`). `unset`: a
+ *  and what it holds at every place (`held`). `unset`: a
  *  material no branch ever set or moved (`branchItem`'s `set`), with none in the central
- *  warehouse or on its way: its 0 is no figure yet. */
+ *  warehouse: its 0 is no figure yet. */
 type Row = ProjectAsset & {
   material?: Material;
   held: Record<string, Quantity>;
@@ -86,15 +87,15 @@ type Row = ProjectAsset & {
   unset: boolean;
 };
 
-/** Inventory as the Owner sees it: everything owned and where it is, in one table with a row per item (its SKU) and a column per place (`places`). A row of the material list holds
+/** Inventory as the Owner sees it: everything owned and where it is, in one table with a row per item (its SKU) and a column per place (`places`; the projects share one, `ProjectsCell`). A row of the material list holds
  *  at a branch what its daily sheet says is left, with today's waste (V2-CAL-10), the day's
  *  status of each branch at the table's head and the waste of the last 7 days under it;
  *  packaging Accounting bought, for the company or a project
  *  (`projectAssets`), its SKU's balance at every place
  *  (`stockLines`); a material that was also bought is one row with both. A search and the
- *  สถานะ, Project and ที่เก็บ filters over it, the totals of the rows shown at its foot. A
- *  purchase is jotted on Accounting, a move between places or a return with the
- *  button in the page's head, and a branch saves its sheet on its own Inventory page. The Owner sets a
+ *  สถานะ, Project and ที่เก็บ filters over it, as on Stock. A
+ *  purchase is jotted and read on Accounting, a move between places or a return with the
+ *  row's 「จัดสรร」, and a branch saves its sheet on its own Inventory page. The Owner sets a
  *  row's balances in the row itself (「แก้ไข」: a field per place, the day and a reason,
  *  `adjustStock`) and edits or deletes the moves in the
  *  notes under the table (`StockNotes`). The meat and the ingredients are on the Stock page
@@ -109,18 +110,27 @@ export function OwnerStock({
   project?: string;
 }) {
   const { db, today } = ws;
-  /** Whether a branch is shown: only one saves sheets, wastes and waits for a transfer. */
+  /** Whether a branch is shown: only one saves sheets and wastes. */
   const branched = !project || project === shopProject;
   const spots = useMemo(
     () => (project ? placesOf(project) : places(db.config)),
     [db.config, project],
   );
-  const heads = spots.map((p) => placeLabel(db.config, p));
-  // One place alone, with nothing on its way, is its own total.
-  const where = [...heads, ...(branched ? [transit, "รวม"] : []), "สถานะ"];
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const filter = usePlaceFilter(ws, project);
+  const { grouped } = filter;
+  // A branch by its own name, as on Stock: the columns are narrow.
+  const heads = [
+    ...spots
+      .filter(filter.apart)
+      .map((p) =>
+        branches.some((b) => b === p) ? p : placeLabel(db.config, p),
+      ),
+    ...(grouped.length ? [`โปรเจกต์รวม (${grouped.length})`] : []),
+  ];
+  // One place alone is its own total.
+  const where = [...heads, ...(branched ? ["รวม"] : []), "สถานะ"];
   const edit = useRowEdit(
     (sku, draft) => setBalances(ws, sku, draft),
     () => ws.setToast("บันทึกแล้ว: ตั้งยอด"),
@@ -180,15 +190,12 @@ export function OwnerStock({
             : [],
         );
         const zero = Quantity.zero(material?.unit);
-        const held: Row["held"] = {
-          ...Object.fromEntries(
-            spots.map((p) => [
-              p,
-              sheets.get(p)?.remaining ?? line?.at[p] ?? zero,
-            ]),
-          ),
-          [transit]: (branched && line?.inTransit) || zero,
-        };
+        const held: Row["held"] = Object.fromEntries(
+          spots.map((p) => [
+            p,
+            sheets.get(p)?.remaining ?? line?.at[p] ?? zero,
+          ]),
+        );
         return {
           ...row,
           held,
@@ -215,6 +222,12 @@ export function OwnerStock({
       );
     return { lines, ingredients, rows };
   }, [db, today, project, branched, spots]);
+  /** What a transfer may name: the catalogue's items not deleted in Settings. */
+  const movable = new Set(
+    skuCatalogue(db)
+      .filter((item) => !item.removed)
+      .map((item) => item.sku),
+  );
   /** The moves of a SKU the Stock page does not list (an ingredient's are there). */
   const fedBy = (e: Entry) =>
     (e.kind === "transfer" || e.kind === "stockAdjust") &&
@@ -231,20 +244,13 @@ export function OwnerStock({
         : totalOf(row).isPositive()
           ? "พร้อมใช้"
           : "หมด";
-  /** The page's head: how many items are of each status, and on their way to a branch. */
+  /** The page's head: how many items are of each status. */
   const figures = [
     { label: "พร้อมใช้", tone: "bg-success-subtle text-success" },
     { label: "หมด", tone: "bg-danger-subtle text-danger" },
-    ...(branched
-      ? [{ label: transit, tone: "bg-accent-subtle text-accent" }]
-      : []),
   ].map((figure) => ({
     ...figure,
-    count: rows.filter((row) =>
-      figure.label === transit
-        ? !row.held[transit].isZero()
-        : statusOf(row) === figure.label,
-    ).length,
+    count: rows.filter((row) => statusOf(row) === figure.label).length,
   }));
   const word = search.trim().toLowerCase();
   const shown = rows.filter(
@@ -252,18 +258,13 @@ export function OwnerStock({
       (!status || statusOf(row) === status) &&
       filter.shows(row.held) &&
       (!word ||
-        [row.item, row.sku, row.detail, row.vendor].some((text) =>
-          text.toLowerCase().includes(word),
-        )),
+        [row.item, row.sku].some((text) => text.toLowerCase().includes(word))),
   );
   const pagination = usePagination(
     shown.length,
     [status, filter.key, word].join("|"),
   );
-  const columns = [...what, ...where, ...cost, action];
-  // A phone keeps the name and where it is.
-  const wideOnly = ["SKU", "รายละเอียด / สเปก", ...cost];
-  const wide = (column: string) => wideOnly.includes(column) && "max-xl:hidden";
+  const columns = [...what, ...where, ...buttons];
 
   return (
     <div className="flex flex-col gap-4">
@@ -288,7 +289,7 @@ export function OwnerStock({
           type="search"
           variant="filter"
           aria-label="ค้นหา"
-          placeholder="ค้นหารายการ หรือ SKU"
+          placeholder="ค้นหารายการ หรือรหัส"
           className="min-w-64 flex-1 max-md:basis-full"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -310,8 +311,8 @@ export function OwnerStock({
       <DayCard
         aria-label="รายการทั้งหมด"
         title="รายการทั้งหมด"
-        // Many columns (one per place): tighter cells, and a light rule between them.
-        className="md:[&_:is(td,th)]:px-2 [&_:is(td,th)+:is(td,th)]:border-l"
+        // A figure and its unit on one line of a narrow column.
+        className="[&_:is(td,th)]:px-1.5!"
         aside={
           <>
             {branched && (
@@ -326,23 +327,9 @@ export function OwnerStock({
         <StockTable
           paginate={false}
           columns={columns}
-          right={[...heads, transit, "รวม", "จำนวนซื้อ", action]}
-          wideOnly={wideOnly}
-          wideAt="xl"
-          foot={
-            shown.length > 0 && (
-              <tr>
-                {columns.map((column) => (
-                  <td
-                    key={column}
-                    className={cn(td, tf, "whitespace-nowrap", wide(column))}
-                  >
-                    {column === "รายการ" && `รวม ${shown.length} รายการ`}
-                  </td>
-                ))}
-              </tr>
-            )
-          }
+          right={[...heads, "รวม", ...buttons]}
+          pinEnd={2}
+          equal
         >
           {shown.slice(pagination.start, pagination.end).map((row) => {
             const line = lines.get(row.sku);
@@ -356,26 +343,36 @@ export function OwnerStock({
                 name={row.item}
               />
             );
+            const actions = row.sku ? (
+              <StockRowActions
+                ws={ws}
+                edit={edit}
+                id={row.sku}
+                name={row.item}
+                start={() => balancesOf(ws, row.sku)}
+              />
+            ) : undefined;
+            const allocate = (to?: string) =>
+              row.sku && (
+                <AllocateButton
+                  ws={ws}
+                  name={row.item}
+                  sku={row.sku}
+                  held={row.held}
+                  to={to}
+                  disabled={!movable.has(row.sku) || edit.id !== null}
+                />
+              );
             return (
               <tr key={row.key} {...(row.sku ? edit.rowProps(row.sku) : {})}>
-                <Cell
-                  className={cn(
-                    "font-mono whitespace-nowrap text-accent",
-                    wide("SKU"),
-                  )}
-                >
-                  {row.sku || none}
-                </Cell>
-                <Cell className="min-w-28 font-semibold md:min-w-32">
+                <CodeCell>{row.sku}</CodeCell>
+                <Cell className="font-semibold">
                   {row.item || none}
                   {row.sku && (
-                    <ItemCode className="xl:hidden">{row.sku}</ItemCode>
+                    <ItemCode className="md:hidden">{row.sku}</ItemCode>
                   )}
                 </Cell>
-                <Cell className="min-w-24 max-xl:hidden">
-                  {row.detail || none}
-                </Cell>
-                {spots.map((place) =>
+                {spots.filter(filter.apart).map((place) =>
                   open ? (
                     input(place)
                   ) : // A material at a branch: its daily sheet. Anything else: its balance.
@@ -384,64 +381,64 @@ export function OwnerStock({
                       key={place}
                       sheet={row.sheets.get(place)!}
                       stacked
+                      dash
                     />
-                  ) : line ? (
-                    <Left key={place} n={row.held[place]} />
                   ) : (
-                    <Cell key={place} right>
-                      {none}
+                    <Cell
+                      key={place}
+                      right
+                      tone={row.held[place].isNegative() ? "danger" : undefined}
+                    >
+                      {amount(row.held[place])}
                     </Cell>
                   ),
                 )}
+                {grouped.length > 0 && (
+                  <ProjectsCell
+                    db={db}
+                    name={row.item}
+                    code={row.sku}
+                    held={row.held}
+                    projects={grouped}
+                    edit={edit}
+                    editing={open}
+                    actions={actions}
+                    allocate={allocate}
+                  />
+                )}
                 {branched && (
-                  <>
-                    <Transit n={row.held[transit]} />
-                    {row.material || line ? <Left n={totalOf(row)} /> : blank}
-                  </>
-                )}
-                {row.material ? (
                   <Cell
-                    // Never set: grey, not a warning.
-                    tone={
-                      row.unset
-                        ? undefined
-                        : totalOf(row).isPositive()
-                          ? "success"
-                          : "danger"
-                    }
-                    className={cn(
-                      "whitespace-nowrap",
-                      row.unset && "text-text-secondary",
-                    )}
+                    right
+                    tone={totalOf(row).isNegative() ? "danger" : undefined}
+                    className="font-semibold"
                   >
-                    {statusOf(row)}
+                    {row.material || line ? totalOf(row).format() : none}
                   </Cell>
-                ) : (
-                  <Cell>{none}</Cell>
                 )}
-                <Cell className="min-w-24 max-xl:hidden">
-                  {row.vendor || none}
-                </Cell>
-                <Cell
-                  className={cn("whitespace-nowrap", wide("วันที่ซื้อล่าสุด"))}
-                >
-                  {row.times ? dateLabel(row.lastDate) : none}
-                </Cell>
-                <Cell right className="max-xl:hidden">
-                  {row.qty?.digits() ?? none}
-                </Cell>
-                <Cell right className="py-1.5">
-                  {row.sku ? (
-                    <StockRowActions
-                      ws={ws}
-                      edit={edit}
-                      id={row.sku}
-                      name={row.item}
-                      start={() => balancesOf(ws, row.sku)}
-                    />
+                <Cell>
+                  {row.material ? (
+                    <Badge
+                      className="px-1.5"
+                      tone={
+                        // Never set: grey, not a warning.
+                        row.unset
+                          ? "neutral"
+                          : totalOf(row).isPositive()
+                            ? "success"
+                            : "danger"
+                      }
+                    >
+                      {statusOf(row)}
+                    </Badge>
                   ) : (
                     none
                   )}
+                </Cell>
+                <Cell right className="py-1.5">
+                  {actions ?? none}
+                </Cell>
+                <Cell right className="py-1.5">
+                  {allocate()}
                 </Cell>
               </tr>
             );

@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 import {
+  allocate,
   bangkokDate,
   choices,
   fill,
   form,
-  jot,
   openPage,
-  openProjectSettings,
+  openStockSettings,
   popup,
   press,
   pick,
@@ -23,7 +23,7 @@ import {
 const year = bangkokDate().slice(0, 4);
 const SO = `SO-${year}-0001`;
 
-test("a kind of meat added in the project's Settings is chosen on its PO เนื้อ and PO รมควัน, sent only with its own PO เนื้อ, and stocked apart at the central warehouse and the branch", async ({
+test("a kind of meat added in Settings is chosen on its PO เนื้อ and PO รมควัน, sent only with its own PO เนื้อ, and stocked apart at the central warehouse and the branch", async ({
   page,
 }) => {
   await start(page, "seed");
@@ -35,28 +35,26 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
   await expect(form(page).getByLabel(/^ชนิดเนื้อ/)).toHaveCount(1);
   await page.keyboard.press("Escape");
 
-  // รายการเนื้อ is on the project's Settings.
-  await openProjectSettings(page, "สต๊อก");
-  const catalogue = region(page, "รายการเนื้อ");
-  for (const stage of ["เนื้อดิบ (RM)", "เนื้อปรุงสุก (CM)"]) {
-    await press(catalogue, "เพิ่มชนิดเนื้อ");
+  // Each stage is a list of its own: a new row takes the stage of its tab.
+  for (const [stage, code] of [
+    ["เนื้อดิบ", "RM-0002"],
+    ["เนื้อปรุงสุก", "CM-0002"],
+  ] as const) {
+    const catalogue = await openStockSettings(page, stage);
+    await press(catalogue, `เพิ่ม${stage}`);
     // The new row alone is open.
     await expect(catalogue.getByRole("textbox")).toHaveCount(1);
     await catalogue.getByRole("textbox").fill("วากิว");
-    await pick(catalogue.getByLabel("ประเภทเนื้อใหม่"), stage);
     await press(catalogue, "บันทึก");
     await popup(page)
       .getByRole("button", { name: "ยืนยัน", exact: true })
       .click();
     await expect(catalogue.getByRole("textbox")).toHaveCount(0);
-    await expect(toast(page, "บันทึกแล้ว: รายการเนื้อ")).toBeVisible();
+    await expect(toast(page, `บันทึกแล้ว: รายการ${stage}`)).toBeVisible();
+    await expect(
+      catalogue.getByRole("row").filter({ hasText: code }),
+    ).toContainText("วากิว");
   }
-  await expect(
-    catalogue.getByRole("row").filter({ hasText: "RM-0002" }),
-  ).toContainText("วากิว");
-  await expect(
-    catalogue.getByRole("row").filter({ hasText: "CM-0002" }),
-  ).toContainText("วากิว");
 
   // A PO เนื้อ of each kind; the first kind is the default.
   await openPage(page, "Lots & Documents");
@@ -127,7 +125,7 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
       .getByRole("cell")
       .nth(2),
   ).toHaveText("0 กก.");
-  const cooked = region(page, "เนื้อปรุงสุก (กก.)");
+  const cooked = region(page, "สินค้าคงเหลือ");
   const smoked = cooked.getByRole("row").filter({ hasText: "CM-0002" });
   await expect(
     cooked
@@ -135,33 +133,23 @@ test("a kind of meat added in the project's Settings is chosen on its PO เน�
       .filter({ hasText: "CM-0001" })
       .getByRole("cell")
       .nth(2),
-  ).toHaveText("0 กก.");
+  ).toHaveText("—");
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("120 กก.");
   // Cooked meat is allocated by its kind from the central warehouse, not by Lot
   // (Stock 2026-12-18): 「จัดสรร」 opens from คลังกลาง.
-  await jot(page, "จัดสรร");
-  await fill(
-    page,
-    [/^รายการ/, "วากิว"],
-    [/^ปลายทาง/, "สาขามีนบุรี"],
-    [/^น้ำหนัก/, "20"],
-  );
+  await allocate(smoked, [/^ปลายทาง/, "สาขามีนบุรี"], [/^น้ำหนัก/, "20"]);
   await save(page);
   await expect(smoked.getByRole("cell").nth(2)).toHaveText("100 กก.");
-  await expect(smoked.getByRole("cell").nth(3)).toContainText("0 กก.");
+  await expect(smoked.getByRole("cell").nth(3)).toHaveText("—");
   await expect(smoked.getByRole("cell").nth(4)).toContainText("20 กก.");
-  // Nothing at Nerdnuea x Paragon, nothing on its way.
-  await expect(smoked.getByRole("cell").nth(5)).toContainText("0 กก.");
-  await expect(smoked.getByRole("cell").nth(6)).toHaveText("—");
-  await expect(smoked.getByRole("cell").nth(7)).toHaveText("120 กก.");
+  // Nothing at Nerdnuea x Paragon.
+  await expect(smoked.getByRole("cell").nth(5)).toHaveText("—");
+  await expect(smoked.getByRole("cell").nth(6)).toHaveText("120 กก.");
 
-  // The branch's sheet has a row per kind: the วากิว came in, the เนื้อ did not. Sent with
-  // 「เข้าสต๊อกสาขาทันที」 (the default), it is in by itself: nothing to confirm.
+  // The branch's sheet has a row per kind: the วากิว came in, the เนื้อ did not.
   await signInAs(page, "minburi");
   await openPage(page, "Stock");
-  await expect(region(page, "รอยืนยันรับสินค้า")).toHaveCount(0);
   await expect(sheetCell(page, "คงเหลือ", "วากิว")).toHaveText(/^20 /);
-  await expect(page.getByRole("main")).toContainText("รับเข้าอัตโนมัติ 20");
   await expect(sheetCell(page, "คงเหลือ", "เนื้อรมควัน")).toHaveText(/^0 /);
   await expect(sheetCell(page, "คงเหลือ", "เนื้อ")).toHaveCount(0);
 });

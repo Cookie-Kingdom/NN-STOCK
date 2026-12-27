@@ -9,7 +9,6 @@ import {
   ledgerRows,
   meatStock,
   mutate,
-  pendingTransfers,
   seed,
   type Actor,
   type Database,
@@ -39,12 +38,12 @@ const add = (db: Database, qty = "100", date = day) =>
     "",
     date,
   );
-const send = (db: Database, receive = "now") =>
+const send = (db: Database) =>
   mutate(
     db,
     owner,
     "transfer",
-    { meatType: "meat-cooked", qty: "20", to: branch.branch!, receive },
+    { meatType: "meat-cooked", qty: "20", to: branch.branch! },
     "",
     day,
   );
@@ -81,36 +80,19 @@ const cookedSample = () => {
 };
 
 describe("direct meat stock", () => {
-  it("persists owner stock and accepts the branch receipt through the existing server boundary", () => {
+  it("persists owner stock and what it sent a branch through the existing server boundary", () => {
     const local = openLocalDb(":memory:");
     try {
       replaceState(local, fresh());
-      const sent = send(add(fresh()), "confirm");
+      const sent = send(add(fresh()));
       const saved = saveState(
         local,
         accountById("owner")!,
         sent,
         readState(local).revision,
       );
-      const scoped = scopeDatabase(saved.payload, [branch.branch!]);
-      const receipt = mutate(
-        scoped,
-        branch,
-        "transferReceive",
-        { transferId: last(sent).id },
-        "",
-        day,
-      );
-      const persisted = appendState(
-        local,
-        accountById("saladaeng")!,
-        [last(receipt)],
-        [],
-        saved.revision,
-      );
       expect(
-        branchItem(persisted.payload, branch.branch!, "meat-cooked", day)
-          .remaining,
+        branchItem(saved.payload, branch.branch!, "meat-cooked", day).remaining,
       ).toEqual(Weight.of(20));
       expect(() =>
         appendState(
@@ -118,7 +100,7 @@ describe("direct meat stock", () => {
           accountById("saladaeng")!,
           [{ ...last(add(fresh())), role: "branch", branch: branch.branch! }],
           [],
-          persisted.revision,
+          saved.revision,
         ),
       ).toThrow("Entry kind");
     } finally {
@@ -206,39 +188,6 @@ describe("direct meat stock", () => {
     ).toEqual(Weight.of(20));
   });
 
-  it("waits for confirmation and applies on the receipt date", () => {
-    const db = send(add(fresh()), "confirm");
-    expect(directMeatStock(db, "meat-cooked")).toEqual(Weight.of(80));
-    expect(
-      branchItem(db, branch.branch!, "meat-cooked", day).remaining,
-    ).toEqual(Weight.of(0));
-    expect(pendingTransfers(db, branch.branch!)).toHaveLength(1);
-    const received = mutate(
-      db,
-      branch,
-      "transferReceive",
-      { transferId: last(db).id },
-      "",
-      "2026-09-10",
-    );
-    expect(
-      branchItem(received, branch.branch!, "meat-cooked", day).remaining,
-    ).toEqual(Weight.of(0));
-    expect(
-      branchItem(received, branch.branch!, "meat-cooked", "2026-09-10")
-        .remaining,
-    ).toEqual(Weight.of(20));
-    expect(
-      branchItem(
-        scopeDatabase(received, [branch.branch!]),
-        branch.branch!,
-        "meat-cooked",
-        "2026-09-10",
-      ).remaining,
-    ).toEqual(Weight.of(20));
-    expect(pendingTransfers(received, branch.branch!)).toHaveLength(0);
-  });
-
   it("keeps meat kinds separate after renaming a kind", () => {
     const configured = mutate(
       fresh(),
@@ -280,7 +229,7 @@ describe("direct meat stock", () => {
       renamed,
       owner,
       "transfer",
-      { meatType: "meat-cut", qty: "10", to: branch.branch!, receive: "now" },
+      { meatType: "meat-cut", qty: "10", to: branch.branch! },
       "",
       day,
     );
@@ -312,7 +261,7 @@ describe("direct meat stock", () => {
     ).toEqual(Weight.of(15));
   });
 
-  it("moves meat between branches: leaves at once, arrives on receipt", () => {
+  it("moves meat between branches at once", () => {
     const other = "มีนบุรี";
     const db = mutate(
       send(add(fresh())),
@@ -323,7 +272,6 @@ describe("direct meat stock", () => {
         qty: "8",
         from: branch.branch!,
         to: other,
-        receive: "confirm",
       },
       "",
       day,
@@ -333,23 +281,8 @@ describe("direct meat stock", () => {
       branchItem(db, branch.branch!, "meat-cooked", day).remaining,
     ).toEqual(Weight.of(12));
     expect(branchItem(db, other, "meat-cooked", day).remaining).toEqual(
-      Weight.of(0),
+      Weight.of(8),
     );
-    const received = mutate(
-      db,
-      { role: "branch", branch: other },
-      "transferReceive",
-      { transferId: last(db).id },
-      "",
-      "2026-09-10",
-    );
-    expect(
-      branchItem(received, other, "meat-cooked", "2026-09-10").remaining,
-    ).toEqual(Weight.of(8));
-    expect(
-      branchItem(received, branch.branch!, "meat-cooked", "2026-09-10")
-        .remaining,
-    ).toEqual(Weight.of(12));
   });
 
   it("stores central as the source and reads an old Foodiva source as central", () => {

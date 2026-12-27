@@ -4,6 +4,7 @@ import { defaults } from "../forms";
 import {
   branches,
   companyPayer as company,
+  finishedPrefix,
   rawMeatTypes,
   seed,
   type Actor,
@@ -52,8 +53,8 @@ export function sampleData(endDate: string): Database {
     return entry.lotId;
   };
   const [saladaeng, minburi] = branches;
-  // 「รายชื่อวัตถุดิบ」: the two ingredients of the branches' Stock sheets (ING-0001, ING-0002).
-  const [rice, chili] = ["ing-rice", "ing-chili"];
+  // 「รายชื่อวัตถุดิบ」: the rice (ING-0001), and the chili, a finished good (PD-0001).
+  const [rice, chili] = ["ing-rice", `${finishedPrefix}chili`];
   db = mutate(
     db,
     owner,
@@ -391,16 +392,11 @@ export function sampleData(endDate: string): Database {
     item: "ตู้เย็น",
     to: saladaeng,
     qty: 1,
-    receive: "confirm",
-  });
-  add(saladaeng, "transferReceive", 4, "09:15", {
-    transferId: db.entries.at(-1)!.id,
   });
   add(owner, "transfer", 1, "16:30", {
     item: "ถุงสูญญากาศ",
     to: saladaeng,
     qty: 300,
-    receive: "confirm",
   });
   /* Money in (V2-PAY-09): other income of the project, one of the office and one still
    * awaited; and LINE MAN's weekly payouts, each a week's sales after GP. The last week is

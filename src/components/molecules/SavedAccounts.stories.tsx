@@ -9,7 +9,7 @@ import {
 import { SavedAccounts } from "./SavedAccounts";
 
 const saved: SavedAccount[] = [
-  { id: "owner", name: "Owner", email: "owner@local.test" },
+  { id: "owner", name: "Owner" },
   { id: "saladaeng", name: "สาขาศาลาแดง" },
   { id: "minburi", name: "สาขามีนบุรี" },
 ];
@@ -67,8 +67,8 @@ export const OnlyCurrent: Story = {
   ],
 };
 
-/** เข้าสู่ระบบเป็นสาขาอยู่ แล้วกดแถว Owner: ไม่สลับทันที แต่เปิดช่องรหัสผ่านใต้รายการ อีเมลกรอกไว้ให้แล้ว (`signIn` ใน Actions) */
-export const OwnerAsksPassword: Story = {
+/** เข้าสู่ระบบเป็นสาขาอยู่: กดแถว Owner แล้วสลับทันที ไม่ถามรหัสผ่าน */
+export const FromBranch: Story = {
   decorators: [
     (Story) => (
       <MockSession
@@ -81,9 +81,6 @@ export const OwnerAsksPassword: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /Owner/ }));
-    await expect(canvas.getByLabelText("อีเมล")).toHaveValue(
-      "owner@local.test",
-    );
-    await expect(canvas.getByLabelText(/รหัสผ่าน/)).toHaveValue("");
+    await expect(canvas.queryByLabelText(/รหัสผ่าน/)).toBeNull();
   },
 };

@@ -115,12 +115,9 @@ export const RawCookedSmokeOrder: Story = {
         name: "Preview เอกสาร PO",
       }),
     );
-    await expect(
-      preview.getByText("RM-0001 · เนื้อ", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      preview.getByText("CM-0001 · เนื้อรมควัน", { exact: true }),
-    ).toBeVisible();
+    const cell = preview.getByRole("cell", { name: /RM-0001 · เนื้อ/ });
+    await waitFor(() => expect(cell).toBeVisible());
+    await expect(cell).toHaveTextContent("CM-0001 · เนื้อรมควัน");
   },
 };
 export const RawCookedSmokeOrderDark: Story = {
@@ -144,9 +141,11 @@ export const PriceCheck: Story = {
   play: async () => {
     const body = within(document.body);
     await userEvent.click(await body.findByRole("button", { name: "บันทึก" }));
-    await expect(
-      await body.findByRole("alertdialog", { name: /เกิน 1,000 บาท/ }),
-    ).toBeVisible();
+    const ask = await body.findByRole("alertdialog", {
+      name: /เกิน 1,000 บาท/,
+    });
+    // It fades in.
+    await waitFor(() => expect(ask).toBeVisible());
   },
 };
 
@@ -175,7 +174,7 @@ export const PurchaseLines: Story = {
     const preview = within(
       body.getByRole("region", { name: "Preview เอกสาร PO" }),
     );
-    await expect(preview.getByText("น้ำหนักรวม")).toBeVisible();
+    await waitFor(() => expect(preview.getByText("น้ำหนักรวม")).toBeVisible());
   },
 };
 export const PurchaseLinesDark: Story = {

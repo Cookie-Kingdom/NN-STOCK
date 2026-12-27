@@ -26,7 +26,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Owner: หน้าของบริษัทอยู่บนสุด (Overview, Lots & Documents, Stock, Inventory, Daily Log, Accounting, Settings) · ล่างลงมาเป็นกลุ่ม「โปรเจกต์」: Overview, Finance, Stock, Inventory, Settings ใต้หัวข้อของทุกโปรเจกต์ แต่ละหัวข้อขนาดเท่าปุ่มหน้าอื่นและกดพับ/กางได้ (หน้าในกลุ่มเยื้องเข้ามาหลังเส้นนำทางใต้ไอคอนหัวข้อ เลื่อนพับลงอย่างนุ่มนวล ลูกศรหมุนตาม) · กระดิ่งเปิดรายการที่ยังไม่ได้จด (รายการเดียวกับกล่องในหน้า Daily Log) · แถวสุดท้ายของกลุ่มคือ「สร้างโปรเจกต์」 (popup: CreateProjectDialog) */
+/** Owner: หน้าของบริษัทอยู่บนสุด (Overview, Lots & Documents, Stock, Inventory, Daily Log, Accounting, Settings) · ล่างลงมาเป็นกลุ่ม「โปรเจกต์」: Overview, Finance, Stock, Inventory, Settings ใต้หัวข้อของทุกโปรเจกต์ แต่ละหัวข้อขนาดเท่าปุ่มหน้าอื่นและกดพับ/กางได้ (หน้าในกลุ่มเยื้องเข้ามาหลังเส้นนำทางใต้ไอคอนหัวข้อ เลื่อนพับลงอย่างนุ่มนวล ลูกศรหมุนตาม) · แถบบนขวามีกระดิ่ง ธีม บัญชี สลับบัญชี และออกจากระบบ · กระดิ่งเปิดรายการที่ยังไม่ได้จด (รายการเดียวกับกล่องในหน้า Daily Log) · แถวสุดท้ายของกลุ่มคือ「สร้างโปรเจกต์」 (popup: CreateProjectDialog) */
 export const Owner: Story = {};
 
 /** Paragon's own Finance open, at /owner/nn-x-prg/finance. */
@@ -112,7 +112,7 @@ const openAccounts: Story = {
   },
 };
 
-/** กด "สลับบัญชี" ข้างปุ่มออกจากระบบ: แผงเปิดขึ้นเหนือปุ่ม มีบัญชีที่เคยเข้าสู่ระบบบนเครื่องนี้ (บัญชีที่เปิดอยู่มีป้าย "ใช้งานอยู่" กดไม่ได้) กดบัญชีอื่นเพื่อสลับโดยไม่ต้องใส่รหัสผ่าน · "เพิ่มบัญชี" ไปหน้าเข้าสู่ระบบ (`/?add`) · ปิดด้วย Escape หรือกดข้างนอก */
+/** กด "สลับบัญชี" ข้างปุ่มออกจากระบบ: แผงเปิดลงใต้ปุ่ม มีบัญชีที่เคยเข้าสู่ระบบบนเครื่องนี้ (บัญชีที่เปิดอยู่มีป้าย "ใช้งานอยู่" กดไม่ได้) กดบัญชีอื่นเพื่อสลับโดยไม่ต้องใส่รหัสผ่าน · "เพิ่มบัญชี" ไปหน้าเข้าสู่ระบบ (`/?add`) · ปิดด้วย Escape หรือกดข้างนอก */
 export const Accounts: Story = openAccounts;
 
 /** จอ 390px: ปุ่มอยู่บนแถบบน แผงเปิดลงใต้ปุ่ม ไม่ล้นขอบจอ */
@@ -130,7 +130,7 @@ export const SignOut: Story = openSignOut;
 /** จอ 390px: popup เป็นแผ่นชิดล่างจอ */
 export const PhoneSignOut: Story = { ...phone, ...openSignOut };
 
-/** Manager: ไม่มี Overview · มี Settings ของโปรเจกต์ไว้เพิ่มวัสดุและวัตถุดิบ */
+/** Manager: ไม่มี Overview และ Settings ของโปรเจกต์ · มี Settings รวมไว้เพิ่มวัสดุและวัตถุดิบ */
 export const Manager: Story = {
   args: { account: "manager" },
   parameters: { db: dbFor("manager") },

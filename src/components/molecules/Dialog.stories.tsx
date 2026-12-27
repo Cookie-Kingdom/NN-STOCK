@@ -88,3 +88,14 @@ export const Phone: Story = { ...Form, ...phone };
 
 /** จอ 390px: `sm` เป็น bottom sheet ชิดล่างจอ ไม่เต็มจอ */
 export const PhoneConfirm: Story = { ...Confirm, ...phone };
+
+/** `side`: แผงชิดขอบขวา สูงเต็มจอ กดพื้นหลังเพื่อปิด */
+export const Side: Story = {
+  args: { side: true, title: "เนื้อรมควัน", subtitle: "CM-0001" },
+  render: (args) => (
+    <Dialog {...args}>
+      <p className="m-0 flex-1 px-6.5 py-4 max-md:px-4">เนื้อหาในแผง</p>
+    </Dialog>
+  ),
+};
+export const PhoneSide: Story = { ...Side, ...phone };
