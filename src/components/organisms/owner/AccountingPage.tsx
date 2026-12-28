@@ -6,6 +6,8 @@ import {
   Download,
   FolderKanban,
   Pencil,
+  Square,
+  SquareCheck,
   Trash2,
 } from "lucide-react";
 import { Badge } from "@/components/atoms/Badge";
@@ -35,6 +37,7 @@ import {
   advances,
   cashBetween,
   cashCarried,
+  documentStates,
   editBlock,
   ledgerPurposes,
   ledgerRows,
@@ -42,6 +45,7 @@ import {
   ledgerSources,
   ledgerStatuses,
   ledgerSummary,
+  salesParts,
   supplierBalances,
   liveEntries,
   voidBlock,
@@ -89,6 +93,14 @@ type Column = {
 /** A column hidden on a tablet (`xl`: the 1180 one shows about 860px beside the menu) or on a
  *  phone as well (`md`). */
 const narrow = { xl: "max-xl:hidden", md: "max-md:hidden" } as const;
+/** The money column of the Owner, who alone receives money in. */
+const moneyColumn = "ยอดรับ / จ่ายจริง";
+/** The parts of a sales receipt (`salesParts`), each with its baht; null where not typed. */
+const partsOf = (row: LedgerRow) =>
+  Object.entries(salesParts).map(([key, label]) => {
+    const typed = row.direction === "in" && row.entry?.values[key];
+    return { label, baht: typed ? Money.of(Number(typed)) : null };
+  });
 /** The two ways money goes, as the table and its filters name them. */
 const directions = { in: "รายรับ", out: "รายจ่าย" } as const;
 const directionColumn = "รายรับ / รายจ่าย";
@@ -96,6 +108,7 @@ const directionColumn = "รายรับ / รายจ่าย";
 const signed = (x: Money) => `${x.isPositive() ? "+" : ""}${x.format()}`;
 const sourceColumn = "ที่มา / ประเภทบิล";
 const statusColumn = "สถานะ";
+const documentColumn = "เอกสาร";
 const columns: Column[] = [
   {
     name: "วันที่",
@@ -172,7 +185,7 @@ const columns: Column[] = [
   },
   {
     // One money column for both ways: the row's sign and colour say which.
-    name: "ยอดรับ / จ่ายจริง",
+    name: moneyColumn,
     filter: "min",
     figure: (row) => (row.paid === null ? null : Math.abs(row.paid.baht)),
   },
@@ -181,6 +194,13 @@ const columns: Column[] = [
     filter: "pick",
     // รอจ่าย / จ่ายแล้ว of money out, รอรับ / รับแล้ว of money in.
     values: (row) => [row.statusLabel],
+  },
+  {
+    // On a phone it folds under สถานะ.
+    name: documentColumn,
+    hide: "md",
+    filter: "pick",
+    values: (row) => (row.documents ? [documentStates[row.documents]] : []),
   },
   {
     name: "เอกสารแนบ",
@@ -192,7 +212,7 @@ const columns: Column[] = [
 /** The columns a Manager has: no direction (every row it receives is money out) and no name
  *  that speaks of money in. */
 const outNames: Record<string, string> = {
-  "ยอดรับ / จ่ายจริง": "ยอดจ่ายจริง",
+  [moneyColumn]: "ยอดจ่ายจริง",
 };
 const outColumns = columns
   .filter(({ name }) => name !== directionColumn)
@@ -206,7 +226,9 @@ const sheet = (rows: LedgerRow[], columns: Column[], outOnly: boolean) => [
         ? [name, "SKU"]
         : name === "จำนวนซื้อ"
           ? [name, "หน่วย"]
-          : [name],
+          : name === moneyColumn
+            ? [name, ...Object.values(salesParts)]
+            : [name],
     ),
   ].map((value) => ({ value, fontWeight: "bold" as const })),
   ...rows.map((row) => [
@@ -225,7 +247,9 @@ const sheet = (rows: LedgerRow[], columns: Column[], outOnly: boolean) => [
     row.unit,
     row.poAmount?.baht ?? null,
     row.paid?.baht ?? null,
+    ...(outOnly ? [] : partsOf(row).map(({ baht }) => baht?.baht ?? null)),
     row.statusLabel,
+    row.documents && documentStates[row.documents],
     hasFile(row) ? "มีไฟล์" : "ยังไม่มี",
   ]),
 ];
@@ -271,7 +295,7 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const { db, account, today } = ws;
   const outOnly = account.role === "manager";
   const shownColumns = outOnly ? outColumns : columns;
-  const { remove } = useEntryActions(ws);
+  const { remove, markDocuments } = useEntryActions(ws);
   /** What each column's filter holds, by the column's name. */
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
@@ -357,6 +381,9 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
   const poPending =
     filters[sourceColumn] === ledgerSources.po &&
     filters[statusColumn] === ledgerStatuses.pending;
+  // The same for the money out whose document is still to come.
+  const lacking = documentStates.pending;
+  const documentsPending = filters[documentColumn] === lacking;
   const filtered = !!search || Object.values(filters).some(Boolean);
   // A cancelled row holds no money.
   const counted = rows.filter((row) => row.status !== "cancelled");
@@ -397,6 +424,36 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
     );
     const Purpose = row.purpose === "project" ? FolderKanban : Building2;
     const moneyIn = row.direction === "in";
+    // One press marks the document in hand, another takes it back.
+    const received = row.documents === "received";
+    const documents = !row.documents ? (
+      none
+    ) : row.spent.every((note) => !editBlock(db, note, account)) ? (
+      <Button
+        variant="table"
+        tone={received ? "success" : undefined}
+        icon={received ? <SquareCheck aria-hidden /> : <Square aria-hidden />}
+        className={cn(
+          "justify-start",
+          received
+            ? "border-success/30 bg-success-subtle"
+            : "text-text-secondary",
+        )}
+        onClick={() =>
+          markDocuments(
+            row.spent,
+            received ? "pending" : "received",
+            row.item || row.reference || row.itemType,
+          )
+        }
+      >
+        {documentStates[row.documents]}
+      </Button>
+    ) : (
+      <Badge tone={received ? "success" : "neutral"}>
+        {documentStates[row.documents]}
+      </Badge>
+    );
     return (
       <tr key={row.id} data-source={row.origin} data-direction={row.direction}>
         <td className={cn(td, "whitespace-nowrap")}>{dateLabel(row.date)}</td>
@@ -483,9 +540,27 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             : moneyIn
               ? signed(row.paid)
               : row.paid.format()}
+          {partsOf(row).map(
+            ({ label, baht }) =>
+              baht && (
+                <Caption
+                  key={label}
+                  as="span"
+                  className="block font-normal whitespace-nowrap"
+                >
+                  {label} {baht.format()}
+                </Caption>
+              ),
+          )}
         </Num>
         <td className={td}>
           <Badge tone={statusTone[row.status]}>{row.statusLabel}</Badge>
+          {row.documents && (
+            <span className="mt-1.5 block md:hidden">{documents}</span>
+          )}
+        </td>
+        <td className={cn(td, "whitespace-nowrap", hideOf[documentColumn])}>
+          {documents}
         </td>
         <td className={cn(td, "whitespace-nowrap", hideOf["เอกสารแนบ"])}>
           {row.lotId ? (
@@ -644,6 +719,24 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
             }}
           >
             PO รอจ่าย ({summary.waiting})
+          </Button>
+          <Button
+            size="sm"
+            aria-pressed={documentsPending}
+            className="min-h-10 aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-fg"
+            onClick={() =>
+              setFilters({
+                ...filters,
+                // Money in waits for no document.
+                ...(filters[directionColumn] === directions.in && {
+                  [directionColumn]: "",
+                }),
+                [documentColumn]: documentsPending ? "" : lacking,
+              })
+            }
+          >
+            {lacking} ({all.filter((row) => row.documents === "pending").length}
+            )
           </Button>
           {filtered && (
             <Button
@@ -808,8 +901,8 @@ export function AccountingPage({ ws }: { ws: Workspace }) {
                       )}
                     </span>
                   </Num>
-                  {/* สถานะ, เอกสารแนบ (not on a phone) and แก้ไข / ลบ. */}
-                  <td colSpan={3} className={cn(td, tf, narrow.md)} />
+                  {/* สถานะ, เอกสาร, เอกสารแนบ (the two not on a phone) and แก้ไข / ลบ. */}
+                  <td colSpan={4} className={cn(td, tf, narrow.md)} />
                   <td colSpan={2} className={cn(td, tf, "md:hidden")} />
                 </tr>
               </tfoot>

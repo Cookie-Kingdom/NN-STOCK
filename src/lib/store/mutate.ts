@@ -115,6 +115,7 @@ import {
 import {
   isListedType,
   skuCatalogue,
+  documentState,
   skuFor,
   skuItem,
   stockLines,
@@ -641,6 +642,7 @@ function noteValues(
   if (kind === "transfer" && v.meatType && missing.includes("item"))
     missing.splice(missing.indexOf("item"), 1);
   if (missing.length) v.missing = missing.join(",");
+  if (v.docs !== undefined) v.docs = documentState(kind, v);
   // The numbers the web issues itself; an edit keeps the one it has.
   if (kind === "smokeOrder")
     v.orderNumber =

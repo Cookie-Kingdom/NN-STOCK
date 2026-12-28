@@ -17,6 +17,7 @@ import { TimePicker } from "@/components/atoms/TimePicker";
 import { AddressFields } from "@/components/molecules/AddressFields";
 import { FileUploadField } from "@/components/molecules/FileUploadField";
 import { FormField } from "@/components/molecules/FormField";
+import { SegmentedChoice } from "@/components/molecules/SegmentedChoice";
 import { attachmentsOf } from "@/lib/attachment-name";
 import { fieldOptions, type Field } from "@/lib/forms";
 import type { Remembered, Values } from "@/lib/store";
@@ -112,6 +113,19 @@ export function EntryFieldControl({
         value={value}
         onChange={(next) => set(f.key, next)}
       />
+    );
+  // Two choices, one always picked: both in sight.
+  if (f.key === "docs")
+    return (
+      <FormField as="div" wide label={label}>
+        <SegmentedChoice
+          label={f.label}
+          className="mt-2 flex w-fit"
+          value={value}
+          onChange={(next) => set(f.key, next)}
+          options={f.options ?? []}
+        />
+      </FormField>
     );
   const control = {
     autoFocus,

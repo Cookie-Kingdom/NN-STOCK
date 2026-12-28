@@ -64,6 +64,8 @@ import {
   jotSources,
   ledgerStatuses,
   incomeStatuses,
+  documentStates,
+  salesParts,
 } from "./store/ledger";
 export type Field = {
   key: string;
@@ -161,6 +163,17 @@ const file = (label: string): Field => ({
   label,
   type: "file",
   accept: ".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif",
+});
+/** Money out: whether its ใบเสร็จ / ใบกำกับภาษี is in hand (`documentState`). */
+const docsField = (when?: Field["when"]): Field => ({
+  key: "docs",
+  label: "เอกสาร",
+  type: "select",
+  options: Object.entries(documentStates).map(([value, label]) => ({
+    value,
+    label,
+  })),
+  when,
 });
 const core = (field: Field): Field => ({ ...field, core: true });
 const more = (...fields: Field[]): Field[] =>
@@ -1036,6 +1049,7 @@ export function fields(
         sourceField,
         ...more(
           number("fullAmount", "ชำระบางส่วน", "บาท"),
+          docsField(),
           file("ใบเสร็จ"),
           note,
         ),
@@ -1055,7 +1069,7 @@ export function fields(
           })),
         }),
         core(number("amount", "ยอดที่คืน", "บาท")),
-        ...more(file("หลักฐานการโอน"), note),
+        ...more(docsField(), file("หลักฐานการโอน"), note),
       ];
     case "sale":
       return [
@@ -1068,6 +1082,10 @@ export function fields(
             number(channel.key, `ยอดขาย ${channel.name}`, "บาท"),
           ),
         number("expense", "ค่าใช้จ่ายสาขา", "บาท", { hint: once }),
+        {
+          ...docsField((values) => Number(values.expense) > 0),
+          label: "เอกสารของค่าใช้จ่าย",
+        },
         nameField(db, "person", "payer", "ผู้จ่าย / ผู้สำรองจ่าย"),
         ...more(file("หลักฐานยอดขาย"), note),
       ];
@@ -1086,6 +1104,10 @@ export function fields(
         core(text("influencer", "ชื่ออินฟลูเอนเซอร์ / ช่อง")),
         ...productFields(db, kept),
         number("shippingFee", "ค่าส่ง", "บาท", { hint: once }),
+        {
+          ...docsField((values) => Number(values.shippingFee) > 0),
+          label: "เอกสารของค่าส่ง",
+        },
         note,
       ];
     /* A day's sheet (V2-CAL-10): per row what the branch took in by hand, what it used and,
@@ -1161,6 +1183,7 @@ export function fields(
         ),
         number("amount", "ยอดจ่ายจริง", "บาท"),
         select("status", "สถานะ", ledgerStatuses),
+        ...more(docsField()),
         file("เอกสารแนบ"),
         ...more(linkField, note),
       ];
@@ -1193,6 +1216,13 @@ export function fields(
           search: true,
           when: (values) => values.purpose === "project",
         }),
+        // Typed from the channel's own statement, never worked out: the accountant has yet to
+        // say what VAT and GP are counted on (2026-12-28).
+        ...Object.entries(salesParts).map(([key, label]) =>
+          number(key, label, "บาท", {
+            when: (values) => values.incomeType === "sales",
+          }),
+        ),
         core(number("amount", "ยอดรับจริง", "บาท")),
         select("status", "สถานะ", incomeStatuses),
         file("เอกสารแนบ"),

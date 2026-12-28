@@ -10,12 +10,15 @@ import {
   saveDatabaseOrConflict,
 } from "@/lib/persistence";
 import {
+  documentState,
+  documentStates,
   forgetName,
   mutate,
   titles,
   undoGroup,
   type Actor,
   type Database,
+  type DocumentState,
   type Entry,
   type Remembered,
   type Values,
@@ -114,11 +117,33 @@ export function useEntryActions(
     );
     if (saved) ws.setToast(`เลิกทำแล้ว: ${title}`);
   };
+  /** Marks the document of money paid out as in hand or not (`docs` of `notes`), at once; its
+   *  toast puts back what each had. */
+  const markDocuments = async (
+    notes: Entry[],
+    state: DocumentState,
+    title: string,
+  ) => {
+    const put = (to: (e: Entry) => DocumentState) =>
+      save((db) =>
+        notes
+          .filter((e) => documentState(e.kind, e.values) !== state)
+          .reduce(
+            (next, e) => editEntry(next, ws.account, e.id, { docs: to(e) }),
+            db,
+          ),
+      );
+    if (await put(() => state))
+      ws.setToast(`${documentStates[state]}: ${title}`, async () => {
+        if (await put((e) => documentState(e.kind, e.values)))
+          ws.setToast(`เลิกทำแล้ว: ${title}`);
+      });
+  };
   /** Takes a name out of the ones a form suggests; the Owner's alone, who keeps `config`. */
   const forget =
     ws.account.role === "owner"
       ? (group: Remembered, name: string) =>
           void save((db) => forgetName(db, ws.account, group, name, today()))
       : undefined;
-  return { remove, confirmRemove, undo, forget };
+  return { remove, confirmRemove, undo, markDocuments, forget };
 }

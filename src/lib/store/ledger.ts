@@ -22,6 +22,7 @@ import {
   smokerOf,
   type Database,
   type Entry,
+  type EntryKind,
   type Values,
 } from "./model";
 import {
@@ -64,6 +65,28 @@ export const ledgerStatuses = {
   cancelled: "ยกเลิก",
 } as const;
 export type LedgerStatus = keyof typeof ledgerStatuses;
+/** What a sales receipt (`income`) is made of, by the keys of its values, as the accountant
+ *  reads it. */
+export const salesParts = {
+  beforeVat: "ยอดก่อน VAT",
+  vat: "ยอด VAT",
+  gp: "ค่า GP",
+} as const;
+/** Whether the paper of money paid out (ใบเสร็จ / ใบกำกับภาษี) is in hand, as the accountant
+ *  asks (`docs` of a note). */
+export const documentStates = {
+  received: "ได้เอกสาร",
+  pending: "ยังไม่ได้เอกสาร",
+} as const;
+export type DocumentState = keyof typeof documentStates;
+/** The one picked; a note saved before there was one has its document when it has a file or a
+ *  link (a sale's file proves the sale, not its expense). */
+export const documentState = (kind: EntryKind, v: Values): DocumentState =>
+  v.docs in documentStates
+    ? (v.docs as DocumentState)
+    : kind !== "sale" && (v.attachment || v.link)
+      ? "received"
+      : "pending";
 /** The same three statuses as an `income` note names them. */
 export const incomeStatuses: Record<LedgerStatus, string> = {
   pending: "รอรับ",
@@ -139,6 +162,11 @@ export type LedgerRow = {
   status: LedgerStatus;
   /** The status as the table names it: `ledgerStatuses` out, `incomeStatuses` in. */
   statusLabel: string;
+  /** The money-out notes the row is of, whose document it waits for: none on money in, a
+   *  cancelled row or a PO not paid yet. */
+  spent: Entry[];
+  /** Received once every note of `spent` has its document; null with none. */
+  documents: DocumentState | null;
 };
 
 const numberOr = (v: Values, key: string) =>
@@ -299,7 +327,9 @@ const expenseStatus = (v: Values): LedgerStatus =>
  *  never change them. */
 export const ledgerRows = perLog(workLedgerRows);
 function workLedgerRows(db: Database): LedgerRow[] {
-  const rows: Omit<LedgerRow, "statusLabel">[] = [];
+  const rows: (Omit<LedgerRow, "statusLabel" | "spent" | "documents"> & {
+    spent?: Entry[];
+  })[] = [];
   const po = (
     lotId: string,
     e: Entry,
@@ -443,6 +473,7 @@ function workLedgerRows(db: Database): LedgerRow[] {
       source,
       sourceLabel: jotSources[source],
       payNote: pay ? e : undefined,
+      spent: [e],
       reference: "",
       itemType: categoryTypes[o.category] ?? category,
       // Payroll: the employee. A stock payment: what was bought. Else the category.
@@ -552,8 +583,18 @@ function workLedgerRows(db: Database): LedgerRow[] {
           row.entry?.values.importedAccounting || "{}",
         );
       } catch {}
+      const spent =
+        row.direction === "in" || row.status === "cancelled"
+          ? []
+          : (row.spent ?? row.payNotes ?? (row.entry ? [row.entry] : []));
       return {
         ...row,
+        spent,
+        documents: !spent.length
+          ? null
+          : spent.every((e) => documentState(e.kind, e.values) === "received")
+            ? "received"
+            : "pending",
         ...(row.entry?.values.importedAccounting && {
           item: row.entry.values.item ?? "",
         }),

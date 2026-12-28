@@ -156,6 +156,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
     "ยอดตาม PO (งบที่กันไว้)",
     "ยอดรับ / จ่ายจริง",
     "สถานะ",
+    "เอกสาร",
     "เอกสารแนบ",
     "แก้ไข / ลบ",
   ]);
@@ -173,9 +174,9 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(first.nth(10)).toHaveText("100 กก.");
   await expect(first.nth(11)).toHaveText("฿70,000.00");
   await expect(first.nth(12)).toHaveText("฿0.00");
-  await expect(first.nth(13)).toHaveText("รอจ่าย");
-  await expect(first.nth(14)).toHaveText("เปิด PO");
-  await expect(first.nth(15).getByRole("button")).toHaveCount(0);
+  await expect(first.nth(13)).toHaveText("รอจ่าย", { useInnerText: true });
+  await expect(first.nth(15)).toHaveText("เปิด PO");
+  await expect(first.nth(16).getByRole("button")).toHaveCount(0);
   const second = cells(page, PO2);
   await expect(second.nth(11)).toHaveText("฿35,000.00");
   // The PO รมควัน holds its estimate: 100 kg at the rate under 1,000 kg, ฿220.
@@ -185,7 +186,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   await expect(smoke.nth(7)).toHaveText("Chef House");
   await expect(smoke.nth(10)).toHaveText("100 กก.");
   await expect(smoke.nth(11)).toHaveText("฿22,000.00");
-  await expect(smoke.nth(13)).toHaveText("รอจ่าย");
+  await expect(smoke.nth(13)).toHaveText("รอจ่าย", { useInnerText: true });
   // The cards: every PO still to pay, at its whole amount; nothing paid this month.
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿127,000.00");
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("รอจ่าย 3 รายการ");
@@ -206,9 +207,9 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   // A payment names the seller, not a PO: ฿80,000.00 fills the older PO, the rest is on the next.
   await payFoodiva(page, "80000");
   await expect(first.nth(12)).toHaveText("฿70,000.00");
-  await expect(first.nth(13)).toHaveText("จ่ายแล้ว");
+  await expect(first.nth(13)).toHaveText("จ่ายแล้ว", { useInnerText: true });
   await expect(second.nth(12)).toHaveText("฿10,000.00");
-  await expect(second.nth(13)).toHaveText("รอจ่าย");
+  await expect(second.nth(13)).toHaveText("รอจ่าย", { useInnerText: true });
   await expect(smoke.nth(12)).toHaveText("฿0.00");
   // Only the unpaid ฿25,000 of the second PO plus ฿22,000 for smoking stays reserved.
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿47,000.00");
@@ -223,7 +224,7 @@ test("V2-LED-01 V2-LED-02 V2-LED-07 a PO is a row by itself, and what its seller
   // Paid in full: the second PO is จ่ายแล้ว too.
   await payFoodiva(page, "25000");
   await expect(second.nth(12)).toHaveText("฿35,000.00");
-  await expect(second.nth(13)).toHaveText("จ่ายแล้ว");
+  await expect(second.nth(13)).toHaveText("จ่ายแล้ว", { useInnerText: true });
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿22,000.00");
   await expect(
     page.getByRole("button", { name: "PO รอจ่าย (1)" }),
@@ -265,7 +266,7 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await expect(ink.nth(10)).toHaveText("2");
   await expect(ink.nth(11)).toHaveText("—");
   await expect(ink.nth(12)).toHaveText("฿500.00");
-  await expect(ink.nth(13)).toHaveText("จ่ายแล้ว");
+  await expect(ink.nth(13)).toHaveText("จ่ายแล้ว", { useInnerText: true });
   await expect(card(page, "เงินออก")).toContainText("฿500.00");
   // A hand-jotted row holds no PO budget.
   await expect(card(page, "ยังไม่ได้จ่าย")).toContainText("฿0.00");
@@ -308,8 +309,12 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   );
   await expect(cells(page, "ค่าโดเมน").nth(9)).toHaveText("Nerdnuea x Paragon");
   await expect(cells(page, "ค่าโดเมน").nth(12)).toHaveText("—");
-  await expect(cells(page, "ค่าโดเมน").nth(13)).toHaveText("รอจ่าย");
-  await expect(cells(page, "ป้ายไวนิล").nth(13)).toHaveText("ยกเลิก");
+  await expect(cells(page, "ค่าโดเมน").nth(13)).toHaveText("รอจ่าย", {
+    useInnerText: true,
+  });
+  await expect(cells(page, "ป้ายไวนิล").nth(13)).toHaveText("ยกเลิก", {
+    useInnerText: true,
+  });
   await expect(card(page, "เงินออก")).toContainText("฿650.00");
   await expect(ledger(page).locator("tfoot").getByRole("cell")).toHaveText([
     "รวม 2 รายการ",
@@ -326,7 +331,7 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   await press(ink, "แก้ไข");
   await fill(page, [/^สถานะ/, "รอจ่าย"]);
   await save(page);
-  await expect(ink.nth(13)).toHaveText("รอจ่าย");
+  await expect(ink.nth(13)).toHaveText("รอจ่าย", { useInnerText: true });
   await press(ink, "ลบ");
   await expect(ledgerRows(page)).toHaveCount(2);
   await expect(ledger(page)).not.toContainText("หมึกพิมพ์");
@@ -343,6 +348,46 @@ test("V2-LED-05 V2-LED-07 the Owner jots, edits and deletes an expense, and no b
   expect(JSON.stringify(copy)).not.toMatch(
     /ค่าโดเมน|ป้ายไวนิล|หมึกพิมพ์|จดผิด/,
   );
+});
+
+test("the document of an expense is marked in its row, taken back by เลิกทำ, and a sales receipt keeps its VAT and GP", async ({
+  page,
+}) => {
+  await start(page, "seed");
+  await signInAs(page, "owner");
+  await openPage(page, "Accounting");
+  await expense(
+    page,
+    [/^ประเภทสินค้า/, "อื่นๆ"],
+    [/^รายการ/, "หมึกพิมพ์"],
+    [/^ยอดจ่ายจริง/, "500"],
+  );
+  const document = cells(page, "หมึกพิมพ์").nth(14);
+  const lacking = page.getByRole("button", { name: /^ยังไม่ได้เอกสาร \(/ });
+  await expect(lacking).toHaveText("ยังไม่ได้เอกสาร (1)");
+  await document.getByRole("button", { name: "ยังไม่ได้เอกสาร" }).click();
+  await expect(document).toHaveText("ได้เอกสาร");
+  await expect(lacking).toHaveText("ยังไม่ได้เอกสาร (0)");
+  await page.getByRole("button", { name: "เลิกทำ" }).click();
+  await expect(document).toHaveText("ยังไม่ได้เอกสาร");
+
+  await jot(page, "บันทึกรายรับ");
+  await expect(form(page).getByLabel(/^ยอดก่อน VAT/)).toHaveCount(0);
+  await fill(
+    page,
+    [/^ประเภทรายรับ/, "รับเงินค่าขาย"],
+    [/^รายการ/, "ยอดโอนสัปดาห์แรก"],
+    [/^ยอดก่อน VAT/, "10000"],
+    [/^ยอด VAT/, "700"],
+    [/^ค่า GP/, "1070"],
+    [/^ยอดรับจริง/, "9555.10"],
+  );
+  await save(page);
+  const money = cells(page, "ยอดโอนสัปดาห์แรก").nth(12);
+  await expect(money).toContainText("+฿9,555.10");
+  await expect(money).toContainText("ยอดก่อน VAT ฿10,000.00");
+  await expect(money).toContainText("ยอด VAT ฿700.00");
+  await expect(money).toContainText("ค่า GP ฿1,070.00");
 });
 
 test("V2-LED-08 the search and the filters by Project, status and source narrow the ledger, and PO รอจ่าย sets two of them", async ({

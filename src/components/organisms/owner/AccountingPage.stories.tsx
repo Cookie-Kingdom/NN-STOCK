@@ -7,7 +7,7 @@ import {
   sampleDb,
 } from "@/components/organisms/workspace/storyWorkspace";
 import type { AccountId } from "@/lib/accounts";
-import { seed } from "@/lib/store";
+import { mutate, seed } from "@/lib/store";
 import { today } from "@/lib/format";
 import { importedAccountingDb } from "../../../../.storybook/fixtures";
 import { AccountingPage } from "./AccountingPage";
@@ -114,6 +114,44 @@ export const Filtered: Story = {
     await expect(
       canvas.getByRole("button", { name: "ล้างตัวกรอง" }),
     ).toBeVisible();
+  },
+};
+
+/** กด 「ยังไม่ได้เอกสาร (n)」: เหลือแต่รายจ่ายที่ยังขาดเอกสาร · ปุ่มในคอลัมน์ 「เอกสาร」 สลับ
+ *  ได้เอกสาร / ยังไม่ได้เอกสาร ในแถว (รายรับ และ PO ที่ยังไม่ได้จ่าย ไม่มีปุ่ม) */
+export const DocumentsPending: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^ยังไม่ได้เอกสาร \(/ }),
+    );
+    await expect(
+      canvasElement.querySelector('tbody tr[data-direction="in"]'),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: /^ได้เอกสาร$/ }),
+    ).toBeNull();
+  },
+};
+
+/** รับเงินค่าขายที่กรอก ยอดก่อน VAT ยอด VAT และค่า GP: แสดงใต้ยอดรับจริง (Excel แยกเป็นคอลัมน์) */
+export const SalesParts: Story = {
+  parameters: {
+    db: mutate(
+      seed,
+      { role: "owner" },
+      "income",
+      {
+        incomeType: "sales",
+        channel: "lineMan",
+        beforeVat: "10000",
+        vat: "700",
+        gp: "1070",
+        amount: "9555.10",
+      },
+      "",
+      today(),
+    ),
   },
 };
 

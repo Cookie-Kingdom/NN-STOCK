@@ -21,7 +21,10 @@ type Group = "when" | "detail" | "money" | "extra";
 const groupOf = (f: Field): Group =>
   f.key === "dispatchId"
     ? "when"
-    : f.unit === "บาท" || f.key === "status" || f.key === "payer"
+    : f.unit === "บาท" ||
+        f.key === "status" ||
+        f.key === "payer" ||
+        (f.key === "docs" && !f.more)
       ? "money"
       : f.more || f.type === "file" || f.type === "textarea"
         ? "extra"

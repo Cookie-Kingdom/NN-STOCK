@@ -1284,6 +1284,7 @@ describe("figures (V2-CAL)", () => {
       "lineMan",
       "sales.grab",
       "expense",
+      "docs",
       "payer",
       "attachment",
       "note",

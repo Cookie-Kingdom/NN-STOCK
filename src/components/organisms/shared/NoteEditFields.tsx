@@ -11,6 +11,7 @@ import {
   type Field,
 } from "@/lib/forms";
 import {
+  documentState,
   fillRemembered,
   isNoteKind,
   type Actor,
@@ -72,7 +73,9 @@ export const noteDraft = (db: Database, e: Entry, list: Field[]): Values =>
         ? e.date
         : f.key === "item" && (e.kind === "expense" || e.kind === "transfer")
           ? openedItem(db, e.values)
-          : (e.values[f.key] ?? ""),
+          : f.key === "docs"
+            ? documentState(e.kind, e.values)
+            : (e.values[f.key] ?? ""),
     ]),
   );
 

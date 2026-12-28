@@ -111,7 +111,7 @@ import {
   type Product,
   type Values,
 } from "@/lib/store";
-import { ledgerStatuses } from "@/lib/store/ledger";
+import { documentState, ledgerStatuses } from "@/lib/store/ledger";
 import { normName } from "@/lib/store/model";
 import { cn } from "@/lib/utils";
 
@@ -421,8 +421,11 @@ function NoteForm({
   /** จัดสรร, pressed on the row of one item: that item and the day are read-only, and only the
    *  two places and the quantity are filled in. An edit has every field. */
   const locked = kind === "transfer" && !target && !lotId;
+  // Each person of a gift has a ค่าส่ง of their own: any one of them asks for its document.
+  const shipped = typedPeople.find((row) => Number(row.shippingFee) > 0);
+  const asked = multi && shipped ? { ...values, ...shipped } : values;
   const visible = allFields
-    .filter((f) => !f.hidden && (!f.when || f.when(values)))
+    .filter((f) => !f.hidden && (!f.when || f.when(asked)))
     .filter((f) => !locked || ["from", "to", "qty"].includes(f.key))
     .map((f) => {
       // What a move counts the item in.
@@ -488,8 +491,12 @@ function NoteForm({
     if (matchMedia("(pointer: coarse)").matches) field.inputMode = "none";
     field.focus();
   }, [adding]);
-  const onFile = (key: string, picked: File[]) =>
+  const onFile = (key: string, picked: File[]) => {
     setFiles((last) => ({ ...last, [key]: picked }));
+    // A file put in is the document in hand; a sale's file proves the sale, not its expense.
+    if (kind !== "sale" && allFields.some((f) => f.key === "docs"))
+      set("docs", picked.length || values.attachment ? "received" : "pending");
+  };
 
   // A dispatch whose PO เนื้อ lines do not add up cannot be saved; the footer says why.
   const gap = kind === "dispatch" ? lineCheck(values).gap : "";
@@ -591,7 +598,11 @@ function NoteForm({
         key={f.key}
         field={f}
         autoFocus={first}
-        values={values}
+        values={
+          f.key === "docs"
+            ? { ...values, docs: documentState(kind, values) }
+            : values
+        }
         set={set}
         files={files[f.key]}
         onFile={onFile}
