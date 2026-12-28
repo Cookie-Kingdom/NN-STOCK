@@ -184,7 +184,7 @@ function Row({
             !backdated && "text-text-secondary",
           )}
         >
-          {dateLabel(note.date)}
+          {dateLabel(listedDay(note))}
         </td>
         {!own && (
           <td className={cn(td, hidden)}>
@@ -229,7 +229,7 @@ function Row({
             </span>
             <span className="col-span-2 mt-0.5 line-clamp-2 text-caption wrap-anywhere text-text-secondary">
               {[
-                backdated && `วันที่รายการ ${thaiDay(note.date)}`,
+                backdated && `วันที่รายการ ${thaiDay(listedDay(note))}`,
                 later,
                 noteSub(db, note, account),
                 detail,
