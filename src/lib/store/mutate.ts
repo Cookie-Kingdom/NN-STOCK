@@ -26,6 +26,7 @@ import {
   listNameError,
   normName,
   branches,
+  firstDay,
   changeKinds,
   editLockedKeys,
   firstVendors,
@@ -156,9 +157,8 @@ const isDay = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   !Number.isNaN(Date.parse(value)) &&
   new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
-/** The day an entry is filed under: not before the system existed and not in the future
- *  (Bangkok). Every month and stock walk compares these as strings. */
-const firstDay = "2020-01-01";
+/** The day an entry is filed under: not before the system existed (`firstDay`) and not in the
+ *  future (Bangkok). Every month and stock walk compares these as strings. */
 function checkDay(value: string | undefined): asserts value {
   assert(value && isDay(value) && value >= firstDay, "เลือกวันที่");
   assert(value <= today(), "วันที่อยู่ในอนาคต เลือกวันนี้หรือวันก่อนหน้า");

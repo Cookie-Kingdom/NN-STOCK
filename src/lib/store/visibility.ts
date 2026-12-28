@@ -3,6 +3,7 @@ import {
   canChange,
   changeKinds,
   editableKinds,
+  firstDay,
   isEditOverlay,
   isNoteKind,
   kindInfo,
@@ -46,6 +47,13 @@ const movesStockAt = (e: Entry, branch = "") =>
         ((e.kind === "expense" || e.kind === "pay") &&
           !!e.values.qty &&
           e.values.status !== "cancelled")));
+/** The Bangkok day of a moment `at`. */
+const dayOf = (at: string) =>
+  new Date(at).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+/** The day a note is shown and listed under: its own, but the day it was saved for the meat a
+ *  deleted PO รมควัน left (`carryOvers` files it under `firstDay`, so it counts on every day). */
+export const listedDay = (e: Entry) =>
+  e.kind === "meatStock" && e.date === firstDay ? dayOf(e.at) : e.date;
 /** The notes of an account: live, with their edits laid over, newest first.
  *  Settings are not notes, and neither is an archive of a PO or its renumbering. */
 export function visibleNotes(db: Database, by: Actor): Entry[] {
@@ -58,7 +66,12 @@ export function visibleNotes(db: Database, by: Actor): Entry[] {
         e.kind !== "lotEdit" &&
         seen.has(e.id),
     )
-    .sort(byDateAt)
+    .sort((a, b) =>
+      byDateAt(
+        { date: listedDay(a), at: a.at },
+        { date: listedDay(b), at: b.at },
+      ),
+    )
     .reverse();
 }
 /** What a row of the Daily Log did: a note jotted, an edit, a delete, or the delete of a
@@ -215,9 +228,7 @@ export function logRows(
       action,
       label,
       note,
-      day: new Date(e.at).toLocaleDateString("en-CA", {
-        timeZone: "Asia/Bangkok",
-      }),
+      day: dayOf(e.at),
       later:
         action !== "jot"
           ? isVoided(db, e.id)

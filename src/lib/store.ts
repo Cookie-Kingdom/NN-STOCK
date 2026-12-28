@@ -178,6 +178,7 @@ export {
 export {
   visibleEntries,
   visibleNotes,
+  listedDay,
   type LogGroup,
   type LogRow,
   logRows,

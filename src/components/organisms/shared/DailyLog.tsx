@@ -49,6 +49,7 @@ import { dateLabel, thaiDay } from "@/lib/format";
 import {
   editBlock,
   live,
+  listedDay,
   liveEntries,
   logRows,
   noBranch,
@@ -118,7 +119,7 @@ function Row({
   const detail = logDetail(db, row, account);
   const later = laterText[row.later];
   // A note jotted for another day than the one it was saved on.
-  const backdated = note.date !== row.day;
+  const backdated = listedDay(note) !== row.day;
   const chevron = (
     <ChevronRight
       aria-hidden

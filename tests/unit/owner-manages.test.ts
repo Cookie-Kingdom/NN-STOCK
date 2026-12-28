@@ -7,15 +7,20 @@ import {
   meatTypes,
   deleteLot,
   entries,
+  listedDay,
   liveEntries,
   logRows,
+  lotInfo,
+  lotMeatType,
   materialList,
+  meatTypeName,
   mutate,
   renameLot,
   seed,
   skuCatalogue,
   stockLines,
   undoGroup,
+  visibleNotes,
   type Actor,
   type Database,
 } from "@/lib/store";
@@ -108,6 +113,27 @@ describe("a whole PO deleted", () => {
     expect(entries(d, "dispatch").some((e) => e.id === dispatchId)).toBe(false);
     expect(noteLine(d, receipt)).toContain("TR-CORRECTED");
     expect(noteLine(d, receipt)).not.toContain("ที่ลบไปแล้ว");
+  });
+
+  it("lists the meat it left under the day it was deleted, counted from the first day", () => {
+    const d = sampleData("2026-10-31");
+    const lot = liveLots(d).find(
+      (l) => l.kind === "shipment" && lotInfo(d, l.id).centralKg.isPositive(),
+    )!;
+    const smoked = entries(d, "smoked", lot.id)[0];
+    expect(noteLine(d, smoked)).toContain(
+      meatTypeName(d.config, lotMeatType(d, lot.id)),
+    );
+    const { db: gone } = deleteLot(d, owner, lot.id, day);
+    const carried = entries(gone, "meatStock").find(
+      (e) => e.date === "2020-01-01",
+    )!;
+    const saved = new Date(carried.at).toLocaleDateString("en-CA", {
+      timeZone: "Asia/Bangkok",
+    });
+    expect(listedDay(carried)).toBe(saved);
+    const days = visibleNotes(gone, owner).map(listedDay);
+    expect(days).toEqual(days.toSorted().toReversed());
   });
 
   it("voids every live entry on it in one save, undone as one", () => {

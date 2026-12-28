@@ -421,7 +421,18 @@ export function noteLine(db: Database, e: Entry): string {
       );
     case "central":
     case "smoked":
-      return join(round, has("boxes") && n("boxes", "กล่องรมควัน"), v.reason);
+      return join(
+        // The kind it put in stock (its round's line).
+        dispatch &&
+          e.lotId &&
+          meatTypeName(
+            db.config,
+            lotMeatType(db, e.lotId, dispatch.values.lineId),
+          ),
+        round,
+        has("boxes") && n("boxes", "กล่องรมควัน"),
+        v.reason,
+      );
     case "smokingInvoice":
       return join(has("invoiceNumber") && `Invoice ${v.invoiceNumber}`);
     case "goodsReceipt": {

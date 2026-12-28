@@ -38,6 +38,7 @@ import {
   editBlock,
   isNoteKind,
   isProductKey,
+  listedDay,
   missingKeys,
   noBranch,
   isItemCode,
@@ -105,7 +106,9 @@ export function NoteRow({
       >
         <span className="text-caption text-text-secondary">
           {dated && (
-            <span className="block whitespace-nowrap">{thaiDay(e.date)}</span>
+            <span className="block whitespace-nowrap">
+              {thaiDay(listedDay(e))}
+            </span>
           )}
           {timeOf(e.at)}
         </span>

@@ -283,6 +283,8 @@ export const entryBy = (e: Pick<Entry, "role" | "actor">) =>
     e.actor && e.role !== "owner" ? ` · แทน ${roleName[e.role]}` : ""
   }`;
 export const branches = ["ศาลาแดง", "มีนบุรี"];
+/** The first day an entry may be filed under: before the system existed there is none. */
+export const firstDay = "2020-01-01";
 /** Where stock is kept (a "place"): the central warehouse, a branch by its name, or a project
  *  but the shop's by its slug. */
 export const centralPlace = "central";

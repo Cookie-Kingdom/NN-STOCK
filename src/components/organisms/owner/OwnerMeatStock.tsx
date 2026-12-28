@@ -343,11 +343,16 @@ export function OwnerMeatStock({
     () => sitesOf(db.config, project),
     [db.config, project],
   );
-  /** The notes this page is worked out from: the meat added or set directly, the meat sent to
-   *  a place (no SKU), and an ingredient's moves and set balances. */
+  const oldLots = new Set(
+    db.lots.filter((lot) => lot.old).map((lot) => lot.id),
+  );
+  /** The notes this page is worked out from: the meat back from the smoker (into คลังกลาง, so not
+   *  on a project's page), added or set directly, the meat sent to a place (no SKU), and an
+   *  ingredient's moves and set balances. */
   const fedBy = (e: Entry) =>
     (!project || notedAt(e, sites)) &&
     (e.kind === "meatStock" ||
+      (e.kind === "smoked" && !oldLots.has(e.lotId)) ||
       (e.kind === "transfer" &&
         (!e.values.sku || ingredients.has(e.values.sku))) ||
       (e.kind === "stockAdjust" &&
